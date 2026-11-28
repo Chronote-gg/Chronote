@@ -162,12 +162,6 @@ variable "LANGFUSE_PROMPT_CACHE_TTL_MS" {
   default     = "60000"
 }
 
-variable "NOTES_MODEL" {
-  description = "OpenAI model for notes generation only"
-  type        = string
-  default     = "gpt-6.1-sol"
-}
-
 variable "TRANSCRIPTS_BUCKET" {
   description = "S3 bucket name for storing full meeting transcripts (leave blank to auto-generate)"
   type        = string
@@ -335,12 +329,6 @@ variable "LIVE_VOICE_MODE" {
   description = "Live voice mode (off or tts_gate)"
   type        = string
   default     = "off"
-}
-
-variable "LIVE_VOICE_RESPONDER_MODEL" {
-  description = "Live voice responder model"
-  type        = string
-  default     = "gpt-4o-mini"
 }
 
 variable "LIVE_VOICE_TTS_MODEL" {
@@ -1838,10 +1826,6 @@ resource "aws_ecs_task_definition" "app_task" {
           value = var.LANGFUSE_PROMPT_CACHE_TTL_MS
         },
         {
-          name  = "NOTES_MODEL"
-          value = var.NOTES_MODEL
-        },
-        {
           name  = "APP_CONFIG_ENABLED"
           value = var.APP_CONFIG_ENABLED
         },
@@ -1940,10 +1924,6 @@ resource "aws_ecs_task_definition" "app_task" {
         {
           name  = "LIVE_VOICE_MODE"
           value = var.LIVE_VOICE_MODE
-        },
-        {
-          name  = "LIVE_VOICE_RESPONDER_MODEL"
-          value = var.LIVE_VOICE_RESPONDER_MODEL
         },
         {
           name  = "LIVE_VOICE_TTS_MODEL"

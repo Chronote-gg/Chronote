@@ -499,3 +499,65 @@ run "production_deploy_mirrors_production_variables" {
     error_message = "production-deploy must carry exactly the production Terraform variables and values."
   }
 }
+
+run "alarm_delivery_check_identity_is_read_only" {
+  command = plan
+  plan_options {
+    target = [aws_iam_role_policy.alarm_delivery_check, github_actions_variable.alarm_delivery_check_role]
+  }
+  override_resource {
+    target          = aws_sns_topic.critical_alerts
+    override_during = plan
+    values          = { arn = "arn:aws:sns:us-east-1:123456789012:meeting-notes-prod-critical-alerts" }
+  }
+  variables {
+    environment        = "prod"
+    github_environment = "production"
+    alert_email        = "alerts@example.com"
+  }
+  assert {
+    condition     = aws_iam_role.alarm_delivery_check[0].name == "meeting-notes-prod-alarm-delivery-check" && jsondecode(aws_iam_role.alarm_delivery_check[0].assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" && length(jsondecode(aws_iam_role.alarm_delivery_check[0].assume_role_policy).Statement) == 1 && keys(jsondecode(aws_iam_role.alarm_delivery_check[0].assume_role_policy).Statement[0].Condition) == ["StringEquals"]
+    error_message = "The check role must trust only the account's GitHub provider, with exact conditions."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role.alarm_delivery_check[0].assume_role_policy).Statement[0].Condition.StringEquals == {
+      "token.actions.githubusercontent.com:aud"                 = "sts.amazonaws.com"
+      "token.actions.githubusercontent.com:sub"                 = "repo:Chronote-gg/Chronote:ref:refs/heads/master"
+      "token.actions.githubusercontent.com:repository_id"       = "12345"
+      "token.actions.githubusercontent.com:repository_owner_id" = "67890"
+      "token.actions.githubusercontent.com:ref"                 = "refs/heads/master"
+      "token.actions.githubusercontent.com:workflow"            = "Alarm Delivery Check"
+    }
+    error_message = "Only the Alarm Delivery Check workflow on master of this repository may assume the check role."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.alarm_delivery_check[0].policy).Statement == [
+      { Sid = "AlarmHistoryAndTopicMetrics", Effect = "Allow", Action = ["cloudwatch:DescribeAlarmHistory", "cloudwatch:GetMetricStatistics"], Resource = "*" },
+      { Sid = "CriticalTopicSubscriptions", Effect = "Allow", Action = ["sns:ListSubscriptionsByTopic"], Resource = "arn:aws:sns:us-east-1:123456789012:meeting-notes-prod-critical-alerts" },
+    ]
+    error_message = "The check role may only read alarm history, SNS metrics and the critical topic's subscriptions."
+  }
+  assert {
+    condition     = output.alarm_delivery_check_role_arn == aws_iam_role.alarm_delivery_check[0].arn
+    error_message = "The role ARN must be output for the repository variable."
+  }
+  assert {
+    condition     = github_actions_variable.alarm_delivery_check_role[0].repository == "Chronote" && github_actions_variable.alarm_delivery_check_role[0].variable_name == "ALARM_DELIVERY_CHECK_ROLE_ARN" && github_actions_variable.alarm_delivery_check_role[0].value == aws_iam_role.alarm_delivery_check[0].arn
+    error_message = "The repository variable the workflow reads must carry the check role's ARN."
+  }
+}
+
+run "alarm_delivery_check_is_production_only" {
+  command = plan
+  plan_options {
+    target = [aws_iam_role_policy.alarm_delivery_check, github_actions_variable.alarm_delivery_check_role]
+  }
+  variables {
+    environment = "sandbox"
+    alert_email = "alerts@example.com"
+  }
+  assert {
+    condition     = length(aws_iam_role.alarm_delivery_check) == 0 && length(aws_iam_role_policy.alarm_delivery_check) == 0 && length(github_actions_variable.alarm_delivery_check_role) == 0
+    error_message = "Only production gets the alarm delivery check role."
+  }
+}
