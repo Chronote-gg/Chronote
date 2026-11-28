@@ -322,3 +322,66 @@ resource "aws_iam_role_policy" "production_exec_channels" {
     }]
   })
 }
+
+# Read-only identity for .github/workflows/alarm-delivery-check.yml. The job
+# declares no environment, so its token's sub is the ref form, and the workflow
+# claim is that file's name:. GitHub Actions variables at repository level are
+# not managed here; docs/deployment.md ("Alarm delivery") sets the variable
+# from the output below.
+resource "aws_iam_role" "alarm_delivery_check" {
+  count = var.environment == "prod" && local.alerts_enabled ? 1 : 0
+  name  = "${local.name_prefix}-alarm-delivery-check"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        Sid    = "AlarmDeliveryCheckGitHubOIDC",
+        Effect = "Allow",
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github_production_deploy[0].arn
+        },
+        Action = "sts:AssumeRoleWithWebIdentity",
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud"                 = "sts.amazonaws.com",
+            "token.actions.githubusercontent.com:sub"                 = "repo:${var.github_owner}/${var.github_repository}:ref:refs/heads/master",
+            "token.actions.githubusercontent.com:repository_id"       = tostring(data.github_repository.repo.repo_id),
+            "token.actions.githubusercontent.com:repository_owner_id" = data.github_organization.production_deployment_owner[0].id,
+            "token.actions.githubusercontent.com:ref"                 = "refs/heads/master",
+            "token.actions.githubusercontent.com:workflow"            = "Alarm Delivery Check"
+          }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "alarm_delivery_check" {
+  #checkov:skip=CKV_AWS_355 reason: Read-only; the check reads alarm history across every meeting-notes-prod alarm without naming one, and GetMetricStatistics has no resource scope.
+  count = length(aws_iam_role.alarm_delivery_check)
+  name  = "${local.name_prefix}-alarm-delivery-read"
+  role  = aws_iam_role.alarm_delivery_check[0].id
+  policy = jsonencode({
+    Version = "2012-10-17",
+    Statement = [
+      {
+        # Alarm history filtered by name prefix and SNS metrics take no
+        # resource-level restriction.
+        Sid      = "AlarmHistoryAndTopicMetrics",
+        Effect   = "Allow",
+        Action   = ["cloudwatch:DescribeAlarmHistory", "cloudwatch:GetMetricStatistics"],
+        Resource = "*"
+      },
+      {
+        Sid      = "CriticalTopicSubscriptions",
+        Effect   = "Allow",
+        Action   = ["sns:ListSubscriptionsByTopic"],
+        Resource = aws_sns_topic.critical_alerts[0].arn
+      }
+    ]
+  })
+}
+
+output "alarm_delivery_check_role_arn" {
+  value = length(aws_iam_role.alarm_delivery_check) > 0 ? aws_iam_role.alarm_delivery_check[0].arn : ""
+}

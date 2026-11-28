@@ -134,3 +134,22 @@ test("the environment protection note matches the README", () => {
     "Terraform manages the environment but ignores those settings, so no plan changes them",
   );
 });
+
+// The workflow claim is the YAML name:, so renaming the workflow would lock the
+// check out of its role.
+test("the alarm delivery check role trusts the check workflow's name on master, with no environment", () => {
+  const role = block("resource", "alarm_delivery_check");
+  const workflow = readFileSync(
+    ".github/workflows/alarm-delivery-check.yml",
+    "utf8",
+  );
+  const name = workflow.match(/^name: (.+)$/m)?.[1];
+  expect(name).toBe("Alarm Delivery Check");
+  expect(role).toContain(
+    `"token.actions.githubusercontent.com:workflow"            = "${name}"`,
+  );
+  expect(role).toContain(
+    '"repo:${var.github_owner}/${var.github_repository}:ref:refs/heads/master"',
+  );
+  expect(workflow).not.toMatch(/^\s+environment:/m);
+});
