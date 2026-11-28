@@ -11,10 +11,17 @@ retired_grafana = (
     "grafana_suffix_seed",
     "grafana_token_rotation_days",
 )
+# Model env pins the code default now owns (the code default is the single
+# source of truth).
+retired_model_pins = (
+    "LIVE_VOICE_GATE_MODEL",
+    "NOTES_MODEL",
+    "LIVE_VOICE_RESPONDER_MODEL",
+)
 # Saved input blobs can still carry retired keys.
-for retired in ("AWS_TOKEN_KEY", "LIVE_VOICE_GATE_MODEL", *retired_grafana):
+for retired in ("AWS_TOKEN_KEY", *retired_model_pins, *retired_grafana):
     if retired in data:
-        if retired == "LIVE_VOICE_GATE_MODEL" or retired in retired_grafana:
+        if retired in retired_model_pins or retired in retired_grafana:
             print(f"::warning::Ignoring retired tfvars key {retired}")
         del data[retired]
 
@@ -97,7 +104,7 @@ seen = set()
 for name, value in github_vars.items():
     if not name.startswith("TFVAR_"):
         continue
-    if name[6:] in ["AWS_TOKEN_KEY", "LIVE_VOICE_GATE_MODEL"]:
+    if name[6:] in ("AWS_TOKEN_KEY", *retired_model_pins):
         print(f"::warning::Ignoring retired tfvars key {name[6:]}")
         continue
     key = name[len("TFVAR_") :]

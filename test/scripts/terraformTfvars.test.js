@@ -91,10 +91,20 @@ test("retired model overrides warn without exposing values", () => {
   expect(result.stdout).not.toContain("private-");
 });
 
-test("the retired LIVE_VOICE_GATE_MODEL is dropped", () => {
-  expect(
-    run({ ...valid, LIVE_VOICE_GATE_MODEL: "gpt-5-mini" }),
-  ).not.toHaveProperty("LIVE_VOICE_GATE_MODEL");
+test.each([
+  "LIVE_VOICE_GATE_MODEL",
+  "NOTES_MODEL",
+  "LIVE_VOICE_RESPONDER_MODEL",
+])("the retired %s pin is dropped from the secret and variables", (key) => {
+  const result = render(
+    { ...valid, [key]: "gpt-5.2" },
+    { [`TFVAR_${key}`]: "gpt-4o-mini" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.values).not.toHaveProperty(key);
+  expect(result.stdout).toContain(
+    `::warning::Ignoring retired tfvars key ${key}`,
+  );
 });
 test("the AWS session key and the retired AWS_TOKEN_KEY never reach Terraform", () => {
   const values = run(valid, {}, { AWS_ACCESS_KEY_ID: "session-key" });

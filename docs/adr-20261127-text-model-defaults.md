@@ -37,8 +37,10 @@ model, and its Terraform task environment sets `NOTES_MODEL=gpt-5.2` and
 Code defaults apply only where nothing pins a role. After this deploys, the
 owner changes or removes the global AppConfig `models.*` pins. The global
 config must never name a model the deployed code does not list, so a new model
-lands in code first and in config second. Until the Terraform variables
-change, production notes default to `gpt-5.2` when `models.notes` is unpinned.
+lands in code first and in config second. Terraform no longer sets
+`NOTES_MODEL` or `LIVE_VOICE_RESPONDER_MODEL` on the task, so once that task
+definition is deployed an unpinned role falls back to its code default rather
+than to `gpt-5.2`.
 Production's global config pins `models.ask` and `models.liveVoiceResponder`,
 so ignoring the retired `gpt-4o-mini` in `LIVE_VOICE_RESPONDER_MODEL` changes
 nothing at deploy.
