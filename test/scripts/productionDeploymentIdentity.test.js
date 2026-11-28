@@ -138,7 +138,7 @@ test("the environment protection note matches the README", () => {
 // The workflow claim is the YAML name:, so renaming the workflow would lock the
 // check out of its role.
 test("the alarm delivery check role trusts the check workflow's name on master, with no environment", () => {
-  const role = block("resource", "alarm_delivery_check");
+  const role = block("resource", "alarm_delivery_check").replace(/\s+/g, " ");
   const workflow = readFileSync(
     ".github/workflows/alarm-delivery-check.yml",
     "utf8",
@@ -146,10 +146,14 @@ test("the alarm delivery check role trusts the check workflow's name on master, 
   const name = workflow.match(/^name: (.+)$/m)?.[1];
   expect(name).toBe("Alarm Delivery Check");
   expect(role).toContain(
-    `"token.actions.githubusercontent.com:workflow"            = "${name}"`,
+    `"token.actions.githubusercontent.com:workflow" = "${name}"`,
   );
   expect(role).toContain(
-    '"repo:${var.github_owner}/${var.github_repository}:ref:refs/heads/master"',
+    '"token.actions.githubusercontent.com:sub" = "repo:${var.github_owner}/${var.github_repository}:ref:refs/heads/master"',
   );
   expect(workflow).not.toMatch(/^\s+environment:/m);
+  expect(workflow).toContain("vars.ALARM_DELIVERY_CHECK_ROLE_ARN");
+  expect(
+    block("resource", "alarm_delivery_check_role").replace(/\s+/g, " "),
+  ).toContain('variable_name = "ALARM_DELIVERY_CHECK_ROLE_ARN"');
 });

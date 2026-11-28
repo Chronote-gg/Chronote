@@ -325,9 +325,8 @@ resource "aws_iam_role_policy" "production_exec_channels" {
 
 # Read-only identity for .github/workflows/alarm-delivery-check.yml. The job
 # declares no environment, so its token's sub is the ref form, and the workflow
-# claim is that file's name:. GitHub Actions variables at repository level are
-# not managed here; docs/deployment.md ("Alarm delivery") sets the variable
-# from the output below.
+# claim is that file's name:. The workflow reads the role from a repository
+# variable because the job runs in no environment.
 resource "aws_iam_role" "alarm_delivery_check" {
   count = var.environment == "prod" && local.alerts_enabled ? 1 : 0
   name  = "${local.name_prefix}-alarm-delivery-check"
@@ -380,6 +379,13 @@ resource "aws_iam_role_policy" "alarm_delivery_check" {
       }
     ]
   })
+}
+
+resource "github_actions_variable" "alarm_delivery_check_role" {
+  count         = length(aws_iam_role.alarm_delivery_check)
+  repository    = data.github_repository.repo.name
+  variable_name = "ALARM_DELIVERY_CHECK_ROLE_ARN"
+  value         = aws_iam_role.alarm_delivery_check[0].arn
 }
 
 output "alarm_delivery_check_role_arn" {

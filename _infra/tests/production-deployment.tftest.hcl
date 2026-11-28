@@ -503,7 +503,7 @@ run "production_deploy_mirrors_production_variables" {
 run "alarm_delivery_check_identity_is_read_only" {
   command = plan
   plan_options {
-    target = [aws_iam_role_policy.alarm_delivery_check]
+    target = [aws_iam_role_policy.alarm_delivery_check, github_actions_variable.alarm_delivery_check_role]
   }
   override_resource {
     target          = aws_sns_topic.critical_alerts
@@ -541,19 +541,23 @@ run "alarm_delivery_check_identity_is_read_only" {
     condition     = output.alarm_delivery_check_role_arn == aws_iam_role.alarm_delivery_check[0].arn
     error_message = "The role ARN must be output for the repository variable."
   }
+  assert {
+    condition     = github_actions_variable.alarm_delivery_check_role[0].repository == "Chronote" && github_actions_variable.alarm_delivery_check_role[0].variable_name == "ALARM_DELIVERY_CHECK_ROLE_ARN" && github_actions_variable.alarm_delivery_check_role[0].value == aws_iam_role.alarm_delivery_check[0].arn
+    error_message = "The repository variable the workflow reads must carry the check role's ARN."
+  }
 }
 
 run "alarm_delivery_check_is_production_only" {
   command = plan
   plan_options {
-    target = [aws_iam_role_policy.alarm_delivery_check]
+    target = [aws_iam_role_policy.alarm_delivery_check, github_actions_variable.alarm_delivery_check_role]
   }
   variables {
     environment = "sandbox"
     alert_email = "alerts@example.com"
   }
   assert {
-    condition     = length(aws_iam_role.alarm_delivery_check) == 0 && length(aws_iam_role_policy.alarm_delivery_check) == 0
+    condition     = length(aws_iam_role.alarm_delivery_check) == 0 && length(aws_iam_role_policy.alarm_delivery_check) == 0 && length(github_actions_variable.alarm_delivery_check_role) == 0
     error_message = "Only production gets the alarm delivery check role."
   }
 }
