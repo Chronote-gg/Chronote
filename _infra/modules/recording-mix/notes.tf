@@ -50,6 +50,9 @@ resource "aws_iam_role_policy" "notes" {
 }
 
 resource "aws_lambda_function" "notes" {
+  #checkov:skip=CKV_AWS_117 reason: The notes worker uses public model and Discord endpoints. Sandbox has no NAT gateway.
+  #checkov:skip=CKV_AWS_272 reason: Lambda code signing supports ZIP packages. This container is pinned to its reviewed ECR digest.
+  kms_key_arn   = var.kms_key_arn
   function_name = local.notes_name
   package_type  = "Image"
   image_uri     = var.image_uri
