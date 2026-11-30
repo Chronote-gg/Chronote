@@ -10,6 +10,17 @@ const account = "079358094174";
 const serviceArgs = { cluster, service: serviceName };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function activeTarget(listener) {
+  const forward = listener?.DefaultActions?.find(
+    (action) => action.Type === "forward",
+  );
+  const groups = forward?.ForwardConfig?.TargetGroups?.filter(
+    ({ Weight }) => Weight > 0,
+  );
+  if (!groups) return forward?.TargetGroupArn;
+  if (groups.length === 1) return groups[0].TargetGroupArn;
+}
+
 function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
   async function service() {
     const { services } = await aws("ecs", "describe-services", {
@@ -60,17 +71,7 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
     const { Listeners } = await aws("elbv2", "describe-listeners", {
       ListenerArns: [listener],
     });
-    const forward = Listeners?.[0]?.DefaultActions?.find(
-      (action) => action.Type === "forward",
-    );
-    const groups = forward?.ForwardConfig?.TargetGroups?.filter(
-      ({ Weight }) => Weight > 0,
-    );
-    const target = groups
-      ? groups.length === 1
-        ? groups[0].TargetGroupArn
-        : undefined
-      : forward?.TargetGroupArn;
+    const target = activeTarget(Listeners?.[0]);
     if (!target || ![primary, spare].includes(target))
       throw new Error(
         "Expected the Sandbox listener to forward to one managed target group",
