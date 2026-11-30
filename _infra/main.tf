@@ -1768,7 +1768,7 @@ resource "aws_ecs_task_definition" "app_task" {
           "awslogs-stream-prefix" = "ecs"
         }
       }
-      environment = concat(local.search_runtime_environment, [
+      environment = concat(local.search_runtime_environment, local.recording_mix_environment, [
         {
           name  = "DISCORD_CLIENT_ID"
           value = var.DISCORD_CLIENT_ID
@@ -2958,8 +2958,8 @@ resource "aws_dynamodb_table" "meeting_history_table" {
   billing_mode     = "PAY_PER_REQUEST"
   hash_key         = "guildId"
   range_key        = "channelId_timestamp"
-  stream_enabled   = var.ENABLE_SEARCH_PROJECTION
-  stream_view_type = var.ENABLE_SEARCH_PROJECTION ? "NEW_AND_OLD_IMAGES" : null
+  stream_enabled   = var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix
+  stream_view_type = (var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix) ? "NEW_AND_OLD_IMAGES" : null
 
   attribute {
     name = "guildId"
