@@ -1,6 +1,9 @@
+import { captionChatImages } from "./imageCaptionService";
+import { formatChatLogForPrompt } from "./notesPromptService";
+import { makeRecordingJob } from "./recordingJob";
 import { promises as fs } from "node:fs";
 import { config } from "./configService";
-import { remoteRecordingMix } from "./remoteRecordingMix";
+
 import path from "node:path";
 import type { Client } from "discord.js";
 import type { MeetingHistory } from "../types/db";
@@ -43,14 +46,16 @@ import {
   type RecoveryContent,
   type RecoveryReader,
 } from "./meetingRecoveryContent";
-import { writeVerifiedTracks } from "./recoveryTranscriptionProcessing";
-import { renderMixedPcmTracks } from "./mixedPcmService";
+import { renderCheckpointRecording } from "./recoveryTranscriptionProcessing";
 import {
   completionSnapshot,
   resolveCompletionPolicy,
 } from "./meetingCompletionPolicyService";
 import type { CompletionPolicy } from "../types/meetingCompletionPolicy";
-import { decideAutoRecordCancellation } from "./autoRecordCancellationService";
+import {
+  collectChatLines,
+  decideAutoRecordCancellation,
+} from "./autoRecordCancellationService";
 import type { ChatEntry } from "../types/chat";
 import type { RecordingLimitState } from "./recordingLimitService";
 import { createRecordingCheckpointService } from "./recordingCheckpointService";
@@ -66,6 +71,7 @@ import type {
 
 export type FinishInput = {
   source: "normal" | "recovery";
+  liveCheckpoint?: boolean;
   notesInput: MeetingNotesInput;
   /** "" when nothing usable was said or transcription is off. */
   transcript: string;
@@ -90,7 +96,7 @@ export type FinishInput = {
   recordingPath?: string;
   /** Live encoder finishes independently. Readers and directory cleanup join it. */
   recordingReady?: Promise<string | undefined>;
-  recordingStored?: Promise<string | undefined>;
+  recordingJob?: MeetingHistory["recordingJob"];
   /** Deleted by the pipeline once the meeting is finished. */
   localDirectory?: string;
   /** Saved audio as the checkpoint confirms it, which an interrupted meeting's notice reports. */
@@ -237,15 +243,11 @@ export async function loadNormalFinishInput(
   });
   signal.throwIfAborted();
   if (config.storage.recordingMixFunction) {
-    const checkpoint = meeting.finalAudioCheckpoint;
-    const capture = meeting.recordingCaptureState;
-    if (checkpoint && capture?.kind === "complete")
-      input.recordingStored = remoteRecordingMix(
-        checkpoint,
-        { mode: "live", endedAt: capture.endedAt },
-        [],
-        signal,
-      );
+    // Capture-only workers use the checkpoint loader. A rolling legacy caller
+    // can still hand off its committed final checkpoint without starting an encoder.
+    if (meeting.finalAudioCheckpoint)
+      input.recordingJob = makeRecordingJob(meeting.finalAudioCheckpoint, []);
+    input.recordingPath = undefined;
     return input;
   }
   input.recordingReady = buildMeetingRecording(meeting, signal).catch(
@@ -310,10 +312,17 @@ async function recoveredCancel(
   policy: ReturnType<typeof resolveCompletionPolicy>,
   spokenText: string | undefined,
   signal: AbortSignal,
+  chatEntries?: ChatEntry[],
 ): Promise<FinishInput["cancel"]> {
   if (policy === "cancel") return {};
   if (policy !== "unknown" || !snapshot) return undefined;
-  return recoveredAutoRecordCancellation(history, snapshot, spokenText, signal);
+  return recoveredAutoRecordCancellation(
+    history,
+    snapshot,
+    spokenText,
+    signal,
+    chatEntries,
+  );
 }
 
 /**
@@ -345,7 +354,14 @@ async function emptyRecording(
   const policy = resolveCompletionPolicy(snapshot, false);
   const transcribe =
     policy !== "cancel" && content.manifest.capture.requested.transcribeMeeting;
-  const cancel = await recoveredCancel(history, snapshot, policy, "", signal);
+  const cancel = await recoveredCancel(
+    history,
+    snapshot,
+    policy,
+    "",
+    signal,
+    content.context.closeInput?.chatEntries,
+  );
   signal.throwIfAborted();
   const processing: MeetingProcessingOutcome = transcribe
     ? { transcription: "empty" }
@@ -357,6 +373,7 @@ async function emptyRecording(
     notesInput,
     transcript: "",
     processing,
+    ...closeInput(content, history),
     participants: content.context.participants,
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
@@ -513,36 +530,23 @@ async function renderRecoveredRecording(
   reader: RecoveryReader,
   signal: AbortSignal,
 ): Promise<
-  Pick<FinishInput, "recordingPath" | "localDirectory" | "recordingStored">
+  Pick<FinishInput, "recordingPath" | "localDirectory" | "recordingJob">
 > {
   if (config.storage.recordingMixFunction && history.checkpoint) {
     const missing = new Set(content.missing.map((item) => item.object.key));
     const omitted = content.manifest.artifacts
       .filter((item) => item.kind === "audio")
       .flatMap((item, index) => (missing.has(item.object.key) ? [index] : []));
-    return {
-      recordingStored: remoteRecordingMix(
-        history.checkpoint,
-        { mode: "recovery" },
-        omitted,
-        signal,
-      ),
-    };
+    return { recordingJob: makeRecordingJob(history.checkpoint, omitted) };
   }
   const directory = await fs.mkdtemp(
     path.join(await ensureTempBaseDir(), `recovery-mix-${history.meetingId}-`),
   );
   try {
-    const tracks = await writeVerifiedTracks(
+    const recordingPath = await renderCheckpointRecording(
       content,
       reader,
       directory,
-      signal,
-    );
-    signal.throwIfAborted();
-    const recordingPath = await renderMixedPcmTracks(
-      tracks,
-      path.join(directory, "mixed.mp3"),
       signal,
     );
     return {
@@ -576,6 +580,7 @@ async function recoveredAutoRecordCancellation(
   snapshot: CompletionPolicy,
   transcriptText: string | undefined,
   signal: AbortSignal,
+  chatEntries?: ChatEntry[],
 ): Promise<FinishInput["cancel"]> {
   if (!snapshot.isAutoRecording || snapshot.dismissed) return undefined;
   try {
@@ -583,13 +588,16 @@ async function recoveredAutoRecordCancellation(
       throw new Error("Original auto-record duration is unavailable");
     if (transcriptText === undefined)
       throw new Error("Stored transcript has no segments to evaluate");
-    if (snapshot.chatMessageCount > 0)
+    if (snapshot.chatMessageCount > 0 && !chatEntries)
       throw new Error("Original chat messages are unavailable");
     const decision = await decideAutoRecordCancellation({
       policy: snapshot.policy,
       durationSeconds: Math.floor(snapshot.elapsedMilliseconds / MS_PER_SECOND),
       chatMessageCount: snapshot.chatMessageCount,
-      content: async () => ({ transcriptText, chatLines: [] }),
+      content: async () => ({
+        transcriptText,
+        chatLines: collectChatLines({ chatLog: chatEntries ?? [] }),
+      }),
       meetingId: history.meetingId,
       guildId: history.guildId,
       channelId: history.channelId,
@@ -610,13 +618,46 @@ async function recoveredAutoRecordCancellation(
   }
 }
 
-function generatedNotesInput(
+async function generatedNotesInput(
   history: MeetingHistory,
   content: RecoveryContent,
   transcriptText: string,
   signal: AbortSignal,
   interrupted: boolean,
-): MeetingNotesInput {
+): Promise<MeetingNotesInput> {
+  const chatLog = content.context.closeInput?.chatEntries;
+  const settings = content.context.settings;
+  if (
+    chatLog?.length &&
+    settings.availability === "available" &&
+    settings.value.models.imageCaption
+  ) {
+    const { model, params } = settings.value.models.imageCaption;
+    await captionChatImages({
+      chatLog,
+      visionConfig: settings.value.visionCaptions,
+      model,
+      modelParams: params,
+      signal,
+      tracing: {
+        traceName: "image-caption",
+        generationName: "image-caption",
+        sessionId: history.meetingId,
+        userId: history.meetingCreatorId,
+        tags: ["feature:image_caption"],
+        metadata: {
+          guildId: history.guildId,
+          channelId: history.channelId,
+          meetingId: history.meetingId,
+        },
+      },
+    });
+    content.context.chatContext =
+      formatChatLogForPrompt({
+        chatLog,
+        runtimeConfig: { visionCaptions: settings.value.visionCaptions },
+      }) ?? "";
+  }
   return liveShapedNotesInput(
     recoveryNotesInput(history, content, transcriptText, signal, interrupted),
     history,
@@ -626,6 +667,7 @@ function generatedNotesInput(
 
 /** Where a recovered meeting's transcript and generation inputs come from. */
 type RecoverySource = {
+  chatEntries?: ChatEntry[];
   interrupted: boolean;
   snapshot: CompletionPolicy | undefined;
   requested: { transcribeMeeting: boolean; generateNotes: boolean };
@@ -654,6 +696,7 @@ async function recoveredGeneration(
     policy,
     transcript.spokenText,
     signal,
+    source.chatEntries,
   );
   signal.throwIfAborted();
 
@@ -718,6 +761,20 @@ async function savedTranscriptWithoutCheckpoint(
  * transcribing only audio pieces that have no transcript yet. A saved
  * transcript is looked for before concluding there is nothing to work from.
  */
+function closeInput(content: RecoveryContent, history: MeetingHistory) {
+  const closed = content.context.closeInput;
+  return closed
+    ? {
+        liveCheckpoint: !interruptedCapture(history, content),
+        chatEntries: closed.chatEntries,
+        noticeMessageIds: closed.noticeMessageIds,
+        recordingLimitNotice: closed.limitNoticeAlreadySent
+          ? { deliveryUnknown: true }
+          : undefined,
+      }
+    : {};
+}
+
 export async function loadRecoveryFinishInput(
   history: MeetingHistory,
   signal: AbortSignal,
@@ -745,6 +802,7 @@ export async function loadRecoveryFinishInput(
       {
         interrupted,
         snapshot: history.completionPolicy ?? content.context.completion,
+        chatEntries: content.context.closeInput?.chatEntries,
         requested: content.manifest.capture.requested,
         transcript: () =>
           recoveredTranscript(history, content, reader, signal, hasAudio),
@@ -765,6 +823,7 @@ export async function loadRecoveryFinishInput(
     transcript: transcript.text,
     ...(transcript.upload ? { transcriptUpload: transcript.upload } : {}),
     processing,
+    ...closeInput(content, history),
     participants: content.context.participants,
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),

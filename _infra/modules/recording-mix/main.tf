@@ -5,7 +5,14 @@ variable "prefix" { type = string }
 variable "kms_key_arn" { type = string }
 variable "bot_role_name" { type = string }
 variable "region" { type = string }
-variable "package_path" { type = string }
+variable "image_uri" { type = string }
+variable "history_arn" { type = string }
+variable "stream_arn" { type = string }
+variable "table_prefix" { type = string }
+variable "notes_env" { type = map(string) }
+variable "notes_secrets" { type = map(string) }
+variable "notes_read_tables" { type = list(string) }
+variable "notes_write_tables" { type = list(string) }
 
 locals {
   prefix = var.prefix == "" ? "" : "${trimsuffix(var.prefix, "/")}/"
@@ -33,34 +40,37 @@ resource "aws_iam_role_policy" "renderer" {
       "${local.folder}/checkpoints/v1/*/manifests/*.json",
       "${local.folder}/checkpoints/v1/*/audio/*"
     ] },
-    { Effect = "Allow", Action = "s3:PutObject", Resource = "${local.folder}/renders/*.mp3" },
+    { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:UpdateItem"], Resource = var.history_arn },
+    { Effect = "Allow", Action = ["dynamodb:DescribeStream", "dynamodb:GetRecords", "dynamodb:GetShardIterator", "dynamodb:ListStreams"], Resource = var.stream_arn },
+    { Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.failures.arn },
+    { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion"], Resource = "${local.folder}/renders/*.mp3" },
     { Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = var.kms_key_arn,
       Condition = { StringEquals = { "kms:ViaService" = "s3.${var.region}.amazonaws.com" },
     StringLike = { "kms:EncryptionContext:aws:s3:arn" = [var.bucket_arn, "${local.folder}/*"] } } },
+    { Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.kms_key_arn, Condition = { StringEquals = { "kms:ViaService" = "dynamodb.${var.region}.amazonaws.com", "kms:EncryptionContext:aws:dynamodb:tableName" = element(reverse(split("/", var.history_arn)), 0) } } },
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.renderer.arn}:*" },
     { Effect = "Allow", Action = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource = "*" }
   ] })
 }
 
 resource "aws_lambda_function" "renderer" {
-  #checkov:skip=CKV_AWS_116 reason: Only invoked synchronously. The live finisher handles a failed receipt.
-  #checkov:skip=CKV_AWS_117 reason: Only needs the regional S3 service, with access restricted by the execution role.
-  #checkov:skip=CKV_AWS_173 reason: Environment holds the bucket name and prefix only.
-  #checkov:skip=CKV_AWS_272 reason: The private reviewed Terraform bundle binds the exact ZIP digest.
+  #checkov:skip=CKV_AWS_116 reason: The stream mapping sends exhausted deliveries to its failure queue.
+  #checkov:skip=CKV_AWS_117 reason: Regional S3 and DynamoDB access is scoped by the execution role.
+  #checkov:skip=CKV_AWS_173 reason: Environment contains storage identifiers and local runtime settings.
+  #checkov:skip=CKV_AWS_272 reason: The private reviewed Terraform bundle pins the ECR image digest.
+  package_type = "Image"
+  image_uri    = var.image_uri
+  image_config { command = ["dist/apps/finishWorkers/main.audio"] }
   function_name                  = var.name
   role                           = aws_iam_role.renderer.arn
-  runtime                        = "python3.13"
   architectures                  = ["x86_64"]
-  handler                        = "handler.handler"
-  filename                       = var.package_path
-  source_code_hash               = filebase64sha256(var.package_path)
   memory_size                    = 2048
   timeout                        = 900
   reserved_concurrent_executions = 4
   tracing_config { mode = "Active" }
   ephemeral_storage { size = 10240 }
   environment {
-    variables = { TRANSCRIPTS_BUCKET = var.bucket_name, TRANSCRIPTS_PREFIX = var.prefix }
+    variables = { TRANSCRIPTS_BUCKET = var.bucket_name, TRANSCRIPTS_PREFIX = var.prefix, RUNTIME_ROLE = "recording-worker", DDB_TABLE_PREFIX = var.table_prefix, MEETING_TEMP_DIR = "/tmp/meetings" }
   }
   depends_on = [aws_iam_role_policy.renderer]
 }
@@ -69,7 +79,7 @@ resource "aws_iam_role_policy" "invoke" {
   role = var.bot_role_name
   name = var.name
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.renderer.arn }
+    { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.notes.arn }
   ] })
 }
 

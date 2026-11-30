@@ -131,11 +131,6 @@ jobs:
       # Terraform output can carry values, so it goes only to a log file that
       # is stored beside the plan in the state bucket; on failure the job
       # prints the exit code alone.
-      - name: Package Sandbox recording renderer
-        if: inputs.environment == 'sandbox'
-        run: |
-          python3 scripts/build-recording-mix.py
-          python3 -m unittest discover -s test/lambda
 
       - name: Plan
         id: plan

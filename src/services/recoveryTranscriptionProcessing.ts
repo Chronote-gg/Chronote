@@ -1,3 +1,4 @@
+import { renderMixedPcmTracks } from "./mixedPcmService";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -80,9 +81,24 @@ async function writePcmInterval(
     written += result.bytesWritten;
   }
 }
+export async function renderCheckpointRecording(
+  content: Pick<RecoveryContent, "verified">,
+  reader: Pick<RecoveryReader, "readVerifiedObject">,
+  directory: string,
+  signal: AbortSignal,
+) {
+  const tracks = await writeVerifiedTracks(content, reader, directory, signal);
+  signal.throwIfAborted();
+  return renderMixedPcmTracks(
+    tracks,
+    path.join(directory, "mixed.mp3"),
+    signal,
+  );
+}
+
 export async function writeVerifiedTracks(
-  content: RecoveryContent,
-  reader: RecoveryReader,
+  content: Pick<RecoveryContent, "verified">,
+  reader: Pick<RecoveryReader, "readVerifiedObject">,
   directory: string,
   signal: AbortSignal,
 ) {
@@ -94,7 +110,7 @@ export async function writeVerifiedTracks(
 }
 async function writeVerifiedTrack(
   item: Extract<RecoveryContent["verified"][number], { kind: "audio" }>,
-  reader: RecoveryReader,
+  reader: Pick<RecoveryReader, "readVerifiedObject">,
   directory: string,
   tracks: Map<string, { filePath: string }>,
   lastEnd: Map<string, number>,

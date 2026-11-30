@@ -1,0 +1,15 @@
+import { createHash } from "node:crypto";
+import type { RecordingCheckpoint } from "../types/recordingCheckpoint";
+export function makeRecordingJob(
+  checkpoint: RecordingCheckpoint,
+  omittedAudio: number[],
+) {
+  const selection = createHash("sha256")
+    .update(omittedAudio.join(","))
+    .digest("hex");
+  return {
+    id: `${checkpoint.manifest.checksumSha256}-${selection}`,
+    omittedAudio,
+    state: "pending" as const,
+  };
+}

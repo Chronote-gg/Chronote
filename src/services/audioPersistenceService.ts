@@ -2,6 +2,7 @@ import type { AudioSnippet, SpeakerTrackFile } from "../types/audio";
 import type { MeetingData } from "../types/meeting-data";
 import { BYTES_PER_SAMPLE, CHANNELS, RECORD_SAMPLE_RATE } from "../constants";
 import { PassThrough } from "node:stream";
+import { config } from "./configService";
 import * as fs from "node:fs";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
@@ -57,7 +58,11 @@ export async function persistSnippetSpeakerTrack(
   meeting: MeetingData,
   snippet: AudioSnippet,
 ) {
-  if (snippet.chunks.length === 0) return;
+  if (
+    (meeting.sessionMode === "meeting" && config.storage.notesFinishFunction) ||
+    snippet.chunks.length === 0
+  )
+    return;
 
   const buffer = Buffer.concat(snippet.chunks);
   const durationMs = Math.round(

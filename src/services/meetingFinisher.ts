@@ -1,5 +1,7 @@
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { closeFailedInitializationOutput } from "./audioPersistenceService";
+import { config } from "./configService";
+import { dispatchNotesFinish } from "./dispatchNotesFinish";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "discord.js";
@@ -486,7 +488,16 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     if (stopping || running.size >= LIFECYCLE.maxConcurrentFinishes)
       return false;
     const slot = track(rowId(row), row.meetingId, async (slot) => {
+      if (config.storage.notesFinishFunction && action === "claim") {
+        await dispatchNotesFinish(row, slot.controller.signal);
+        return;
+      }
       const claim = await claimWithin(row, action, slot.controller.signal);
+      if (claim && config.storage.notesFinishFunction) {
+        await deps.repository.releaseUnclaimed(claim);
+        await dispatchNotesFinish(row, slot.controller.signal);
+        return;
+      }
       if (claim)
         await attempt(slot, claim, (signal) =>
           deps.loadRecovery(claim.history, signal),

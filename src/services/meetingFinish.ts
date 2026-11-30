@@ -511,7 +511,10 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     try {
       const loadedRevision = a.row.contentRevision ?? 0;
       input = withRowDecision(a.row, await loadToProcess(a));
-      a.source = input.source;
+      a.source =
+        input.liveCheckpoint && !a.row.finish?.attempts
+          ? "normal"
+          : input.source;
       // The normal input comes from the in-memory meeting, which never takes
       // in an acknowledged edit, so every edit since this start created the
       // row is newer than it.
@@ -522,6 +525,13 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
         await saveFailed(a);
         return input;
       }
+      if (
+        !input.cancel &&
+        input.recordingJob &&
+        !a.row.audioS3Key &&
+        !a.row.recordingJob
+      )
+        await save(a, { recordingJob: input.recordingJob });
       const [artifacts, generation] = await Promise.allSettled([
         uploadInputs(a, input),
         generate(a, input),

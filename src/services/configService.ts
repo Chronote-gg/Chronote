@@ -251,6 +251,7 @@ class ConfigService {
   // Storage Configuration
   readonly storage = {
     recordingMixFunction: process.env.RECORDING_MIX_FUNCTION || "",
+    notesFinishFunction: process.env.NOTES_FINISH_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
     transcriptPrefix: process.env.TRANSCRIPTS_PREFIX || "",
     awsRegion: process.env.AWS_REGION || "us-east-1",
@@ -439,6 +440,11 @@ class ConfigService {
   }
 
   private validateConfig() {
+    if (this.runtime.role === "recording-worker") {
+      if (!this.storage.transcriptBucket)
+        throw new Error("Missing TRANSCRIPTS_BUCKET");
+      return;
+    }
     if (this.runtime.role === "search-projection") {
       const required = [
         ["SEARCH_GENERATION", this.search.generation],
@@ -476,7 +482,7 @@ class ConfigService {
       name: "FRONTEND_SITE_URL",
       value: this.frontend.siteUrl,
     });
-    if (!this.mock.enabled) {
+    if (!this.mock.enabled && this.runtime.role !== "notes-worker") {
       required.push({
         name: "SESSION_SECRET or OAUTH_SECRET",
         value: this.server.sessionSecret,

@@ -54,7 +54,6 @@ jest.mock("../../src/services/notesPromptService", () => ({
 import { promises as fs } from "node:fs";
 import type { Client } from "discord.js";
 import { config } from "../../src/services/configService";
-import * as remoteMix from "../../src/services/remoteRecordingMix";
 import { buildMeetingRecording } from "../../src/services/meetingCaptureWrapUp";
 import { transcribeContentSnippet } from "../../src/services/transcriptionService";
 import { renderMixedPcmTracks } from "../../src/services/mixedPcmService";
@@ -437,9 +436,6 @@ test.each([true, false])(
     const f = await singleUntranscribedPiece(completeCapture);
     const previous = config.storage.recordingMixFunction;
     config.storage.recordingMixFunction = "sandbox-renderer";
-    const invoke = jest
-      .spyOn(remoteMix, "remoteRecordingMix")
-      .mockResolvedValue("stored.mp3");
     try {
       jest
         .mocked(createMeetingTranscriptCompiler)
@@ -455,14 +451,10 @@ test.each([true, false])(
         {} as Client,
         signal(),
       );
-      expect(await input.recordingStored).toBe(
-        flushed ? "stored.mp3" : undefined,
-      );
-      expect(input.recordingPath).toBe("combined.mp3");
-      expect(invoke).toHaveBeenCalledTimes(flushed ? 1 : 0);
+      expect(Boolean(input.recordingJob)).toBe(flushed);
+      expect(input.recordingPath).toBeUndefined();
       expect(buildMeetingRecording).not.toHaveBeenCalled();
     } finally {
-      invoke.mockRestore();
       config.storage.recordingMixFunction = previous;
     }
   },

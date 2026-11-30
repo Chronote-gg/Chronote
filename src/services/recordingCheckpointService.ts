@@ -1,3 +1,4 @@
+import { config } from "./configService";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { getMeetingHistoryTransitionRepository } from "../repositories/meetingHistoryTransitions";
@@ -709,7 +710,18 @@ export function createRecordingCheckpointService(
           generateNotes: meeting.generateNotes,
         },
       },
-      captureState: meeting.recordingCaptureState,
+      // A closing receiver can still have several queued pieces. Only the final
+      // publication after drain can certify the capture as complete.
+      captureState:
+        config.storage.notesFinishFunction &&
+        producerSession &&
+        artifacts.length &&
+        meeting.recordingCaptureState?.kind === "complete"
+          ? {
+              kind: "capturing",
+              startedAt: meeting.recordingCaptureState.startedAt,
+            }
+          : meeting.recordingCaptureState,
       previous: meeting.recordingCheckpoint,
       expectedStatus: row.status,
       artifacts,

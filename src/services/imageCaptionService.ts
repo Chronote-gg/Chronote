@@ -223,24 +223,65 @@ const createCaption = async (
 };
 
 export async function captionMeetingImages(meeting: MeetingData) {
+  const tracing = {
+    traceName: "image-caption",
+    generationName: "image-caption",
+    userId: meeting.creator.id,
+    sessionId: meeting.meetingId,
+    tags: ["feature:image_caption"],
+    metadata: {
+      guildId: meeting.guild.id,
+      channelId: meeting.voiceChannel.id,
+      meetingId: meeting.meetingId,
+    },
+    parentSpanContext: meeting.langfuseParentSpanContext,
+  };
+
+  const modelChoice = getModelChoice(
+    "imageCaption",
+    buildModelOverrides(meeting.runtimeConfig?.modelChoices),
+  );
+  const model = modelChoice.model;
+  const modelParams = resolveChatParamsForRole({
+    role: "imageCaption",
+    model,
+    config: meeting.runtimeConfig?.modelParams?.imageCaption,
+  });
   return runMeetingProcessingEffect(meeting, () =>
-    captionOwnedMeetingImages(meeting),
+    captionChatImages({
+      chatLog: meeting.chatLog,
+      visionConfig: meeting.runtimeConfig?.visionCaptions,
+      model,
+      modelParams,
+      tracing,
+      signal: getMeetingProcessingSignal(meeting),
+    }),
   );
 }
-async function captionOwnedMeetingImages(meeting: MeetingData): Promise<{
+export async function captionChatImages({
+  chatLog,
+  visionConfig,
+  model,
+  modelParams,
+  tracing,
+  signal,
+}: Pick<
+  CreateCaptionOptions,
+  "model" | "modelParams" | "tracing" | "signal"
+> & {
+  chatLog: ChatEntry[];
+  visionConfig?: NonNullable<MeetingData["runtimeConfig"]>["visionCaptions"];
+}): Promise<{
   candidates: number;
   captioned: number;
   skipped: number;
   truncatedChars: number;
 }> {
-  const signal = getMeetingProcessingSignal(meeting);
   signal.throwIfAborted();
-  const visionConfig = meeting.runtimeConfig?.visionCaptions;
   if (!visionConfig?.enabled) {
     return { candidates: 0, captioned: 0, skipped: 0, truncatedChars: 0 };
   }
 
-  const chatLog = meeting.chatLog;
   if (!chatLog || chatLog.length === 0) {
     return { candidates: 0, captioned: 0, skipped: 0, truncatedChars: 0 };
   }
@@ -261,31 +302,7 @@ async function captionOwnedMeetingImages(meeting: MeetingData): Promise<{
     return { candidates: 0, captioned: 0, skipped: 0, truncatedChars: 0 };
   }
 
-  const tracing = {
-    traceName: "image-caption",
-    generationName: "image-caption",
-    userId: meeting.creator.id,
-    sessionId: meeting.meetingId,
-    tags: ["feature:image_caption"],
-    metadata: {
-      guildId: meeting.guild.id,
-      channelId: meeting.voiceChannel.id,
-      meetingId: meeting.meetingId,
-    },
-    parentSpanContext: meeting.langfuseParentSpanContext,
-  };
-
   const startedAt = Date.now();
-  const modelChoice = getModelChoice(
-    "imageCaption",
-    buildModelOverrides(meeting.runtimeConfig?.modelChoices),
-  );
-  const model = modelChoice.model;
-  const modelParams = resolveChatParamsForRole({
-    role: "imageCaption",
-    model,
-    config: meeting.runtimeConfig?.modelParams?.imageCaption,
-  });
   let remainingChars = maxTotalChars;
   let captioned = 0;
   let skipped = 0;
@@ -350,7 +367,7 @@ async function captionOwnedMeetingImages(meeting: MeetingData): Promise<{
       signal.throwIfAborted();
       skipped += 1;
       console.warn("Failed to caption image attachment, skipping.", {
-        meetingId: meeting.meetingId,
+        meetingId: tracing?.sessionId,
         messageId: entry.messageId,
         attachmentId: attachment.id,
         error,

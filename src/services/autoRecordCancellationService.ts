@@ -30,7 +30,7 @@ const collectTranscriptText = (meeting: MeetingData) =>
     .filter((text): text is string => Boolean(text && text.trim()))
     .join(" ");
 
-const collectChatLines = (meeting: MeetingData) =>
+export const collectChatLines = (meeting: Pick<MeetingData, "chatLog">) =>
   meeting.chatLog
     .filter((entry) => entry.type === "message")
     .slice(0, MAX_CHAT_LINES)
