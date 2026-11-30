@@ -11,7 +11,7 @@ variable "ENABLE_ALB_ACCESS_LOGS" {
 }
 
 locals {
-  alb_access_logs_enabled     = var.ENABLE_API_ALB && var.ENABLE_ALB_ACCESS_LOGS
+  alb_access_logs_enabled     = var.ENABLE_ALB_ACCESS_LOGS
   alb_access_logs_bucket_name = "${local.name_prefix}-alb-logs-${data.aws_caller_identity.current.account_id}"
   alb_access_logs_prefix      = "alb"
 }

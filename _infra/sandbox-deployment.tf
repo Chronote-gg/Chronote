@@ -42,7 +42,7 @@ resource "aws_iam_role" "sandbox_deploy" {
   })
   lifecycle {
     precondition {
-      condition     = var.github_environment == "sandbox" && (var.ENABLE_API_ALB && var.API_DOMAIN != "" && (var.API_CERT_ARN != "" || var.HOSTED_ZONE_NAME != ""))
+      condition     = var.github_environment == "sandbox" && (!var.ENABLE_API_ALB || (var.API_DOMAIN != "" && (var.API_CERT_ARN != "" || var.HOSTED_ZONE_NAME != "")))
       error_message = "Sandbox deployment requires the sandbox GitHub environment and HTTPS deployment routing."
     }
   }
@@ -221,7 +221,7 @@ resource "aws_iam_role_policy" "sandbox_deploy" {
 }
 
 resource "aws_iam_role_policy_attachment" "sandbox_deploy_routing" {
-  count      = var.environment == "sandbox" ? 1 : 0
+  count      = var.environment == "sandbox" && length(aws_iam_policy.deployment_routing) > 0 ? 1 : 0
   role       = aws_iam_role.sandbox_deploy[0].name
   policy_arn = aws_iam_policy.deployment_routing[0].arn
 }

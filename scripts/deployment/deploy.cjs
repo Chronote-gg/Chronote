@@ -588,4 +588,4 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { createDeploy, parseArguments };
+module.exports = { awsCli, createDeploy, parseArguments };

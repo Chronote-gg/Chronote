@@ -521,6 +521,43 @@ migration and are not addressed by changing unrelated live tables here.
 
 ## Parking a non-production environment
 
+For Sandbox, use the local start and drain commands below. Keep one
+GitHub environment named `sandbox`. Use a local saved Terraform plan for
+infrastructure changes and apply it only after BASIC reviews the exact plan.
+
+**Stop after a test.** Wait for any Sandbox deploy or Terraform apply to
+finish. Run `node scripts/deployment/sandbox-runtime.cjs drain` from the
+repository root with the Sandbox AWS session. It checks all running workers
+for fresh, idle status before requesting zero tasks. It then confirms that
+ECS is empty and detaches the target group. Close the test meetings if the
+workers are still busy. Keep the recording and notes Lambdas available for
+durable handoffs.
+
+With ECS detached, plan locally in the `sandbox` workspace using the
+approved Sandbox inputs and overrides `ECS_DESIRED_COUNT=0` and
+`ENABLE_API_ALB=false`. If ALB deletion protection is enabled, clear it
+with a separate reviewed apply first. The park plan should remove the
+ALB, listeners, target groups, API DNS alias and ALB-specific health
+monitoring and routing resources. Keep stateful resources, including the
+DNS zone, certificate and its validation records. Exclude unrelated drift.
+
+**Start for a test.** Review and apply a local plan with
+`ENABLE_API_ALB=true` and `ECS_DESIRED_COUNT=0`. Then run
+`node scripts/deployment/sandbox-runtime.cjs start`. It attaches the
+target group selected by the new listener, scales to one and waits for
+ECS target health and worker readiness. After replacing the ALB, use
+the new listener ARN printed by the command for the GitHub Sandbox
+`DEPLOYMENT_LISTENER_ARN` variable before another app deploy.
+
+**One-time approval migration.** Disable the hosted Sandbox Apply role
+through the Sandbox bootstrap root with
+`sandbox_local_terraform_apply=true`. Review this bootstrap plan separately.
+After applying, verify that hosted Sandbox Apply can no longer assume the role
+and that no hosted Apply is running. Then remove the reviewer rule from the
+existing `sandbox` GitHub environment. Keep the production approval rules.
+
+The underlying parking settings are described below.
+
 Nearly all of an idle environment's cost is the API ALB and the cache cluster.
 The DynamoDB tables are on-demand, and S3, CloudFront, ACM and ECR are free while
 unused, so there is no reason to destroy the whole workspace to stop paying for
@@ -554,11 +591,9 @@ environments should just leave protection off permanently.
 validation: `api_base_url` falls back to the ALB's DNS name, and with no ALB and
 no domain there is nothing left for it to resolve to.
 
-Apply flow: run **Terraform Plan**, read its summary, then run **Terraform
-Apply** with the plan run ID and the bundle SHA-256 from that summary and approve
-it ([Terraform delivery](../docs/terraform-delivery.md)). Saved plans contain
-every variable value, credentials included; they stay in the state bucket under
-`terraform-plans/`.
+For a Sandbox infrastructure change, review the local saved plan and apply
+that exact file. Saved plans contain input values, including credentials.
+Store them privately and remove local copies when the change is complete.
 
 Merges do not reconcile Terraform drift. The deploy workflows update ECS task
 definitions, S3 objects, and CloudFront invalidations directly, while Terraform
