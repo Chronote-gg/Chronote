@@ -250,6 +250,7 @@ class ConfigService {
 
   // Storage Configuration
   readonly storage = {
+    recordingMixFunction: process.env.RECORDING_MIX_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
     transcriptPrefix: process.env.TRANSCRIPTS_PREFIX || "",
     awsRegion: process.env.AWS_REGION || "us-east-1",

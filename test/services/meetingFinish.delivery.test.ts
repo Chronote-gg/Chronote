@@ -80,6 +80,25 @@ test("notes generation overlaps transcript upload and delivery can precede the r
 
 const respondWith = (status: number) => () => new Response("{}", { status });
 
+test("publishes notes before the Lambda receipt and saves the returned recording key without a bot upload", async () => {
+  const world = setup(processingRow());
+  const transfer = Promise.withResolvers<string>();
+  const delivered = Promise.withResolvers<void>();
+  world.deps.followOns.captureCompleted = () => delivered.resolve();
+  const finishing = world.finish(
+    loads(finishInput({ source: "normal", recordingStored: transfer.promise })),
+  );
+  try {
+    await delivered.promise;
+    expect(world.current().notesDeliveryTiming?.kind).toBe("complete");
+    expect(world.current().audioS3Key).toBeUndefined();
+  } finally {
+    transfer.resolve("synthetic/renders/result.mp3");
+    await finishing;
+  }
+  expect(world.current().audioS3Key).toBe("synthetic/renders/result.mp3");
+});
+
 /** Moves the pending delivery retry to the give-up time and runs it. */
 async function retryAtGiveUp(world: FinishWorld) {
   world.current().finish = {

@@ -1,4 +1,6 @@
 import { promises as fs } from "node:fs";
+import { config } from "./configService";
+import { remoteRecordingMix } from "./remoteRecordingMix";
 import path from "node:path";
 import type { Client } from "discord.js";
 import type { MeetingHistory } from "../types/db";
@@ -88,6 +90,7 @@ export type FinishInput = {
   recordingPath?: string;
   /** Live encoder finishes independently. Readers and directory cleanup join it. */
   recordingReady?: Promise<string | undefined>;
+  recordingStored?: Promise<string | undefined>;
   /** Deleted by the pipeline once the meeting is finished. */
   localDirectory?: string;
   /** Saved audio as the checkpoint confirms it, which an interrupted meeting's notice reports. */
@@ -233,6 +236,18 @@ export async function loadNormalFinishInput(
     recordingPath: meeting.audioData.outputFileName,
   });
   signal.throwIfAborted();
+  if (config.storage.recordingMixFunction) {
+    const checkpoint = meeting.finalAudioCheckpoint;
+    const capture = meeting.recordingCaptureState;
+    if (checkpoint && capture?.kind === "complete")
+      input.recordingStored = remoteRecordingMix(
+        checkpoint,
+        { mode: "live", endedAt: capture.endedAt },
+        [],
+        signal,
+      );
+    return input;
+  }
   input.recordingReady = buildMeetingRecording(meeting, signal).catch(
     (error: unknown) => {
       if (!signal.aborted)
@@ -497,7 +512,23 @@ async function renderRecoveredRecording(
   content: RecoveryContent,
   reader: RecoveryReader,
   signal: AbortSignal,
-): Promise<Pick<FinishInput, "recordingPath" | "localDirectory">> {
+): Promise<
+  Pick<FinishInput, "recordingPath" | "localDirectory" | "recordingStored">
+> {
+  if (config.storage.recordingMixFunction && history.checkpoint) {
+    const missing = new Set(content.missing.map((item) => item.object.key));
+    const omitted = content.manifest.artifacts
+      .filter((item) => item.kind === "audio")
+      .flatMap((item, index) => (missing.has(item.object.key) ? [index] : []));
+    return {
+      recordingStored: remoteRecordingMix(
+        history.checkpoint,
+        { mode: "recovery" },
+        omitted,
+        signal,
+      ),
+    };
+  }
   const directory = await fs.mkdtemp(
     path.join(await ensureTempBaseDir(), `recovery-mix-${history.meetingId}-`),
   );

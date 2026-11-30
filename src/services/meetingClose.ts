@@ -455,6 +455,12 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       await departVoice(meeting, ownership);
       if (reservation.sessionMode !== "meeting") return;
       const flushed = !lost && (await flush(meeting, cause.deadlineMs));
+      if (
+        flushed &&
+        meeting.recordingCapture &&
+        !meeting.recordingPreservationFailure
+      )
+        meeting.finalAudioCheckpoint = meeting.recordingCheckpoint;
       const owner = localFinishOwner(lost);
       // The completion decision still follows how the capture was ended.
       if (!lost && !flushed && !owner) unsavedTail(meeting);

@@ -53,6 +53,9 @@ jest.mock("../../src/services/notesPromptService", () => ({
 }));
 import { promises as fs } from "node:fs";
 import type { Client } from "discord.js";
+import { config } from "../../src/services/configService";
+import * as remoteMix from "../../src/services/remoteRecordingMix";
+import { buildMeetingRecording } from "../../src/services/meetingCaptureWrapUp";
 import { transcribeContentSnippet } from "../../src/services/transcriptionService";
 import { renderMixedPcmTracks } from "../../src/services/mixedPcmService";
 import { fetchJsonFromS3 } from "../../src/services/storageService";
@@ -427,6 +430,43 @@ function normalMeeting(transcript: string): MeetingData {
   };
   return value as unknown as MeetingData;
 }
+
+test.each([true, false])(
+  "remote render requires a flushed final checkpoint: %s",
+  async (flushed) => {
+    const f = await singleUntranscribedPiece(completeCapture);
+    const previous = config.storage.recordingMixFunction;
+    config.storage.recordingMixFunction = "sandbox-renderer";
+    const invoke = jest
+      .spyOn(remoteMix, "remoteRecordingMix")
+      .mockResolvedValue("stored.mp3");
+    try {
+      jest
+        .mocked(createMeetingTranscriptCompiler)
+        .mockReturnValue(async () => "Transcript.");
+      const meeting = normalMeeting("Transcript.");
+      meeting.recordingCaptureState = completeCapture;
+      meeting.finalAudioCheckpoint = flushed
+        ? f.claim.history.checkpoint
+        : undefined;
+      meeting.audioData.outputFileName = "combined.mp3";
+      const input = await loadNormalFinishInput(
+        meeting,
+        {} as Client,
+        signal(),
+      );
+      expect(await input.recordingStored).toBe(
+        flushed ? "stored.mp3" : undefined,
+      );
+      expect(input.recordingPath).toBe("combined.mp3");
+      expect(invoke).toHaveBeenCalledTimes(flushed ? 1 : 0);
+      expect(buildMeetingRecording).not.toHaveBeenCalled();
+    } finally {
+      invoke.mockRestore();
+      config.storage.recordingMixFunction = previous;
+    }
+  },
+);
 
 test("normal loader reuses the in-memory compile", async () => {
   const compile = jest.fn(async (options: { includeCues?: boolean }) =>

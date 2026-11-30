@@ -1774,7 +1774,7 @@ resource "aws_ecs_task_definition" "app_task" {
           "awslogs-stream-prefix" = "ecs"
         }
       }
-      environment = concat(local.search_runtime_environment, [
+      environment = concat(local.search_runtime_environment, local.recording_mix_environment, [
         {
           name  = "DISCORD_CLIENT_ID"
           value = var.DISCORD_CLIENT_ID

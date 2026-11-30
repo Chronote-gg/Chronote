@@ -87,6 +87,12 @@ export async function uploadRecording(
 ): Promise<void> {
   const row = a.row();
   if (!input || row.audioS3Key) return;
+  const remoteKey = await input.recordingStored;
+  a.signal.throwIfAborted();
+  if (remoteKey) {
+    await a.save({ audioS3Key: remoteKey });
+    return;
+  }
   const path = await (input.recordingReady ?? input.recordingPath);
   a.signal.throwIfAborted();
   if (!path) return;
