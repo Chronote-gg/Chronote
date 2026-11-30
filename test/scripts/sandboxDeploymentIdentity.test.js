@@ -80,7 +80,7 @@ test("backend uses OIDC and validates identity before any image or service write
     "id-token": "write",
     actions: "read",
   });
-  expect(backend.environment).toBe("sandbox");
+  expect(backend.environment).toBe("sandbox-deploy");
   const auth = backend.steps.findIndex((step) =>
     step.uses?.startsWith("aws-actions/configure-aws-credentials@"),
   );
@@ -108,7 +108,7 @@ test.each(["frontend", "docs"])(
       readFileSync(".github/workflows/deploy-staging.yml", "utf8"),
     );
     const job = workflow.jobs[`deploy-${site}`];
-    expect(job.environment).toBe("sandbox");
+    expect(job.environment).toBe("sandbox-deploy");
     expect(job.needs).toEqual(
       site === "frontend" ? ["deploybackend"] : ["deploy-target-preflight"],
     );

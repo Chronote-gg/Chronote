@@ -16,20 +16,23 @@ resource "aws_iam_role" "sandbox_deploy" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17",
     Statement = [
+      for environment in ["sandbox", "sandbox-deploy"] :
       {
-        Sid    = "ChronoteSandboxGitHubOIDC",
+        Sid    = environment == "sandbox" ? "ChronoteSandboxGitHubOIDC" : "ChronoteSandboxDeployWorkflow",
         Effect = "Allow",
         Principal = {
           Federated = data.aws_iam_openid_connect_provider.github_deploy[0].arn
         },
         Action = "sts:AssumeRoleWithWebIdentity",
         Condition = {
-          StringEquals = {
+          StringEquals = merge({
             "token.actions.githubusercontent.com:aud"                 = "sts.amazonaws.com",
-            "token.actions.githubusercontent.com:sub"                 = "repo:${var.github_owner}/${var.github_repository}:environment:sandbox",
+            "token.actions.githubusercontent.com:sub"                 = "repo:${var.github_owner}/${var.github_repository}:environment:${environment}",
             "token.actions.githubusercontent.com:repository_id"       = tostring(data.github_repository.repo.repo_id),
             "token.actions.githubusercontent.com:repository_owner_id" = data.github_organization.deployment_owner[0].id
-          },
+            }, environment == "sandbox-deploy" ? {
+            "token.actions.githubusercontent.com:workflow" = "Meeting Notes Bot Deploy (Sandbox)"
+          } : {}),
           StringLike = {
             "token.actions.githubusercontent.com:ref" = [
               "refs/heads/master",
@@ -240,6 +243,62 @@ resource "github_actions_environment_variable" "sandbox_deploy_account" {
   environment   = github_repository_environment.repo_env.environment
   variable_name = "AWS_ACCOUNT_ID"
   value         = data.aws_caller_identity.current.account_id
+}
+
+# Sandbox deploys have standing approval. Keep Terraform's inputs and review
+# rules in the existing sandbox environment.
+resource "github_repository_environment" "sandbox_deploy" {
+  count             = var.environment == "sandbox" ? 1 : 0
+  repository        = data.github_repository.repo.name
+  environment       = "sandbox-deploy"
+  can_admins_bypass = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "sandbox_deploy_branch" {
+  for_each       = var.environment == "sandbox" ? toset(["master", "codex/*"]) : toset([])
+  repository     = data.github_repository.repo.name
+  environment    = github_repository_environment.sandbox_deploy[0].environment
+  branch_pattern = each.value
+}
+
+locals {
+  sandbox_deploy_optional_variables = {
+    DOCS_SITE_URL           = var.DOCS_SITE_URL
+    DOCS_ALGOLIA_APP_ID     = var.DOCS_ALGOLIA_APP_ID
+    DOCS_ALGOLIA_API_KEY    = var.DOCS_ALGOLIA_API_KEY
+    DOCS_ALGOLIA_INDEX_NAME = var.DOCS_ALGOLIA_INDEX_NAME
+    VITE_POSTHOG_KEY        = var.POSTHOG_KEY
+  }
+  sandbox_deploy_variables = var.environment == "sandbox" ? merge({
+    AWS_ACCOUNT_ID                  = data.aws_caller_identity.current.account_id
+    AWS_REGION                      = var.aws_region
+    DOCS_BUCKET                     = aws_s3_bucket.docs.bucket
+    DOCS_DISTRIBUTION_ID            = aws_cloudfront_distribution.docs.id
+    ECR_REPOSITORY                  = aws_ecr_repository.app_ecr_repo.name
+    ECS_CLUSTER                     = aws_ecs_cluster.main.name
+    ECS_LOG_GROUP                   = aws_cloudwatch_log_group.app_log_group.name
+    ECS_SERVICE                     = aws_ecs_service.app_service.name
+    ECS_TASK_FAMILY                 = aws_ecs_task_definition.app_task.family
+    FRONTEND_BUCKET                 = aws_s3_bucket.frontend.bucket
+    FRONTEND_DISTRIBUTION_ID        = aws_cloudfront_distribution.frontend.id
+    SANDBOX_BACKEND_DEPLOY_ROLE_ARN = aws_iam_role.sandbox_deploy[0].arn
+    SECRETS_PREFIX                  = local.name_prefix
+    VITE_API_BASE_URL               = local.api_base_url
+    VITE_POSTHOG_HOST               = "https://e.chronote.gg"
+  }, { for name, value in local.sandbox_deploy_optional_variables : name => value if value != "" }) : {}
+}
+
+resource "github_actions_environment_variable" "sandbox_deploy_config" {
+  for_each      = local.sandbox_deploy_variables
+  repository    = data.github_repository.repo.name
+  environment   = github_repository_environment.sandbox_deploy[0].environment
+  variable_name = each.key
+  value         = each.value
 }
 
 output "sandbox_backend_deploy_role_arn" {

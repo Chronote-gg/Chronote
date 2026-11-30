@@ -199,6 +199,15 @@ Rollback: once step 3 has moved the Apply role's trust to `production-terraform`
 
 ## Sandbox
 
+Routine application releases use the `sandbox-deploy` GitHub environment.
+Run **Meeting Notes Bot Deploy (Sandbox)** manually from `master` or a
+`codex/*` branch. That environment has no required reviewer. It uses the
+existing Sandbox deploy role and has no Terraform inputs or Apply authority.
+Terraform Plan and Apply continue to use the protected `sandbox` environment.
+
+Provision `sandbox-deploy` and its deploy-role trust through the Sandbox
+Terraform root before dispatching the updated workflow.
+
 The workflows accept `sandbox`, but the installed older bootstrap role cannot run a full plan or store it under `terraform-plans/sandbox/`. An administrator migrates `_infra/sandbox-bootstrap` using the authoritative protected bootstrap inputs and `enable_sandbox_terraform_delivery=true`. Review and approve the exact saved plan before applying it. The migration preserves the existing Apply role and evidence resources, adds a separate Plan role, and pins both roles to their respective workflows on `master` in `sandbox`.
 
 The Plan role receives read-only refresh permissions and write-once plan uploads. The Apply role receives the application write policy. Both deny production resource access, changes to their own identities, and object reads outside the Sandbox application state and Sandbox plan prefix. Install both prefix-specific plan-store restrictions and retention above before planning. Point the Sandbox workflow variables at the separate roles only after installation and verification. The default-off migration flag preserves the legacy bootstrap contract until those exact changes are approved.

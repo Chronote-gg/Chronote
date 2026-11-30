@@ -247,7 +247,7 @@ jobs:
         e2e-tests,
       ]
     runs-on: ubuntu-latest
-    environment: sandbox
+    environment: sandbox-deploy
     env:
       DEPLOY_ENVIRONMENT: sandbox
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -334,7 +334,7 @@ jobs:
       cancel-in-progress: false
     needs: [deploy-target-preflight, deploy-docs]
     runs-on: ubuntu-latest
-    environment: sandbox
+    environment: sandbox-deploy
     timeout-minutes: 300
     permissions:
       contents: read
@@ -578,7 +578,7 @@ jobs:
     name: Deploy Frontend (Sandbox)
     needs: [deploybackend]
     runs-on: ubuntu-latest
-    environment: sandbox
+    environment: sandbox-deploy
     permissions:
       contents: read
       id-token: write
@@ -644,7 +644,7 @@ jobs:
     name: Deploy Docs (Sandbox)
     needs: [deploy-target-preflight]
     runs-on: ubuntu-latest
-    environment: sandbox
+    environment: sandbox-deploy
     permissions:
       contents: read
       id-token: write
