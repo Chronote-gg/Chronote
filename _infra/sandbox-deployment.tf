@@ -266,33 +266,43 @@ resource "github_repository_environment_deployment_policy" "sandbox_deploy_branc
   branch_pattern = each.value
 }
 
-locals {
-  sandbox_deploy_optional_variables = {
-    DOCS_SITE_URL           = var.DOCS_SITE_URL
-    DOCS_ALGOLIA_APP_ID     = var.DOCS_ALGOLIA_APP_ID
-    DOCS_ALGOLIA_API_KEY    = var.DOCS_ALGOLIA_API_KEY
-    DOCS_ALGOLIA_INDEX_NAME = var.DOCS_ALGOLIA_INDEX_NAME
-    VITE_POSTHOG_KEY        = var.POSTHOG_KEY
-  }
-  sandbox_deploy_variables = var.environment == "sandbox" ? merge({
-    AWS_ACCOUNT_ID                  = data.aws_caller_identity.current.account_id
-    AWS_REGION                      = var.aws_region
-    DOCS_BUCKET                     = aws_s3_bucket.docs.bucket
-    DOCS_DISTRIBUTION_ID            = aws_cloudfront_distribution.docs.id
-    ECR_REPOSITORY                  = aws_ecr_repository.app_ecr_repo.name
-    ECS_CLUSTER                     = aws_ecs_cluster.main.name
-    ECS_LOG_GROUP                   = aws_cloudwatch_log_group.app_log_group.name
-    ECS_SERVICE                     = aws_ecs_service.app_service.name
-    ECS_TASK_FAMILY                 = aws_ecs_task_definition.app_task.family
-    FRONTEND_BUCKET                 = aws_s3_bucket.frontend.bucket
-    FRONTEND_DISTRIBUTION_ID        = aws_cloudfront_distribution.frontend.id
-    SANDBOX_BACKEND_DEPLOY_ROLE_ARN = aws_iam_role.sandbox_deploy[0].arn
-    SECRETS_PREFIX                  = local.name_prefix
-    VITE_API_BASE_URL               = local.api_base_url
-    VITE_POSTHOG_HOST               = "https://e.chronote.gg"
-  }, { for name, value in local.sandbox_deploy_optional_variables : name => value if value != "" }) : {}
+data "github_actions_environment_variables" "sandbox_deploy_source" {
+  count       = var.environment == "sandbox" ? 1 : 0
+  name        = data.github_repository.repo.name
+  environment = "sandbox"
 }
 
+locals {
+  # Explicitly allow only variables consumed by the app deploy workflow.
+  sandbox_deploy_variable_names = toset([
+    "AWS_ACCOUNT_ID",
+    "AWS_REGION",
+    "DEPLOYMENT_CONTROL_TABLE",
+    "DEPLOYMENT_LISTENER_ARN",
+    "DOCS_ALGOLIA_API_KEY",
+    "DOCS_ALGOLIA_APP_ID",
+    "DOCS_ALGOLIA_INDEX_NAME",
+    "DOCS_BUCKET",
+    "DOCS_DISTRIBUTION_ID",
+    "DOCS_SITE_URL",
+    "ECR_REPOSITORY",
+    "ECS_CLUSTER",
+    "ECS_LOG_GROUP",
+    "ECS_SERVICE",
+    "ECS_TASK_FAMILY",
+    "FRONTEND_BUCKET",
+    "FRONTEND_DISTRIBUTION_ID",
+    "SANDBOX_BACKEND_DEPLOY_ROLE_ARN",
+    "SECRETS_PREFIX",
+    "VITE_API_BASE_URL",
+    "VITE_POSTHOG_HOST",
+    "VITE_POSTHOG_KEY",
+  ])
+  sandbox_deploy_variables = var.environment == "sandbox" ? {
+    for variable in data.github_actions_environment_variables.sandbox_deploy_source[0].variables :
+    variable.name => variable.value if contains(local.sandbox_deploy_variable_names, variable.name)
+  } : {}
+}
 resource "github_actions_environment_variable" "sandbox_deploy_config" {
   for_each      = local.sandbox_deploy_variables
   repository    = data.github_repository.repo.name
