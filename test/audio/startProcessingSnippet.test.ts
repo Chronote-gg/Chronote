@@ -7,7 +7,6 @@ import {
 } from "../../src/services/speechDetectionPolicy";
 import { resolveAudioFileText } from "../../src/utils/audioTranscript";
 import fs from "node:fs";
-import { Writable } from "node:stream";
 import { maybeRespondLive } from "../../src/liveVoice";
 jest.mock("dotenv", () => ({ config: jest.fn() }));
 import { stopMeetingProcessing } from "../../src/services/meetingProcessingLifetime";
@@ -449,31 +448,30 @@ describe("startProcessingSnippet", () => {
       };
       snippet.audioFileData = file;
       const meeting = buildMeeting(snippet, file);
-      let close!: () => void;
-      const stream = new Writable({
-        write(_chunk, _encoding, done) {
-          done();
+      const closing = Promise.withResolvers<void>();
+      const allowClose = Promise.withResolvers<void>();
+      const handle = {
+        stat: async () => ({ size: 0 }),
+        write: async () => {
+          if (failBeforeClose) throw new Error("synthetic file failure");
+          return { bytesWritten: 60000 };
         },
-        destroy(_error, done) {
-          close = () => done();
+        close: async () => {
+          closing.resolve();
+          await allowClose.promise;
         },
-      });
+      };
       const mkdir = jest
         .spyOn(fs.promises, "mkdir")
         .mockResolvedValue(undefined);
       const output = jest
-        .spyOn(fs, "createWriteStream")
-        .mockReturnValue(stream as fs.WriteStream);
+        .spyOn(fs.promises, "open")
+        .mockResolvedValue(handle as unknown as fs.promises.FileHandle);
       jest
         .mocked(transcribeSnippet)
         .mockResolvedValueOnce({ status: "succeeded", text: "" });
       startProcessingSnippet(meeting, snippet.userId);
-      for (let i = 0; i < 20; i++)
-        await new Promise((done) => setImmediate(done));
-      expect(stream.writableFinished).toBe(true);
-      expect(stream.closed).toBe(false);
-      if (failBeforeClose)
-        stream.emit("error", new Error("synthetic late file failure"));
+      await closing.promise;
       let settled = false;
       const drain = stopMeetingProcessing(meeting).then(() => {
         settled = true;
@@ -481,9 +479,8 @@ describe("startProcessingSnippet", () => {
       for (let i = 0; i < 10; i++)
         await new Promise((done) => setImmediate(done));
       expect(settled).toBe(false);
-      close();
+      allowClose.resolve();
       await drain;
-      expect(stream.closed).toBe(true);
       if (failBeforeClose)
         expect(diagnostic).toHaveBeenCalledWith(
           expect.stringContaining("Failed to persist speaker track"),
