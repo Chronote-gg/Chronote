@@ -40,9 +40,7 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
       throw new Error("Use the Sandbox AWS account");
   }
 
-  async function start() {
-    await verifyIdentity();
-    const current = await service();
+  async function activeRoute() {
     const {
       listener_arn: listener,
       target_group_a: primary,
@@ -78,6 +76,13 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
         "Expected the Sandbox listener to forward to one managed target group",
       );
 
+    return { listener, target };
+  }
+
+  async function start() {
+    await verifyIdentity();
+    const current = await service();
+    const { listener, target } = await activeRoute();
     const bound = current.loadBalancers ?? [];
     const alreadyBound =
       bound.length === 1 && bound[0].targetGroupArn === target;
