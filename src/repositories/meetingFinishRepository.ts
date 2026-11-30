@@ -58,6 +58,7 @@ type CaptureEndPatch = Pick<
   | "endReason"
   | "endTriggeredByUserId"
   | "duration"
+  | "recordingJob"
   | "completionPolicy"
   | "cancellationReason"
 >;
@@ -99,6 +100,12 @@ export type MeetingFinishRepository = {
     options?: ClaimOptions,
   ): Promise<FinishClaim | undefined>;
   /** Consistent read of the whole row. */
+  publishRecording(
+    key: HistoryKey,
+    meetingId: string,
+    jobId: string,
+    audioKey?: string,
+  ): Promise<void>;
   read(key: HistoryKey): Promise<MeetingHistory | undefined>;
   renew(claim: FinishClaim, now: number): Promise<boolean>;
   save(
@@ -616,6 +623,18 @@ export function createDynamoMeetingFinishRepository(
     },
 
     read,
+    async publishRecording(key, meetingId, jobId, audioKey) {
+      const e = new Expression();
+      const state = e.path("recordingJob", "state");
+      const assignment = state + " = " + e.value(audioKey ? "done" : "empty");
+      await update(key, e, {
+        ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob", "id")} = ${e.value(jobId)} AND ${state} = ${e.value("pending")} AND attribute_not_exists(${e.path("audioS3Key")})`,
+        UpdateExpression:
+          "SET " +
+          assignment +
+          (audioKey ? ", " + e.assignments({ audioS3Key: audioKey }) : ""),
+      });
+    },
 
     async renew(claim, now) {
       const e = new Expression();
@@ -873,6 +892,18 @@ export function createMockMeetingFinishRepository(
       );
     },
 
+    async publishRecording(key, meetingId, jobId, audioKey) {
+      const row = find(key);
+      if (
+        row?.meetingId !== meetingId ||
+        row.audioS3Key ||
+        row.recordingJob?.id !== jobId ||
+        row.recordingJob.state !== "pending"
+      )
+        return;
+      row.recordingJob.state = audioKey ? "done" : "empty";
+      if (audioKey) row.audioS3Key = audioKey;
+    },
     async read(key) {
       const row = find(key);
       return row && structuredClone(row);

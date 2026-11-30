@@ -38,7 +38,7 @@ describe("speaker tracks", () => {
     const bytesPerMs =
       (RECORD_SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE) / 1000;
     const snippetBytes = Math.round(bytesPerMs * 100);
-    const buffer = Buffer.alloc(snippetBytes);
+    const buffer = Buffer.alloc(snippetBytes, 1);
 
     try {
       meeting.audioData.currentSnippets.set("user-1", {
@@ -50,8 +50,14 @@ describe("speaker tracks", () => {
 
       meeting.audioData.currentSnippets.set("user-1", {
         userId: "user-1",
+        timestamp: startTime.getTime() + 50,
+        chunks: [Buffer.alloc(snippetBytes, 2)],
+      });
+      startProcessingSnippet(meeting, "user-1");
+      meeting.audioData.currentSnippets.set("user-1", {
+        userId: "user-1",
         timestamp: startTime.getTime() + 1000,
-        chunks: [buffer],
+        chunks: [Buffer.alloc(snippetBytes, 3)],
       });
       startProcessingSnippet(meeting, "user-1");
 
@@ -68,9 +74,19 @@ describe("speaker tracks", () => {
       expect(track).toBeTruthy();
       await track?.writePromise;
 
-      const stats = await fs.promises.stat(track!.filePath);
-      const expectedBytes = Math.round(bytesPerMs * 1100);
-      expect(stats.size).toBe(expectedBytes);
+      // The second snippet overlapped the first. Both survive in append order;
+      // the next gap starts at their logical end (150 ms) and follows both payloads.
+      const actual = await fs.promises.readFile(track!.filePath);
+      expect(
+        actual.equals(
+          Buffer.concat([
+            buffer,
+            Buffer.alloc(snippetBytes, 2),
+            Buffer.alloc(850 * bytesPerMs),
+            Buffer.alloc(snippetBytes, 3),
+          ]),
+        ),
+      ).toBe(true);
     } finally {
       await removeGeneratedMeetingTemp(meeting);
     }

@@ -53,6 +53,8 @@ jest.mock("../../src/services/notesPromptService", () => ({
 }));
 import { promises as fs } from "node:fs";
 import type { Client } from "discord.js";
+import { config } from "../../src/services/configService";
+import { buildMeetingRecording } from "../../src/services/meetingCaptureWrapUp";
 import { transcribeContentSnippet } from "../../src/services/transcriptionService";
 import { renderMixedPcmTracks } from "../../src/services/mixedPcmService";
 import { fetchJsonFromS3 } from "../../src/services/storageService";
@@ -429,6 +431,36 @@ function normalMeeting(transcript: string): MeetingData {
   return value as unknown as MeetingData;
 }
 
+test.each([true, false])(
+  "remote render requires a flushed final checkpoint: %s",
+  async (flushed) => {
+    const f = await singleUntranscribedPiece(completeCapture);
+    const previous = config.storage.recordingMixFunction;
+    config.storage.recordingMixFunction = "sandbox-renderer";
+    try {
+      jest
+        .mocked(createMeetingTranscriptCompiler)
+        .mockReturnValue(async () => "Transcript.");
+      const meeting = normalMeeting("Transcript.");
+      meeting.recordingCaptureState = completeCapture;
+      meeting.finalAudioCheckpoint = flushed
+        ? f.claim.history.checkpoint
+        : undefined;
+      meeting.audioData.outputFileName = "combined.mp3";
+      const input = await loadNormalFinishInput(
+        meeting,
+        {} as Client,
+        signal(),
+      );
+      expect(Boolean(input.recordingJob)).toBe(flushed);
+      expect(input.recordingPath).toBeUndefined();
+      expect(buildMeetingRecording).not.toHaveBeenCalled();
+    } finally {
+      config.storage.recordingMixFunction = previous;
+    }
+  },
+);
+
 test("normal loader reuses the in-memory compile", async () => {
   const compile = jest.fn(async (options: { includeCues?: boolean }) =>
     options.includeCues ? "With cues." : "Final transcript.",
@@ -448,9 +480,10 @@ test("normal loader reuses the in-memory compile", async () => {
     transcript: "With cues.",
     processing: { transcription: "ready" },
     hasSavedAudio: true,
-    recordingPath: "synthetic/mixed.mp3",
+
     chatEntries: [],
   });
+  await expect(input.recordingReady).resolves.toBe("synthetic/mixed.mp3");
   expect(input.notesInput.finalTranscript).toBe("Final transcript.");
   expect(input.notesInput.notesPrompt).toBeDefined();
   expect(input.transcriptUpload?.key).toMatch(/transcript\.json$/);

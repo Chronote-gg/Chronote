@@ -1,3 +1,10 @@
+import type { MeetingHistory } from "../types/db";
+import { config } from "./configService";
+import { makeRecordingJob } from "./recordingJob";
+import { dispatchNotesFinish } from "./dispatchNotesFinish";
+import { stopMeetingProcessing } from "./meetingProcessingLifetime";
+import { promises as fs } from "node:fs";
+import { getMeetingTempDir } from "./tempFileService";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { VoiceConnection } from "@discordjs/voice";
@@ -72,7 +79,10 @@ type Disposition = CaptureDisposition | "lost";
  * transcript, the decision, so a retried finish cannot reverse a cancellation.
  * An undecided auto-recording is left to the normal loader's evaluation.
  */
-function completionFields(meeting: MeetingData, disposition: Disposition) {
+function completionFields(
+  meeting: MeetingData,
+  disposition: Disposition,
+): Pick<MeetingHistory, "completionPolicy" | "cancellationReason"> {
   const snapshot = completionSnapshot(meeting);
   if (!snapshot) return {};
   if (disposition === "lost") return { completionPolicy: snapshot };
@@ -302,14 +312,22 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
   /** Captured duration as the final save computes it, so the weekly limit counts it now. */
   function captureEndPatch(meeting: MeetingData, disposition: Disposition) {
     const endedAt = meeting.endTime?.getTime() ?? deps.nowMs();
+    const policy = completionFields(meeting, disposition);
+    const recordingJob =
+      config.storage.notesFinishFunction &&
+      meeting.finalAudioCheckpoint &&
+      policy.completionPolicy?.decision === "proceed"
+        ? makeRecordingJob(meeting.finalAudioCheckpoint, [])
+        : undefined;
     return {
+      ...(recordingJob ? { recordingJob } : {}),
       capture: meeting.recordingCaptureState,
       endReason: meeting.endReason,
       endTriggeredByUserId: meeting.endTriggeredByUserId,
       duration: Math.floor(
         (endedAt - meeting.startTime.getTime()) / MS_PER_SECOND,
       ),
-      ...completionFields(meeting, disposition),
+      ...policy,
     };
   }
 
@@ -442,6 +460,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
   ) {
     let lost = false;
     let claimOwner: string | undefined;
+    let handedOff = false;
     try {
       const ownership = await confirmOwnership(reservation);
       lost = ownership === "lost";
@@ -454,8 +473,21 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       );
       await departVoice(meeting, ownership);
       if (reservation.sessionMode !== "meeting") return;
+      if (config.storage.notesFinishFunction && meeting.processingMessageShown)
+        await within(
+          meeting.processingMessageShown,
+          LIFECYCLE.processingMessageWaitMs,
+        ).catch(() => undefined);
       const flushed = !lost && (await flush(meeting, cause.deadlineMs));
-      const owner = localFinishOwner(lost);
+      if (
+        flushed &&
+        meeting.recordingCapture &&
+        !meeting.recordingPreservationFailure
+      )
+        meeting.finalAudioCheckpoint = meeting.recordingCheckpoint;
+      const owner = config.storage.notesFinishFunction
+        ? undefined
+        : localFinishOwner(lost);
       // The completion decision still follows how the capture was ended.
       if (!lost && !flushed && !owner) unsavedTail(meeting);
       const attempts = captureEndAttempts(cause);
@@ -467,13 +499,33 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
           disposition,
           attempts,
         )
-      )
+      ) {
         claimOwner = owner;
+        handedOff = Boolean(config.storage.notesFinishFunction);
+      }
     } finally {
       await free(meeting, reservation, lost, cause.beforeRelease);
       // Without a local finish nothing else would end the encoder this capture spawned.
       if (!claimOwner && reservation.sessionMode === "meeting")
         await endEncoder(meeting);
+    }
+    if (handedOff) {
+      // The processing row is the durable job. The existing scanner repairs a
+      // missed wake-up, including a crash between this write and invocation.
+      try {
+        await dispatchNotesFinish({
+          ...reservation.historyKey,
+          meetingId: meeting.meetingId,
+        });
+      } catch {
+        console.warn("Checkpoint finish wake-up deferred to the finisher scan");
+      } finally {
+        await stopMeetingProcessing(meeting);
+        await fs.rm(getMeetingTempDir(meeting), {
+          recursive: true,
+          force: true,
+        });
+      }
     }
     if (claimOwner) await startLocalFinish(meeting, claimOwner);
   }
@@ -576,15 +628,15 @@ export function stopCapture(
 }
 
 export async function flushCapture(meeting: MeetingData): Promise<boolean> {
-  checkpointRecordingContext(meeting);
+  if (config.storage.notesFinishFunction) await meeting.recordingContentTask;
+  const contextAccepted = checkpointRecordingContext(meeting);
   checkpointCompletedTranscription(meeting);
   const finished = meeting.recordingCapture
     ? await meeting.recordingCapture.finish()
     : true;
   // A fenced capture finishes at once; its failure's save appends the pending pieces and the coverage.
-  return meeting.recordingPreservationTask
-    ? meeting.recordingPreservationTask
-    : finished;
+  const preserved = await (meeting.recordingPreservationTask ?? finished);
+  return preserved && (!config.storage.notesFinishFunction || contextAccepted);
 }
 
 /** Hands still-open snippets to transcription, so the last seconds before the stop reach the notes. */

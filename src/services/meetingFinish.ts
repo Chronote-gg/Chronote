@@ -450,7 +450,11 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
    * attempt loads from the checkpoint.
    */
   function keepUnsavedRecording(a: Attempt) {
-    if (!a.normalInput?.recordingPath || a.row.audioS3Key || a.keepLocal)
+    if (
+      !(a.normalInput?.recordingPath || a.normalInput?.recordingReady) ||
+      a.row.audioS3Key ||
+      a.keepLocal
+    )
       return;
     a.keepLocal = true;
     console.warn(
@@ -516,7 +520,10 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     try {
       const loadedRevision = a.row.contentRevision ?? 0;
       input = withRowDecision(a.row, await loadToProcess(a));
-      a.source = input.source;
+      a.source =
+        input.liveCheckpoint && !a.row.finish?.attempts
+          ? "normal"
+          : input.source;
       // The normal input comes from the in-memory meeting, which never takes
       // in an acknowledged edit, so every edit since this start created the
       // row is newer than it.
@@ -527,8 +534,20 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
         await saveFailed(a);
         return input;
       }
-      await uploadInputs(a, input);
-      const summaryDropped = await generate(a, input);
+      if (
+        !input.cancel &&
+        input.recordingJob &&
+        !a.row.audioS3Key &&
+        !a.row.recordingJob
+      )
+        await save(a, { recordingJob: input.recordingJob });
+      const [artifacts, generation] = await Promise.allSettled([
+        uploadInputs(a, input),
+        generate(a, input),
+      ]);
+      if (artifacts.status === "rejected") throw artifacts.reason;
+      if (generation.status === "rejected") throw generation.reason;
+      const summaryDropped = generation.value;
       await saveTerminal(a, input);
       // Reported once the drop is saved, so a failed save that retries does not count it twice.
       if (summaryDropped) {
@@ -923,6 +942,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
       cancelRenewal();
       if (controller.signal.aborted) keepUnsavedRecording(a);
       const kept = a.keepLocal ? a.normalInput?.localDirectory : undefined;
+      if (!kept) await a.normalInput?.recordingReady;
       for (const directory of a.localDirectories.filter((d) => d !== kept))
         await fs
           .rm(directory, { recursive: true, force: true })

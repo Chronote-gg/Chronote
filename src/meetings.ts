@@ -730,7 +730,10 @@ function prepareMeetingOutputs(
     meeting.ttsQueue = createTtsQueue(meeting, liveAudioPlayer);
   }
 
-  if (meeting.captureAudio || meeting.recordBotAudio) {
+  if (
+    (meeting.captureAudio || meeting.recordBotAudio) &&
+    !(meeting.sessionMode === "meeting" && config.storage.notesFinishFunction)
+  ) {
     openOutputFile(meeting);
   }
 }

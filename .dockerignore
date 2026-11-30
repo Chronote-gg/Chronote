@@ -7,6 +7,9 @@
 .superpowers
 .venv
 node_modules
+**/node_modules
+**/.terraform
+tmp
 dist
 build
 coverage

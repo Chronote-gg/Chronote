@@ -58,6 +58,33 @@ const contextSnapshot = (sequence: number): CheckpointArtifactInput => ({
   coverage: { kind: "unknown" },
 });
 
+test("a disk-free capture retries the final seal once without resending pieces", async () => {
+  jest.useRealTimers();
+  let seals = 0;
+  const commit = jest.fn(
+    async (items: readonly CheckpointArtifactInput[]) =>
+      items.length > 0 || ++seals === 2,
+  );
+  const capture = createRecordingCheckpointCapture({
+    directory: path.join(directory, "unused"),
+    remoteOnly: true,
+    startedAt: 0,
+    signal: new AbortController().signal,
+    commit,
+    stopCapture: jest.fn(),
+  });
+  try {
+    expect(capture.queueContent(contextSnapshot(1))).toBe(true);
+    const completion = capture.finish();
+    expect(capture.finish()).toBe(completion);
+    expect(await completion).toBe(true);
+    expect(commit.mock.calls.map(([items]) => items.length)).toEqual([1, 0, 0]);
+    expect(readdirSync(directory)).toEqual([]);
+    expect(capture.queueContent(contextSnapshot(2))).toBe(false);
+  } finally {
+    capture.retire();
+  }
+});
 test("finish waits for the already scheduled save retry", async () => {
   jest.useRealTimers();
   const commit = jest

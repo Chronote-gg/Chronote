@@ -151,12 +151,13 @@ export async function resolveMeetingCancellation(
 /** Returns the mixed recording, or the combined file when no mix was built. */
 export async function buildMeetingRecording(
   meeting: MeetingData,
+  signal?: AbortSignal,
 ): Promise<string> {
   const combinedAudioFile = meeting.audioData.outputFileName!;
   const mixedAudioFile = await runMeetingEndStep(
     meeting,
     "build-mixed-audio",
-    () => buildMixedAudio(meeting),
+    () => buildMixedAudio(meeting, signal),
     {
       metadata: {
         speakerTrackCount: meeting.audioData.speakerTracks?.size ?? 0,

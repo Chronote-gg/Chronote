@@ -87,11 +87,19 @@ export async function uploadRecording(
   input: FinishInput | undefined,
 ): Promise<void> {
   const row = a.row();
-  if (!input?.recordingPath || row.audioS3Key) return;
+  if (!input || row.audioS3Key) return;
+  if (input.recordingJob) {
+    if (!input.cancel && !row.recordingJob)
+      await a.save({ recordingJob: input.recordingJob });
+    return;
+  }
+  const path = await (input.recordingReady ?? input.recordingPath);
+  a.signal.throwIfAborted();
+  if (!path) return;
   try {
     const stored = await a.upload(
       `${meetingArtifactFolder(row)}audio_combined.mp3`,
-      await fs.readFile(input.recordingPath),
+      await fs.readFile(path),
       "audio/mpeg",
       { signal: a.signal },
     );
@@ -158,8 +166,12 @@ export async function runFollowOns(a: FollowOnAttempt): Promise<void> {
   if (!a.settledAtClaim) {
     if (row.status === MEETING_STATUS.CANCELLED) meetingsCancelled.inc();
     a.followOns.captureCompleted(row);
-    if (finished && a.deliver && a.input?.source === "normal") {
-      const state = a.input.recordingLimitNotice;
+    if (
+      finished &&
+      a.deliver &&
+      (a.input?.source === "normal" || a.input?.liveCheckpoint)
+    ) {
+      const state = a.input?.recordingLimitNotice;
       await guarded(a, "weekly limit notice", () =>
         a.followOns.sendWeeklyLimitNotice(row, state, a.signal),
       );
