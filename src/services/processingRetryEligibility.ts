@@ -1,11 +1,9 @@
 import type { MeetingHistory } from "../types/db";
 import {
-  PROCESSING_RETRY_USER_ATTEMPT_CAP,
   type ProcessingRetryEligibility,
   type ProcessingRetryIneligibleReason,
   type ProcessingRetryJob,
   type ProcessingRetryStage,
-  type ProcessingRetryView,
 } from "../types/meetingProcessingRetry";
 import type { MeetingProcessingOutcome } from "../types/meetingProcessing";
 import {
@@ -14,8 +12,6 @@ import {
 } from "../types/meetingPublication";
 import { readMeetingUpdateRevisions } from "../types/meetingUpdateDelivery";
 import { isPersonalMeeting } from "../utils/meetingOwnership";
-
-type Actor = "portal" | "operator";
 
 const ALL_STAGES: readonly ProcessingRetryStage[] = [
   "transcription",
@@ -120,14 +116,8 @@ function summaryLacksNotes(
   return summaryOnly && !hasStoredNotes(history);
 }
 
-function attemptsExhausted(history: MeetingHistory, actor: Actor): boolean {
-  const attempts = history.processingRetry?.countedAttempts ?? 0;
-  return actor === "portal" && attempts >= PROCESSING_RETRY_USER_ATTEMPT_CAP;
-}
-
 export function getProcessingRetryEligibility(
   history: MeetingHistory,
-  actor: Actor = "portal",
 ): ProcessingRetryEligibility {
   const blocked = lifecycleBlock(history);
   if (blocked) return { eligible: false, reason: blocked };
@@ -137,8 +127,6 @@ export function getProcessingRetryEligibility(
   const transcriptSource = transcriptSourceFor(history, stages);
   if (!transcriptSource || summaryLacksNotes(history, stages))
     return { eligible: false, reason: "source_missing" };
-  if (attemptsExhausted(history, actor))
-    return { eligible: false, reason: "attempts_exhausted" };
   const replacesNotes = stages.includes("notes") && hasStoredNotes(history);
   if (replacesNotes && notesEditedByPerson(history))
     return { eligible: false, reason: "notes_edited" };
@@ -147,31 +135,5 @@ export function getProcessingRetryEligibility(
     stages,
     transcriptSource,
     requiresReplaceConfirm: replacesNotes,
-  };
-}
-
-export function projectProcessingRetry(
-  history: MeetingHistory,
-  blocked?: "unavailable" | "not_permitted",
-): ProcessingRetryView {
-  const retry = history.processingRetry;
-  const eligibility: ProcessingRetryEligibility = blocked
-    ? { eligible: false, reason: blocked }
-    : getProcessingRetryEligibility(history);
-  return {
-    eligible: eligibility.eligible,
-    reason: eligibility.eligible ? undefined : eligibility.reason,
-    requiresReplaceConfirm:
-      eligibility.eligible && eligibility.requiresReplaceConfirm,
-    transcriptSource: eligibility.eligible
-      ? eligibility.transcriptSource
-      : undefined,
-    status: retry?.status,
-    failureReason: retry?.failureReason,
-    settingsSource: retry?.settingsSource,
-    attemptsRemaining: Math.max(
-      0,
-      PROCESSING_RETRY_USER_ATTEMPT_CAP - (retry?.countedAttempts ?? 0),
-    ),
   };
 }

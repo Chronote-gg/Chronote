@@ -10,8 +10,6 @@ import {
   type MeetingDetailInput,
   type MeetingDetails,
 } from "../../../utils/meetingLibrary";
-import type { MeetingProcessingRetryProps } from "../components/MeetingProcessingRetry";
-import { useProcessingRetry } from "./useProcessingRetry";
 
 const UPDATE_DELIVERY_REFRESH_MS = 5000;
 const MAX_UPDATE_DELIVERY_REFRESH_READS = 60;
@@ -36,7 +34,6 @@ type UseMeetingDetailResult = {
   displayAttendees: string[];
   displayEvents: MeetingEvent[];
   timelineEmptyLabel: string;
-  processingRetry?: MeetingProcessingRetryProps;
 };
 
 const isDetailQueryEnabled = (params: UseMeetingDetailParams) =>
@@ -169,35 +166,6 @@ const useLiveStreamRefetch = (params: {
   ]);
 };
 
-type RetryPollQuery = {
-  queryHash: string;
-  state: {
-    dataUpdateCount: number;
-    data?: { meeting?: Pick<MeetingDetailInput, "processingRetry"> };
-  };
-};
-
-/** Polls an active retry with the same bounded budget as delivery refresh. */
-const useRetryRefetchInterval = () => {
-  const episode = useRef<{ queryHash: string; firstRead: number } | null>(null);
-  return (query: RetryPollQuery) => {
-    const status = query.state.data?.meeting?.processingRetry?.status;
-    if (status !== "queued" && status !== "running") {
-      episode.current = null;
-      return false;
-    }
-    if (episode.current?.queryHash !== query.queryHash)
-      episode.current = {
-        queryHash: query.queryHash,
-        firstRead: query.state.dataUpdateCount,
-      };
-    const reads = query.state.dataUpdateCount - episode.current.firstRead;
-    return reads < MAX_UPDATE_DELIVERY_REFRESH_READS
-      ? UPDATE_DELIVERY_REFRESH_MS
-      : false;
-  };
-};
-
 const resolveTimelineEmptyLabel = (
   enabled: boolean,
   status: string,
@@ -235,7 +203,6 @@ function resolveAuthorizedDetail(
 export const useMeetingDetail = (
   params: UseMeetingDetailParams,
 ): UseMeetingDetailResult => {
-  const retryRefetchInterval = useRetryRefetchInterval();
   const detailQuery = trpc.meetings.detail.useQuery(
     {
       serverId: params.selectedGuildId ?? "",
@@ -243,7 +210,6 @@ export const useMeetingDetail = (
     },
     {
       enabled: isDetailQueryEnabled(params),
-      refetchInterval: retryRefetchInterval,
     },
   );
 
@@ -298,12 +264,6 @@ export const useMeetingDetail = (
     refetch,
   ]);
 
-  const processingRetry = useProcessingRetry(
-    params.selectedGuildId,
-    detail,
-    params.invalidateMeetingLists,
-  );
-
   const meeting = useMemo(() => {
     return buildMeetingFromDetail(detail, params.channelNameMap);
   }, [detail, params.channelNameMap]);
@@ -356,6 +316,5 @@ export const useMeetingDetail = (
     displayAttendees,
     displayEvents,
     timelineEmptyLabel,
-    processingRetry,
   };
 };

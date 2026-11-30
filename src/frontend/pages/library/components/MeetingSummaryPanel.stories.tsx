@@ -182,20 +182,14 @@ export const NotesGenerationFailed: Story = {
       summary: "skipped",
     },
   },
-};
-
-export const ProcessingRetryAvailable: Story = {
-  args: {
-    ...NotesGenerationFailed.args,
-    processingRetry: {
-      view: {
-        eligible: true,
-        requiresReplaceConfirm: false,
-        attemptsRemaining: 3,
-      },
-      pending: false,
-      onRetry: () => undefined,
-    },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText("Notes could not be generated for this recording."),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "Retry processing" }),
+    ).not.toBeInTheDocument();
   },
 };
 

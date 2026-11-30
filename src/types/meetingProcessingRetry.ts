@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const PROCESSING_RETRY_QUEUE = "processing-retry:v1";
 export const PROCESSING_RETRY_DUE_INDEX = "ProcessingRetryDueIndex";
-export const PROCESSING_RETRY_USER_ATTEMPT_CAP = 3;
 
 const id = z.string().min(1).max(512);
 const timestamp = z.string().datetime();
@@ -53,8 +52,6 @@ export const processingRetryJobSchema = z
 export type ProcessingRetryJob = z.infer<typeof processingRetryJobSchema>;
 
 export type ProcessingRetryIneligibleReason =
-  | "unavailable"
-  | "not_permitted"
   | "personal_meeting"
   | "processing_in_progress"
   | "no_processing_record"
@@ -62,18 +59,7 @@ export type ProcessingRetryIneligibleReason =
   | "nothing_failed"
   | "capture_incomplete"
   | "source_missing"
-  | "attempts_exhausted"
   | "notes_edited";
-
-/** Ineligible reasons the portal explains to the user; every other reason renders nothing. */
-export const PROCESSING_RETRY_EXPLAINED_REASONS = [
-  "attempts_exhausted",
-  "notes_edited",
-  "source_missing",
-  "capture_incomplete",
-] as const satisfies readonly ProcessingRetryIneligibleReason[];
-export type ProcessingRetryExplainedReason =
-  (typeof PROCESSING_RETRY_EXPLAINED_REASONS)[number];
 
 export type ProcessingRetryEligibility =
   | {
@@ -83,14 +69,3 @@ export type ProcessingRetryEligibility =
       transcriptSource: ProcessingRetryJob["transcriptSource"];
     }
   | { eligible: false; reason: ProcessingRetryIneligibleReason };
-
-export type ProcessingRetryView = {
-  eligible: boolean;
-  reason?: ProcessingRetryIneligibleReason;
-  requiresReplaceConfirm: boolean;
-  transcriptSource?: ProcessingRetryJob["transcriptSource"];
-  status?: ProcessingRetryJob["status"];
-  failureReason?: ProcessingRetryFailureReason;
-  settingsSource?: ProcessingRetryJob["settingsSource"];
-  attemptsRemaining: number;
-};

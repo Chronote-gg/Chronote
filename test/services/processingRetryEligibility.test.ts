@@ -6,7 +6,6 @@ import {
 import {
   getProcessingRetryEligibility,
   notesEditedByPerson,
-  projectProcessingRetry,
 } from "../../src/services/processingRetryEligibility";
 import { history } from "../types/meetingUpdateDelivery.fixture";
 
@@ -45,8 +44,8 @@ const job = (patch: Partial<ProcessingRetryJob>): ProcessingRetryJob =>
     updatedAt: iso,
     ...patch,
   });
-const eligibility = (patch: object, actor?: "portal" | "operator") =>
-  getProcessingRetryEligibility({ ...base, ...patch }, actor);
+const eligibility = (patch: object) =>
+  getProcessingRetryEligibility({ ...base, ...patch });
 
 test.each([
   [
@@ -182,13 +181,6 @@ test.each([
     },
   ],
   [
-    "attempts_exhausted",
-    {
-      processing: failedNotes,
-      processingRetry: job({ status: "failed", countedAttempts: 3 }),
-    },
-  ],
-  [
     "notes_edited",
     {
       processing: partialNotes,
@@ -207,31 +199,6 @@ test.each([
   ],
 ])("is not eligible: %s", (reason, patch) => {
   expect(eligibility(patch)).toEqual({ eligible: false, reason });
-});
-
-test("the operator bypasses only the attempt cap", () => {
-  expect(
-    eligibility(
-      {
-        processing: failedNotes,
-        processingRetry: job({ status: "failed", countedAttempts: 3 }),
-      },
-      "operator",
-    ),
-  ).toMatchObject({ eligible: true });
-  expect(
-    eligibility(
-      {
-        processing: partialNotes,
-        notes: generatedNotes,
-        notesVersion: 2,
-        notesHistory: [
-          { version: 2, notes: "x", editedBy: "u", editedAt: iso },
-        ],
-      },
-      "operator",
-    ),
-  ).toEqual({ eligible: false, reason: "notes_edited" });
 });
 
 test.each([
@@ -261,66 +228,6 @@ test.each([
     ).toBe(expected);
   },
 );
-
-test("projection reports remaining attempts and an external block", () => {
-  const row = {
-    ...base,
-    processing: failedNotes,
-    processingRetry: job({
-      status: "failed",
-      failureReason: "stage_failed",
-      countedAttempts: 2,
-      settingsSource: "current",
-    }),
-  };
-  expect(projectProcessingRetry(row)).toEqual({
-    eligible: true,
-    requiresReplaceConfirm: false,
-    transcriptSource: "existing",
-    status: "failed",
-    failureReason: "stage_failed",
-    settingsSource: "current",
-    attemptsRemaining: 1,
-  });
-  expect(projectProcessingRetry(row, "unavailable")).toMatchObject({
-    eligible: false,
-    reason: "unavailable",
-  });
-});
-
-test.each([
-  ["checkpoint", { processing: partialNotes, checkpoint: pointer }],
-  ["mixed", { processing: partialNotes }],
-  ["existing", { processing: failedNotes }],
-])("projection exposes the %s transcript source", (source, patch) => {
-  expect(projectProcessingRetry({ ...base, ...patch }).transcriptSource).toBe(
-    source,
-  );
-});
-
-test("projection hides the transcript source from a non-editor", () => {
-  const row = { ...base, processing: failedNotes };
-  expect(
-    projectProcessingRetry(row, "not_permitted").transcriptSource,
-  ).toBeUndefined();
-});
-
-test("projection reports the ineligible reason and never negative attempts", () => {
-  expect(
-    projectProcessingRetry({
-      ...base,
-      processing: failedNotes,
-      processingRetry: job({ status: "failed", countedAttempts: 4 }),
-    }),
-  ).toEqual({
-    eligible: false,
-    reason: "attempts_exhausted",
-    requiresReplaceConfirm: false,
-    status: "failed",
-    settingsSource: "snapshot",
-    attemptsRemaining: 0,
-  });
-});
 
 describe("a lifecycle version 2 row with its finish marker", () => {
   const delivering = {

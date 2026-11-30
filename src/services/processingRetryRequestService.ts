@@ -20,7 +20,6 @@ export type ProcessingRetryRequest = {
   key: MeetingUpdateKey;
   requestedBy: string;
   replaceNotes: boolean;
-  source: "portal" | "operator";
 };
 export type ProcessingRetryRequestResult =
   | { kind: "queued"; history: MeetingHistory; job: ProcessingRetryJob }
@@ -37,7 +36,7 @@ export async function requestProcessingRetry(
   if (!(await isProcessingRetryAvailable())) return { kind: "unavailable" };
   const row = await getMeetingHistoryRepository().getStrong(input.key);
   if (!row) return { kind: "conflict" };
-  const eligibility = getProcessingRetryEligibility(row, input.source);
+  const eligibility = getProcessingRetryEligibility(row);
   if (!eligibility.eligible)
     return { kind: "ineligible", reason: eligibility.reason };
   if (eligibility.requiresReplaceConfirm && !input.replaceNotes)
@@ -75,7 +74,7 @@ export async function requestProcessingRetry(
     guildId: row.guildId,
     properties: {
       stages: job.stages,
-      source: input.source,
+      source: "operator",
       replace_notes: input.replaceNotes,
       settings_source: job.settingsSource,
     },

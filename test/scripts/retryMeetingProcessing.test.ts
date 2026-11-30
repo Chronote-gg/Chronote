@@ -11,10 +11,7 @@ import type {
   ProcessingRetryRequestResult,
 } from "../../src/services/processingRetryRequestService";
 import type { MeetingHistory } from "../../src/types/db";
-import {
-  PROCESSING_RETRY_USER_ATTEMPT_CAP,
-  processingRetryJobSchema,
-} from "../../src/types/meetingProcessingRetry";
+import { processingRetryJobSchema } from "../../src/types/meetingProcessingRetry";
 import { history } from "../types/meetingUpdateDelivery.fixture";
 
 const from = "2026-10-28T00:00:00.000Z";
@@ -140,10 +137,10 @@ const job = (status: "queued" | "failed", countedAttempts: number) =>
     updatedAt: from,
   });
 
-test("includes meetings over the user attempt cap", () => {
+test("includes meetings with previous failed attempts", () => {
   const exhausted = row(1, {
     processing: notesFailed,
-    processingRetry: job("failed", PROCESSING_RETRY_USER_ATTEMPT_CAP),
+    processingRetry: job("failed", 3),
   });
   expect(summarizeRetryCandidates([exhausted]).queueable).toEqual([
     keyOf(exhausted),
@@ -181,7 +178,6 @@ describe("apply", () => {
       expect(request).toMatchObject({
         requestedBy: operator,
         replaceNotes: false,
-        source: "operator",
       });
   });
 
