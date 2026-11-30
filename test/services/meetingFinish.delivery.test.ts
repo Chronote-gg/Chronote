@@ -34,6 +34,50 @@ import {
 
 useMeetingFinishHooks();
 
+test("notes generation overlaps transcript upload and delivery can precede the recording", async () => {
+  const world = setup(processingRow());
+  const { directory, recordingPath } = await recordingDirectory();
+  const transcript = Promise.withResolvers<void>();
+  const notes = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  const mix = Promise.withResolvers<string>();
+  const upload = world.deps.upload;
+  world.deps.upload = async (...args) => {
+    if (args[0].endsWith("transcript.json")) await transcript.promise;
+    return upload(...args);
+  };
+  const generate = world.deps.notes;
+  world.deps.notes = async (input) => {
+    notes.resolve();
+    return generate(input);
+  };
+  world.deps.followOns.captureCompleted = () => delivered.resolve();
+  const finishing = world.finish(
+    loads(
+      finishInput({
+        source: "normal",
+        localDirectory: directory,
+        recordingReady: mix.promise,
+      }),
+    ),
+  );
+  try {
+    await notes.promise;
+    expect(world.posts()).toHaveLength(0);
+    transcript.resolve();
+    await delivered.promise;
+    expect(world.current().notesDeliveryTiming?.kind).toBe("complete");
+    expect(world.current().audioS3Key).toBeUndefined();
+    expect(await exists(directory)).toBe(true);
+  } finally {
+    transcript.resolve();
+    mix.resolve(recordingPath);
+    await finishing;
+  }
+  expect(world.current().audioS3Key).toBeDefined();
+  expect(await exists(directory)).toBe(false);
+});
+
 const respondWith = (status: number) => () => new Response("{}", { status });
 
 /** Moves the pending delivery retry to the give-up time and runs it. */

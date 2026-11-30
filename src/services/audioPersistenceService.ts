@@ -1,7 +1,6 @@
 import type { AudioSnippet, SpeakerTrackFile } from "../types/audio";
 import type { MeetingData } from "../types/meeting-data";
 import { BYTES_PER_SAMPLE, CHANNELS, RECORD_SAMPLE_RATE } from "../constants";
-import { finished } from "node:stream/promises";
 import { PassThrough } from "node:stream";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -17,17 +16,6 @@ import {
   getMeetingTempDir,
 } from "./tempFileService";
 import { renderMixedPcmTracks } from "./mixedPcmService";
-
-function generateSilentBuffer(
-  durationMs: number,
-  sampleRate: number,
-  channels: number,
-): Buffer {
-  const numSamples = Math.floor((durationMs / 1000) * sampleRate) * channels;
-  return Buffer.alloc(numSamples * BYTES_PER_SAMPLE);
-}
-
-const SPEAKER_TRACK_SILENCE_CHUNK_MS = 250;
 
 function getSpeakerTrackDir(meeting: MeetingData): string {
   if (meeting.audioData.speakerTrackDir) {
@@ -65,35 +53,6 @@ function getOrCreateSpeakerTrack(
   return track;
 }
 
-async function appendBufferToStream(
-  outputStream: fs.WriteStream,
-  buffer: Buffer,
-): Promise<void> {
-  if (buffer.length === 0) return;
-  await new Promise<void>((resolve, reject) => {
-    outputStream.write(buffer, (err) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve();
-      }
-    });
-  });
-}
-
-async function appendSilenceToStream(
-  outputStream: fs.WriteStream,
-  durationMs: number,
-): Promise<void> {
-  let remainingMs = durationMs;
-  while (remainingMs > 0) {
-    const chunkMs = Math.min(remainingMs, SPEAKER_TRACK_SILENCE_CHUNK_MS);
-    const silence = generateSilentBuffer(chunkMs, RECORD_SAMPLE_RATE, CHANNELS);
-    await appendBufferToStream(outputStream, silence);
-    remainingMs -= chunkMs;
-  }
-}
-
 export async function persistSnippetSpeakerTrack(
   meeting: MeetingData,
   snippet: AudioSnippet,
@@ -110,35 +69,44 @@ export async function persistSnippetSpeakerTrack(
   const track = getOrCreateSpeakerTrack(meeting, snippet.userId);
   const writeTask = async () => {
     await fs.promises.mkdir(getSpeakerTrackDir(meeting), { recursive: true });
-    const outputStream = fs.createWriteStream(track.filePath, { flags: "a" });
-    const actualClose = new Promise<void>((resolve) =>
-      outputStream.once("close", resolve),
-    );
-    const closed = finished(outputStream, { cleanup: true });
-    void closed.catch(() => {});
     try {
-      const gapMs = Math.max(0, offsetMs - track.lastEndMs);
-      if (gapMs > 0) {
-        await appendSilenceToStream(outputStream, gapMs);
+      // O_APPEND ignores positional offsets on Linux, including offsets past EOF.
+      const file = await fs.promises.open(
+        track.filePath,
+        fs.constants.O_RDWR | fs.constants.O_CREAT,
+      );
+      try {
+        const gapMs = Math.max(0, offsetMs - track.lastEndMs);
+        // Preserve the old writer's sample rounding and append order when timestamps overlap.
+        const wholeBlocks = Math.floor(gapMs / 250);
+        const gapFrames =
+          wholeBlocks * (RECORD_SAMPLE_RATE / 4) +
+          Math.floor(((gapMs % 250) / 1000) * RECORD_SAMPLE_RATE);
+        const position =
+          (await file.stat()).size + gapFrames * CHANNELS * BYTES_PER_SAMPLE;
+        let written = 0;
+        while (written < buffer.length) {
+          const result = await file.write(
+            buffer,
+            written,
+            buffer.length - written,
+            position + written,
+          );
+          if (!result.bytesWritten)
+            throw new Error("Speaker track write made no progress");
+          written += result.bytesWritten;
+        }
+      } finally {
+        await file.close();
       }
-      await appendBufferToStream(outputStream, buffer);
-      await new Promise<void>((resolve, reject) => {
-        outputStream.end(() => resolve());
-        outputStream.on("error", (error) => reject(error));
-      });
-      await closed;
       track.lastEndMs = Math.max(track.lastEndMs, offsetMs + durationMs);
     } catch (error) {
       console.error(
         `Failed to persist speaker track for user ${snippet.userId}:`,
         error,
       );
-      outputStream.destroy();
       track.writeFailed = true;
       track.writeFailureCount = (track.writeFailureCount ?? 0) + 1;
-    } finally {
-      await closed.catch(() => {});
-      await actualClose;
     }
   };
 
@@ -272,15 +240,20 @@ async function waitForSpeakerTrackWrites(meeting: MeetingData) {
 
 export function buildMixedAudio(
   meeting: MeetingData,
+  finishSignal?: AbortSignal,
 ): Promise<string | undefined> {
   return runMeetingProcessingEffect(meeting, () =>
-    buildOwnedMixedAudio(meeting),
+    buildOwnedMixedAudio(meeting, finishSignal),
   );
 }
 async function buildOwnedMixedAudio(
   meeting: MeetingData,
+  finishSignal?: AbortSignal,
 ): Promise<string | undefined> {
-  const signal = getMeetingProcessingSignal(meeting);
+  const ownership = getMeetingProcessingSignal(meeting);
+  const signal = finishSignal
+    ? AbortSignal.any([ownership, finishSignal])
+    : ownership;
   signal.throwIfAborted();
   const tracks = Array.from(meeting.audioData.speakerTracks?.values() ?? []);
   if (tracks.length === 0) return undefined;

@@ -86,6 +86,8 @@ export type FinishInput = {
   /** The in-meeting limit notice state, so the weekly notice does not repeat it. */
   recordingLimitNotice?: RecordingLimitState;
   recordingPath?: string;
+  /** Live encoder finishes independently. Readers and directory cleanup join it. */
+  recordingReady?: Promise<string | undefined>;
   /** Deleted by the pipeline once the meeting is finished. */
   localDirectory?: string;
   /** Saved audio as the checkpoint confirms it, which an interrupted meeting's notice reports. */
@@ -209,7 +211,6 @@ export async function loadNormalFinishInput(
     });
   }
 
-  const recordingPath = await buildMeetingRecording(meeting);
   signal.throwIfAborted();
   let transcript = "";
   if (meeting.transcribeMeeting) {
@@ -226,11 +227,23 @@ export async function loadNormalFinishInput(
   }
   const notesInput = await prepareLiveMeetingNotesInput(meeting);
   signal.throwIfAborted();
-  return normalFinishInput(meeting, {
+  const input = await normalFinishInput(meeting, {
     notesInput: withSignal(notesInput, signal),
     transcript,
-    recordingPath,
+    recordingPath: meeting.audioData.outputFileName,
   });
+  signal.throwIfAborted();
+  input.recordingReady = buildMeetingRecording(meeting, signal).catch(
+    (error: unknown) => {
+      if (!signal.aborted)
+        console.warn(
+          "Meeting mix unavailable, using combined recording",
+          error,
+        );
+      return input.recordingPath;
+    },
+  );
+  return input;
 }
 
 /** Shapes the input from the row alone, for outcomes that generate no notes. */

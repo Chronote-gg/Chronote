@@ -447,9 +447,10 @@ test("normal loader reuses the in-memory compile", async () => {
     transcript: "With cues.",
     processing: { transcription: "ready" },
     hasSavedAudio: true,
-    recordingPath: "synthetic/mixed.mp3",
+
     chatEntries: [],
   });
+  await expect(input.recordingReady).resolves.toBe("synthetic/mixed.mp3");
   expect(input.notesInput.finalTranscript).toBe("Final transcript.");
   expect(input.notesInput.notesPrompt).toBeDefined();
   expect(input.transcriptUpload?.key).toMatch(/transcript\.json$/);

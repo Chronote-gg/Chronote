@@ -86,11 +86,14 @@ export async function uploadRecording(
   input: FinishInput | undefined,
 ): Promise<void> {
   const row = a.row();
-  if (!input?.recordingPath || row.audioS3Key) return;
+  if (!input || row.audioS3Key) return;
+  const path = await (input.recordingReady ?? input.recordingPath);
+  a.signal.throwIfAborted();
+  if (!path) return;
   try {
     const stored = await a.upload(
       `${meetingArtifactFolder(row)}audio_combined.mp3`,
-      await fs.readFile(input.recordingPath),
+      await fs.readFile(path),
       "audio/mpeg",
       { signal: a.signal },
     );

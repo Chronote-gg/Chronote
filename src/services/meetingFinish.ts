@@ -441,7 +441,11 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
    * attempt loads from the checkpoint.
    */
   function keepUnsavedRecording(a: Attempt) {
-    if (!a.normalInput?.recordingPath || a.row.audioS3Key || a.keepLocal)
+    if (
+      !(a.normalInput?.recordingPath || a.normalInput?.recordingReady) ||
+      a.row.audioS3Key ||
+      a.keepLocal
+    )
       return;
     a.keepLocal = true;
     console.warn(
@@ -518,8 +522,12 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
         await saveFailed(a);
         return input;
       }
-      await uploadInputs(a, input);
-      await generate(a, input);
+      const [artifacts, generation] = await Promise.allSettled([
+        uploadInputs(a, input),
+        generate(a, input),
+      ]);
+      if (artifacts.status === "rejected") throw artifacts.reason;
+      if (generation.status === "rejected") throw generation.reason;
       await saveTerminal(a, input);
       return input;
     } catch (error) {
@@ -896,6 +904,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
       cancelRenewal();
       if (controller.signal.aborted) keepUnsavedRecording(a);
       const kept = a.keepLocal ? a.normalInput?.localDirectory : undefined;
+      if (!kept) await a.normalInput?.recordingReady;
       for (const directory of a.localDirectories.filter((d) => d !== kept))
         await fs
           .rm(directory, { recursive: true, force: true })
