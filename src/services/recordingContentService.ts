@@ -462,33 +462,8 @@ export function recordSpeechRejection(
   }
 }
 
-export function checkpointCompletedTranscription(
-  meeting: MeetingData,
-  processing?: CompletedTranscriptionCheckpoint["processing"],
-  files: readonly AudioFileData[] = meeting.audioData.audioFiles,
-): void {
-  const frozen = snapshots.get(meeting);
-  if (!frozen || !frozen.capture.requested.transcribeMeeting) return;
-
-  if (processing && !frozen.processing) {
-    frozen.processing = {
-      ...processing,
-      finalPass: PRE_SIMPLIFICATION_WORKER_FIELDS.completedFinalPass,
-      correspondence: copyCorrespondence(frozen.aggregate?.correspondence),
-    };
-    frozen.phase = "finalized";
-  }
-  // Normal settlement calls pass just the newly settled file. Calls at close
-  // can catch any settled evidence that the publisher previously refused.
-  const selected = selectSettledFiles(
-    processing
-      ? files
-      : files.filter((file) => !frozen.checkpointedFiles.has(file)),
-  );
-  stageSettledFiles(frozen, selected);
-  const pending = [...frozen.pendingFiles.values()];
-  markSupplementalTranscriptEntries(frozen, processing ? selected : pending);
-  const speechRejections = Array.from(frozen.rejections.values(), (receipt) => {
+function changedSpeechRejections(meeting: MeetingData, frozen: Frozen) {
+  return Array.from(frozen.rejections.values(), (receipt) => {
     const file = meeting.audioData.audioFiles.find(
       (f) =>
         f.userId === receipt.userId && f.timestamp === receipt.snippetTimestamp,
@@ -504,6 +479,14 @@ export function checkpointCompletedTranscription(
     ({ id, outcome }) =>
       frozen.checkpointedRejectionOutcomes.get(id) !== outcome,
   );
+}
+
+function queueTranscriptDelta(
+  meeting: MeetingData,
+  frozen: Frozen,
+  pending: ReturnType<typeof selectFile>[],
+): void {
+  const speechRejections = changedSpeechRejections(meeting, frozen);
   const processingChanged = frozen.processing !== frozen.checkpointedProcessing;
   const rejectionEvidenceChanged =
     frozen.rejectionEvidenceIncomplete !==
@@ -538,6 +521,35 @@ export function checkpointCompletedTranscription(
   frozen.checkpointedRejectionEvidenceIncomplete =
     payload.speechRejectionEvidenceIncomplete ??
     frozen.checkpointedRejectionEvidenceIncomplete;
+}
+
+export function checkpointCompletedTranscription(
+  meeting: MeetingData,
+  processing?: CompletedTranscriptionCheckpoint["processing"],
+  files: readonly AudioFileData[] = meeting.audioData.audioFiles,
+): void {
+  const frozen = snapshots.get(meeting);
+  if (!frozen || !frozen.capture.requested.transcribeMeeting) return;
+
+  if (processing && !frozen.processing) {
+    frozen.processing = {
+      ...processing,
+      finalPass: PRE_SIMPLIFICATION_WORKER_FIELDS.completedFinalPass,
+      correspondence: copyCorrespondence(frozen.aggregate?.correspondence),
+    };
+    frozen.phase = "finalized";
+  }
+  // Normal settlement calls pass just the newly settled file. Calls at close
+  // can catch any settled evidence that the publisher previously refused.
+  const selected = selectSettledFiles(
+    processing
+      ? files
+      : files.filter((file) => !frozen.checkpointedFiles.has(file)),
+  );
+  stageSettledFiles(frozen, selected);
+  const pending = [...frozen.pendingFiles.values()];
+  markSupplementalTranscriptEntries(frozen, processing ? selected : pending);
+  queueTranscriptDelta(meeting, frozen, pending);
 }
 
 async function capturePrompts(

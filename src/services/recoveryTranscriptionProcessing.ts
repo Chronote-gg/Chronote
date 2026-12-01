@@ -1,4 +1,5 @@
 import { renderMixedPcmTracks } from "./mixedPcmService";
+import { FOUR_HOUR_MEETING_DURATION_MS } from "../constants";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -152,8 +153,6 @@ async function writeVerifiedTrack(
     await handle.close();
   }
 }
-const MAX_CHECKPOINT_RENDER_DURATION_MS = 4 * 60 * 60 * 1000;
-
 async function writeTrackIntervals(
   handle: import("node:fs/promises").FileHandle,
   bytes: Uint8Array,
@@ -167,7 +166,7 @@ async function writeTrackIntervals(
     signal.throwIfAborted();
     if (
       interval.startOffsetMs + interval.durationMs >
-      MAX_CHECKPOINT_RENDER_DURATION_MS
+      FOUR_HOUR_MEETING_DURATION_MS
     )
       throw new InvalidRecoveryContent(
         "Finalized PCM exceeds recording duration",

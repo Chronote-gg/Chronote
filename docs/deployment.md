@@ -120,6 +120,20 @@ The deploy role may call `StopTask` only when `TFVAR_ENABLE_DEPLOY_RETIRE=true` 
 
 ### Terraform Apply during a deployment
 
+#### Four-hour meeting pilot
+
+Deploy recovery readers that understand both cumulative and incremental
+transcript checkpoints before deploying a writer that emits incremental
+checkpoints. Verify every task and finish worker that can read recordings.
+After the writer publishes an incremental checkpoint, a rollback must retain
+read support for that format.
+
+After the compatible reader, writer, and longer drain are deployed, a
+superadmin can list selected Pro server IDs under **Four-hour meeting pilot**
+in global configuration. The list is empty by default. Changes apply when a
+new meeting starts. Clear the list to restore the normal limit for future
+meetings without interrupting an active pilot meeting.
+
 The backend needs a five-hour AWS session for the drain. Apply
 the deployment role's new maximum session duration in each environment before
 running the workflow that requests five hours. An AWS role still capped at three

@@ -12,6 +12,9 @@ import {
   setCachedGuildSubscription,
 } from "./subscriptionCache";
 import { config } from "./configService";
+import { getGlobalConfigValues } from "./appConfigService";
+import { CONFIG_KEYS } from "../config/keys";
+import { FOUR_HOUR_MEETING_DURATION_MS } from "../constants";
 import type { GuildSubscription } from "../types/db";
 
 export { clearGuildSubscriptionCache } from "./subscriptionCache";
@@ -210,6 +213,17 @@ export async function resolveGuildSubscription(
   return sub;
 }
 
+async function fourHourPilotEnabled(guildId: string): Promise<boolean> {
+  const values = await getGlobalConfigValues({
+    signal: AbortSignal.timeout(1000),
+  }).catch((): Record<string, unknown> => ({}));
+  const configured = values[CONFIG_KEYS.features.fourHourMeetingGuilds];
+  return (
+    typeof configured === "string" &&
+    configured.split(/[\s,]+/).includes(guildId)
+  );
+}
+
 export async function getGuildLimits(
   guildId: string | null,
   at = new Date(),
@@ -233,5 +247,15 @@ export async function getGuildLimits(
   }
   const subscription = await resolveGuildSubscription(guildId, at);
   const limits = getLimitsForTier(subscription.tier);
+  if (subscription.tier === "pro" && (await fourHourPilotEnabled(guildId))) {
+    return {
+      subscription,
+      limits: {
+        ...limits,
+        maxMeetingDurationMs: FOUR_HOUR_MEETING_DURATION_MS,
+        maxMeetingDurationPretty: "4 hours",
+      },
+    };
+  }
   return { subscription, limits };
 }
