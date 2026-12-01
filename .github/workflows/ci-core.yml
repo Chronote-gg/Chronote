@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_speech_detector_eval:
+        description: Run the provider-free detector regression on affected pull requests
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   code-quality:
@@ -206,6 +211,18 @@ jobs:
             echo "ERROR: dist/index.js not found after build"
             exit 1
           }
+
+      - name: Run speech detector regression
+        if: inputs.run_speech_detector_eval
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          for phase in fast slow; do
+            node --env-file=scripts/mock.env.example scripts/speech-detection/evaluate-detector.mjs \
+              --manifest test/fixtures/transcription-public/manifest.json \
+              --split tune --runs 3 --pass-mode "$phase" --assert-controls
+          done
 
   desktop-check:
     name: Desktop Check

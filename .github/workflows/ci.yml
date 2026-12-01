@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   pr-changes:
-    name: Detect Windows-relevant changes
+    name: Detect changes for conditional checks
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -24,6 +24,7 @@ jobs:
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
       visual: ${{ steps.filter.outputs.visual }}
+      speech_detector: ${{ steps.filter.outputs.speech_detector }}
     steps:
       - name: Detect changed paths
         id: filter
@@ -39,6 +40,28 @@ jobs:
               - 'scripts/desktop-*.js'
               - 'scripts/desktop-*.mjs'
               - 'yarn.lock'
+            speech_detector:
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/ci-core.yml'
+              - 'src/audio.ts'
+              - 'assets/speech-detection/**'
+              - 'src/constants.ts'
+              - 'src/evals/transcription*'
+              - 'src/services/audio*'
+              - 'src/services/speechDetection*'
+              - 'src/services/transcription*'
+              - 'src/services/meetingConfigService.ts'
+              - 'src/config/speechDetection.ts'
+              - 'src/utils/*[Aa]udio*'
+              - 'src/utils/transcription*'
+              - 'scripts/build-speech-assets.mjs'
+              - 'scripts/speech-detection/**'
+              - 'test/fixtures/transcription-public/**'
+              - 'Dockerfile'
+              - '.nvmrc'
+              - 'package.json'
+              - 'yarn.lock'
+              - 'tsconfig.json'
             visual:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
@@ -68,6 +91,7 @@ jobs:
       # it back on ready_for_review; the Linux jobs still run, so a draft keeps
       # its fast feedback.
       run_desktop: ${{ github.event.pull_request.draft == false && (needs.pr-changes.result != 'success' || needs.pr-changes.outputs.desktop == 'true') }}
+      run_speech_detector_eval: ${{ needs.pr-changes.result != 'success' || needs.pr-changes.outputs.speech_detector == 'true' }}
     secrets: inherit
 
   visual-regression:

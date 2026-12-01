@@ -279,7 +279,7 @@ test("older recording shapes still parse", async () => {
     throw new Error("Original recording settings unavailable");
   const saved = payload.settings.value;
   const { speechDetectionMode, ...withoutMode } = saved.transcription;
-  expect(speechDetectionMode).toBe("off");
+  expect(speechDetectionMode).toBe("enforce");
   const legacySettings = savedRecordingSettingsSchema.parse({
     ...saved,
     models: { ...saved.models, transcriptionCoalesce: saved.models.notes },
