@@ -14,6 +14,54 @@ import { combineCorrespondence } from "../utils/transcriptCorrespondence";
 
 const TRANSCRIPT_READ_CONCURRENCY = 16;
 
+type MergedTranscript = {
+  latest?: CompletedTranscriptionCheckpoint;
+  entries: CompletedTranscriptionCheckpoint["entries"];
+  omitted: TranscriptCorrespondence[];
+  rejections?: Map<string, SpeechRejection>;
+  processing?: CompletedTranscriptionCheckpoint["processing"];
+  rejectionEvidenceIncomplete?: boolean;
+  hasDelta: boolean;
+};
+
+function applyTranscript(
+  merged: MergedTranscript,
+  transcript: CompletedTranscriptionCheckpoint,
+  isDelta: boolean,
+): void {
+  merged.latest = transcript;
+  merged.hasDelta ||= isDelta;
+  for (const entry of transcript.entries) merged.entries.push(entry);
+  if (transcript.omitted) merged.omitted.push(transcript.omitted);
+  merged.processing = transcript.processing ?? merged.processing;
+  if (transcript.speechRejections) {
+    merged.rejections ??= new Map();
+    for (const receipt of transcript.speechRejections)
+      merged.rejections.set(receipt.id, receipt);
+  }
+  if (transcript.speechRejectionEvidenceIncomplete !== undefined) {
+    merged.rejectionEvidenceIncomplete =
+      merged.rejectionEvidenceIncomplete ||
+      transcript.speechRejectionEvidenceIncomplete;
+  }
+}
+
+function buildTranscript(
+  merged: MergedTranscript,
+): CompletedTranscriptionCheckpoint | undefined {
+  const { latest, entries, omitted, processing, rejections } = merged;
+  if (!latest) return undefined;
+  if (merged.hasDelta) entries.sort((a, b) => a.timestamp - b.timestamp);
+  return {
+    ...latest,
+    entries,
+    processing,
+    omitted: omitted.length < 2 ? omitted[0] : combineCorrespondence(omitted),
+    speechRejections: rejections ? [...rejections.values()] : undefined,
+    speechRejectionEvidenceIncomplete: merged.rejectionEvidenceIncomplete,
+  };
+}
+
 export async function readCheckpointTranscription(
   artifacts: readonly CheckpointArtifact[],
   capture: RecordingCaptureProvenance,
@@ -29,14 +77,11 @@ export async function readCheckpointTranscription(
     0,
     ordered.findLastIndex(({ kind }) => kind === "transcription"),
   );
-  const entries: CompletedTranscriptionCheckpoint["entries"] = [];
-  const omitted: TranscriptCorrespondence[] = [];
-  const rejections = new Map<string, SpeechRejection>();
-  let latest: CompletedTranscriptionCheckpoint | undefined;
-  let processing: CompletedTranscriptionCheckpoint["processing"];
-  let rejectionEvidenceIncomplete: boolean | undefined;
-  let hasRejectionEvidence = false;
-  let hasDelta = false;
+  const merged: MergedTranscript = {
+    entries: [],
+    omitted: [],
+    hasDelta: false,
+  };
   const boundTranscription = completedTranscriptionSchema.refine(
     (transcript) => isDeepStrictEqual(transcript.capture, capture),
     "Saved transcription capture differs from manifest",
@@ -65,34 +110,8 @@ export async function readCheckpointTranscription(
       if (result.status === "rejected") throw result.reason;
       const { kind, transcript } = result.value;
       if (!transcript) continue;
-      latest = transcript;
-      if (kind === "transcription_delta") hasDelta = true;
-      for (const entry of transcript.entries) entries.push(entry);
-      if (transcript.omitted) omitted.push(transcript.omitted);
-      processing = transcript.processing ?? processing;
-      if (transcript.speechRejections) {
-        hasRejectionEvidence = true;
-        for (const receipt of transcript.speechRejections)
-          rejections.set(receipt.id, receipt);
-      }
-      if (transcript.speechRejectionEvidenceIncomplete !== undefined) {
-        rejectionEvidenceIncomplete =
-          rejectionEvidenceIncomplete ||
-          transcript.speechRejectionEvidenceIncomplete;
-      }
+      applyTranscript(merged, transcript, kind === "transcription_delta");
     }
   }
-  if (!latest) return undefined;
-  return {
-    ...latest,
-    entries: hasDelta
-      ? entries.sort((a, b) => a.timestamp - b.timestamp)
-      : entries,
-    processing,
-    omitted: omitted.length < 2 ? omitted[0] : combineCorrespondence(omitted),
-    speechRejections: hasRejectionEvidence
-      ? [...rejections.values()]
-      : undefined,
-    speechRejectionEvidenceIncomplete: rejectionEvidenceIncomplete,
-  };
+  return buildTranscript(merged);
 }
