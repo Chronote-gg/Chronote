@@ -67,7 +67,10 @@ pub const DAVE_PROTOCOL_VERSION: u16 = 1;
 /// The operation type of the proposals payload.
 /// @see https://daveprotocol.com/#dave_mls_proposals-27
 #[cfg_attr(feature = "napi", napi)]
-#[cfg_attr(feature = "pyo3", pyclass(eq, eq_int, rename_all = "snake_case"))]
+#[cfg_attr(
+  feature = "pyo3",
+  pyclass(eq, eq_int, from_py_object, rename_all = "snake_case")
+)]
 #[derive(Clone, Copy, Debug, FromPrimitive, PartialEq, Eq)]
 pub enum ProposalsOperationType {
   APPEND = 0,
