@@ -1,0 +1,118 @@
+/** @jest-environment node */
+import { marshall } from "@aws-sdk/util-dynamodb";
+import { expect, jest, test } from "@jest/globals";
+import { createRuntime } from "../../scripts/deployment/sandbox-runtime.cjs";
+
+const task = "sandbox-task";
+const prefix = "arn:aws:elasticloadbalancing:us-east-1:079358094174:";
+const target = prefix + "targetgroup/meeting-notes-sandbox-a/id";
+const listener = prefix + "listener/app/meeting-notes-sandbox-api/a/b";
+
+function fixture(overrides = {}) {
+  let time = 1_000_000;
+  let reads = 0;
+  const svc = {
+    status: "ACTIVE",
+    serviceArn: "arn:aws:ecs:us-east-1:079358094174:service/sandbox",
+    desiredCount: 1,
+    runningCount: 1,
+    pendingCount: 0,
+    taskDefinition: "sandbox:48",
+    loadBalancers: [{ targetGroupArn: target }],
+    ...overrides,
+  };
+  const aws = jest.fn(async (service, operation, input) => {
+    switch (operation) {
+      case "get-caller-identity":
+        return { Account: "079358094174" };
+      case "describe-services":
+        return { services: [{ ...svc }] };
+      case "list-tasks":
+        return { taskArns: [task] };
+      case "query":
+        return {
+          Items: [
+            marshall({
+              taskArn: task,
+              ready: true,
+              heartbeatAt: Math.floor(time / 1000),
+              captures: Number(reads++ === 0),
+              finishing: 0,
+            }),
+          ],
+        };
+      case "describe-listeners":
+        return {
+          Listeners: [
+            { DefaultActions: [{ Type: "forward", TargetGroupArn: target }] },
+          ],
+        };
+      case "describe-target-health":
+        return {
+          TargetHealthDescriptions: [{ TargetHealth: { State: "healthy" } }],
+        };
+      case "update-service":
+        if (input.desiredCount === 0 && reads < 3)
+          throw new Error("Scaled before the capture drained");
+        if (input.loadBalancers?.length === 0 && svc.runningCount)
+          throw new Error("Detached before the task stopped");
+        if (input.desiredCount !== undefined) {
+          svc.desiredCount = input.desiredCount;
+          svc.runningCount = input.desiredCount;
+        }
+        if (input.loadBalancers) svc.loadBalancers = input.loadBalancers;
+        return { service: svc };
+      default:
+        throw new Error(`Unexpected ${service} ${operation}`);
+    }
+  });
+  const waitReady = jest.fn();
+  const runtime = createRuntime({
+    aws,
+    waitReady,
+    now: () => time,
+    sleep: async (ms) => {
+      time += ms;
+    },
+    routing: () => ({ listener_arn: listener, target_group_a: target }),
+    log: jest.fn(),
+  });
+  return { runtime, aws, waitReady, svc };
+}
+
+test("drains an active capture, scales to zero, then detaches the target", async () => {
+  const { runtime, svc, aws } = fixture();
+  await runtime.drain();
+  expect(svc).toMatchObject({
+    desiredCount: 0,
+    runningCount: 0,
+    loadBalancers: [],
+  });
+  expect(
+    aws.mock.calls
+      .filter(([, operation]) => operation === "update-service")
+      .map(([, , input]) => [input.desiredCount, input.loadBalancers]),
+  ).toEqual([
+    [0, undefined],
+    [undefined, []],
+  ]);
+});
+
+test("starts the existing task revision against the restored ALB and waits for readiness", async () => {
+  const { runtime, svc, waitReady } = fixture({
+    desiredCount: 0,
+    runningCount: 0,
+    loadBalancers: [],
+  });
+  await runtime.start();
+  expect(svc.desiredCount).toBe(1);
+  expect(svc.loadBalancers[0].targetGroupArn).toBe(target);
+  expect(waitReady).toHaveBeenCalledWith(48);
+});
+
+test("refuses another AWS account before accessing the service", async () => {
+  const { runtime, aws } = fixture();
+  aws.mockResolvedValueOnce({ Account: "123456789012" });
+  await expect(runtime.drain()).rejects.toThrow("Use the Sandbox AWS account");
+  expect(aws).toHaveBeenCalledTimes(1);
+});
