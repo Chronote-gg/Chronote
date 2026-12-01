@@ -46,7 +46,11 @@ variables {
 
 run "production_has_one_cpu_and_two_gib" {
   command = plan
-  plan_options { target = [aws_ecs_task_definition.app_task] }
+  plan_options { target = [aws_ecs_cluster.main, aws_ecs_task_definition.app_task] }
+  assert {
+    condition     = one(aws_ecs_cluster.main.setting).value == "enabled"
+    error_message = "Production must keep Container Insights enabled for its critical alarms."
+  }
   assert {
     condition     = aws_ecs_task_definition.app_task.cpu == "1024" && aws_ecs_task_definition.app_task.memory == "2048"
     error_message = "Production task must reserve one vCPU and 2 GiB."
@@ -73,17 +77,21 @@ run "disk_alarms_follow_the_reserved_storage" {
   }
 }
 
-run "sandbox_disk_alarms_keep_the_default_thresholds" {
+run "sandbox_disables_container_insights_and_its_alarms" {
   command = plan
-  plan_options { target = [aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak, aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical] }
+  plan_options { target = [aws_ecs_cluster.main, aws_cloudwatch_metric_alarm.ecs_no_running_tasks, aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak, aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical] }
   variables {
     environment        = "sandbox"
     github_environment = "sandbox"
     alert_email        = "alerts@example.com"
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak[0].threshold == 16 && aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical[0].threshold == 20.4
-    error_message = "Sandbox disk alarms must sit at 75 and 95 percent of the 20 GiB default."
+    condition     = one(aws_ecs_cluster.main.setting).value == "disabled"
+    error_message = "Sandbox must skip paid Container Insights metrics."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.ecs_no_running_tasks) + length(aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak) + length(aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical) == 0
+    error_message = "Sandbox must skip alarms whose metrics require Container Insights."
   }
 }
 

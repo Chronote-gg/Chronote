@@ -526,9 +526,10 @@ provider "github" {
 }
 
 locals {
-  name_prefix     = "${var.project_name}-${var.environment}"
-  bot_task_cpu    = var.environment == "prod" ? 1024 : 512
-  bot_task_memory = var.environment == "prod" ? 2048 : 1024
+  name_prefix                = "${var.project_name}-${var.environment}"
+  bot_task_cpu               = var.environment == "prod" ? 1024 : 512
+  bot_task_memory            = var.environment == "prod" ? 2048 : 1024
+  container_insights_enabled = var.environment != "sandbox"
   # Per-speaker PCM is about 0.69 GB per speaker-hour, so one long meeting with
   # many speakers can fill the 20 GiB Fargate default. Sandbox keeps the default.
   bot_task_storage_gib = var.environment == "prod" ? 60 : 20
@@ -1510,7 +1511,7 @@ resource "aws_ecs_cluster" "main" {
 
   setting {
     name  = "containerInsights"
-    value = "enabled"
+    value = local.container_insights_enabled ? "enabled" : "disabled"
   }
 }
 
