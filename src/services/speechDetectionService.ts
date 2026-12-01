@@ -526,6 +526,9 @@ function spawnSpeechWorker(policy: SpeechPolicy): SpeechWorkerTransport {
   worker.on("exit", () => {
     fail("worker_error");
   });
+  // Initialization and assessment deadlines already keep active work alive.
+  worker.unref();
+  worker.channel?.unref();
   return {
     post(request: SpeechWorkerRequest) {
       worker.send(request, (error) => {
@@ -548,6 +551,7 @@ function spawnSpeechWorker(policy: SpeechPolicy): SpeechWorkerTransport {
       terminating = true;
       replies.clear();
       failures.clear();
+      worker.ref();
       worker.kill("SIGKILL");
       await exited;
     },
