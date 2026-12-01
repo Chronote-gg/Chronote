@@ -1,0 +1,125 @@
+name: Copy Production Terraform Plan inputs
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: copy-production-terraform-plan-inputs
+
+jobs:
+  seal:
+    if: >-
+      github.repository == 'Chronote-gg/Chronote' &&
+      github.ref == 'refs/heads/master' &&
+      github.actor == 'BASIC-BIT' &&
+      github.triggering_actor == 'BASIC-BIT' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Check system cryptography
+        run: /sbin/ldconfig -p | grep -F libsodium.so.23
+
+      - name: Seal the three inputs to the destination
+        shell: bash
+        env:
+          TERRAFORM_TFVARS_JSON: ${{ secrets.TERRAFORM_TFVARS_JSON }}
+          REDIS_AUTH_TOKEN: ${{ secrets.REDIS_AUTH_TOKEN }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import ctypes
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          names = ("TERRAFORM_TFVARS_JSON", "REDIS_AUTH_TOKEN", "REDIS_URL")
+          values = {name: os.environb.pop(name.encode(), b"") for name in names}
+          for name, value in values.items():
+              if not value:
+                  raise SystemExit(f"Missing source secret {name}")
+          try:
+              tfvars = json.loads(values[names[0]])
+          except (ValueError, UnicodeError):
+              raise SystemExit("Invalid source Terraform JSON") from None
+          if not isinstance(tfvars, dict):
+              raise SystemExit("Expected a Terraform JSON object")
+
+          # The key and key ID are pinned to GitHub's production-plan environment.
+          public_key = base64.b64decode("+jBN0lm/Ilkm21p3qQa68RwMnhq7zxNc2y61DWJEIng=")
+          sodium = ctypes.CDLL("libsodium.so.23")
+          if sodium.sodium_init() < 0:
+              raise SystemExit("Libsodium initialization failed")
+          sodium.crypto_box_seal.argtypes = [
+              ctypes.c_void_p, ctypes.c_char_p, ctypes.c_ulonglong, ctypes.c_char_p,
+          ]
+          sealed = {}
+          for name, value in values.items():
+              ciphertext = ctypes.create_string_buffer(len(value) + sodium.crypto_box_sealbytes())
+              if sodium.crypto_box_seal(ciphertext, value, len(value), public_key) != 0:
+                  raise SystemExit(f"Could not seal {name}")
+              sealed[name] = base64.b64encode(ciphertext.raw).decode("ascii")
+
+          temporary = Path(os.environ["RUNNER_TEMP"])
+          certificate = temporary / "plan-transfer-recipient.pem"
+          envelope = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "commit": os.environ["GITHUB_SHA"],
+              "destination": "production-plan",
+              "key_id": "3380204578043523366",
+              "secrets": sealed,
+          }
+          # The second encryption layer keeps replayable API payloads out of public artifacts.
+          certificate.write_text("""\
+          -----BEGIN CERTIFICATE-----
+          MIIEOzCCAqOgAwIBAgIULw3z9iLk0/txPIAZ2U/bRvlLprswDQYJKoZIhvcNAQEL
+          BQAwLTErMCkGA1UEAwwiQ2hyb25vdGUgcHJvZHVjdGlvbi1wbGFuIG1pZ3JhdGlv
+          bjAeFw0yNjEyMDExNzU4NDRaFw0yNjEyMDgxNzU4NDRaMC0xKzApBgNVBAMMIkNo
+          cm9ub3RlIHByb2R1Y3Rpb24tcGxhbiBtaWdyYXRpb24wggGiMA0GCSqGSIb3DQEB
+          AQUAA4IBjwAwggGKAoIBgQCoIhzmOSopgtm3dxoop9hzJG6MxZgfD0c5CFY2bz0X
+          MJUDZcrC16KlWDx6C+qduaGfObjkvdXQtLfqsnYC5rZOMoSkobU6tffKbxCAssDs
+          Yl4pX6B11pizV491bmw4B6x6Db79cYPmvADnQMjwaCuQP5qGnwVtZTKXNUPUEz5M
+          tlmbho9660YdOX5pIfwYXYRMBL6dfhhZ0wN7cCALqqw6JbgzVj2sUI8bEFPngsCF
+          2WETuHp+sysZtuEN/eigIIWbzg1wEKw7iHilr6nG5eFGje6jNiHfCaYZjU4/3MSY
+          VnPLQ4KgLuZpeWDnuF2rk98uEmAczknXFrPE2lmYXhEWFFiO4nNqusF/7Tkrtpxw
+          L16EVRJAnBYLmqXSpqOEwEvwAbyznept+n0JtVlVfWa+s14jha4z/OL6773+loI+
+          LFsaKc1i6BJYbh9GZQ/aXRZaa95CPg5WCP31+AljRlY9gyZLjsClM1OOHbQTmbT/
+          Wzad7jptUuLbLTua42wOamECAwEAAaNTMFEwHQYDVR0OBBYEFL1qSnrSt0bi+RRp
+          9uOXM32InLCXMB8GA1UdIwQYMBaAFL1qSnrSt0bi+RRp9uOXM32InLCXMA8GA1Ud
+          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAFRfIbxAUcuZPuAgmNR1o4EM
+          h0GlQyGH4eDcVEj0jmNK15ktjTmGZK+mcAvweOYyWGdNjFx9782iRDozNjVITcDM
+          /nN3BBjI28ddLhyKJzYd9Xp/vveLDRqFTGLB7st5EkVBVrj5jJcdOfjkIoL/bFSU
+          PfVJyyVnZlHzVWOzi5vRLDjGN22Sxy3E2k8aQS3SpYdw2cDlF8B/ScHU+CCgtBoq
+          mbslFoAYWXjhtTVZEAORzz06GfNePjB+O2it9GYEX42GzuW+ZZzZvU7AifmItieX
+          vEbWi0FPctA7llBR7enaFyARrbc6Lk4qjIJzJ4rxMvs/fpqPpoM0vKJtgx57gM7g
+          /eZQiEF4zXXA+DQigvBPOiGWcoE4JEKpZOxZfD84O4Ki/nKGIWyP0As2oGf7gBXi
+          YpK07pSqWPBDNb5/kniqV342ZZUX/1PyjsgE0O4LtEBkzX9E6UoNczluvmL4QXtN
+          tA9vj3oCifXBdUgCT5P+VgvhaJ8ylxxdObo9/LN+pg==
+          -----END CERTIFICATE-----
+          """, encoding="ascii")
+          subprocess.run(
+              [
+                  "openssl", "cms", "-encrypt", "-aes-256-gcm", "-binary", "-outform", "DER",
+                  "-recip", str(certificate), "-keyopt", "rsa_padding_mode:oaep",
+                  "-keyopt", "rsa_oaep_md:sha256", "-keyopt", "rsa_mgf1_md:sha256",
+                  "-out", str(temporary / "production-plan-inputs.cms"),
+              ],
+              input=json.dumps(envelope).encode("ascii"),
+              check=True,
+          )
+          PY
+
+      - name: Upload encrypted transfer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: production-plan-inputs
+          path: ${{ runner.temp }}/production-plan-inputs.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
