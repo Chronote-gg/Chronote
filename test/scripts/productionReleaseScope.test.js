@@ -226,6 +226,7 @@ test("only exempts the reviewed Terraform and operator paths", () => {
   expect(infrastructureOnlyPaths).toEqual(
     new Set([
       ".github/workflows/terraform-apply.yml",
+      ".github/workflows/copy-production-plan-inputs.yml",
       ".github/workflows/terraform-plan.yml",
       "README.md",
       "docs/engineering/infrastructure.md",
