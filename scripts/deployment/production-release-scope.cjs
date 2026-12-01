@@ -2,6 +2,7 @@ const { appendFileSync } = require("node:fs");
 const { execFileSync } = require("node:child_process");
 
 const infrastructureOnlyPaths = new Set([
+  ".github/workflows/copy-production-plan-inputs.yml",
   ".github/workflows/terraform-apply.yml",
   ".github/workflows/terraform-plan.yml",
   "README.md",
