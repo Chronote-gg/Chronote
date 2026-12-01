@@ -295,7 +295,7 @@ jobs:
 
   e2e:
     name: E2E Tests
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       FRONTEND_SITE_URL: http://127.0.0.1:5173
@@ -326,7 +326,7 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+        run: yarn playwright install --with-deps chromium
 
       - name: Run Playwright tests
         run: yarn test:e2e
