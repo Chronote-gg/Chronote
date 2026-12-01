@@ -66,7 +66,11 @@ jobs:
     concurrency:
       group: chronote-master-ci
       cancel-in-progress: true
-    uses: ./.github/workflows/ci-core.yml
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy-ci.yml
     secrets: inherit
 
   deploybackend:
@@ -268,7 +272,8 @@ jobs:
           IMAGE: ${{ steps.build-image.outputs.image }}
         run: |
           set -euo pipefail
-          docker run --rm "$IMAGE" ls -la dist/index.js
+          docker run --rm --pull=never "$IMAGE" ls -la dist/index.js
+          docker run --rm --pull=never --network none --cpus 0.5 --memory 1g "$IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
           docker push "$IMAGE"
 
       - name: Pin candidate image

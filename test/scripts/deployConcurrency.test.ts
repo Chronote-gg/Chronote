@@ -9,6 +9,9 @@ import { parse } from "yaml";
 // every one of them fails silently rather than loudly if it regresses.
 
 type Job = {
+  if?: string;
+  uses?: string;
+  steps?: { if?: string; name?: string; run?: string }[];
   needs?: string | string[];
   environment?: string;
   concurrency?: { group: string; "cancel-in-progress": boolean | string };
@@ -40,6 +43,24 @@ test("CI is cancellable and shares one group across every event", () => {
   expect(ci?.group).toBe("chronote-master-ci");
   expect(ci?.group).not.toContain("github.event_name");
   expect(ci?.["cancel-in-progress"]).toBe(true);
+});
+
+test("reuse and full fallback share the cancellable CI job", () => {
+  expect(deployment.jobs.ci.uses).toBe("./.github/workflows/deploy-ci.yml");
+  const { jobs } = readWorkflow("deploy-ci.yml");
+  expect(jobs["full-ci"].uses).toBe("./.github/workflows/ci-core.yml");
+  expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'true'");
+  expect(jobs.gate.needs).toEqual(["proof", "full-ci"]);
+});
+
+test("offline smoke tests the local image before pushing a new build", () => {
+  const step = deployment.jobs.deploybackend.steps?.find((step) =>
+    step.run?.includes("runtime-smoke.mjs"),
+  );
+  expect(step?.if).toBe("steps.build-image.outputs.needs_build == 'true'");
+  expect(step?.run).toMatch(
+    /docker run --rm --pull=never --network none.*runtime-smoke[.]mjs --compiled\n.*docker push "\$IMAGE"/,
+  );
 });
 
 test("no deploy job can be cancelled once it starts", () => {

@@ -1,0 +1,53 @@
+name: Verify deployment CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Check for matching PR CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.verify.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - name: Verify the tested tree
+        id: verify
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deployment/verified-pr-ci.cjs
+
+  full-ci:
+    name: Full CI
+    needs: proof
+    if: ${{ !cancelled() && needs.proof.outputs.reuse != 'true' }}
+    uses: ./.github/workflows/ci-core.yml
+    secrets: inherit
+
+  gate:
+    name: Deployment CI passed
+    needs: [proof, full-ci]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      PROOF_RESULT: ${{ needs.proof.result }}
+      REUSE: ${{ needs.proof.outputs.reuse }}
+      FULL_CI_RESULT: ${{ needs.full-ci.result }}
+    steps:
+      - run: |
+          if [ "$FULL_CI_RESULT" = success ]; then
+            exit 0
+          fi
+          test "$PROOF_RESULT" = success && test "$REUSE" = true && test "$FULL_CI_RESULT" = skipped
