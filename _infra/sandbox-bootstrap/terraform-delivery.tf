@@ -7,11 +7,22 @@ variable "enable_sandbox_terraform_delivery" {
   }
 }
 
+variable "sandbox_local_terraform_apply" {
+  description = "Disable assumption of the hosted Sandbox Apply role before removing the shared environment reviewer."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.sandbox_local_terraform_apply || var.enable_sandbox_terraform_delivery
+    error_message = "Disable hosted Sandbox Apply only after the separate Plan and Apply roles are installed."
+  }
+}
+
 locals {
   delivery_apply_trust = var.enable_sandbox_terraform_role ? jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect    = "Allow", Action = "sts:AssumeRoleWithWebIdentity"
+      Effect    = var.sandbox_local_terraform_apply ? "Deny" : "Allow"
+      Action    = "sts:AssumeRoleWithWebIdentity"
       Principal = { Federated = data.aws_iam_openid_connect_provider.github[0].arn }
       Condition = { StringEquals = {
         "token.actions.githubusercontent.com:aud"                 = "sts.amazonaws.com"

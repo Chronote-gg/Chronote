@@ -33,13 +33,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sandbox-local-only:
+    if: inputs.environment == 'sandbox'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Sandbox applies are local. Review and approve the saved plan before applying."
+          exit 1
+
   apply:
+    if: inputs.environment == 'production'
     name: Terraform Apply
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # production-terraform is made by hand, never by Terraform, with the owner
     # as its only reviewer, so a plan can never weaken the gate. It is the only
-    # environment the production Apply role trusts. Sandbox applies in sandbox.
+    # environment the production Apply role trusts. Sandbox applies locally.
     environment: ${{ inputs.environment == 'production' && 'production-terraform' || 'sandbox' }}
     env:
       TF_IN_AUTOMATION: "true"

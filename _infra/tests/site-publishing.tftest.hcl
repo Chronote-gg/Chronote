@@ -242,6 +242,21 @@ run "sandbox_role_requires_https_alb" {
   expect_failures = [aws_iam_role.sandbox_deploy]
 }
 
+run "sandbox_park_keeps_deploy_role_without_an_alb" {
+  command = plan
+  plan_options { target = [aws_iam_role.sandbox_deploy] }
+  variables {
+    environment        = "sandbox"
+    github_environment = "sandbox"
+    ENABLE_API_ALB     = false
+    ECS_DESIRED_COUNT  = 0
+  }
+  assert {
+    condition     = length(aws_iam_role.sandbox_deploy) == 1
+    error_message = "Parking removes the API ALB but preserves the Sandbox deploy role."
+  }
+}
+
 run "sandbox_role_requires_https_domain" {
   command = plan
   plan_options { target = [aws_iam_role.sandbox_deploy] }
