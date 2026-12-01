@@ -6,9 +6,12 @@ export function useMeetingPlayback(
   displayEvents: MeetingEvent[],
   fullScreen: boolean,
   selectedMeetingId: string | null | undefined,
-  audioUrl: string | null | undefined,
-  audioAccessEnabled = false,
+  meeting:
+    | { audioUrl?: string | null; audioAccessEnabled?: boolean }
+    | null
+    | undefined,
 ) {
+  const audioUrl = meeting?.audioUrl;
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackEventId, setPlaybackEventId] = useState<string | null>(null);
   useEffect(() => {
@@ -57,7 +60,7 @@ export function useMeetingPlayback(
     timelineProps: {
       playbackEventId,
       onPlayFrom:
-        audioAccessEnabled && audioUrl ? playRecordingFrom : undefined,
+        meeting?.audioAccessEnabled && audioUrl ? playRecordingFrom : undefined,
     },
   };
 }

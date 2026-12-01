@@ -907,8 +907,7 @@ export default function MeetingDetailDrawer({
     displayEvents,
     fullScreen,
     selectedMeetingId,
-    meeting?.audioUrl,
-    meeting?.audioAccessEnabled,
+    meeting,
   );
   const audioSection = meeting ? (
     <MeetingAudioPanel
