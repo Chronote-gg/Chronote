@@ -4,7 +4,7 @@ import { describe, expect, test } from "@jest/globals";
 import { parse } from "yaml";
 
 const DEPLOY_SCRIPT = "node scripts/deployment/deploy.cjs";
-const MINIMUM_BACKEND_TIMEOUT_MINUTES = 200;
+const MINIMUM_BACKEND_TIMEOUT_MINUTES = 360;
 const FILES = ["deploy.yml", "deploy-staging.yml"];
 const ASSUME_ROLE = "aws-actions/configure-aws-credentials@";
 
@@ -36,7 +36,11 @@ describe.each(FILES)("%s", (name) => {
     expect(drain).toBeGreaterThanOrEqual(0);
     expect(drain).toBeLessThan(rollout);
     const assumptions = roleAssumptions(backend);
-    expect(assumptions.some((index) => index < drain)).toBe(true);
+    const beforeDrain = assumptions.find((index) => index < drain);
+    expect(beforeDrain).toBeDefined();
+    expect(
+      backend.steps[beforeDrain].with["role-duration-seconds"],
+    ).toBeGreaterThan((280 + 5) * 60);
     expect(assumptions.some((index) => index > drain && index < rollout)).toBe(
       true,
     );

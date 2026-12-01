@@ -112,7 +112,7 @@ describe("wait-drain: an older task that is still the serving worker", () => {
       oldRecord(now, { heartbeatAt: now - 31 }),
     ]);
     await expect(h.deploy.waitDrain({ retire: true })).rejects.toThrow(
-      /160 minutes.*1 of them never showed a fresh ready worker record and no newer revision became ready, so none was stopped.*heartbeat/,
+      /280 minutes.*1 of them never showed a fresh ready worker record and no newer revision became ready, so none was stopped.*heartbeat/,
     );
     expect(h.named("ecs.stop-task")).toHaveLength(0);
     expect(h.named("cloudwatch.put-metric-data")).toHaveLength(1);
@@ -140,7 +140,7 @@ describe("wait-drain: an older task that is still the serving worker", () => {
       },
     });
     await expect(h.deploy.waitDrain()).rejects.toThrow(
-      /160 minutes; 1 of them never showed/,
+      /280 minutes; 1 of them never showed/,
     );
     expect(
       h.logs.some((line) =>
