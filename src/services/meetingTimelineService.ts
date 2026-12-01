@@ -25,6 +25,17 @@ type EventWithSeconds = {
 
 const formatElapsed = formatElapsedSeconds;
 
+export function checkpointRecordingStartOffset(history: MeetingHistory) {
+  const capture = history.checkpoint?.capture;
+  if (history.recordingJob?.state !== "done" || !capture?.captureStartedAt)
+    return 0;
+  const reserved = toTimestampMs(history.timestamp);
+  return (
+    Math.max(0, toTimestampMs(capture.captureStartedAt, reserved) - reserved) /
+    1000
+  );
+}
+
 const resolveParticipantLabel = (
   participant?: Participant,
   fallback?: string,

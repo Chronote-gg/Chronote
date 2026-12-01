@@ -40,7 +40,10 @@ import {
   normalizeMeetingName,
   resolveUniqueMeetingName,
 } from "../../services/meetingNameService";
-import { buildMeetingTimelineEventsFromHistory } from "../../services/meetingTimelineService";
+import {
+  buildMeetingTimelineEventsFromHistory,
+  checkpointRecordingStartOffset,
+} from "../../services/meetingTimelineService";
 import {
   createNotesCorrectionTokenStore,
   type NotesCorrectionTokenRecord,
@@ -763,6 +766,9 @@ const detail = authedProcedure
         transcript,
         transcriptAccessEnabled: artifactAccess.transcriptAccessEnabled,
         audioUrl,
+        audioStartOffsetSeconds: audioUrl
+          ? checkpointRecordingStartOffset(history)
+          : 0,
         audioAccessEnabled: artifactAccess.audioAccessEnabled,
         archivedAt: history.archivedAt,
         archivedByUserId: history.archivedByUserId,

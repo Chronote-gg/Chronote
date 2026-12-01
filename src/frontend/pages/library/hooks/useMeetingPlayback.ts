@@ -7,11 +7,16 @@ export function useMeetingPlayback(
   fullScreen: boolean,
   selectedMeetingId: string | null | undefined,
   meeting:
-    | { audioUrl?: string | null; audioAccessEnabled?: boolean }
+    | {
+        audioUrl?: string | null;
+        audioAccessEnabled?: boolean;
+        audioStartOffsetSeconds?: number;
+      }
     | null
     | undefined,
 ) {
   const audioUrl = meeting?.audioUrl;
+  const recordingStart = meeting?.audioStartOffsetSeconds ?? 0;
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackEventId, setPlaybackEventId] = useState<string | null>(null);
   useEffect(() => {
@@ -29,7 +34,7 @@ export function useMeetingPlayback(
           offset !== undefined &&
           offset >= latestOffset &&
           offset >= 0 &&
-          offset <= seconds
+          offset <= seconds + recordingStart
         ) {
           eventId = event.id;
           latestOffset = offset;
@@ -44,7 +49,7 @@ export function useMeetingPlayback(
     if (!audio) return;
 
     try {
-      audio.currentTime = seconds;
+      audio.currentTime = Math.max(0, seconds - recordingStart);
       await audio.play();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { config } from "../../src/services/configService";
 import { fixture } from "../helpers/recordingContentFixture";
 import { loadCheckpointCapture } from "../fixtures/checkpointCaptureModules";
 
@@ -68,6 +69,37 @@ test("completedTranscriptionCheckpointSurvivesWithoutFinalization", async () => 
     transcribeMeeting: true,
     generateNotes: true,
   });
+});
+
+test("a remote checkpoint leaves provisional speech for recovery to transcribe", async () => {
+  const { meeting, artifacts } = await fixture();
+  const previous = config.storage.notesFinishFunction;
+  config.storage.notesFinishFunction = "synthetic-notes";
+  try {
+    startRecordingContentCheckpoint(meeting);
+    await meeting.recordingContentTask;
+    const file = {
+      userId: "speaker",
+      timestamp: 2000,
+      transcript: "Unconfirmed fast speech",
+      processing: true,
+      audioOnlyProcessing: false,
+    };
+    meeting.audioData.audioFiles.push(file);
+    checkpointCompletedTranscription(meeting);
+    expect(artifacts.some(({ kind }) => kind === "transcription")).toBe(false);
+    file.transcript = "Authoritative slow speech";
+    file.processing = false;
+    checkpointCompletedTranscription(meeting);
+    const payload = completedTranscriptionSchema.parse(
+      JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
+    );
+    expect(payload.entries.map(({ text }) => text)).toEqual([
+      "Authoritative slow speech",
+    ]);
+  } finally {
+    config.storage.notesFinishFunction = previous;
+  }
 });
 
 test("later model/context changes cannot rewrite original generation settings", async () => {

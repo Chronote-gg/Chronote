@@ -76,3 +76,33 @@ resource "aws_lambda_function" "notes" {
 }
 
 output "notes_name" { value = aws_lambda_function.notes.function_name }
+
+variable "alert_actions" {
+  type = list(string)
+}
+
+resource "aws_cloudwatch_log_metric_filter" "recording_failed" {
+  name           = "${var.name}-exhausted"
+  log_group_name = aws_cloudwatch_log_group.renderer.name
+  pattern        = "\"Checkpoint recording retries exhausted\""
+
+  metric_transformation {
+    name      = "${var.name}-exhausted"
+    namespace = "Chronote/Finish"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "recording_failed" {
+  alarm_name          = "${var.name}-exhausted"
+  alarm_description   = "A recording worker exhausted its render attempts."
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  threshold           = 1
+  metric_name         = aws_cloudwatch_log_metric_filter.recording_failed.metric_transformation[0].name
+  namespace           = aws_cloudwatch_log_metric_filter.recording_failed.metric_transformation[0].namespace
+  period              = 60
+  statistic           = "Sum"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.alert_actions
+}

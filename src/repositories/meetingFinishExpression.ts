@@ -1,3 +1,4 @@
+import type { UnchangedFields } from "./meetingFinishRepository";
 import { marshall } from "@aws-sdk/util-dynamodb";
 import type { MeetingHistory } from "../types/db";
 
@@ -44,4 +45,28 @@ export class Expression {
         : {}),
     };
   }
+}
+
+export const unchangedKeys = (unchanged: UnchangedFields | undefined) =>
+  Object.keys(unchanged ?? {}).filter(
+    (key): key is keyof UnchangedFields =>
+      key === "updateDelivery" ||
+      key === "contentRevision" ||
+      key === "audioS3Key" ||
+      key === "recordingJob",
+  );
+
+export function unchangedCondition(
+  e: Expression,
+  unchanged: UnchangedFields | undefined,
+) {
+  return unchangedKeys(unchanged)
+    .map((key) => {
+      const field = e.path(key);
+      const value = unchanged?.[key];
+      return value === undefined
+        ? ` AND attribute_not_exists(${field})`
+        : ` AND ${field} = ${e.value(value)}`;
+    })
+    .join("");
 }

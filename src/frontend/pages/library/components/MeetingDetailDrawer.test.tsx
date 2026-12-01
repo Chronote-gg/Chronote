@@ -239,7 +239,9 @@ describe("MeetingDetailDrawer summary copy", () => {
   it("plays only from the explicit transcript control and follows playback cues", async () => {
     const audioUrl = "/mock-audio.wav";
     useMeetingDetailMock.mockReturnValue({
-      ...buildUseMeetingDetailResult({ meeting: buildMeeting({ audioUrl }) }),
+      ...buildUseMeetingDetailResult({
+        meeting: buildMeeting({ audioUrl, audioStartOffsetSeconds: 2 }),
+      }),
       displayEvents: [
         {
           id: "first",
@@ -285,7 +287,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         screen.getByRole("button", { name: "Play from here, Alex at 0:05" }),
       );
       expect(play).toHaveBeenCalledTimes(2);
-      expect(audio.currentTime).toBe(5);
+      expect(audio.currentTime).toBe(3);
       jest.spyOn(audio, "paused", "get").mockReturnValue(false);
       fireEvent.timeUpdate(audio);
       expect(first).not.toHaveAttribute("aria-current");

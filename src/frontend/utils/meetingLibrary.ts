@@ -31,6 +31,7 @@ export type MeetingDetails = MeetingCapturePresentation & {
   channel: string;
   audioUrl?: string | null;
   audioAccessEnabled: boolean;
+  audioStartOffsetSeconds?: number;
   transcriptAccessEnabled: boolean;
   archivedAt?: string | null;
   attendees: string[];
@@ -67,6 +68,7 @@ export type MeetingDetailInput = MeetingCapturePresentation & {
   summaryFeedback?: "up" | "down" | null;
   audioUrl?: string | null;
   audioAccessEnabled?: boolean;
+  audioStartOffsetSeconds?: number;
   archivedAt?: string | null;
   attendees?: string[];
   events?: MeetingEvent[];
@@ -328,6 +330,7 @@ export const buildMeetingDetails = (
     channel: channelLabel,
     audioUrl: detail.audioUrl ?? null,
     audioAccessEnabled: detail.audioAccessEnabled !== false,
+    audioStartOffsetSeconds: detail.audioStartOffsetSeconds,
     transcriptAccessEnabled: detail.transcriptAccessEnabled !== false,
     archivedAt: detail.archivedAt ?? null,
     attendees: resolveAttendees(detail.attendees),

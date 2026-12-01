@@ -93,7 +93,7 @@ export type FinishTransport = DeliveryTransport &
 export type MeetingFinishDeps = {
   repository: Pick<
     MeetingFinishRepository,
-    "renew" | "save" | "releaseDone" | "releaseForRetry"
+    "read" | "renew" | "save" | "releaseDone" | "releaseForRetry"
   >;
   transport: FinishTransport;
   upload: typeof uploadVerifiedObjectToS3;
@@ -507,14 +507,40 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     await releaseDone(a);
   }
 
+  async function syncRecording(
+    a: Attempt,
+    job: NonNullable<MeetingHistory["recordingJob"]>,
+  ) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { recordingJob, audioS3Key } = a.row;
+      if (audioS3Key || recordingJob?.id === job.id) return;
+      a.signal.throwIfAborted();
+      const updated = await deps.repository.save(
+        a.claim,
+        { recordingJob: job },
+        nowSeconds(),
+        undefined,
+        { recordingJob, audioS3Key },
+      );
+      if (updated) {
+        a.row = updated;
+        return;
+      }
+      const current = await deps.repository.read(a.claim.key);
+      if (
+        !current ||
+        current.meetingId !== a.claim.meetingId ||
+        current.finish?.owner !== a.claim.owner
+      )
+        lost(a);
+      a.row = current;
+    }
+    throw new Error("Recording selection changed during finish");
+  }
+
   async function storeAndGenerate(a: Attempt, input: FinishInput) {
-    if (
-      !input.cancel &&
-      input.recordingJob &&
-      !a.row.audioS3Key &&
-      !a.row.recordingJob
-    )
-      await save(a, { recordingJob: input.recordingJob });
+    if (!input.cancel && input.recordingJob)
+      await syncRecording(a, input.recordingJob);
     const [artifacts, generation] = await Promise.allSettled([
       uploadInputs(a, input),
       generate(a, input),
@@ -770,6 +796,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
       input,
       loadForRecording: () => load(a),
       save: (patch) => save(a, patch),
+      syncRecording: (job) => syncRecording(a, job),
       upload: deps.upload,
       followOns: deps.followOns,
     };

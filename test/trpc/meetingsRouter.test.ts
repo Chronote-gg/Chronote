@@ -85,8 +85,7 @@ jest.mock("../../src/services/storageService", () => ({
 }));
 
 jest.mock("../../src/services/meetingTimelineService", () => ({
-  // The real builder always returns an array, and the detail route now maps
-  // over it to resolve mentions in event text.
+  ...jest.requireActual("../../src/services/meetingTimelineService"),
   buildMeetingTimelineEventsFromHistory: jest.fn(() => []),
 }));
 

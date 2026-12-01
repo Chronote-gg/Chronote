@@ -58,7 +58,7 @@ test("a stream notification renders verified PCM and publishes the recording onc
   await audio(event, context);
   expect(upload).toHaveBeenCalledTimes(1);
 });
-test("a corrupt input keeps the recording pending without publishing a file", async () => {
+test("a persistently corrupt input exhausts the recorded attempts without publishing audio", async () => {
   const { f, row, event } = await setup();
   const manifest = await f.reader.readMetadata(
     row.checkpoint!,
@@ -67,8 +67,23 @@ test("a corrupt input keeps the recording pending without publishing a file", as
   const piece = manifest.artifacts.find((a) => a.kind === "audio")!;
   f.objects.set(piece.object.key, Buffer.from("corrupt"));
   await expect(audio(event, context)).rejects.toThrow();
+  expect(row.recordingJob).toMatchObject({
+    state: "pending",
+    failedAttempts: 1,
+  });
+  await expect(audio(event, context)).rejects.toThrow();
+  const terminal = jest.spyOn(console, "error").mockImplementation(() => {});
+  await expect(audio(event, context)).rejects.toThrow();
+  await expect(audio(event, context)).resolves.toBeUndefined();
+  expect(terminal).toHaveBeenCalledWith(
+    "Checkpoint recording retries exhausted",
+    { meetingId: row.meetingId },
+  );
   expect(row.audioS3Key).toBeUndefined();
-  expect(row.recordingJob?.state).toBe("pending");
+  expect(row.recordingJob).toMatchObject({
+    state: "failed",
+    failedAttempts: 3,
+  });
 });
 test("concurrent notes notifications take one claim without waiting for the audio job", async () => {
   const { row, key } = await setup();

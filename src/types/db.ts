@@ -534,7 +534,8 @@ export interface MeetingHistory {
   recordingJob?: {
     id: string;
     omittedAudio: number[];
-    state: "pending" | "done" | "empty";
+    state: "pending" | "done" | "empty" | "failed";
+    failedAttempts?: number;
   };
   audioS3Key?: string; // S3 key for combined audio
   chatS3Key?: string; // S3 key for chat log/json

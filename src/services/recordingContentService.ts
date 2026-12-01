@@ -488,6 +488,12 @@ export function checkpointCompletedTranscription(
   }
   const completedAt = new Date().toISOString();
   let selected = meeting.audioData.audioFiles.map(selectFile);
+  // The remote finisher recomputes uncovered PCM. A fast result awaiting the
+  // slow guard must never turn those ranges into durable transcript coverage.
+  if (config.storage.notesFinishFunction)
+    selected = selected.filter(
+      ({ settled, file }) => settled && !file.transcriptionFailed,
+    );
   let entries = snapshotEntries(meeting, selected, completedAt);
   let omitted = snapshotOmissions(selected);
   if (!processing && frozen.phase === "finalizing") {

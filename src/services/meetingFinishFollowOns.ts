@@ -47,6 +47,9 @@ export type FollowOnAttempt = {
   /** Loads the input once, only to recover the recording on a later attempt. */
   loadForRecording(): Promise<FinishInput>;
   save(patch: Partial<MeetingHistory>): Promise<MeetingHistory>;
+  syncRecording(
+    job: NonNullable<MeetingHistory["recordingJob"]>,
+  ): Promise<void>;
   upload: typeof uploadVerifiedObjectToS3;
   followOns: FinishFollowOns;
 };
@@ -89,8 +92,7 @@ export async function uploadRecording(
   const row = a.row();
   if (!input || row.audioS3Key) return;
   if (input.recordingJob) {
-    if (!input.cancel && !row.recordingJob)
-      await a.save({ recordingJob: input.recordingJob });
+    if (!input.cancel) await a.syncRecording(input.recordingJob);
     return;
   }
   const path = await (input.recordingReady ?? input.recordingPath);

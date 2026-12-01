@@ -96,9 +96,14 @@ test("notes generation overlaps transcript upload and delivery can precede the r
 
 const respondWith = (status: number) => () => new Response("{}", { status });
 
-test("notes delivery completes with a durable pending audio job", async () => {
-  const world = setup(processingRow());
-  const job = { id: "fixture", omittedAudio: [], state: "pending" as const };
+test("notes delivery replaces the pending job with the verified audio selection", async () => {
+  const pending = {
+    id: "whole-fixture",
+    omittedAudio: [],
+    state: "pending" as const,
+  };
+  const world = setup({ ...processingRow(), recordingJob: pending });
+  const job = { ...pending, id: "verified-fixture", omittedAudio: [1] };
   await world.finish(
     loads(finishInput({ source: "recovery", recordingJob: job })),
   );

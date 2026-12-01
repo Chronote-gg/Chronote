@@ -72,7 +72,35 @@ export async function finishCheckpointAudio(
     row.audioS3Key
   )
     return;
+  try {
+    await renderRecordingJob(key, checkpoint, job, signal);
+  } catch (error) {
+    // The stream retries failures. Fence each failure against concurrent
+    // success and replacement jobs, preserving an outcome after the budget.
+    const failedAttempts = (job.failedAttempts ?? 0) + 1;
+    const state = failedAttempts >= 3 ? "failed" : "pending";
+    const recorded = await getMeetingFinishRepository().recordRecordingFailure(
+      key,
+      key.meetingId,
+      job,
+      { ...job, failedAttempts, state },
+    );
+    if (recorded && state === "failed")
+      console.error("Checkpoint recording retries exhausted", {
+        meetingId: key.meetingId,
+      });
+    throw error;
+  }
+}
+
+async function renderRecordingJob(
+  key: FinishWakeup,
+  checkpoint: NonNullable<MeetingHistory["checkpoint"]>,
+  job: NonNullable<MeetingHistory["recordingJob"]>,
+  signal: AbortSignal,
+) {
   verifyRecordingBinding(key, checkpoint, job);
+  const jobId = job.id;
   const reader = createRecordingCheckpointService();
   const manifest = await reader.readMetadata(checkpoint, signal);
   const omitted = new Set(job.omittedAudio);

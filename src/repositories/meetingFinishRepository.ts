@@ -1,4 +1,8 @@
-import { Expression } from "./meetingFinishExpression";
+import {
+  Expression,
+  unchangedCondition,
+  unchangedKeys,
+} from "./meetingFinishExpression";
 import {
   type DynamoDBClient,
   GetItemCommand,
@@ -107,6 +111,12 @@ export type MeetingFinishRepository = {
     jobId: string,
     audioKey?: string,
   ): Promise<void>;
+  recordRecordingFailure(
+    key: HistoryKey,
+    meetingId: string,
+    previous: NonNullable<MeetingHistory["recordingJob"]>,
+    next: NonNullable<MeetingHistory["recordingJob"]>,
+  ): Promise<boolean>;
   read(key: HistoryKey): Promise<MeetingHistory | undefined>;
   renew(claim: FinishClaim, now: number): Promise<boolean>;
   save(
@@ -135,7 +145,10 @@ export type MeetingFinishRepository = {
 };
 /** A field named here with an undefined value requires the row to lack it. */
 export type UnchangedFields = Partial<
-  Pick<MeetingHistory, "updateDelivery" | "contentRevision">
+  Pick<
+    MeetingHistory,
+    "updateDelivery" | "contentRevision" | "audioS3Key" | "recordingJob"
+  >
 >;
 export type MeetingFinishTables = {
   meetingHistory: string;
@@ -361,27 +374,6 @@ function seenFinishCondition(e: Expression, row: FinisherRow) {
     : `attribute_not_exists(${e.path("finish")})`;
 }
 
-const unchangedKeys = (unchanged: UnchangedFields | undefined) =>
-  Object.keys(unchanged ?? {}).filter(
-    (key): key is keyof UnchangedFields =>
-      key === "updateDelivery" || key === "contentRevision",
-  );
-
-function unchangedCondition(
-  e: Expression,
-  unchanged: UnchangedFields | undefined,
-) {
-  return unchangedKeys(unchanged)
-    .map((key) => {
-      const field = e.path(key);
-      const value = unchanged?.[key];
-      return value === undefined
-        ? ` AND attribute_not_exists(${field})`
-        : ` AND ${field} = ${e.value(value)}`;
-    })
-    .join("");
-}
-
 /** No worker holds the finish claim: it was never taken, or it has expired. */
 function unclaimedCondition(e: Expression, now: number) {
   return `(attribute_not_exists(${e.path("finish", "owner")}) OR ${e.path("finish", "expiresAt")} < ${e.value(now)})`;
@@ -591,6 +583,16 @@ export function createDynamoMeetingFinishRepository(
           assignment +
           (audioKey ? ", " + e.assignments({ audioS3Key: audioKey }) : ""),
       });
+    },
+
+    async recordRecordingFailure(key, meetingId, previous, next) {
+      const e = new Expression();
+      return Boolean(
+        await update(key, e, {
+          ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob")} = ${e.value(previous)} AND attribute_not_exists(${e.path("audioS3Key")})`,
+          UpdateExpression: `SET ${e.assignments({ recordingJob: next })}`,
+        }),
+      );
     },
 
     async renew(claim, now) {
@@ -860,6 +862,20 @@ export function createMockMeetingFinishRepository(
         return;
       row.recordingJob.state = audioKey ? "done" : "empty";
       if (audioKey) row.audioS3Key = audioKey;
+    },
+    async recordRecordingFailure(key, meetingId, previous, next) {
+      const row = find(key);
+      if (
+        row?.meetingId !== meetingId ||
+        row.audioS3Key ||
+        !isDeepStrictEqual(
+          structuredClone(row.recordingJob),
+          structuredClone(previous),
+        )
+      )
+        return false;
+      row.recordingJob = structuredClone(next);
+      return true;
     },
     async read(key) {
       const row = find(key);
