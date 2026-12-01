@@ -104,6 +104,10 @@ async function trackedPaidAccess(
     return { tier: record.paid.tier, expiresAt: record.paid.periodEnd * 1000 };
   const stripe = getStripeClient();
   if (!stripe) return noPaidAccess;
+  // The notes worker reads subscriptions for Discord notices. The billing
+  // runtime retains ownership of renewal reconciliation and writes.
+  if (config.runtime.role === "notes-worker")
+    return verifiedCurrentPaidAccess(subscription, now);
   const refreshed = await refreshRenewalRecovery({
     stripe,
     guildId: subscription.guildId,

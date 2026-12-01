@@ -49,6 +49,7 @@ export type LiveVoiceThinkingCueState = {
 export interface MeetingData {
   reservation?: SessionReservation;
   recordingCheckpoint?: RecordingCheckpoint;
+  finalAudioCheckpoint?: RecordingCheckpoint;
   recordingCapture?: RecordingCheckpointCapture;
   recordingContentTask?: Promise<void>;
   recordingPreservationTask?: Promise<boolean>;
@@ -184,6 +185,7 @@ export type MeetingNotesInput = Pick<
   | "participants"
   | "attendance"
   | "langfuseParentSpanContext"
+  | "meetingContext"
 > & {
   recentMeetingNames?: string;
   creator: Pick<User, "id">;

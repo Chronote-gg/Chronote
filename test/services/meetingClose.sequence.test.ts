@@ -2,6 +2,8 @@
 import { expect, jest, test } from "@jest/globals";
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 
+import { config } from "../../src/services/configService";
+import * as dispatch from "../../src/services/dispatchNotesFinish";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
 import {
   INSTANCE,
@@ -459,5 +461,37 @@ test.each([
 
     expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
     expect(t.calls).toContain("drop");
+  },
+);
+
+test.each([true, false])(
+  "a remote close releases the server before dispatch with flush=%s",
+  async (flushed) => {
+    const meeting = meetingFor();
+    const t = setup([meeting]);
+    t.deps.flushCapture.mockResolvedValue(flushed);
+    const mode = jest.replaceProperty(
+      config.storage,
+      "notesFinishFunction",
+      "fixture",
+    );
+    const invoke = jest
+      .spyOn(dispatch, "dispatchNotesFinish")
+      .mockImplementation(async () => {
+        expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+        throw new Error("synthetic lost wake-up");
+      });
+    try {
+      await t.close.closeMeeting(meeting, button);
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(t.recorded()[0].claimOwner).toBeUndefined();
+      expect(t.recorded()[0].patch.capture?.kind).toBe(
+        flushed ? "complete" : "interrupted",
+      );
+      expect(t.starter).not.toHaveBeenCalled();
+    } finally {
+      mode.restore();
+      invoke.mockRestore();
+    }
   },
 );

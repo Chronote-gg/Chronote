@@ -1,4 +1,9 @@
 import {
+  Expression,
+  unchangedCondition,
+  unchangedKeys,
+} from "./meetingFinishExpression";
+import {
   type DynamoDBClient,
   GetItemCommand,
   ScanCommand,
@@ -58,6 +63,7 @@ type CaptureEndPatch = Pick<
   | "endReason"
   | "endTriggeredByUserId"
   | "duration"
+  | "recordingJob"
   | "completionPolicy"
   | "cancellationReason"
 >;
@@ -99,6 +105,18 @@ export type MeetingFinishRepository = {
     options?: ClaimOptions,
   ): Promise<FinishClaim | undefined>;
   /** Consistent read of the whole row. */
+  publishRecording(
+    key: HistoryKey,
+    meetingId: string,
+    jobId: string,
+    audioKey?: string,
+  ): Promise<void>;
+  recordRecordingFailure(
+    key: HistoryKey,
+    meetingId: string,
+    previous: NonNullable<MeetingHistory["recordingJob"]>,
+    next: NonNullable<MeetingHistory["recordingJob"]>,
+  ): Promise<boolean>;
   read(key: HistoryKey): Promise<MeetingHistory | undefined>;
   renew(claim: FinishClaim, now: number): Promise<boolean>;
   save(
@@ -127,7 +145,10 @@ export type MeetingFinishRepository = {
 };
 /** A field named here with an undefined value requires the row to lack it. */
 export type UnchangedFields = Partial<
-  Pick<MeetingHistory, "updateDelivery" | "contentRevision">
+  Pick<
+    MeetingHistory,
+    "updateDelivery" | "contentRevision" | "audioS3Key" | "recordingJob"
+  >
 >;
 export type MeetingFinishTables = {
   meetingHistory: string;
@@ -318,50 +339,6 @@ async function unlessStale<T>(write: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-/**
- * Builds condition and update expressions with one shared name and value map.
- * Every attribute goes through a name alias because `finish`, `owner`, `status`
- * and `timestamp` are all DynamoDB reserved words.
- */
-class Expression {
-  readonly names: Record<string, string> = {};
-  readonly values: Record<string, unknown> = {};
-  private nextValue = 0;
-  path(...segments: string[]) {
-    return segments
-      .map((segment) => {
-        this.names[`#${segment}`] = segment;
-        return `#${segment}`;
-      })
-      .join(".");
-  }
-  value(value: unknown) {
-    const alias = `:v${this.nextValue++}`;
-    this.values[alias] = value;
-    return alias;
-  }
-  list(values: readonly unknown[]) {
-    return values.map((value) => this.value(value)).join(", ");
-  }
-  assignments(fields: Partial<MeetingHistory>) {
-    return Object.entries(defined(fields))
-      .map(([field, value]) => `${this.path(field)} = ${this.value(value)}`)
-      .join(", ");
-  }
-  attributes() {
-    return {
-      ExpressionAttributeNames: this.names,
-      ...(Object.keys(this.values).length
-        ? {
-            ExpressionAttributeValues: marshall(this.values, {
-              removeUndefinedValues: true,
-            }),
-          }
-        : {}),
-    };
-  }
-}
-
 function versionCondition(e: Expression, options: ClaimOptions | undefined) {
   const lifecycleVersion = e.path("lifecycleVersion");
   return options?.operator
@@ -395,27 +372,6 @@ function seenFinishCondition(e: Expression, row: FinisherRow) {
   return row.finish
     ? `${e.path("finish", "attempts")} = ${e.value(row.finish.attempts)} AND ${e.path("finish", "phase")} = ${e.value(row.finish.phase)}`
     : `attribute_not_exists(${e.path("finish")})`;
-}
-
-const unchangedKeys = (unchanged: UnchangedFields | undefined) =>
-  Object.keys(unchanged ?? {}).filter(
-    (key): key is keyof UnchangedFields =>
-      key === "updateDelivery" || key === "contentRevision",
-  );
-
-function unchangedCondition(
-  e: Expression,
-  unchanged: UnchangedFields | undefined,
-) {
-  return unchangedKeys(unchanged)
-    .map((key) => {
-      const field = e.path(key);
-      const value = unchanged?.[key];
-      return value === undefined
-        ? ` AND attribute_not_exists(${field})`
-        : ` AND ${field} = ${e.value(value)}`;
-    })
-    .join("");
 }
 
 /** No worker holds the finish claim: it was never taken, or it has expired. */
@@ -616,6 +572,28 @@ export function createDynamoMeetingFinishRepository(
     },
 
     read,
+    async publishRecording(key, meetingId, jobId, audioKey) {
+      const e = new Expression();
+      const state = e.path("recordingJob", "state");
+      const assignment = state + " = " + e.value(audioKey ? "done" : "empty");
+      await update(key, e, {
+        ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob", "id")} = ${e.value(jobId)} AND ${state} = ${e.value("pending")} AND attribute_not_exists(${e.path("audioS3Key")})`,
+        UpdateExpression:
+          "SET " +
+          assignment +
+          (audioKey ? ", " + e.assignments({ audioS3Key: audioKey }) : ""),
+      });
+    },
+
+    async recordRecordingFailure(key, meetingId, previous, next) {
+      const e = new Expression();
+      return Boolean(
+        await update(key, e, {
+          ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob")} = ${e.value(previous)} AND attribute_not_exists(${e.path("audioS3Key")})`,
+          UpdateExpression: `SET ${e.assignments({ recordingJob: next })}`,
+        }),
+      );
+    },
 
     async renew(claim, now) {
       const e = new Expression();
@@ -873,6 +851,32 @@ export function createMockMeetingFinishRepository(
       );
     },
 
+    async publishRecording(key, meetingId, jobId, audioKey) {
+      const row = find(key);
+      if (
+        row?.meetingId !== meetingId ||
+        row.audioS3Key ||
+        row.recordingJob?.id !== jobId ||
+        row.recordingJob.state !== "pending"
+      )
+        return;
+      row.recordingJob.state = audioKey ? "done" : "empty";
+      if (audioKey) row.audioS3Key = audioKey;
+    },
+    async recordRecordingFailure(key, meetingId, previous, next) {
+      const row = find(key);
+      if (
+        row?.meetingId !== meetingId ||
+        row.audioS3Key ||
+        !isDeepStrictEqual(
+          structuredClone(row.recordingJob),
+          structuredClone(previous),
+        )
+      )
+        return false;
+      row.recordingJob = structuredClone(next);
+      return true;
+    },
     async read(key) {
       const row = find(key);
       return row && structuredClone(row);

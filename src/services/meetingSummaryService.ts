@@ -11,6 +11,7 @@ import { getModelChoice } from "./modelFactory";
 import { resolveChatParamsForRole } from "./openaiModelParams";
 import type { ModelParamConfig } from "../config/types";
 import { listRecentMeetingNamesForPrompt } from "./meetingNameService";
+import { GUIDED_DEMO_CONTEXT } from "./chronoteDemo";
 
 export type MeetingSummaries = {
   summarySentence?: string;
@@ -24,6 +25,7 @@ type MeetingSummaryInput = {
     MeetingNotesInput["frozenModels"]
   >["meetingSummary"];
   captureNotice?: string;
+  meetingContext?: string;
   signal?: AbortSignal;
   guildId?: string;
   notes: string;
@@ -91,6 +93,18 @@ export function parseMeetingSummaryResponse(
  * Generates AI-based summaries for a meeting from notes and context.
  * Returns an empty object when the model response is missing or invalid.
  */
+function guidedDemoSummaryMessages(context: string | undefined) {
+  return context === GUIDED_DEMO_CONTEXT
+    ? [
+        {
+          role: "system" as const,
+          content:
+            "This recording is a guided Chronote demo. Start summaryLabel with the word Demo and follow it with the actual topic, within five words total. In summarySentence, briefly identify the recording as a demo and describe what was discussed. Stay grounded in the notes.",
+        },
+      ]
+    : [];
+}
+
 async function prepareSummaryPrompt(input: MeetingSummaryInput) {
   const now = input.now ?? new Date();
   const tagLine = input.tags?.length ? input.tags.join(", ") : "None";
@@ -127,6 +141,7 @@ async function prepareSummaryPrompt(input: MeetingSummaryInput) {
       });
   if (input.captureNotice)
     messages.push({ role: "system", content: input.captureNotice });
+  messages.push(...guidedDemoSummaryMessages(input.meetingContext));
 
   return { messages, langfusePrompt };
 }

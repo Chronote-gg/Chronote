@@ -41,12 +41,14 @@ import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
 import type { LiveMeetingStatus } from "../../../../types/liveMeeting";
 import { MeetingDetailStreamNotice } from "./MeetingDetailStreamNotice";
 import type { MeetingEventType } from "../../../../types/meetingTimeline";
+import { useMeetingPlayback } from "../hooks/useMeetingPlayback";
 import { useMeetingDetail } from "../hooks/useMeetingDetail";
 import { useMeetingUpdateFeedback } from "../hooks/useMeetingUpdateFeedback";
 import { useMeetingNotesSaves } from "../hooks/useMeetingNotesSaves";
 import {
   processingPanelProps,
   resolveDetailErrorMessage,
+  resolveRenameDraft,
 } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
@@ -65,19 +67,6 @@ import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalM
 import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
-
-const resolveRenameDraft = (meeting: {
-  meetingName?: string;
-  summaryLabel?: string;
-}) => {
-  if (meeting.meetingName != null && meeting.meetingName !== "") {
-    return meeting.meetingName;
-  }
-  if (meeting.summaryLabel != null && meeting.summaryLabel !== "") {
-    return meeting.summaryLabel;
-  }
-  return "";
-};
 
 const renderDetailStatusBadge = (
   status?: LiveMeetingStatus,
@@ -914,9 +903,16 @@ export default function MeetingDetailDrawer({
     }
   };
 
+  const playback = useMeetingPlayback(
+    displayEvents,
+    fullScreen,
+    selectedMeetingId,
+    meeting,
+  );
   const audioSection = meeting ? (
     <MeetingAudioPanel
       audioUrl={meeting.audioUrl}
+      {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />
   ) : null;
@@ -1270,6 +1266,7 @@ export default function MeetingDetailDrawer({
                           >
                             <MeetingTimeline
                               events={displayEvents}
+                              {...playback.timelineProps}
                               activeFilters={activeFilters}
                               onToggleFilter={(value) =>
                                 setActiveFilters((current) =>

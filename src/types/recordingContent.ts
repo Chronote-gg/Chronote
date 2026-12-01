@@ -105,6 +105,7 @@ export const savedRecordingSettingsSchema = z
         meetingSummary: model,
         transcription: model,
         transcriptionCleanup: model,
+        imageCaption: model.optional(),
         transcriptionCoalesce: legacy,
       })
       .strict(),
@@ -184,6 +185,44 @@ export const generationContextSchema = base
     attendance: z.array(text),
     promptVisibleRoleIds: z.array(text),
     mentionableRoles: z.array(role),
+    closeInput: z
+      .object({
+        chatEntries: z.array(
+          z.object({
+            type: z.enum(["message", "join", "leave"]),
+            source: z.enum(["chat", "chat_tts"]).optional(),
+            user: participant,
+            channelId: text,
+            content: text.optional(),
+            messageId: text.optional(),
+            timestamp: text,
+            attachments: z
+              .array(
+                z.object({
+                  id: text,
+                  name: text,
+                  size: number,
+                  url: text,
+                  proxyUrl: text.optional(),
+                  contentType: text.optional(),
+                  width: number.optional(),
+                  height: number.optional(),
+                  durationSeconds: number.optional(),
+                  description: text.optional(),
+                  aiCaption: text.optional(),
+                  aiVisibleText: text.optional(),
+                  aiCaptionModel: text.optional(),
+                  aiCaptionedAt: text.optional(),
+                  ephemeral: z.boolean().optional(),
+                }),
+              )
+              .optional(),
+          }),
+        ),
+        noticeMessageIds: z.array(text),
+        limitNoticeAlreadySent: z.boolean(),
+      })
+      .optional(),
     chatContext: text,
     participantRoster: text,
     roleRoster: text,

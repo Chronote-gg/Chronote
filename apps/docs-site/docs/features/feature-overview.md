@@ -296,6 +296,10 @@ Chronote waits when Discord requests a delay and retries known failures within a
 
 The revision shown is the saved meeting revision. A last verified captured update can describe older work while newer changes are pending. Notion export and its controls have their own status.
 
+## Play a passage from the transcript
+
+Open a saved meeting in the portal and find the speaker's words in the timeline. Select **Play from here** beside the passage to hear that part of the full recording. The control appears when you have access to the recording and the passage has a playback time.
+
 ## Server artifact access
 
 Server admins with **Manage Server** can independently disable viewer access to meeting transcripts and audio recordings from **Server Settings** -> **Meetings**. The controls apply to past and future server meetings, including shared pages and Remote MCP transcript retrieval. Summaries and notes remain available.

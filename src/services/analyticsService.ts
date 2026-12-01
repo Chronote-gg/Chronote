@@ -100,6 +100,10 @@ export function captureEvent(
  * batches, so without this every event still in the buffer is lost. A dropped
  * event is permanent: nothing later reconstructs it.
  */
+export async function flushAnalytics(): Promise<void> {
+  await client?.flush();
+}
+
 export function shutdownAnalytics(): Promise<void> {
   closing = true;
   shutdown ??= Promise.resolve().then(async () => {

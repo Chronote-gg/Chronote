@@ -84,6 +84,7 @@ type Closed = {
 };
 type Input = {
   directory: string;
+  remoteOnly?: boolean;
   startedAt: number;
   signal: AbortSignal;
   commit(
@@ -105,6 +106,8 @@ export function createRecordingCheckpointCapture(input: Input) {
   let queuedBytes = 0;
   let stopped = false;
   let intakeStopped = false;
+  let contentSealed = false;
+  let finishing: Promise<boolean> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let worker: Promise<void> | undefined;
   let completion: Promise<boolean> | undefined;
@@ -113,6 +116,7 @@ export function createRecordingCheckpointCapture(input: Input) {
   const signal = AbortSignal.any([input.signal, controller.signal]);
 
   function writeArtifact(file: string, artifact: CheckpointArtifactInput) {
+    if (input.remoteOnly) return true;
     try {
       writeFileSync(file, artifact.bytes, { flag: "wx" });
       return true;
@@ -207,6 +211,17 @@ export function createRecordingCheckpointCapture(input: Input) {
     startWorker();
     arm();
   }
+  function removeConfirmedFiles(next: Closed) {
+    if (input.remoteOnly) return;
+    [next.file, ...(next.supersededFiles ?? [])].forEach((file) => {
+      try {
+        unlinkSync(file);
+      } catch {
+        /* A confirmed leftover file is safe to retain. */
+      }
+    });
+  }
+
   async function publish() {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
@@ -227,13 +242,7 @@ export function createRecordingCheckpointCapture(input: Input) {
         queuedBytes -= next.artifact.bytes.byteLength;
       if (next.artifact.kind === "audio")
         releaseCheckpointPcm(next.artifact.bytes.byteLength);
-      [next.file, ...(next.supersededFiles ?? [])].forEach((file) => {
-        try {
-          unlinkSync(file);
-        } catch {
-          /* A confirmed leftover file is safe to retain. */
-        }
-      });
+      removeConfirmedFiles(next);
     }
   }
   function startWorker() {
@@ -346,8 +355,24 @@ export function createRecordingCheckpointCapture(input: Input) {
   async function finish(): Promise<boolean> {
     intakeStopped = true;
     closeAll();
-    if (!(await drainContent())) return false;
-    completion = input.commit([], signal);
+    do {
+      if (!(await drainContent())) return false;
+    } while (closed.length);
+    contentSealed = Boolean(input.remoteOnly);
+    // The final manifest uses the same fenced publication and retry identity as the pieces.
+    completion = (async () => {
+      for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
+        if (attempt > 0)
+          await delay(1000, undefined, { signal }).catch(() => {});
+        if (signal.aborted) break;
+        try {
+          if (await input.commit([], signal)) return true;
+        } catch {
+          // A committed write whose response was lost is reconciled by the publisher.
+        }
+      }
+      return false;
+    })();
     try {
       return await completion;
     } finally {
@@ -382,14 +407,15 @@ export function createRecordingCheckpointCapture(input: Input) {
     closed.length = 0;
     open.clear();
   }
-  mkdirSync(input.directory, { recursive: true });
+  if (!input.remoteOnly) mkdirSync(input.directory, { recursive: true });
   const ownershipLost = () => {
     if (fence()) input.stopCapture("ownership_lost");
   };
   input.signal.addEventListener("abort", ownershipLost, { once: true });
   if (input.signal.aborted) ownershipLost();
   function queueContent(artifact: CheckpointArtifactInput) {
-    if (signal.aborted || stopped || artifact.kind === "audio") return false;
+    if (signal.aborted || stopped || contentSealed || artifact.kind === "audio")
+      return false;
     const file = path.join(
       input.directory,
       `${artifact.kind}-${artifact.sequence}.json`,
@@ -439,7 +465,7 @@ export function createRecordingCheckpointCapture(input: Input) {
     publicationSignal: signal,
     push,
     queueContent,
-    finish,
+    finish: () => (finishing ??= finish()),
     drainContent,
     /** The bot playback tap's stop: its own bound or the shared budget refused audio. */
     interrupt: () => interrupt("playback_tap"),

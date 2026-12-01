@@ -58,7 +58,8 @@ import { speechAdmissionMetadata } from "./services/transcriptionInputService";
 import { formatParticipantLabel } from "./utils/participants";
 import path from "node:path";
 import { maybeRespondLive } from "./liveVoice";
-import { ensureMeetingTempDirSync } from "./services/tempFileService";
+import { getMeetingTempDir } from "./services/tempFileService";
+import { config } from "./services/configService";
 import { markCaptureIncomplete } from "./utils/captureIncomplete";
 
 function generateNewSnippet(userId: string, timestamp?: number): AudioSnippet {
@@ -842,7 +843,8 @@ export function ensureRecordingCheckpointCapture(meeting: MeetingData): void {
     startedAt: meeting.captureStartedAt.toISOString(),
   };
   meeting.recordingCapture = createRecordingCheckpointCapture({
-    directory: path.join(ensureMeetingTempDirSync(meeting), "checkpoints"),
+    directory: path.join(getMeetingTempDir(meeting), "checkpoints"),
+    remoteOnly: Boolean(config.storage.notesFinishFunction),
     startedAt: meeting.captureStartedAt.getTime(),
     signal: meeting.ownershipSignal,
     commit: async (artifacts, signal) => {

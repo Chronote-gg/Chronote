@@ -127,6 +127,13 @@ export function startScenarioWorker(
         release: options.release,
         lifecycle: options.lifecycle,
       });
+      const onNotesWakeup = options.onNotesWakeup;
+      if (onNotesWakeup)
+        jest.doMock("../../../src/services/dispatchNotesFinish", () => ({
+          dispatchNotesFinish: async (
+            key: Parameters<typeof onNotesWakeup>[0],
+          ) => onNotesWakeup(key),
+        }));
       const [app, accessor, djs] = await withEnv(
         { ...WORKER_ENV, ...options.env },
         () =>
@@ -141,6 +148,11 @@ export function startScenarioWorker(
           ),
       );
       const started = await seams.run(() => app.startWorker({ mode: "bot" }));
+      const finish = onNotesWakeup
+        ? await seams.run(
+            () => import("../../../src/services/checkpointFinishWorkers"),
+          )
+        : undefined;
       const client = accessor.getDiscordClient();
       if (!client) throw new Error("The scenario worker did not log in");
       const actions: Record<string, { handle(data: unknown): void }> =
@@ -213,6 +225,14 @@ export function startScenarioWorker(
 
       worker = {
         instanceId,
+        ...(finish && {
+          checkpointWorkers: {
+            finishCheckpointNotes: (...args) =>
+              seams.run(() => finish.finishCheckpointNotes(...args)),
+            finishCheckpointAudio: (...args) =>
+              seams.run(() => finish.finishCheckpointAudio(...args)),
+          },
+        }),
         command: (name, commandOptions, as, interactionId) =>
           interact(
             as,

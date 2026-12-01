@@ -4,7 +4,7 @@ COPY native/davey ./
 RUN npm_package_version=0.1.12 cargo build --locked --release -p snazzah_davey
 
 # Use an official Node.js runtime as a parent image
-FROM node:24.22.3-bookworm-slim
+FROM node:24.22.3-bookworm-slim AS bot
 
 # Install build tools necessary for node-gyp
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -50,3 +50,15 @@ EXPOSE 3000
 
 # Command to run the application
 CMD ["node", "dist/index.js"]
+
+# Both Lambda functions run the same compiled Chronote services as the bot.
+FROM node:24.22.3-bookworm-slim AS lambda-runtime
+RUN apt-get update && apt-get install -y --no-install-recommends make g++ python3 cmake unzip xz-utils libtool-bin libcurl4-openssl-dev autoconf automake libtool \
+    && npm install --prefix /opt/lambda aws-lambda-ric@4.0.2 \
+    && rm -rf /var/lib/apt/lists/*
+FROM bot AS finish-worker
+COPY --from=lambda-runtime /opt/lambda /opt/lambda
+ENTRYPOINT ["/bin/sh", "-c", "export LAMBDA_TASK_ROOT=/app _HANDLER=\"$1\"; exec /usr/local/bin/node /opt/lambda/node_modules/aws-lambda-ric/index.mjs", "bootstrap"]
+CMD ["dist/apps/finishWorkers/main.notes"]
+
+FROM bot AS application

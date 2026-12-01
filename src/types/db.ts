@@ -531,6 +531,12 @@ export interface MeetingHistory {
   transcriptS3Key?: string; // S3 object key where transcript JSON is stored
   suggestionsHistory?: SuggestionHistoryEntry[]; // Chronological list of suggestions applied
   notesHistory?: NotesHistoryEntry[]; // Versions of notes as they change
+  recordingJob?: {
+    id: string;
+    omittedAudio: number[];
+    state: "pending" | "done" | "empty" | "failed";
+    failedAttempts?: number;
+  };
   audioS3Key?: string; // S3 key for combined audio
   chatS3Key?: string; // S3 key for chat log/json
 }

@@ -263,6 +263,8 @@ class ConfigService {
 
   // Storage Configuration
   readonly storage = {
+    recordingMixFunction: process.env.RECORDING_MIX_FUNCTION || "",
+    notesFinishFunction: process.env.NOTES_FINISH_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
     transcriptPrefix: process.env.TRANSCRIPTS_PREFIX || "",
     awsRegion: process.env.AWS_REGION || "us-east-1",
@@ -451,32 +453,43 @@ class ConfigService {
   }
 
   private validateConfig() {
-    if (this.runtime.role === "search-projection") {
-      const required = [
-        ["SEARCH_GENERATION", this.search.generation],
-        ["SEARCH_MEETING_INDEX_ARN", this.search.meetingIndexArn],
-        ["SEARCH_TRANSCRIPT_INDEX_ARN", this.search.transcriptIndexArn],
-        ["SEARCH_STATE_TABLE_NAME", this.search.stateTableName],
-        ["SEARCH_HISTORY_TABLE_NAME", this.search.historyTableName],
-        ["TRANSCRIPTS_BUCKET", this.storage.transcriptBucket],
-        [
-          "OPENAI_API_KEY or OPENAI_API_KEY_SECRET_ARN",
-          this.openai.apiKey || this.search.openaiSecretArn,
-        ],
-      ];
-      const missing = required
-        .filter(([, value]) => !value)
-        .map(([name]) => name);
-      if (missing.length)
-        throw new Error(
-          `Missing required projection configuration: ${missing.join(", ")}`,
-        );
-      if (Boolean(this.langfuse.publicKey) !== Boolean(this.langfuse.secretKey))
-        throw new Error(
-          "Both Langfuse keys are required when tracing is configured.",
-        );
+    if (this.runtime.role === "recording-worker") {
+      if (!this.storage.transcriptBucket)
+        throw new Error("Missing TRANSCRIPTS_BUCKET");
       return;
     }
+    if (this.runtime.role === "search-projection")
+      return this.validateSearchProjection();
+    this.validateApplication();
+  }
+
+  private validateSearchProjection() {
+    const required = [
+      ["SEARCH_GENERATION", this.search.generation],
+      ["SEARCH_MEETING_INDEX_ARN", this.search.meetingIndexArn],
+      ["SEARCH_TRANSCRIPT_INDEX_ARN", this.search.transcriptIndexArn],
+      ["SEARCH_STATE_TABLE_NAME", this.search.stateTableName],
+      ["SEARCH_HISTORY_TABLE_NAME", this.search.historyTableName],
+      ["TRANSCRIPTS_BUCKET", this.storage.transcriptBucket],
+      [
+        "OPENAI_API_KEY or OPENAI_API_KEY_SECRET_ARN",
+        this.openai.apiKey || this.search.openaiSecretArn,
+      ],
+    ];
+    const missing = required
+      .filter(([, value]) => !value)
+      .map(([name]) => name);
+    if (missing.length)
+      throw new Error(
+        `Missing required projection configuration: ${missing.join(", ")}`,
+      );
+    if (Boolean(this.langfuse.publicKey) !== Boolean(this.langfuse.secretKey))
+      throw new Error(
+        "Both Langfuse keys are required when tracing is configured.",
+      );
+  }
+
+  private validateApplication() {
     const required = this.mock.enabled
       ? []
       : [
@@ -488,7 +501,7 @@ class ConfigService {
       name: "FRONTEND_SITE_URL",
       value: this.frontend.siteUrl,
     });
-    if (!this.mock.enabled) {
+    if (!this.mock.enabled && this.runtime.role !== "notes-worker") {
       required.push({
         name: "SESSION_SECRET or OAUTH_SECRET",
         value: this.server.sessionSecret,

@@ -1,3 +1,4 @@
+import { config } from "./configService";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { getMeetingHistoryTransitionRepository } from "../repositories/meetingHistoryTransitions";
@@ -291,6 +292,22 @@ function producerManifest(
   if (previous?.revision === checkpoint.revision) return previous;
   return proposed;
 }
+// Only the final drain can certify a remote capture as complete.
+function checkpointPublicationState(
+  state: RecordingCaptureState | undefined,
+  producerSession: boolean,
+  artifactCount: number,
+) {
+  if (
+    config.storage.notesFinishFunction &&
+    producerSession &&
+    artifactCount > 0 &&
+    state?.kind === "complete"
+  )
+    return { kind: "capturing" as const, startedAt: state.startedAt };
+  return state;
+}
+
 export function createRecordingCheckpointService(
   dependencies: { repository: Repository; objects: Objects } = {
     repository: getMeetingHistoryTransitionRepository(),
@@ -709,7 +726,11 @@ export function createRecordingCheckpointService(
           generateNotes: meeting.generateNotes,
         },
       },
-      captureState: meeting.recordingCaptureState,
+      captureState: checkpointPublicationState(
+        meeting.recordingCaptureState,
+        producerSession,
+        artifacts.length,
+      ),
       previous: meeting.recordingCheckpoint,
       expectedStatus: row.status,
       artifacts,

@@ -140,7 +140,12 @@ function settings(meeting: MeetingData): SavedRecordingSettings {
   const runtime = meeting.runtimeConfig;
   if (!runtime) throw new Error("Original recording settings unavailable");
   const model = (
-    role: "notes" | "meetingSummary" | "transcription" | "transcriptionCleanup",
+    role:
+      | "notes"
+      | "imageCaption"
+      | "meetingSummary"
+      | "transcription"
+      | "transcriptionCleanup",
   ) => {
     const choice = getModelChoice(role, getMeetingModelOverrides(meeting));
     return {
@@ -163,6 +168,9 @@ function settings(meeting: MeetingData): SavedRecordingSettings {
       finalPass: PRE_SIMPLIFICATION_WORKER_FIELDS.finalPassSettings,
     },
     models: {
+      ...(config.storage.notesFinishFunction
+        ? { imageCaption: model("imageCaption") }
+        : {}),
       notes: model("notes"),
       meetingSummary: model("meetingSummary"),
       transcription: model("transcription"),
@@ -210,6 +218,19 @@ function snapshotDynamic(
     capturedAt: new Date().toISOString(),
     completion: completionSnapshot(meeting),
     captureIncomplete: meeting.audioData.captureIncomplete,
+    ...(config.storage.notesFinishFunction && meeting.finishing
+      ? {
+          closeInput: {
+            chatEntries: meeting.chatLog,
+            noticeMessageIds: meeting.messagesToDelete ?? [],
+            limitNoticeAlreadySent: Boolean(
+              meeting.recordingLimitNotice?.message ||
+              meeting.recordingLimitNotice?.pending ||
+              meeting.recordingLimitNotice?.deliveryUnknown,
+            ),
+          },
+        }
+      : {}),
     creatorId: meeting.creator.id,
     ...recordingPromptLabels(meeting),
     botNames: getBotNameVariants(
@@ -266,11 +287,12 @@ function enqueue(
     frozen.rejectionEvidenceIncomplete = true;
     console.error("Speech rejection review checkpoint was not accepted.");
   }
+  return accepted === true;
 }
-export function checkpointRecordingContext(meeting: MeetingData): void {
+export function checkpointRecordingContext(meeting: MeetingData): boolean {
   const frozen = snapshots.get(meeting);
-  if (!frozen || !meeting.recordingCapture) return;
-  enqueue(meeting, frozen, "context", snapshotDynamic(meeting, frozen));
+  if (!frozen || !meeting.recordingCapture) return false;
+  return enqueue(meeting, frozen, "context", snapshotDynamic(meeting, frozen));
 }
 function selectFile(file: AudioFileData) {
   const selected = resolveAudioFileTranscript(file);
@@ -466,6 +488,12 @@ export function checkpointCompletedTranscription(
   }
   const completedAt = new Date().toISOString();
   let selected = meeting.audioData.audioFiles.map(selectFile);
+  // The remote finisher recomputes uncovered PCM. A fast result awaiting the
+  // slow guard must never turn those ranges into durable transcript coverage.
+  if (config.storage.notesFinishFunction)
+    selected = selected.filter(
+      ({ settled, file }) => settled && !file.transcriptionFailed,
+    );
   let entries = snapshotEntries(meeting, selected, completedAt);
   let omitted = snapshotOmissions(selected);
   if (!processing && frozen.phase === "finalizing") {
