@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import path from "node:path";
 import { format } from "node:util";
 import { SnowflakeUtil } from "discord.js";
 import {
@@ -38,13 +40,9 @@ import {
 const POLL_MS = 50;
 const TEMP_REMOVE_RETRIES = 20;
 const WAIT_MS = 30_000;
-const SAMPLE_RATE = 48_000;
-const CHANNELS = 2;
-const BYTES_PER_SAMPLE = 2;
 /** How long each `speak` turn lasts, on the real clock. */
 export const SPEECH_SECONDS = 2;
-const TONE_HZ = 220;
-const TONE_AMPLITUDE = 8_000;
+const speechByFrameCount = new Map<number, Buffer>();
 export const MS_PER_SECOND = 1000;
 export const WEEK_MS = 7 * 24 * 3_600_000;
 /** The capture's piece seal, scaled down from 30 seconds so a dead worker's speech is saved in about a second. */
@@ -97,21 +95,37 @@ export const SERVER_B = {
 };
 export type ScenarioServer = typeof SERVER_A;
 
-/** A loud tone, so the snippet passes the silence and loudness gates as speech would. */
+/** Reviewed synthetic speech from the detector eval, framed as decoded Discord audio. */
 export function spokenPcm(seconds = SPEECH_SECONDS): Buffer {
-  // Whole frames, so every frame the fake voice delivers is a full 20 ms.
-  const frames = Math.round(
-    (SAMPLE_RATE * seconds * CHANNELS * BYTES_PER_SAMPLE) / FRAME_BYTES,
+  const frames = Math.round((seconds * MS_PER_SECOND) / FRAME_MS);
+  const cached = speechByFrameCount.get(frames);
+  if (cached) return cached;
+  const fixture = path.resolve(
+    __dirname,
+    "../../fixtures/transcription-public/tts-syn-00.ogg",
   );
-  const samples = (frames * FRAME_BYTES) / (CHANNELS * BYTES_PER_SAMPLE);
-  const pcm = Buffer.alloc(samples * CHANNELS * BYTES_PER_SAMPLE);
-  for (let index = 0; index < samples; index += 1) {
-    const value = Math.round(
-      TONE_AMPLITUDE * Math.sin((2 * Math.PI * TONE_HZ * index) / SAMPLE_RATE),
-    );
-    pcm.writeInt16LE(value, index * CHANNELS * BYTES_PER_SAMPLE);
-    pcm.writeInt16LE(value, index * CHANNELS * BYTES_PER_SAMPLE + 2);
-  }
+  const pcm = execFileSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-stream_loop",
+      "-1",
+      "-i",
+      fixture,
+      "-t",
+      String((frames * FRAME_MS) / MS_PER_SECOND),
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-f",
+      "s16le",
+      "pipe:1",
+    ],
+    { maxBuffer: (frames + 1) * FRAME_BYTES },
+  );
+  speechByFrameCount.set(frames, pcm);
   return pcm;
 }
 
