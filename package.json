@@ -179,7 +179,7 @@
     "lru-cache": "^11.5.3",
     "lusca": "^1.7.0",
     "nodemon": "^3.1.14",
-    "onnxruntime-node": "1.31.1",
+    "onnxruntime-node": "1.30.0",
     "openai": "7.65.0",
     "opusscript": "^0.1.1",
     "passport": "^0.7.0",
