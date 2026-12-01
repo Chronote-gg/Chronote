@@ -21,7 +21,8 @@ afterEach(() => {
 test.each([
   ["pro", pilotGuild, 240],
   ["pro", outsideGuild, 120],
-  ["basic", pilotGuild, 120],
+  ["basic", pilotGuild, 240],
+  ["basic", outsideGuild, 120],
   ["free", pilotGuild, 90],
 ] as const)(
   "the pilot resolves %s server %s to %i minutes",
@@ -30,9 +31,9 @@ test.each([
     appConfig.mockResolvedValue({
       [key]: ` ${pilotGuild},\n100000000000000002 `,
     });
-    expect((await getGuildLimits(guild)).limits.maxMeetingDurationMs).toBe(
-      minutes * 60_000,
-    );
+    const { limits } = await getGuildLimits(guild);
+    expect(limits.maxMeetingDurationMs).toBe(minutes * 60_000);
+    if (tier === "basic") expect(limits.maxMeetingMinutesRolling).toBe(20 * 60);
   },
 );
 

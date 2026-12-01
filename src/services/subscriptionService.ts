@@ -247,7 +247,7 @@ export async function getGuildLimits(
   }
   const subscription = await resolveGuildSubscription(guildId, at);
   const limits = getLimitsForTier(subscription.tier);
-  if (subscription.tier === "pro" && (await fourHourPilotEnabled(guildId))) {
+  if (subscription.tier !== "free" && (await fourHourPilotEnabled(guildId))) {
     return {
       subscription,
       limits: {

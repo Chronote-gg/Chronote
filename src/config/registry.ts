@@ -37,7 +37,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     key: CONFIG_KEYS.features.fourHourMeetingGuilds,
     label: "Four-hour meeting pilot",
     description:
-      "Comma-separated Discord server IDs. Applies to new meetings on Pro servers.",
+      "Comma-separated Discord server IDs. Applies to new meetings on Basic and Pro servers.",
     category: "Experimental",
     group: "Experimental",
     valueType: "string",

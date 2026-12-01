@@ -128,11 +128,18 @@ checkpoints. Verify every task and finish worker that can read recordings.
 After the writer publishes an incremental checkpoint, a rollback must retain
 read support for that format.
 
+Track removal of the legacy cumulative format after the rollout. Keep the
+legacy reader until all writers emit deltas and no recoverable meeting still
+depends on a cumulative snapshot, including failed meetings eligible for
+manual retry. Migrate affected checkpoints if they still need recovery.
+
 After the compatible reader, writer, and longer drain are deployed, a
-superadmin can list selected Pro server IDs under **Four-hour meeting pilot**
-in global configuration. The list is empty by default. Changes apply when a
-new meeting starts. Clear the list to restore the normal limit for future
-meetings without interrupting an active pilot meeting.
+superadmin can list selected Basic and Pro server IDs under **Four-hour meeting
+pilot** in global configuration. The list is empty by default. Basic servers
+keep their 20-hour rolling weekly allowance and the existing admission check
+when starting a meeting. Changes apply when a new meeting starts. Clear the
+list to restore the normal limit for future meetings without interrupting an
+active pilot meeting.
 
 The backend needs a five-hour AWS session for the drain. Apply
 the deployment role's new maximum session duration in each environment before
