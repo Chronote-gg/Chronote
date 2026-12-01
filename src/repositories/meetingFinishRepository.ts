@@ -1,3 +1,4 @@
+import { Expression } from "./meetingFinishExpression";
 import {
   type DynamoDBClient,
   GetItemCommand,
@@ -322,50 +323,6 @@ async function unlessStale<T>(write: () => Promise<T>): Promise<T | undefined> {
   } catch (error) {
     if (classifyDeploymentTransactionError(error) === "stale") return undefined;
     throw error;
-  }
-}
-
-/**
- * Builds condition and update expressions with one shared name and value map.
- * Every attribute goes through a name alias because `finish`, `owner`, `status`
- * and `timestamp` are all DynamoDB reserved words.
- */
-class Expression {
-  readonly names: Record<string, string> = {};
-  readonly values: Record<string, unknown> = {};
-  private nextValue = 0;
-  path(...segments: string[]) {
-    return segments
-      .map((segment) => {
-        this.names[`#${segment}`] = segment;
-        return `#${segment}`;
-      })
-      .join(".");
-  }
-  value(value: unknown) {
-    const alias = `:v${this.nextValue++}`;
-    this.values[alias] = value;
-    return alias;
-  }
-  list(values: readonly unknown[]) {
-    return values.map((value) => this.value(value)).join(", ");
-  }
-  assignments(fields: Partial<MeetingHistory>) {
-    return Object.entries(defined(fields))
-      .map(([field, value]) => `${this.path(field)} = ${this.value(value)}`)
-      .join(", ");
-  }
-  attributes() {
-    return {
-      ExpressionAttributeNames: this.names,
-      ...(Object.keys(this.values).length
-        ? {
-            ExpressionAttributeValues: marshall(this.values, {
-              removeUndefinedValues: true,
-            }),
-          }
-        : {}),
-    };
   }
 }
 

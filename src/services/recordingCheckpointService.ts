@@ -292,6 +292,22 @@ function producerManifest(
   if (previous?.revision === checkpoint.revision) return previous;
   return proposed;
 }
+// Only the final drain can certify a remote capture as complete.
+function checkpointPublicationState(
+  state: RecordingCaptureState | undefined,
+  producerSession: boolean,
+  artifactCount: number,
+) {
+  if (
+    config.storage.notesFinishFunction &&
+    producerSession &&
+    artifactCount > 0 &&
+    state?.kind === "complete"
+  )
+    return { kind: "capturing" as const, startedAt: state.startedAt };
+  return state;
+}
+
 export function createRecordingCheckpointService(
   dependencies: { repository: Repository; objects: Objects } = {
     repository: getMeetingHistoryTransitionRepository(),
@@ -710,18 +726,11 @@ export function createRecordingCheckpointService(
           generateNotes: meeting.generateNotes,
         },
       },
-      // A closing receiver can still have several queued pieces. Only the final
-      // publication after drain can certify the capture as complete.
-      captureState:
-        config.storage.notesFinishFunction &&
-        producerSession &&
-        artifacts.length &&
-        meeting.recordingCaptureState?.kind === "complete"
-          ? {
-              kind: "capturing",
-              startedAt: meeting.recordingCaptureState.startedAt,
-            }
-          : meeting.recordingCaptureState,
+      captureState: checkpointPublicationState(
+        meeting.recordingCaptureState,
+        producerSession,
+        artifacts.length,
+      ),
       previous: meeting.recordingCheckpoint,
       expectedStatus: row.status,
       artifacts,

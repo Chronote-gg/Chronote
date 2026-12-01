@@ -449,6 +449,60 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       : undefined;
   }
 
+  async function prepareHandoff(
+    meeting: MeetingData,
+    cause: CloseCause,
+    lost: boolean,
+  ) {
+    if (config.storage.notesFinishFunction && meeting.processingMessageShown)
+      await within(
+        meeting.processingMessageShown,
+        LIFECYCLE.processingMessageWaitMs,
+      ).catch(() => undefined);
+    const flushed = !lost && (await flush(meeting, cause.deadlineMs));
+    if (
+      flushed &&
+      meeting.recordingCapture &&
+      !meeting.recordingPreservationFailure
+    )
+      meeting.finalAudioCheckpoint = meeting.recordingCheckpoint;
+    const owner = config.storage.notesFinishFunction
+      ? undefined
+      : localFinishOwner(lost);
+    // The completion decision still follows how the capture was ended.
+    if (!lost && !flushed && !owner) unsavedTail(meeting);
+    return owner;
+  }
+
+  async function notifyNotesWorker(
+    meeting: MeetingData,
+    reservation: Extract<SessionReservation, { sessionMode: "meeting" }>,
+  ) {
+    // The processing row is durable, so the scanner can repair a missed wake-up.
+    try {
+      await dispatchNotesFinish({
+        ...reservation.historyKey,
+        meetingId: meeting.meetingId,
+      });
+    } catch {
+      console.warn("Checkpoint finish wake-up deferred to the finisher scan");
+    } finally {
+      await stopMeetingProcessing(meeting);
+      await fs.rm(getMeetingTempDir(meeting), { recursive: true, force: true });
+    }
+  }
+
+  async function finishClosedMeeting(
+    meeting: MeetingData,
+    reservation: SessionReservation,
+    claimOwner: string | undefined,
+    handedOff: boolean,
+  ) {
+    if (handedOff && reservation.sessionMode === "meeting")
+      await notifyNotesWorker(meeting, reservation);
+    if (claimOwner) await startLocalFinish(meeting, claimOwner);
+  }
+
   /**
    * A lost lease saves nothing more: saving a checkpoint needs the lease, so
    * unsaved pieces are dropped and the row records an interrupted capture.
@@ -473,23 +527,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       );
       await departVoice(meeting, ownership);
       if (reservation.sessionMode !== "meeting") return;
-      if (config.storage.notesFinishFunction && meeting.processingMessageShown)
-        await within(
-          meeting.processingMessageShown,
-          LIFECYCLE.processingMessageWaitMs,
-        ).catch(() => undefined);
-      const flushed = !lost && (await flush(meeting, cause.deadlineMs));
-      if (
-        flushed &&
-        meeting.recordingCapture &&
-        !meeting.recordingPreservationFailure
-      )
-        meeting.finalAudioCheckpoint = meeting.recordingCheckpoint;
-      const owner = config.storage.notesFinishFunction
-        ? undefined
-        : localFinishOwner(lost);
-      // The completion decision still follows how the capture was ended.
-      if (!lost && !flushed && !owner) unsavedTail(meeting);
+      const owner = await prepareHandoff(meeting, cause, lost);
       const attempts = captureEndAttempts(cause);
       if (
         await recordCaptureEnd(
@@ -509,25 +547,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       if (!claimOwner && reservation.sessionMode === "meeting")
         await endEncoder(meeting);
     }
-    if (handedOff) {
-      // The processing row is the durable job. The existing scanner repairs a
-      // missed wake-up, including a crash between this write and invocation.
-      try {
-        await dispatchNotesFinish({
-          ...reservation.historyKey,
-          meetingId: meeting.meetingId,
-        });
-      } catch {
-        console.warn("Checkpoint finish wake-up deferred to the finisher scan");
-      } finally {
-        await stopMeetingProcessing(meeting);
-        await fs.rm(getMeetingTempDir(meeting), {
-          recursive: true,
-          force: true,
-        });
-      }
-    }
-    if (claimOwner) await startLocalFinish(meeting, claimOwner);
+    await finishClosedMeeting(meeting, reservation, claimOwner, handedOff);
   }
 
   /** A capture whose lease this worker no longer holds, or that a failed start is already disposing, is not this module's to close. */

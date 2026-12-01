@@ -211,6 +211,17 @@ export function createRecordingCheckpointCapture(input: Input) {
     startWorker();
     arm();
   }
+  function removeConfirmedFiles(next: Closed) {
+    if (input.remoteOnly) return;
+    [next.file, ...(next.supersededFiles ?? [])].forEach((file) => {
+      try {
+        unlinkSync(file);
+      } catch {
+        /* A confirmed leftover file is safe to retain. */
+      }
+    });
+  }
+
   async function publish() {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
@@ -231,14 +242,7 @@ export function createRecordingCheckpointCapture(input: Input) {
         queuedBytes -= next.artifact.bytes.byteLength;
       if (next.artifact.kind === "audio")
         releaseCheckpointPcm(next.artifact.bytes.byteLength);
-      if (input.remoteOnly) continue;
-      [next.file, ...(next.supersededFiles ?? [])].forEach((file) => {
-        try {
-          unlinkSync(file);
-        } catch {
-          /* A confirmed leftover file is safe to retain. */
-        }
-      });
+      removeConfirmedFiles(next);
     }
   }
   function startWorker() {

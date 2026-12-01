@@ -1,3 +1,4 @@
+import type { MeetingHistory } from "../types/db";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +39,21 @@ export async function finishCheckpointNotes(
     );
 }
 
+function verifyRecordingBinding(
+  key: FinishWakeup,
+  checkpoint: NonNullable<MeetingHistory["checkpoint"]>,
+  job: NonNullable<MeetingHistory["recordingJob"]>,
+) {
+  const jobId = job.id;
+  if (
+    checkpoint.capture.meetingId !== key.meetingId ||
+    checkpoint.capture.guildId !== key.guildId ||
+    checkpoint.capture.channelId_timestamp !== key.channelId_timestamp ||
+    makeRecordingJob(checkpoint, job.omittedAudio).id !== jobId
+  )
+    throw new Error("Recording job lost its checkpoint binding");
+}
+
 export async function finishCheckpointAudio(
   key: FinishWakeup,
   jobId: string,
@@ -56,13 +72,7 @@ export async function finishCheckpointAudio(
     row.audioS3Key
   )
     return;
-  if (
-    checkpoint.capture.meetingId !== key.meetingId ||
-    checkpoint.capture.guildId !== key.guildId ||
-    checkpoint.capture.channelId_timestamp !== key.channelId_timestamp ||
-    makeRecordingJob(checkpoint, job.omittedAudio).id !== jobId
-  )
-    throw new Error("Recording job lost its checkpoint binding");
+  verifyRecordingBinding(key, checkpoint, job);
   const reader = createRecordingCheckpointService();
   const manifest = await reader.readMetadata(checkpoint, signal);
   const omitted = new Set(job.omittedAudio);

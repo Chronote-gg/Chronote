@@ -278,11 +278,7 @@ export async function captionChatImages({
   truncatedChars: number;
 }> {
   signal.throwIfAborted();
-  if (!visionConfig?.enabled) {
-    return { candidates: 0, captioned: 0, skipped: 0, truncatedChars: 0 };
-  }
-
-  if (!chatLog || chatLog.length === 0) {
+  if (!visionConfig?.enabled || chatLog.length === 0) {
     return { candidates: 0, captioned: 0, skipped: 0, truncatedChars: 0 };
   }
 
@@ -312,12 +308,7 @@ export async function captionChatImages({
     signal.throwIfAborted();
     const elapsedMs = Date.now() - startedAt;
     const remainingBudgetMs = MAX_CAPTION_DURATION_MS - elapsedMs;
-    if (remainingBudgetMs <= 0) {
-      break;
-    }
-    if (remainingChars <= 0) {
-      break;
-    }
+    if (remainingBudgetMs <= 0 || remainingChars <= 0) break;
 
     const { entry, attachment } = candidate;
     try {
@@ -353,9 +344,7 @@ export async function captionChatImages({
 
       const attemptedChars = caption.length + visibleText.length;
       const storedChars = boundedCaption.length + boundedVisibleText.length;
-      if (attemptedChars > storedChars) {
-        truncatedChars += attemptedChars - storedChars;
-      }
+      truncatedChars += attemptedChars - storedChars;
 
       attachment.aiCaption = boundedCaption;
       attachment.aiVisibleText = boundedVisibleText;

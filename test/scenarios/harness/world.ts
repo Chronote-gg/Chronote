@@ -8,6 +8,8 @@ import type * as OpenAIClientModule from "../../../src/services/openaiClient";
 import type * as LangfusePromptService from "../../../src/services/langfusePromptService";
 import type * as SavedRecordingPrompt from "../../../src/services/savedRecordingPrompt";
 import type { ActiveMeetingLease, MeetingHistory } from "../../../src/types/db";
+import type { FinishWakeup } from "../../../src/services/dispatchNotesFinish";
+import type * as CheckpointWorkers from "../../../src/services/checkpointFinishWorkers";
 import {
   createFakeClientClass,
   FakeDiscord,
@@ -30,6 +32,10 @@ import {
 
 export type ScenarioWorker = {
   instanceId: string;
+  checkpointWorkers?: Pick<
+    typeof CheckpointWorkers,
+    "finishCheckpointNotes" | "finishCheckpointAudio"
+  >;
   /** Pass the same `interactionId` to several workers to deliver one interaction to each, as Discord does. */
   command(
     name: string,
@@ -106,6 +112,7 @@ export type WorkerOptions = {
   instanceId?: string;
   /** Environment the worker reads at import, such as `ECS_AGENT_URI`. */
   env?: Record<string, string>;
+  onNotesWakeup?(key: FinishWakeup): void;
   /** Scales down further durations for one worker, on top of the scenario defaults. */
   lifecycle?: Partial<
     Record<keyof typeof LifecycleTiming.LIFECYCLE, number | readonly number[]>

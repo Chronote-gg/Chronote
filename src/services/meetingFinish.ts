@@ -1,12 +1,11 @@
+import { defaultMeetingFinishDeps } from "./meetingFinishDefaults";
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { promises as fs } from "node:fs";
-import { setTimeout as pause } from "node:timers/promises";
 import type {
   FinishClaim,
   FinishState,
   MeetingFinishRepository,
 } from "../repositories/meetingFinishRepository";
-import { getMeetingFinishRepository } from "../repositories/meetingFinishRepository";
 import {
   buildAutoRecordCancelledEmbed,
   type SummaryUpgradeOffer,
@@ -35,10 +34,9 @@ import { renderChatEntryLine } from "../utils/chatLog";
 import { resolveHistoryActorId } from "../utils/meetingLifecycle";
 import { PROCESSING_FAILED_NOTICE } from "../utils/meetingProcessing";
 import { captureEvent } from "./analyticsService";
-import { config } from "./configService";
 import {
-  createDiscordMessageTransport,
   DiscordMessageHttpError,
+  type createDiscordMessageTransport,
 } from "./discordMessageEditor";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
@@ -52,7 +50,6 @@ import {
   type RestMessage,
 } from "./meetingDelivery";
 import {
-  defaultFinishFollowOns,
   meetingArtifactFolder,
   runFollowOns,
   uploadRecording,
@@ -73,7 +70,6 @@ import {
   ensureMeetingSummaries,
 } from "./meetingNotesService";
 import { uploadVerifiedObjectToS3 } from "./storageService";
-import { claimSummaryUpgrade } from "./summaryUpgradeService";
 
 const TERMINAL_STATUSES: readonly MeetingStatus[] = [
   MEETING_STATUS.COMPLETE,
@@ -511,6 +507,23 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     await releaseDone(a);
   }
 
+  async function storeAndGenerate(a: Attempt, input: FinishInput) {
+    if (
+      !input.cancel &&
+      input.recordingJob &&
+      !a.row.audioS3Key &&
+      !a.row.recordingJob
+    )
+      await save(a, { recordingJob: input.recordingJob });
+    const [artifacts, generation] = await Promise.allSettled([
+      uploadInputs(a, input),
+      generate(a, input),
+    ]);
+    if (artifacts.status === "rejected") throw artifacts.reason;
+    if (generation.status === "rejected") throw generation.reason;
+    return generation.value;
+  }
+
   /**
    * Steps 1 to 3. Returns the input once a terminal status is saved, or
    * undefined when the attempt already ended in a retry or a final failure.
@@ -534,20 +547,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
         await saveFailed(a);
         return input;
       }
-      if (
-        !input.cancel &&
-        input.recordingJob &&
-        !a.row.audioS3Key &&
-        !a.row.recordingJob
-      )
-        await save(a, { recordingJob: input.recordingJob });
-      const [artifacts, generation] = await Promise.allSettled([
-        uploadInputs(a, input),
-        generate(a, input),
-      ]);
-      if (artifacts.status === "rejected") throw artifacts.reason;
-      if (generation.status === "rejected") throw generation.reason;
-      const summaryDropped = generation.value;
+      const summaryDropped = await storeAndGenerate(a, input);
       await saveTerminal(a, input);
       // Reported once the drop is saved, so a failed save that retries does not count it twice.
       if (summaryDropped) {
@@ -960,50 +960,12 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
 
 export type MeetingFinisher = ReturnType<typeof createMeetingFinisher>;
 
-function claimHistoryUpgrade(history: MeetingHistory) {
-  const startTime = new Date(history.timestamp);
-  return claimSummaryUpgrade({
-    guildId: history.guildId,
-    meetingId: history.meetingId,
-    transcribeMeeting: history.transcribeMeeting,
-    generateNotes: history.generateNotes,
-    notesText: history.notes,
-    processing: history.processing,
-    startTime,
-    endTime: new Date(startTime.getTime() + history.duration * MS_PER_SECOND),
-  });
-}
-
-function defaultDeps(): MeetingFinishDeps {
-  const transport = createDiscordMessageTransport({
-    token: config.discord.botToken,
-  });
-  return {
-    repository: getMeetingFinishRepository(),
-    transport,
-    upload: uploadVerifiedObjectToS3,
-    notes: ensureMeetingNotes,
-    summaries: ensureMeetingSummaries,
-    claimUpgrade: claimHistoryUpgrade,
-    followOns: defaultFinishFollowOns(transport),
-    nowMs: Date.now,
-    pause: async (delayMs, signal) => {
-      await pause(delayMs, undefined, { signal });
-    },
-    schedule(run, delayMs) {
-      const timer = setTimeout(() => void run(), delayMs);
-      timer.unref();
-      return () => clearTimeout(timer);
-    },
-  };
-}
-
 let processFinisher: MeetingFinisher | undefined;
 export function finishMeeting(
   claim: FinishClaim,
   load: Load,
   options?: FinishOptions,
 ): Promise<void> {
-  processFinisher ??= createMeetingFinisher(defaultDeps());
+  processFinisher ??= createMeetingFinisher(defaultMeetingFinishDeps());
   return processFinisher.finishMeeting(claim, load, options);
 }

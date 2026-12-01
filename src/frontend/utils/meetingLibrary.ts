@@ -364,3 +364,16 @@ export const processingPanelProps = (
   recovery: meeting.recovery,
   recoveryNotice: meeting.recoveryNotice,
 });
+
+export const resolveRenameDraft = (meeting: {
+  meetingName?: string;
+  summaryLabel?: string;
+}) => {
+  if (meeting.meetingName != null && meeting.meetingName !== "") {
+    return meeting.meetingName;
+  }
+  if (meeting.summaryLabel != null && meeting.summaryLabel !== "") {
+    return meeting.summaryLabel;
+  }
+  return "";
+};

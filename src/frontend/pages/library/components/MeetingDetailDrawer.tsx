@@ -41,12 +41,14 @@ import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
 import type { LiveMeetingStatus } from "../../../../types/liveMeeting";
 import { MeetingDetailStreamNotice } from "./MeetingDetailStreamNotice";
 import type { MeetingEventType } from "../../../../types/meetingTimeline";
+import { useMeetingPlayback } from "../hooks/useMeetingPlayback";
 import { useMeetingDetail } from "../hooks/useMeetingDetail";
 import { useMeetingUpdateFeedback } from "../hooks/useMeetingUpdateFeedback";
 import { useMeetingNotesSaves } from "../hooks/useMeetingNotesSaves";
 import {
   processingPanelProps,
   resolveDetailErrorMessage,
+  resolveRenameDraft,
 } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
@@ -65,19 +67,6 @@ import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalM
 import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
-
-const resolveRenameDraft = (meeting: {
-  meetingName?: string;
-  summaryLabel?: string;
-}) => {
-  if (meeting.meetingName != null && meeting.meetingName !== "") {
-    return meeting.meetingName;
-  }
-  if (meeting.summaryLabel != null && meeting.summaryLabel !== "") {
-    return meeting.summaryLabel;
-  }
-  return "";
-};
 
 const renderDetailStatusBadge = (
   status?: LiveMeetingStatus,
@@ -214,8 +203,6 @@ export default function MeetingDetailDrawer({
   const [dictionaryTeachingContextToken, setDictionaryTeachingContextToken] =
     useState<string | undefined>();
   const initializedMeetingIdRef = useRef<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playbackEventId, setPlaybackEventId] = useState<string | null>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -916,49 +903,17 @@ export default function MeetingDetailDrawer({
     }
   };
 
-  useEffect(() => {
-    setPlaybackEventId(null);
-  }, [fullScreen, selectedMeetingId, meeting?.audioUrl]);
-
-  const updatePlaybackEvent = (seconds: number | null) => {
-    let eventId = null;
-    let latestOffset = -1;
-    if (seconds !== null) {
-      for (const event of displayEvents) {
-        const offset = event.offsetSeconds;
-        if (
-          event.type === "voice" &&
-          offset !== undefined &&
-          offset >= latestOffset &&
-          offset >= 0 &&
-          offset <= seconds
-        ) {
-          eventId = event.id;
-          latestOffset = offset;
-        }
-      }
-    }
-    setPlaybackEventId(eventId);
-  };
-
-  const playRecordingFrom = async (seconds: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    try {
-      audio.currentTime = seconds;
-      await audio.play();
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
-      notifications.show({ message: "Couldn't play the meeting recording." });
-    }
-  };
-
+  const playback = useMeetingPlayback(
+    displayEvents,
+    fullScreen,
+    selectedMeetingId,
+    meeting?.audioUrl,
+    meeting?.audioAccessEnabled,
+  );
   const audioSection = meeting ? (
     <MeetingAudioPanel
       audioUrl={meeting.audioUrl}
-      audioRef={audioRef}
-      onPlaybackTimeChange={fullScreen ? updatePlaybackEvent : undefined}
+      {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />
   ) : null;
@@ -1312,12 +1267,7 @@ export default function MeetingDetailDrawer({
                           >
                             <MeetingTimeline
                               events={displayEvents}
-                              playbackEventId={playbackEventId}
-                              onPlayFrom={
-                                meeting.audioAccessEnabled && meeting.audioUrl
-                                  ? playRecordingFrom
-                                  : undefined
-                              }
+                              {...playback.timelineProps}
                               activeFilters={activeFilters}
                               onToggleFilter={(value) =>
                                 setActiveFilters((current) =>

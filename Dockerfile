@@ -58,8 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends make g++ python
     && rm -rf /var/lib/apt/lists/*
 FROM bot AS finish-worker
 COPY --from=lambda-runtime /opt/lambda /opt/lambda
-ENV LAMBDA_TASK_ROOT=/app
-ENTRYPOINT ["/bin/sh", "-c", "export _HANDLER=\"$1\"; exec /usr/local/bin/node /opt/lambda/node_modules/aws-lambda-ric/index.mjs", "bootstrap"]
+ENTRYPOINT ["/bin/sh", "-c", "export LAMBDA_TASK_ROOT=/app _HANDLER=\"$1\"; exec /usr/local/bin/node /opt/lambda/node_modules/aws-lambda-ric/index.mjs", "bootstrap"]
 CMD ["dist/apps/finishWorkers/main.notes"]
 
 FROM bot AS application

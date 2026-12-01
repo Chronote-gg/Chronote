@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
+import { recoveryMeetingDetailHistory } from "./recoveryMeetingDetail.fixture";
 import { registerMeetingUpdateDeliveryDetailTests } from "./meetingUpdateDeliveryDetail.tests";
 jest.mock("../../src/services/meetingUpdateService", () => ({
   updateMeeting: jest.fn(),
@@ -248,28 +249,7 @@ describe("meetings router detail", () => {
 
   test("returns saved processing outcomes and duration after recovery needs review", async () => {
     const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    const history: MeetingHistory = {
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      participants: [],
-      duration: 60,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "",
-      status: "processing",
-      recovery: {
-        disposition: "needs_reconciliation",
-        stage: "delivery",
-        reason: "delivery_uncertain",
-        attempt: 1,
-        executionVersion: 1,
-        retry: { maxAttempts: 3, nextAttemptAt: null },
-      },
-      processing: { transcription: "empty", notes: "skipped" },
-    };
+    const history = recoveryMeetingDetailHistory(meetingId);
     mockedGetMeetingHistory.mockResolvedValue(history);
 
     const result = await buildCaller().meetings.detail({

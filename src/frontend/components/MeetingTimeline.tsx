@@ -62,6 +62,20 @@ const EVENT_META: Record<
   bot: { color: "violet", label: "Chronote", icon: IconSparkles },
 };
 
+function playbackAction(
+  event: MeetingEvent,
+  onPlayFrom?: (seconds: number) => void,
+) {
+  const offset = event.offsetSeconds;
+  return onPlayFrom &&
+    event.type === "voice" &&
+    offset !== undefined &&
+    Number.isFinite(offset) &&
+    offset >= 0
+    ? () => onPlayFrom(offset)
+    : undefined;
+}
+
 type MeetingTimelineProps = {
   events: MeetingEvent[];
   activeFilters: MeetingEventType[];
@@ -166,15 +180,7 @@ export default function MeetingTimeline({
               const meta = EVENT_META[event.type];
               const Icon = meta.icon;
               const showMetaLabel = Boolean(event.speaker);
-              const offset = event.offsetSeconds;
-              const playFrom =
-                onPlayFrom &&
-                event.type === "voice" &&
-                offset !== undefined &&
-                Number.isFinite(offset) &&
-                offset >= 0
-                  ? () => onPlayFrom(offset)
-                  : undefined;
+              const playFrom = playbackAction(event, onPlayFrom);
               const isPlaying = event.id === playbackEventId;
               return (
                 <Box
