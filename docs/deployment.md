@@ -64,6 +64,10 @@ Protection is what makes ECS keep a draining task alive. Because it always expir
 
 The script never changes the load balancer binding, the listener or the desired count. Task definition revisions only ever increase. On success the post-deploy jobs run (frontend publication, and in production prompt promotion and the OpenAI connection sync). The old task drains on its own and the workflow does not wait for it.
 
+### Reusing pull request CI
+
+A push to master reuses a successful CI run for the merged same-repository pull request when GitHub records a passing Deployment Integration job and the tested merge tree matches the tree being deployed. A mismatch, missing proof, or manual dispatch runs full CI. Both paths run the pinned image smoke test before the guarded rollout.
+
 ### Deploy environment
 
 The five production deploy jobs (`deploy-docs`, `deploybackend`, `deploy-frontend`, `promote-prompts`, `sync-openai-connection`) run in the GitHub environment named by the repository variable `DEPLOY_ENVIRONMENT`, and in `production` while it is unset. `production` has one required reviewer, so each job waits for an approval. `production-deploy` has no reviewer: it admits only `master`, administrators cannot bypass it, and a merge deploys without a click. Terraform Apply runs in its own `production-terraform` environment, whose only reviewer is the owner; nothing here changes that. Both deploy roles (`PRODUCTION_BACKEND_DEPLOY_ROLE_ARN` and `PRODUCTION_PROMPT_GUARD_ROLE_ARN`) trust both environments, only for `deploy.yml` (workflow `Meeting Notes Bot Deploy`) on `refs/heads/master`.
