@@ -12,9 +12,9 @@ export class FakeStorage {
   readonly objects = new Map<string, Buffer>();
   private readonly versions = new Map<string, string>();
   private nextVersion = 1;
-  /** While true every upload throws, as during an S3 outage; reads still work. */
-  uploadsFailing = false;
-  /** Uploads refused while `uploadsFailing` was set. */
+  /** Inject upload failures for the keys a scenario selects. */
+  rejectUpload?: (key: string) => boolean;
+  /** Uploads refused by the injected fault. */
   rejectedUploads = 0;
 
   /** The storageService exports a worker imports, each gated by that worker's liveness. */
@@ -34,7 +34,7 @@ export class FakeStorage {
       options = {},
     ) => {
       gate.assertAlive();
-      if (this.uploadsFailing) {
+      if (this.rejectUpload?.(key)) {
         this.rejectedUploads += 1;
         throw new Error("Scenario storage is rejecting uploads");
       }

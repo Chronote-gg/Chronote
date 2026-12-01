@@ -146,10 +146,34 @@ jobs:
         run: bash scripts/ci-install-dependencies.sh
       - name: Install FFmpeg for scenario audio
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build application image for native deployment fixtures
-        run: docker build -t "$DEPLOYMENT_TEST_IMAGE" .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          load: true
+          tags: ${{ env.DEPLOYMENT_TEST_IMAGE }}
+          cache-from: type=gha,scope=chronote-application,timeout=2m
+          cache-to: type=gha,scope=chronote-application,mode=max,timeout=2m,ignore-error=true
+      - name: Smoke test application image without network access
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        run: |
+          docker run --rm --network none --cpus 0.5 --memory 1g "$DEPLOYMENT_TEST_IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
+          docker run --rm --network none "$DEPLOYMENT_TEST_IMAGE" sh -c 'test ! -e .cache'
       - name: Build isolated object storage from pinned source
-        run: docker build -f test/deployment/fixtures/Minio.Dockerfile -t chronote-minio-test:source .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: test/deployment/fixtures/Minio.Dockerfile
+          load: true
+          tags: chronote-minio-test:source
+          cache-from: type=gha,scope=chronote-minio-fixture,timeout=2m
+          cache-to: type=gha,scope=chronote-minio-fixture,timeout=2m,ignore-error=true
       - name: Run integration tests
         env:
           # The serial Jest process exhausted its default heap near 4 GiB.
@@ -268,20 +292,6 @@ jobs:
             sleep 1
           done
           yarn test-storybook --url http://127.0.0.1:6006 --ci --maxWorkers=2
-
-  docker-build:
-    name: Docker Build
-    continue-on-error: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Build Docker image
-        run: |
-          docker build -t meeting-notes-bot-ci .
-          docker run --rm --network none --cpus 0.5 --memory 1g meeting-notes-bot-ci node scripts/speech-detection/runtime-smoke.mjs --compiled
-          docker run --rm --network none meeting-notes-bot-ci sh -c 'test ! -e .cache'
 
   e2e:
     name: E2E Tests
