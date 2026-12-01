@@ -12,10 +12,10 @@ export class FakeStorage {
   readonly objects = new Map<string, Buffer>();
   private readonly versions = new Map<string, string>();
   private nextVersion = 1;
-  /** While true every upload throws, as during an S3 outage; reads still work. */
-  uploadsFailing = false;
-  /** Uploads refused while `uploadsFailing` was set. */
-  rejectedUploads = 0;
+  /** Refuse capture checkpoint writes while leaving finish artifacts writable. */
+  checkpointUploadsFailing = false;
+  /** Checkpoint uploads refused by the capture fault. */
+  rejectedCheckpointUploads = 0;
 
   /** The storageService exports a worker imports, each gated by that worker's liveness. */
   createModule(
@@ -34,9 +34,9 @@ export class FakeStorage {
       options = {},
     ) => {
       gate.assertAlive();
-      if (this.uploadsFailing) {
-        this.rejectedUploads += 1;
-        throw new Error("Scenario storage is rejecting uploads");
+      if (this.checkpointUploadsFailing && key.includes("/checkpoints/v1/")) {
+        this.rejectedCheckpointUploads += 1;
+        throw new Error("Scenario storage is rejecting checkpoint uploads");
       }
       if (options.signal?.aborted) return undefined;
       if (options.immutable && this.objects.has(key)) return undefined;

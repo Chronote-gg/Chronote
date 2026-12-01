@@ -634,17 +634,17 @@ const channelEmptyNotice = () =>
     .filter((message) => message.content === CHANNEL_EMPTY_NOTICE)
     .map((message) => message.id);
 
-/** Leaves voice while storage refuses every upload, so the close cannot save its last piece. */
+/** Leaves voice while checkpoint writes fail. The finisher may upload before the test sees the lease release. */
 async function closeDuringStorageOutage() {
-  const rejectedBefore = scenario.world.storage.rejectedUploads;
-  scenario.world.storage.uploadsFailing = true;
+  const rejectedBefore = scenario.world.storage.rejectedCheckpointUploads;
+  scenario.world.storage.checkpointUploadsFailing = true;
   try {
     await scenario.leaveVoice(SERVER_A);
     await scenario.leaseGone(SERVER_A);
   } finally {
-    scenario.world.storage.uploadsFailing = false;
+    scenario.world.storage.checkpointUploadsFailing = false;
   }
-  expect(scenario.world.storage.rejectedUploads).toBeGreaterThan(
+  expect(scenario.world.storage.rejectedCheckpointUploads).toBeGreaterThan(
     rejectedBefore,
   );
 }
