@@ -214,6 +214,7 @@
     "@grpc/grpc-js": "^1.14.7",
     "@protobufjs/utf8": "^1.1.2",
     "axios": "^1.21.1",
+    "**/get-uri/basic-ftp": "6.2.4",
     "rollup": "^4.68.4",
     "@docusaurus/plugin-content-docs": "3.10.2",
     "@docusaurus/theme-translations": "3.10.2",

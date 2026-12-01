@@ -634,19 +634,19 @@ const channelEmptyNotice = () =>
     .filter((message) => message.content === CHANNEL_EMPTY_NOTICE)
     .map((message) => message.id);
 
-/** Fail checkpoint publication while keeping the local finisher's artifact uploads available. */
-async function closeDuringCheckpointOutage<T>(afterRelease: () => Promise<T>) {
-  const storage = scenario.world.storage;
-  const rejectedBefore = storage.rejectedUploads;
-  storage.rejectUpload = (key) => key.includes("/checkpoints/v1/");
+/** Leaves voice while checkpoint writes fail. The finisher may upload before the test sees the lease release. */
+async function closeDuringStorageOutage() {
+  const rejectedBefore = scenario.world.storage.rejectedCheckpointUploads;
+  scenario.world.storage.checkpointUploadsFailing = true;
   try {
     await scenario.leaveVoice(SERVER_A);
     await scenario.leaseGone(SERVER_A);
-    expect(storage.rejectedUploads).toBeGreaterThan(rejectedBefore);
-    return await afterRelease();
   } finally {
-    storage.rejectUpload = undefined;
+    scenario.world.storage.checkpointUploadsFailing = false;
   }
+  expect(scenario.world.storage.rejectedCheckpointUploads).toBeGreaterThan(
+    rejectedBefore,
+  );
 }
 
 test("from an incident: an auto-recording whose end hits a storage failure during the final save still frees the server, records the capture end with its completion policy and decision, and a different worker finishes it without the row ever waiting on nothing", async () => {
@@ -680,9 +680,8 @@ test("from an incident: an auto-recording whose end hits a storage failure durin
     // The finisher is held off DynamoDB until the closed row is read, so it cannot claim first.
     finisher.network.block();
     try {
-      closed = await closeDuringCheckpointOutage(() =>
-        scenario.row(SERVER_A, live.meetingId),
-      );
+      await closeDuringStorageOutage();
+      closed = await scenario.row(SERVER_A, live.meetingId);
     } finally {
       finisher.network.unblock();
     }
@@ -723,7 +722,7 @@ test("from an incident: an auto-recording whose end hits a storage failure durin
   expect(scenario.alarms()).toEqual([]);
 });
 
-test("a checkpoint write failure at close on the only eligible worker, as production runs today: the server is freed and the same worker finishes the meeting under the claim its close wrote, and delivers it", async () => {
+test("a storage failure at close on the only eligible worker, as production runs today: the server is freed and the same worker finishes the meeting under the claim its close wrote, and delivers it", async () => {
   scenario.scriptReplies();
   await scenario.enableAutoRecord();
   const only = await startWorker(1, { closeFlushMs: CLOSE_FLUSH_MS });
@@ -738,9 +737,8 @@ test("a checkpoint write failure at close on the only eligible worker, as produc
   const samples = scenario.sampleRow(SERVER_A, live.meetingId);
   let done: MeetingHistory;
   try {
-    done = await closeDuringCheckpointOutage(() =>
-      scenario.delivered(SERVER_A, live.meetingId),
-    );
+    await closeDuringStorageOutage();
+    done = await scenario.delivered(SERVER_A, live.meetingId);
   } finally {
     await samples.stop();
   }
