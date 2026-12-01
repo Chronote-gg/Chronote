@@ -66,7 +66,7 @@ The script never changes the load balancer binding, the listener or the desired 
 
 ### Reusing pull request CI
 
-A push to master reuses a successful CI run for the merged same-repository pull request when GitHub records a passing Deployment Integration job and the tested merge tree matches the tree being deployed. A mismatch, missing proof, or manual dispatch runs full CI. Both paths run the pinned image smoke test before the guarded rollout.
+A push to master reuses a successful CI run for the merged same-repository pull request when GitHub records a passing Deployment Integration job and the tested merge tree matches the tree being deployed. A mismatch, missing proof, or manual dispatch runs full CI. Both paths run the offline smoke test before pushing a newly built image. An existing image goes through the usual digest pinning and guarded rollout.
 
 ### Deploy environment
 

@@ -272,7 +272,8 @@ jobs:
           IMAGE: ${{ steps.build-image.outputs.image }}
         run: |
           set -euo pipefail
-          docker run --rm "$IMAGE" ls -la dist/index.js
+          docker run --rm --pull=never "$IMAGE" ls -la dist/index.js
+          docker run --rm --pull=never --network none --cpus 0.5 --memory 1g "$IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
           docker push "$IMAGE"
 
       - name: Pin candidate image
@@ -283,9 +284,6 @@ jobs:
           set -euo pipefail
           digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="${IMAGE##*:}" --query 'imageDetails[0].imageDigest' --output text)
           echo "CANDIDATE_IMAGE=${IMAGE%:*}@$digest" >> "$GITHUB_ENV"
-
-      - name: Run offline smoke test on the pinned image
-        run: docker run --rm --network none --cpus 0.5 --memory 1g "$CANDIDATE_IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
 
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight

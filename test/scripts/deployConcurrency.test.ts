@@ -11,6 +11,7 @@ import { parse } from "yaml";
 type Job = {
   if?: string;
   uses?: string;
+  steps?: { if?: string; name?: string; run?: string }[];
   needs?: string | string[];
   environment?: string;
   concurrency?: { group: string; "cancel-in-progress": boolean | string };
@@ -50,6 +51,16 @@ test("reuse and full fallback share the cancellable CI job", () => {
   expect(jobs["full-ci"].uses).toBe("./.github/workflows/ci-core.yml");
   expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'true'");
   expect(jobs.gate.needs).toEqual(["proof", "full-ci"]);
+});
+
+test("offline smoke tests the local image before pushing a new build", () => {
+  const step = deployment.jobs.deploybackend.steps?.find((step) =>
+    step.run?.includes("runtime-smoke.mjs"),
+  );
+  expect(step?.if).toBe("steps.build-image.outputs.needs_build == 'true'");
+  expect(step?.run).toMatch(
+    /docker run --rm --pull=never --network none.*runtime-smoke[.]mjs --compiled\n.*docker push "\$IMAGE"/,
+  );
 });
 
 test("no deploy job can be cancelled once it starts", () => {

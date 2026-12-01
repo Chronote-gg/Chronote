@@ -139,9 +139,12 @@ test("diagnostics and deployment checks remain outside strict PR policy", () => 
     read(".github/workflows/ci-core.yml"),
     /unittest discover -s analysis\/hallucination-audit/,
   );
-  assert.match(
-    read(".github/workflows/deploy.yml"),
-    /uses: \.\/.github\/workflows\/ci-core.yml/,
+  const deploy = parse(read(".github/workflows/deploy.yml"));
+  const deployCi = parse(read(".github/workflows/deploy-ci.yml"));
+  assert.equal(deploy.jobs.ci.uses, "./.github/workflows/deploy-ci.yml");
+  assert.equal(
+    deployCi.jobs["full-ci"].uses,
+    "./.github/workflows/ci-core.yml",
   );
   const core = parse(read(".github/workflows/ci-core.yml"));
   const steps = core.jobs["code-quality"].steps;
