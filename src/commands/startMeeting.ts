@@ -436,14 +436,21 @@ export async function startManualMeetingFromChannels({
   };
 }
 
+const VOICE_START_PENDING_NOTICE =
+  "Chronote joined voice and is still setting up audio capture. Some opening audio may be missing.";
+
 export function buildManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ) {
   const embed = new EmbedBuilder()
-    .setTitle("Meeting Started")
+    .setTitle(
+      meeting.voiceStartPending ? "Voice Still Connecting" : "Meeting Started",
+    )
     .setDescription(
-      `The meeting has started in **${meeting.voiceChannel.name}**.`,
+      meeting.voiceStartPending
+        ? `**${meeting.voiceChannel.name}**\n${VOICE_START_PENDING_NOTICE}`
+        : `The meeting has started in **${meeting.voiceChannel.name}**.`,
     )
     .addFields({
       name: "Start Time",
@@ -495,6 +502,9 @@ export async function publishManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ): Promise<Message<true>> {
+  meeting.ownershipSignal?.throwIfAborted();
+  if (meeting.finishing || meeting.finished)
+    throw new Error("Meeting ended before start confirmation");
   try {
     const message = await meeting.textChannel.send(
       buildManualMeetingStartedMessage(meeting, liveMeetingUrl),
@@ -638,7 +648,7 @@ export async function handleRequestStartMeeting(
   }
   try {
     await interaction.editReply({
-      content: `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
+      content: manualStartAcknowledgement(meeting),
       components: [
         new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
@@ -658,12 +668,55 @@ export async function handleRequestStartMeeting(
   }
 }
 
-function guidedDemoStartMention(demo?: boolean, starterId?: string) {
+function guidedDemoStartMention(
+  voiceStartPending: boolean,
+  demo?: boolean,
+  starterId?: string,
+) {
   if (!demo || !starterId || !/^\d{17,20}$/.test(starterId)) return {};
   return {
-    content: `<@${starterId}> Your Chronote demo recording has started.`,
+    content: voiceStartPending
+      ? `<@${starterId}> ${VOICE_START_PENDING_NOTICE}`
+      : `<@${starterId}> Your Chronote demo recording has started.`,
     allowedMentions: { parse: [] as [], users: [starterId] },
   };
+}
+
+function manualStartAcknowledgement(meeting: MeetingData) {
+  return meeting.voiceStartPending
+    ? `${VOICE_START_PENDING_NOTICE} Controls and notes are in <#${meeting.textChannel.id}>.`
+    : `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`;
+}
+
+function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
+  return new EmbedBuilder()
+    .setTitle(
+      meeting.voiceStartPending
+        ? "Voice Still Connecting"
+        : "🔴 Auto-Recording Started",
+    )
+    .setDescription(
+      meeting.voiceStartPending
+        ? `**${channelName}**\n${VOICE_START_PENDING_NOTICE}`
+        : `Auto-recording has started in **${channelName}**`,
+    )
+    .addFields({
+      name: "Start Time",
+      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
+    })
+    .addFields({
+      name: "Tip",
+      value:
+        'Right click Chronote in voice and choose "Stop recording" to end the meeting.',
+    })
+    .setColor(0xff0000)
+    .setTimestamp();
+}
+
+function canPublishAutoStart(meeting: MeetingData) {
+  return (
+    !meeting.finishing && !meeting.finished && !meeting.ownershipSignal?.aborted
+  );
 }
 
 export async function handleAutoStartMeeting(
@@ -780,21 +833,9 @@ export async function handleAutoStartMeeting(
     subscriptionTier: subscription.tier,
   });
 
-  // Send notification that auto-recording has started
-  const embed = new EmbedBuilder()
-    .setTitle("🔴 Auto-Recording Started")
-    .setDescription(`Auto-recording has started in **${voiceChannel.name}**`)
-    .addFields({
-      name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
-    })
-    .addFields({
-      name: "Tip",
-      value:
-        'Right click Chronote in voice and choose "Stop recording" to end the meeting.',
-    })
-    .setColor(0xff0000)
-    .setTimestamp();
+  if (!canPublishAutoStart(meeting)) return false;
+
+  const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
 
   const endButton = new ButtonBuilder()
     .setCustomId("end_meeting")
@@ -828,6 +869,7 @@ export async function handleAutoStartMeeting(
     embeds: [embed],
     components: [row],
     ...guidedDemoStartMention(
+      meeting.voiceStartPending === true,
       options.guidedDemo,
       options.startTriggeredByUserId,
     ),

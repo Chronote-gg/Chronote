@@ -40,9 +40,15 @@ import {
   releaseCaptureProtection,
   requestCaptureProtection,
 } from "./taskProtection";
-import { dropVoiceLocally, joinVoice, leaveVoice } from "./voiceSession";
+import {
+  dropVoiceLocally,
+  joinVoice,
+  leaveVoice,
+  waitForVoiceReceiveReady,
+} from "./voiceSession";
 
 const MS_PER_SECOND = 1000;
+const VOICE_START_NOTICE_GRACE_MS = 750;
 /** A failed start may already have written `in_progress`, so both are tried. */
 const FAILABLE_STATUSES: readonly MeetingStatus[] = [
   MEETING_STATUS.STARTING,
@@ -118,6 +124,25 @@ function callerSignals(options: MeetingInitOptions): AbortSignal[] {
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
+async function confirmVoiceReceiveReady(
+  meeting: MeetingData,
+  connection: VoiceConnection,
+  signal: AbortSignal,
+  ownershipSignal: AbortSignal,
+) {
+  if (!meeting.captureAudio || meeting.finishing || meeting.finished) return;
+  // The receiver is already active. Only hold the confirmation while DAVE initializes.
+  const ready = await waitForVoiceReceiveReady(
+    connection,
+    AbortSignal.any([
+      signal,
+      ownershipSignal,
+      AbortSignal.timeout(VOICE_START_NOTICE_GRACE_MS),
+    ]),
+  );
+  if (!ready) meeting.voiceStartPending = true;
+}
+
 function retireStartedCapture(started: MeetingData | undefined) {
   if (started) {
     started.recordingCapture?.retire();
@@ -378,6 +403,12 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     }
     indexStartedMeeting(leaseInput, meeting, meetingId);
     if (pendingEndRequest) endRequested(pendingEndRequest);
+    await confirmVoiceReceiveReady(
+      meeting,
+      connection,
+      signal,
+      ownership.signal,
+    );
     return meeting;
   }
 

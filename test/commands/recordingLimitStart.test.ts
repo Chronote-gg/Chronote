@@ -15,6 +15,7 @@ jest.mock("../../src/services/recordingLimitService", () => ({
   notifyRecordingLimit: jest.fn(),
 }));
 import {
+  buildManualMeetingStartedMessage,
   startManualMeetingFromChannels,
   handleAutoStartMeeting,
 } from "../../src/commands/startMeeting";
@@ -27,6 +28,7 @@ import {
   getLimitsForTier,
 } from "../../src/services/subscriptionService";
 import { initializeMeeting } from "../../src/meetings";
+import type { MeetingData } from "../../src/types/meeting-data";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
 import { GUIDED_DEMO_CONTEXT } from "../../src/services/chronoteDemo";
 import type {
@@ -42,7 +44,11 @@ const guild = {
   members: { cache: new Map([["bot-1", { id: "bot-1" }]]) },
 } as unknown as Guild;
 const textChannel = { send: jest.fn() } as unknown as TextChannel;
-const voiceChannel = { id: "voice-1", guild } as VoiceBasedChannel;
+const voiceChannel = {
+  id: "voice-1",
+  name: "Voice",
+  guild,
+} as VoiceBasedChannel;
 const client = { user: { id: "bot-1" } } as Client;
 const ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES = 10_000;
 const creator = { id: "actor-1" } as User;
@@ -145,9 +151,29 @@ test("auto refusal passes a real trigger to the shared delivery policy", async (
   expect(initializeMeeting).not.toHaveBeenCalled();
 });
 
-test.each([false, true])(
-  "an auto start enforces the tier cap and only pings the demo starter (demo=%s)",
-  async (guidedDemo) => {
+test("a manual start keeps controls available when audio capture is still pending", () => {
+  const pending = {
+    voiceStartPending: true,
+    voiceChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+  } as MeetingData;
+  const message = buildManualMeetingStartedMessage(pending, null);
+  expect(message.embeds[0].toJSON()).toMatchObject({
+    title: "Voice Still Connecting",
+    description: expect.stringContaining("Some opening audio may be missing."),
+  });
+  expect(message.components[0].components[0].toJSON()).toMatchObject({
+    custom_id: "end_meeting",
+  });
+});
+
+test.each([
+  [false, undefined],
+  [true, undefined],
+  [true, true],
+] as const)(
+  "an auto start enforces the tier cap and only pings the demo starter (demo=%s, pending=%s)",
+  async (guidedDemo, voiceStartPending) => {
     const starter = "200000000000000001";
     const freeLimits = getLimitsForTier("free");
     mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
@@ -157,6 +183,7 @@ test.each([false, true])(
       voiceChannel,
       textChannel,
       startTime: new Date("2026-10-16T00:00:00Z"),
+      voiceStartPending,
     } as never);
     jest
       .mocked(textChannel.send)
@@ -184,12 +211,25 @@ test.each([false, true])(
     const payload = jest.mocked(textChannel.send).mock.calls[0][0];
     if (guidedDemo) {
       expect(payload).toMatchObject({
-        content: `<@${starter}> Your Chronote demo recording has started.`,
+        content: voiceStartPending
+          ? expect.stringContaining(`<@${starter}> Chronote joined voice`)
+          : `<@${starter}> Your Chronote demo recording has started.`,
         allowedMentions: { parse: [], users: [starter] },
       });
     } else {
       expect(payload).not.toHaveProperty("content");
       expect(payload).not.toHaveProperty("allowedMentions");
     }
+    expect(payload).toMatchObject({
+      embeds: [
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: voiceStartPending
+              ? "Voice Still Connecting"
+              : "🔴 Auto-Recording Started",
+          }),
+        }),
+      ],
+    });
   },
 );

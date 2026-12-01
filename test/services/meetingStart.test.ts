@@ -1,7 +1,13 @@
 /** @jest-environment node */
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 
-import { getVoiceConnection, type VoiceConnection } from "@discordjs/voice";
+import {
+  getVoiceConnection,
+  NetworkingStatusCode,
+  VoiceConnectionStatus,
+  type VoiceConnection,
+} from "@discordjs/voice";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { FOUR_HOUR_MEETING_DURATION_MS } from "../../src/constants";
 import type { MeetingInitOptions } from "../../src/meetings";
 import {
@@ -192,6 +198,43 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
   );
   expect(world.calls.at(-1)).toBe("history:starting->in_progress");
 });
+
+test.each([true, false])(
+  "capture stays active while start confirmation waits for DAVE (becomes ready=%s)",
+  async (becomesReady) => {
+    const world = setup();
+    world.meeting.captureAudio = true;
+    const native = { ready: false };
+    Object.assign(world.connection, {
+      state: {
+        status: VoiceConnectionStatus.Ready,
+        networking: {
+          state: {
+            code: NetworkingStatusCode.Ready,
+            dave: { protocolVersion: 1, session: native },
+          },
+        },
+      },
+    });
+    let confirmed = false;
+    const starting = world.start().then((meeting) => {
+      confirmed = true;
+      return meeting;
+    });
+
+    await nextTurn();
+    expect(world.calls.at(-1)).toBe("history:starting->in_progress");
+    expect(confirmed).toBe(false);
+    if (becomesReady) native.ready = true;
+
+    await expect(starting).resolves.toBe(world.meeting);
+    expect(world.meeting.voiceStartPending).toBe(
+      becomesReady ? undefined : true,
+    );
+    expect(world.deps.leaveVoice).not.toHaveBeenCalled();
+    expect(world.deps.disposeFailedSession).not.toHaveBeenCalled();
+  },
+);
 
 test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {
   const world = setup();
