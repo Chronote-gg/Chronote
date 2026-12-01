@@ -231,6 +231,12 @@ export async function recoveryFixture(
       checksumSha256: createHash("sha256").update(bytes).digest("hex"),
     };
   }
+  function transcriptDeltaArtifacts() {
+    const deltas = options.transcriptDeltas?.(transcript) ?? [];
+    return deltas.map((delta, i) =>
+      artifact("transcription_delta", delta, i + 2),
+    );
+  }
   options.context?.(payload);
   options.transcript?.(transcript);
   const result = await reader.flush({
@@ -246,9 +252,7 @@ export async function recoveryFixture(
     artifacts: [
       artifact("context", payload),
       artifact("transcription", transcript),
-      ...(options.transcriptDeltas?.(transcript) ?? []).map((delta, i) =>
-        artifact("transcription_delta", delta, i + 2),
-      ),
+      ...transcriptDeltaArtifacts(),
       ...(options.artifacts ?? []),
     ],
   });
