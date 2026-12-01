@@ -37,4 +37,4 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
-wasapi = "0.26"
+wasapi = "0.27"
