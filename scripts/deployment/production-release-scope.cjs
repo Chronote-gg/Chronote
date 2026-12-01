@@ -10,7 +10,6 @@ const infrastructureOnlyPaths = new Set([
   "scripts/deployment/production-release-scope.cjs",
   "scripts/deployment/terraform-runs.cjs",
   "scripts/deployment/terraform-tfvars.py",
-  "test/scripts/artifactSafetyIam.test.js",
   "test/scripts/deployConcurrency.test.ts",
   "test/scripts/productionReleaseScope.test.js",
   "test/scripts/terraformRuns.test.js",

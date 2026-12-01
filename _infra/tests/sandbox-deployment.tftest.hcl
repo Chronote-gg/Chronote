@@ -119,6 +119,11 @@ run "deployment_prerequisites_are_scoped_without_service_changes" {
     values          = { arn = "arn:aws:dynamodb:us-east-1:123456789012:table/chronote-prod-MeetingHistoryTable" }
   }
   override_resource {
+    target          = aws_dynamodb_table.personal_media_upload_job_table
+    override_during = plan
+    values          = { arn = "arn:aws:dynamodb:us-east-1:123456789012:table/chronote-prod-PersonalMediaUploadJobTable" }
+  }
+  override_resource {
     target          = aws_lb_listener.api_https[0]
     override_during = plan
     values          = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/test/1234567890123456/1234567890123456" }
@@ -155,9 +160,9 @@ run "deployment_prerequisites_are_scoped_without_service_changes" {
   assert {
     condition = length([
       for s in jsondecode(aws_iam_role_policy.deployment_control.policy).Statement : s
-      if toset(s.Action) == toset(["dynamodb:ConditionCheckItem"]) && toset(s.Resource) == toset([aws_dynamodb_table.deployment_control_table.arn, aws_dynamodb_table.active_meeting_table.arn, aws_dynamodb_table.meeting_history_table.arn]) && s.Effect == "Allow"
+      if toset(s.Action) == toset(["dynamodb:ConditionCheckItem"]) && toset(s.Resource) == toset([aws_dynamodb_table.deployment_control_table.arn, aws_dynamodb_table.active_meeting_table.arn, aws_dynamodb_table.meeting_history_table.arn, aws_dynamodb_table.personal_media_upload_job_table.arn]) && s.Effect == "Allow"
     ]) == 1
-    error_message = "Condition checks must retain exactly the existing three tables."
+    error_message = "Condition checks must be scoped to the deployment, meeting, and desktop upload parent tables."
   }
   assert {
     condition = length([

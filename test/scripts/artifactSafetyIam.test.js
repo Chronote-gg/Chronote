@@ -30,17 +30,3 @@ test("Sandbox artifact authority is independent of application resources", () =>
     "ArtifactAuthorityChecks",
   );
 });
-
-test("the runtime can condition-check the parent of a desktop recording segment", () => {
-  const source = readFileSync("_infra/main.tf", "utf8");
-  const policy = source
-    .split('resource "aws_iam_role_policy" "deployment_control"')[1]
-    .split("\nresource ")[0];
-  expect(policy).toContain("role = aws_iam_role.ecs_task_app_role.id");
-  const allowedResources = policy.match(
-    /Effect = "Allow"\s+Action = \["dynamodb:ConditionCheckItem"\]\s+Resource = \[([^\]]+)\]/,
-  )?.[1];
-  expect(allowedResources).toContain(
-    "aws_dynamodb_table.personal_media_upload_job_table.arn",
-  );
-});
