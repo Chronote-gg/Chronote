@@ -34,15 +34,19 @@ export async function readCheckpointTranscription(
   let processing: CompletedTranscriptionCheckpoint["processing"];
   let rejectionEvidenceIncomplete: boolean | undefined;
   let hasRejectionEvidence = false;
-  for (const { object } of ordered.slice(start)) {
+  let hasDelta = false;
+  const boundTranscription = completedTranscriptionSchema.refine(
+    (transcript) => isDeepStrictEqual(transcript.capture, capture),
+    "Saved transcription capture differs from manifest",
+  );
+  for (const { kind, object } of ordered.slice(start)) {
     const bytes = await read(object);
     if (!bytes) continue;
-    const transcript = completedTranscriptionSchema.parse(
+    const transcript = boundTranscription.parse(
       JSON.parse(Buffer.from(bytes).toString("utf8")),
     );
-    if (!isDeepStrictEqual(transcript.capture, capture))
-      throw new Error("Saved transcription capture differs from manifest");
     latest = transcript;
+    if (kind === "transcription_delta") hasDelta = true;
     for (const entry of transcript.entries) entries.push(entry);
     if (transcript.omitted) omitted.push(transcript.omitted);
     processing = transcript.processing ?? processing;
@@ -51,16 +55,20 @@ export async function readCheckpointTranscription(
       for (const receipt of transcript.speechRejections)
         rejections.set(receipt.id, receipt);
     }
-    rejectionEvidenceIncomplete =
-      rejectionEvidenceIncomplete ||
-      transcript.speechRejectionEvidenceIncomplete;
+    if (transcript.speechRejectionEvidenceIncomplete !== undefined) {
+      rejectionEvidenceIncomplete =
+        rejectionEvidenceIncomplete ||
+        transcript.speechRejectionEvidenceIncomplete;
+    }
   }
   if (!latest) return undefined;
   return {
     ...latest,
-    entries,
+    entries: hasDelta
+      ? entries.sort((a, b) => a.timestamp - b.timestamp)
+      : entries,
     processing,
-    omitted: omitted.length ? combineCorrespondence(omitted) : undefined,
+    omitted: omitted.length < 2 ? omitted[0] : combineCorrespondence(omitted),
     speechRejections: hasRejectionEvidence
       ? [...rejections.values()]
       : undefined,
