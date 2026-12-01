@@ -419,6 +419,9 @@ test.describe("visual regression", () => {
       await adminConfigPage
         .entryByKey("transcription.premium.enabled")
         .waitFor({ state: "visible" });
+      await expect(
+        adminConfigPage.entryByKey("transcription.speechDetection.mode"),
+      ).toHaveCount(0);
       await page.waitForTimeout(150); // stabilize async field rendering
       await expectVisualScreenshot(page, "admin-config", mode);
     }
