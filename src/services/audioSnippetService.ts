@@ -21,7 +21,6 @@ import {
   runMeetingProcessingEffect,
 } from "./meetingProcessingLifetime";
 import { transcribeSnippet } from "./transcriptionService";
-import { checkpointCompletedTranscription } from "./recordingContentService";
 import {
   copyCorrespondence,
   appendPcmSpan,
@@ -226,7 +225,6 @@ export function runFastTranscription(
           !isTrivialTranscriptionText(transcription)
             ? result.admission.coverage
             : undefined;
-        checkpointCompletedTranscription(meeting);
         snippet.fastTranscribed = true;
         snippet.lastFastTranscriptBytes = snapshotBytes;
         void runMeetingProcessingEffect(meeting, () =>

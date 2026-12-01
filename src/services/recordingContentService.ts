@@ -300,9 +300,18 @@ function selectFile(file: AudioFileData) {
     file,
     text: selected.text,
     correspondence: copyCorrespondence(selected.correspondence),
-    settled: !file.processing,
     revision: file.fastTranscripts?.length ?? 0,
   };
+}
+function selectSettledFiles(files: AudioFileData[]) {
+  // Let the remote finisher retry failed snippets from their saved PCM.
+  const retryFromCheckpoint = Boolean(config.storage.notesFinishFunction);
+  return files
+    .filter(
+      (file) =>
+        !file.processing && !(retryFromCheckpoint && file.transcriptionFailed),
+    )
+    .map(selectFile);
 }
 function snapshotEntries(
   meeting: MeetingData,
@@ -332,7 +341,7 @@ function snapshotEntries(
 }
 function snapshotOmissions(selected: ReturnType<typeof selectFile>[]) {
   const values = selected
-    .filter((item) => !item.text && item.settled && item.correspondence)
+    .filter((item) => !item.text && item.correspondence)
     .map((item) => item.correspondence);
   return values.length ? combineCorrespondence(values) : undefined;
 }
@@ -340,9 +349,9 @@ function snapshotOmissions(selected: ReturnType<typeof selectFile>[]) {
 export function guardRecordingFinalization(meeting: MeetingData): void {
   const frozen = snapshots.get(meeting);
   if (frozen?.phase !== "capturing") return;
-  const selected = meeting.audioData.audioFiles.map(selectFile);
+  const selected = selectSettledFiles(meeting.audioData.audioFiles);
   frozen.prePass = {
-    files: new Set(meeting.audioData.audioFiles),
+    files: new Set(selected.map(({ file }) => file)),
     entries: snapshotEntries(meeting, selected, new Date().toISOString()),
     omitted: snapshotOmissions(selected),
     supplemental: new Map(),
@@ -383,7 +392,7 @@ function snapshotGuardedTranscription(
     if (
       !baseline.files.has(item.file) &&
       !baseline.supplemental.has(item.file) &&
-      (item.text || (item.settled && item.correspondence))
+      (item.text || item.correspondence)
     )
       baseline.supplemental.set(item.file, item);
   }
@@ -487,13 +496,7 @@ export function checkpointCompletedTranscription(
     frozen.phase = "finalized";
   }
   const completedAt = new Date().toISOString();
-  let selected = meeting.audioData.audioFiles.map(selectFile);
-  // The remote finisher recomputes uncovered PCM. A fast result awaiting the
-  // slow guard must never turn those ranges into durable transcript coverage.
-  if (config.storage.notesFinishFunction)
-    selected = selected.filter(
-      ({ settled, file }) => settled && !file.transcriptionFailed,
-    );
+  let selected = selectSettledFiles(meeting.audioData.audioFiles);
   let entries = snapshotEntries(meeting, selected, completedAt);
   let omitted = snapshotOmissions(selected);
   if (!processing && frozen.phase === "finalizing") {
