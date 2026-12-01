@@ -95,7 +95,7 @@ export function summarizeRetryCandidates(
     needsConfirmation: [],
   };
   for (const row of rows) {
-    const eligibility = getProcessingRetryEligibility(row, "operator");
+    const eligibility = getProcessingRetryEligibility(row);
     if (!eligibility.eligible) increment(summary.skipped, eligibility.reason);
     else if (eligibility.requiresReplaceConfirm) {
       increment(summary.skipped, "replace_confirmation_required");
@@ -172,7 +172,6 @@ export async function queueRetries(
       key,
       requestedBy: operatorUserId,
       replaceNotes: false,
-      source: "operator",
     });
     increment(tally, result.kind);
     printKey(

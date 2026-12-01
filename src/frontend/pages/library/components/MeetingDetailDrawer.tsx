@@ -235,7 +235,6 @@ export default function MeetingDetailDrawer({
     displayAttendees,
     displayEvents,
     timelineEmptyLabel,
-    processingRetry,
   } = useMeetingDetail({
     opened,
     acknowledgedDelivery: deliveryFeedback.acknowledgedDelivery,
@@ -990,7 +989,6 @@ export default function MeetingDetailDrawer({
         displayStatus === "unavailable" ? (detail?.notes ?? "") : meeting.notes
       }
       {...processingPanelProps(meeting)}
-      processingRetry={processingRetry}
       summaryFeedback={summaryFeedback}
       feedbackPending={feedbackMutation.isPending}
       copyDisabled={!canCopySummary}

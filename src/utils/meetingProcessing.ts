@@ -10,7 +10,7 @@ import type {
 export const EMPTY_RECORDING_NOTICE =
   "No usable speech was found, so no notes were generated.";
 export const PROCESSING_FAILED_NOTICE =
-  "Chronote could not finish processing this meeting. The saved audio is kept and processing can be retried from the portal.";
+  "Chronote could not finish processing this meeting. Chronote keeps any saved audio.";
 export const PARTIAL_TRANSCRIPT_NOTICE =
   "Some audio could not be transcribed. These notes may be incomplete.";
 /** What a meeting that failed before notes records, so the portal offers a retry. */

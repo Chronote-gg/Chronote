@@ -127,10 +127,6 @@ import {
   ensurePortalUserCanManageMeetingChannel,
   parseChannelIdTimestamp,
 } from "./meetingEditPermissions";
-import {
-  resolveProcessingRetryView,
-  retryProcessing,
-} from "./meetingProcessingRetry";
 
 const NOTES_CORRECTION_DIFF_LINE_LIMIT = 600;
 const NOTES_CORRECTION_DIFF_CHAR_LIMIT = 12_000;
@@ -749,13 +745,6 @@ const detail = authedProcedure
         notes,
         updateDelivery: projectMeetingUpdateDelivery(history),
         processing: history.processing,
-        processingRetry: await resolveProcessingRetryView({
-          history,
-          serverId: input.serverId,
-          channelId,
-          user: ctx.user,
-          session: ctx.req.session,
-        }),
         notesDelta: history.notesDelta,
         notesVersion: history.notesVersion ?? 1,
         meetingName: history.meetingName,
@@ -1483,5 +1472,4 @@ export const meetingsRouter = router({
   applyNotesCorrection,
   updateNotes,
   importNotes,
-  retryProcessing,
 });

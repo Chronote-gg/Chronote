@@ -52,7 +52,6 @@ const request = (
     key,
     requestedBy: userId,
     replaceNotes: false,
-    source: "portal",
     ...patch,
   });
 
@@ -122,13 +121,9 @@ it("replacing generated notes needs replaceNotes", async () => {
   });
 });
 
-it("users stop at three counted attempts; the operator does not", async () => {
+it("can queue another operator retry after three attempts", async () => {
   seed({ ...base, processingRetry: failedJob });
-  expect(await request()).toEqual({
-    kind: "ineligible",
-    reason: "attempts_exhausted",
-  });
-  expect(await request({ source: "operator" })).toMatchObject({
+  expect(await request()).toMatchObject({
     kind: "queued",
     job: { countedAttempts: 3 },
   });
@@ -157,7 +152,7 @@ it("captures the requested event with shape-only properties", async () => {
       guildId: key.guildId,
       properties: {
         stages: ["notes", "summary"],
-        source: "portal",
+        source: "operator",
         replace_notes: false,
         settings_source: "current",
       },
