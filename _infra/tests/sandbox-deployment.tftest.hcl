@@ -66,8 +66,8 @@ run "sandbox_role_and_appconfig_are_scoped" {
     github_environment = "sandbox"
   }
   assert {
-    condition     = length(aws_iam_role.sandbox_deploy) == 1 && aws_iam_role.sandbox_deploy[0].max_session_duration == 10800
-    error_message = "Sandbox must have exactly one three-hour deployment role."
+    condition     = length(aws_iam_role.sandbox_deploy) == 1 && aws_iam_role.sandbox_deploy[0].max_session_duration == 18000
+    error_message = "Sandbox must have exactly one five-hour deployment role."
   }
   assert {
     condition     = jsondecode(aws_iam_role.sandbox_deploy[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:Chronote-gg/Chronote:environment:sandbox"
