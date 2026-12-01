@@ -26,7 +26,7 @@ export const resolveGuildRoleNames = async (
   } catch (error) {
     // Role names are cosmetic. Losing them leaves raw mentions in the output,
     // which is far better than failing a meeting read on a Discord hiccup.
-    console.warn(`Could not resolve roles for guildId=${guildId}`, error);
+    console.warn("Could not resolve roles for guild", { guildId, error });
     return new Map();
   }
 };

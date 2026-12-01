@@ -74,7 +74,10 @@ describe("createMeetingMentionReplacer", () => {
     expect(resolve(`<@${USER_ID}> and <@&${ROLE_ID}>`)).toBe(
       `@User A and <@&${ROLE_ID}>`,
     );
-    expect(warn).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith("Could not resolve roles for guild", {
+      guildId: GUILD_ID,
+      error: expect.any(Error),
+    });
     warn.mockRestore();
   });
 
