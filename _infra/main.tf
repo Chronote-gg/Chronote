@@ -2354,7 +2354,8 @@ resource "aws_iam_role_policy" "deployment_control" {
         Resource = [
           aws_dynamodb_table.deployment_control_table.arn,
           aws_dynamodb_table.active_meeting_table.arn,
-          aws_dynamodb_table.meeting_history_table.arn
+          aws_dynamodb_table.meeting_history_table.arn,
+          aws_dynamodb_table.personal_media_upload_job_table.arn
         ]
       },
       {
