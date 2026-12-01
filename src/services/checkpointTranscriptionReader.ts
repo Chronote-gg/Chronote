@@ -12,6 +12,8 @@ import type { SpeechRejection } from "../types/speechRejection";
 import type { TranscriptCorrespondence } from "../types/transcriptCorrespondence";
 import { combineCorrespondence } from "../utils/transcriptCorrespondence";
 
+const TRANSCRIPT_READ_CONCURRENCY = 16;
+
 export async function readCheckpointTranscription(
   artifacts: readonly CheckpointArtifact[],
   capture: RecordingCaptureProvenance,
@@ -39,26 +41,45 @@ export async function readCheckpointTranscription(
     (transcript) => isDeepStrictEqual(transcript.capture, capture),
     "Saved transcription capture differs from manifest",
   );
-  for (const { kind, object } of ordered.slice(start)) {
-    const bytes = await read(object);
-    if (!bytes) continue;
-    const transcript = boundTranscription.parse(
-      JSON.parse(Buffer.from(bytes).toString("utf8")),
+  for (
+    let offset = start;
+    offset < ordered.length;
+    offset += TRANSCRIPT_READ_CONCURRENCY
+  ) {
+    const batch = ordered.slice(offset, offset + TRANSCRIPT_READ_CONCURRENCY);
+    // Apply in publication order after all reads in this batch have settled.
+    const results = await Promise.allSettled(
+      batch.map(async ({ kind, object }) => {
+        const bytes = await read(object);
+        return {
+          kind,
+          transcript: bytes
+            ? boundTranscription.parse(
+                JSON.parse(Buffer.from(bytes).toString("utf8")),
+              )
+            : undefined,
+        };
+      }),
     );
-    latest = transcript;
-    if (kind === "transcription_delta") hasDelta = true;
-    for (const entry of transcript.entries) entries.push(entry);
-    if (transcript.omitted) omitted.push(transcript.omitted);
-    processing = transcript.processing ?? processing;
-    if (transcript.speechRejections) {
-      hasRejectionEvidence = true;
-      for (const receipt of transcript.speechRejections)
-        rejections.set(receipt.id, receipt);
-    }
-    if (transcript.speechRejectionEvidenceIncomplete !== undefined) {
-      rejectionEvidenceIncomplete =
-        rejectionEvidenceIncomplete ||
-        transcript.speechRejectionEvidenceIncomplete;
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      const { kind, transcript } = result.value;
+      if (!transcript) continue;
+      latest = transcript;
+      if (kind === "transcription_delta") hasDelta = true;
+      for (const entry of transcript.entries) entries.push(entry);
+      if (transcript.omitted) omitted.push(transcript.omitted);
+      processing = transcript.processing ?? processing;
+      if (transcript.speechRejections) {
+        hasRejectionEvidence = true;
+        for (const receipt of transcript.speechRejections)
+          rejections.set(receipt.id, receipt);
+      }
+      if (transcript.speechRejectionEvidenceIncomplete !== undefined) {
+        rejectionEvidenceIncomplete =
+          rejectionEvidenceIncomplete ||
+          transcript.speechRejectionEvidenceIncomplete;
+      }
     }
   }
   if (!latest) return undefined;
