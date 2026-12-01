@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { config } from "../../src/services/configService";
 import { fixture } from "../helpers/recordingContentFixture";
+import { readTestTranscript } from "../fixtures/settledTranscriptCheckpoints";
 import { loadCheckpointCapture } from "../fixtures/checkpointCaptureModules";
 
 import {
@@ -46,6 +47,53 @@ import { autoCompletionPolicySchema } from "../../src/types/meetingCompletionPol
 import { speechDetectionModeSchema } from "../../src/config/speechDetection";
 import { transcriptCorrespondenceSchema } from "../../src/types/transcriptCorrespondence";
 
+test("each accepted delta carries only newly settled evidence, including across a refused enqueue", async () => {
+  const { meeting, artifacts } = await fixture();
+  startRecordingContentCheckpoint(meeting);
+  await meeting.recordingContentTask;
+  const makeFile = (timestamp: number, transcript: string) => ({
+    userId: "speaker",
+    timestamp,
+    transcript,
+    processing: false,
+    audioOnlyProcessing: false,
+  });
+  const first = makeFile(2000, "First settled snippet");
+  const second = makeFile(3000, "Second settled snippet");
+  const third = makeFile(4000, "Third settled snippet");
+  const capture = meeting.recordingCapture!;
+  const queueContent = capture.queueContent.bind(capture);
+  let refuseDelta = false;
+  capture.queueContent = (item) =>
+    item.kind === "transcription_delta" && refuseDelta
+      ? false
+      : queueContent(item);
+
+  meeting.audioData.audioFiles.push(first);
+  checkpointCompletedTranscription(meeting, undefined, [first]);
+  refuseDelta = true;
+  meeting.audioData.audioFiles.push(second);
+  checkpointCompletedTranscription(meeting, undefined, [second]);
+  refuseDelta = false;
+  meeting.audioData.audioFiles.push(third);
+  checkpointCompletedTranscription(meeting, undefined, [third]);
+  checkpointCompletedTranscription(meeting);
+
+  const batches = artifacts
+    .filter(({ kind }) => kind === "transcription_delta")
+    .map(({ bytes }) =>
+      completedTranscriptionSchema.parse(
+        JSON.parse(Buffer.from(bytes).toString()),
+      ),
+    );
+  expect(batches.map(({ entries }) => entries.map(({ text }) => text))).toEqual(
+    [[first.transcript], [second.transcript, third.transcript]],
+  );
+  expect(
+    (await readTestTranscript(artifacts)).entries.map(({ text }) => text),
+  ).toEqual([first.transcript, second.transcript, third.transcript]);
+});
+
 test("completedTranscriptionCheckpointSurvivesWithoutFinalization", async () => {
   const { meeting, artifacts } = await fixture();
   startRecordingContentCheckpoint(meeting);
@@ -89,7 +137,7 @@ test.each([undefined, "synthetic-notes"])(
       };
       meeting.audioData.audioFiles.push(file);
       checkpointCompletedTranscription(meeting);
-      expect(artifacts.some(({ kind }) => kind === "transcription")).toBe(
+      expect(artifacts.some(({ kind }) => kind === "transcription_delta")).toBe(
         false,
       );
       file.transcript = "Authoritative slow speech";
@@ -447,7 +495,7 @@ test("late usable transcript caller publishes after PCM completion without chang
     expect(meeting.textChannel.id).toBe("separate-notes");
     expect(meeting.recordingCheckpoint!.capture).toEqual(audioPointer.capture);
     const text = verified.verified
-      .filter((artifact) => artifact.kind === "transcription")
+      .filter((artifact) => artifact.kind === "transcription_delta")
       .at(-1)!;
     expect(
       JSON.parse(objects.get(text.object.key)!.toString()).entries[0].text,
@@ -577,13 +625,6 @@ test.each([false, true])(
   },
 );
 
-function lastTranscript(artifacts: CheckpointArtifactInput[]) {
-  const item = artifacts.filter((item) => item.kind === "transcription").at(-1);
-  if (!item) throw new Error("Missing transcript checkpoint");
-  return completedTranscriptionSchema.parse(
-    JSON.parse(Buffer.from(item.bytes).toString()),
-  );
-}
 test("failed finalization keeps immutable pre-pass baseline and sole late text evidence", async () => {
   const { meeting, artifacts } = await fixture();
   startRecordingContentCheckpoint(meeting);
@@ -626,24 +667,24 @@ test("failed finalization keeps immutable pre-pass baseline and sole late text e
   };
   meeting.audioData.audioFiles.push(late);
   checkpointCompletedTranscription(meeting);
-  expect(lastTranscript(artifacts).entries.map((entry) => entry.text)).toEqual([
-    "Original pre-pass words",
-    "Sole late TTS text",
-  ]);
-  expect(lastTranscript(artifacts).processing).toBeUndefined();
+  expect(
+    (await readTestTranscript(artifacts)).entries.map((entry) => entry.text),
+  ).toEqual(["Original pre-pass words", "Sole late TTS text"]);
+  expect((await readTestTranscript(artifacts)).processing).toBeUndefined();
   Object.assign(late, { transcript: "Later mutable output" });
   checkpointCompletedTranscription(meeting);
-  expect(lastTranscript(artifacts).entries.map((entry) => entry.text)).toEqual([
-    "Original pre-pass words",
-    "Sole late TTS text",
-  ]);
+  expect(
+    (await readTestTranscript(artifacts)).entries.map((entry) => entry.text),
+  ).toEqual(["Original pre-pass words", "Sole late TTS text"]);
   pending.transcript = "Settled while finalization was running";
   pending.processing = false;
   checkpointCompletedTranscription(meeting);
-  expect(lastTranscript(artifacts).entries.map((entry) => entry.text)).toEqual([
+  expect(
+    (await readTestTranscript(artifacts)).entries.map((entry) => entry.text),
+  ).toEqual([
     "Original pre-pass words",
-    "Sole late TTS text",
     "Settled while finalization was running",
+    "Sole late TTS text",
   ]);
 });
 test.each(["pcm", "text_only"] as const)(
@@ -698,7 +739,7 @@ test.each(["pcm", "text_only"] as const)(
       cleanup: "acknowledged",
       finalText: "  exact aggregate\n",
     });
-    const result = lastTranscript(artifacts);
+    const result = await readTestTranscript(artifacts);
     expect(result.processing).toEqual({
       finalPass: "disabled",
       cleanup: "acknowledged",
@@ -707,9 +748,11 @@ test.each(["pcm", "text_only"] as const)(
       supplementalEntries: true,
     });
     checkpointCompletedTranscription(meeting);
-    expect(lastTranscript(artifacts).processing).toEqual(result.processing);
+    expect((await readTestTranscript(artifacts)).processing).toEqual(
+      result.processing,
+    );
     expect(
-      lastTranscript(artifacts).entries.map((entry) => entry.text),
+      (await readTestTranscript(artifacts)).entries.map((entry) => entry.text),
     ).toEqual(["Compile input", "Late cleanup input"]);
   },
 );
@@ -814,7 +857,7 @@ test.each(["failed", "skipped"] as const)(
       await jest.advanceTimersByTimeAsync(0);
       await meeting.audioData.audioFiles[0].processingPromise;
       checkpointCompletedTranscription(meeting);
-      const saved = lastTranscript(artifacts);
+      const saved = await readTestTranscript(artifacts);
       if (status === "failed")
         expect(saved.entries[0].correspondence).toEqual({
           kind: "pcm",
@@ -963,7 +1006,7 @@ test("actual compile freezes selected membership before asynchronous cleanup", a
     cleanup: "acknowledged",
   });
   expect(finalText).not.toContain("Outside held cleanup");
-  expect(lastTranscript(artifacts).processing).toMatchObject({
+  expect((await readTestTranscript(artifacts)).processing).toMatchObject({
     finalText,
     correspondence: { kind: "text_only" },
     supplementalEntries: true,

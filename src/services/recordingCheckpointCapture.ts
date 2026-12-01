@@ -421,11 +421,14 @@ export function createRecordingCheckpointCapture(input: Input) {
       `${artifact.kind}-${artifact.sequence}.json`,
     );
     if (!writeArtifact(file, artifact)) return false;
-    // Completed-text snapshots are cumulative; retain only the newest unstarted snapshot in memory.
-    const previous = closed.findIndex(
-      (item, index) =>
-        item.artifact.kind === artifact.kind && (!worker || index > 0),
-    );
+    // Each transcript delta owns evidence absent from later deltas.
+    const previous =
+      artifact.kind === "transcription_delta"
+        ? -1
+        : closed.findIndex(
+            (item, index) =>
+              item.artifact.kind === artifact.kind && (!worker || index > 0),
+          );
     const superseded =
       previous >= 0 ? closed.splice(previous, 1)[0] : undefined;
     closed.push({

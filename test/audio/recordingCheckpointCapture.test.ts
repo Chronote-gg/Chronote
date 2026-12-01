@@ -496,6 +496,41 @@ test("a capture refused by the shared budget reports the budget and the refused 
   expect(getCheckpointPcmBudget().reservedBytes).toBe(0);
 });
 
+test("queued transcript deltas preserve every batch while the publisher is busy", async () => {
+  let release!: (value: boolean) => void;
+  const firstCommit = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  const commit = jest
+    .fn<Promise<boolean>, [readonly CheckpointArtifactInput[], AbortSignal]>(
+      async () => true,
+    )
+    .mockReturnValueOnce(firstCommit);
+  const f = fixture(commit);
+  try {
+    f.capture.queueContent(contextSnapshot(1));
+    for (const sequence of [2, 3, 4]) {
+      expect(
+        f.capture.queueContent({
+          ...contextSnapshot(sequence),
+          kind: "transcription_delta",
+          sourceId: "transcription_delta",
+        }),
+      ).toBe(true);
+    }
+    release(true);
+    expect(await f.capture.drainContent()).toBe(true);
+    expect(
+      f.commit.mock.calls
+        .flatMap(([items]) => items)
+        .filter(({ kind }) => kind === "transcription_delta")
+        .map(({ sequence }) => sequence),
+    ).toEqual([2, 3, 4]);
+  } finally {
+    f.capture.retire();
+  }
+});
+
 test("completed text remains publishable after complete PCM capture", async () => {
   const f = fixture();
   f.capture.push("user", pcm());
