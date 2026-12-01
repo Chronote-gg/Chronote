@@ -1,4 +1,4 @@
-FROM rust:1.99-bookworm AS davey-native
+FROM rust:1.88-bookworm AS davey-native
 WORKDIR /native
 COPY native/davey ./
 RUN npm_package_version=0.1.12 cargo build --locked --release -p snazzah_davey
