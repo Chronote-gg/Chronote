@@ -1,0 +1,68 @@
+name: Copy Production Terraform Plan inputs
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: copy-production-terraform-plan-inputs
+
+jobs:
+  copy:
+    if: >-
+      github.repository == 'Chronote-gg/Chronote' &&
+      github.ref == 'refs/heads/master' &&
+      github.actor == 'BASIC-BIT' &&
+      github.triggering_actor == 'BASIC-BIT' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - name: Copy three inputs into production-plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRODUCTION_PLAN_MIGRATION_TOKEN }}
+          GH_DEBUG: ""
+          TERRAFORM_TFVARS_JSON: ${{ secrets.TERRAFORM_TFVARS_JSON }}
+          REDIS_AUTH_TOKEN: ${{ secrets.REDIS_AUTH_TOKEN }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+        run: |
+          repo=Chronote-gg/Chronote
+          destination=production-plan
+          names=(TERRAFORM_TFVARS_JSON REDIS_AUTH_TOKEN REDIS_URL)
+
+          : "${GH_TOKEN:?Missing the migration credential}"
+          for name in "${names[@]}"; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing source secret $name"
+              exit 1
+            fi
+          done
+          if ! jq -e 'type == "object"' <<< "$TERRAFORM_TFVARS_JSON" >/dev/null 2>&1; then
+            echo "::error::Source Terraform input is not a JSON object"
+            exit 1
+          fi
+
+          count=$(gh secret list --repo "$repo" --env "$destination" --json name --jq 'length')
+          if [[ "$count" != 0 ]]; then
+            echo "::error::Expected an empty destination secret store"
+            exit 1
+          fi
+
+          for name in "${names[@]}"; do
+            if ! printf '%s' "${!name}" |
+              gh secret set "$name" --repo "$repo" --env "$destination" >/dev/null 2>&1; then
+              echo "::error::Writing $name failed. Check destination metadata before another attempt."
+              exit 1
+            fi
+          done
+
+          actual=$(gh secret list --repo "$repo" --env "$destination" --json name --jq '.[].name' | sort)
+          expected=$(printf '%s\n' "${names[@]}" | sort)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Destination secret names did not match"
+            exit 1
+          fi
+          echo "Verified all three destination secret names"
