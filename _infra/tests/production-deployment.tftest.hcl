@@ -142,6 +142,10 @@ run "production_identity_and_permissions" {
     github_environment = "production"
   }
   assert {
+    condition     = aws_iam_role.production_deploy[0].max_session_duration == 18000
+    error_message = "The Production deployment role must support the five-hour drain session."
+  }
+  assert {
     condition     = jsondecode(aws_iam_role.production_deploy[0].assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
     error_message = "Trust must bind the provider in the deployment account."
   }
