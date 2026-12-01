@@ -25,6 +25,15 @@ test("skips the Terraform-only Grafana retirement and repository operations docs
   ).toBe(false);
 });
 
+test("skips publishing the desktop upload table permission and its IAM test", () => {
+  expect(
+    needsPublication([
+      "_infra/main.tf",
+      "test/scripts/artifactSafetyIam.test.js",
+    ]),
+  ).toBe(false);
+});
+
 test.each([
   ".github/workflows/deploy.yml",
   "src/bot.ts",
@@ -233,6 +242,7 @@ test("only exempts the reviewed Terraform and operator paths", () => {
       "scripts/deployment/production-release-scope.cjs",
       "scripts/deployment/terraform-runs.cjs",
       "scripts/deployment/terraform-tfvars.py",
+      "test/scripts/artifactSafetyIam.test.js",
       "test/scripts/deployConcurrency.test.ts",
       "test/scripts/productionReleaseScope.test.js",
       "test/scripts/terraformRuns.test.js",
