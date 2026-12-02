@@ -18,7 +18,7 @@ Sandbox runs both workflows in the `sandbox` environment. Its bootstrap migratio
 
 Terraform output never reaches the public job log: init, plan, show and apply write to a log file stored beside the plan (`terraform.log` for the plan, `apply-<run id>-<attempt>.log` for each Apply). A failed step prints only its exit code. A failed log upload only warns: it never fails the Plan or Apply job.
 
-Apply has its own `chronote-terraform-<environment>` concurrency group, so a merge deploy cannot displace a queued Apply. Each backend deploy first waits up to 60 minutes while an Apply of its environment is running (`waitForApplyIdle` in `scripts/deployment/terraform-runs.cjs`, which reads the environment from the run name `Terraform Apply <environment> plan=<id> ...`). Both checks are snapshots, so a deploy and an Apply that start within one poll of each other can still overlap.
+Apply has its own `chronote-terraform-<environment>` concurrency group, so a merge deploy cannot displace a queued Apply. Each backend deploy first waits up to 15 minutes while an Apply of its environment is running (`waitForApplyIdle` in `scripts/deployment/terraform-runs.cjs`, which reads the environment from the run name `Terraform Apply <environment> plan=<id> ...`). Both checks are snapshots, so a deploy and an Apply that start within one poll of each other can still overlap.
 
 Settings per environment:
 

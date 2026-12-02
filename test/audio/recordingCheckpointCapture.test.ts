@@ -58,6 +58,38 @@ const contextSnapshot = (sequence: number): CheckpointArtifactInput => ({
   coverage: { kind: "unknown" },
 });
 
+test("a transcript delta recovers after three failed commits and later audio still publishes", async () => {
+  const commit = jest
+    .fn<Promise<boolean>, [readonly CheckpointArtifactInput[], AbortSignal]>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValue(true);
+  const f = fixture(commit);
+  const delta: CheckpointArtifactInput = {
+    ...contextSnapshot(1),
+    kind: "transcription_delta",
+  };
+  try {
+    expect(f.capture.queueContent(delta)).toBe(true);
+    expect(f.capture.push("user:speaker", pcm(), 0)).toBe(true);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    expect(commit.mock.calls.slice(0, 4).map(([items]) => items)).toEqual([
+      [delta],
+      [delta],
+      [delta],
+      [delta],
+    ]);
+    expect(commit.mock.calls[4]?.[0][0].kind).toBe("audio");
+    expect(f.stopped).not.toHaveBeenCalled();
+    expect(f.capture.pending()).toEqual([]);
+  } finally {
+    f.capture.retire();
+  }
+});
+
 test("a disk-free capture retries the final seal once without resending pieces", async () => {
   jest.useRealTimers();
   let seals = 0;

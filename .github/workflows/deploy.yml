@@ -257,6 +257,7 @@ jobs:
 
       - name: Build application image using the CI cache
         if: steps.build-image.outputs.needs_build == 'true'
+        timeout-minutes: 20
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"

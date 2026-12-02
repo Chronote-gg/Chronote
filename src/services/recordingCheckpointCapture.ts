@@ -222,10 +222,15 @@ export function createRecordingCheckpointCapture(input: Input) {
     });
   }
 
+  function attemptsExhausted(item: Closed) {
+    // A later delta cannot replace this evidence. Retry until the age guard fences it.
+    return item.artifact.kind !== "transcription_delta" && item.attempts >= 3;
+  }
+
   async function publish() {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
-      if (next.attempts >= 3) return;
+      if (attemptsExhausted(next)) return;
       next.attempts++;
       let confirmed = false;
       try {
@@ -234,7 +239,7 @@ export function createRecordingCheckpointCapture(input: Input) {
         /* Retain exact bytes and identity. */
       }
       if (!confirmed || signal.aborted) {
-        retryAt = next.attempts < 3 ? Date.now() + 1000 : Infinity;
+        retryAt = attemptsExhausted(next) ? Infinity : Date.now() + 1000;
         return;
       }
       closed.shift();
@@ -456,7 +461,7 @@ export function createRecordingCheckpointCapture(input: Input) {
       startWorker();
       await worker;
       if (!closed.length || signal.aborted) break;
-      if (closed[0].attempts >= 3) return false;
+      if (attemptsExhausted(closed[0])) return false;
       // Stopping must await the publisher's existing retry, not report it as loss.
       await delay(Math.max(0, retryAt - Date.now()), undefined, {
         signal,

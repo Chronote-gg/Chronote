@@ -52,6 +52,7 @@ jest.mock("../services/meetingClose", () => ({
   closeMeeting: jest.fn(async () => undefined),
 }));
 import { notifyRecordingLimit } from "../services/recordingLimitService";
+import { FOUR_HOUR_MEETING_DURATION_MS } from "../constants";
 import { startMeetingSession } from "../services/meetingStart";
 import { closeMeeting } from "../services/meetingClose";
 jest.mock("@discordjs/voice", () => ({
@@ -525,39 +526,47 @@ describe("initializeMeeting", () => {
     expect(joinVoiceChannel).toHaveBeenCalledTimes(1);
   });
 
-  it("ends at the captured cap before awaiting upgrade eligibility", async () => {
-    jest.useFakeTimers();
-    jest.mocked(notifyRecordingLimit).mockReturnValue(new Promise(() => {}));
-    const options = buildMeetingOptions();
-    const onTimeout = jest.fn(() => {
-      expect(notifyRecordingLimit).not.toHaveBeenCalled();
-    });
-    const meeting = await initializeMeeting({
-      ...options,
-      transcribeMeeting: false,
-      generateNotes: false,
-      maxMeetingDurationMs: 90 * 60000,
-      maxMeetingDurationPretty: "90 minutes",
-      onTimeout,
-    });
-    jest.advanceTimersByTime(90 * 60000);
-    expect(onTimeout).toHaveBeenCalledWith(meeting);
-    expect(meeting.endReason).toBe("timeout");
-    expect(notifyRecordingLimit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        limitType: "meeting_duration",
-        limitSurface: "duration_stop",
-        outcome: "ended_session",
-        limitMinutes: 90,
-        userId: "creator-1",
-      }),
-      options.textChannel,
-      meeting.recordingLimitNotice,
-    );
-    expect(meeting.recordingLimitNotice?.pending).toBeDefined();
-    expect(options.textChannel.send).not.toHaveBeenCalled();
-    deleteMeeting(meeting);
-  });
+  it.each([
+    { durationMs: 90 * 60_000, pretty: "90 minutes" },
+    { durationMs: FOUR_HOUR_MEETING_DURATION_MS, pretty: "4 hours" },
+  ])(
+    "ends at $pretty before awaiting upgrade eligibility",
+    async ({ durationMs, pretty }) => {
+      jest.useFakeTimers();
+      jest.mocked(notifyRecordingLimit).mockReturnValue(new Promise(() => {}));
+      const options = buildMeetingOptions();
+      const onTimeout = jest.fn(() => {
+        expect(notifyRecordingLimit).not.toHaveBeenCalled();
+      });
+      const meeting = await initializeMeeting({
+        ...options,
+        transcribeMeeting: false,
+        generateNotes: false,
+        maxMeetingDurationMs: durationMs,
+        maxMeetingDurationPretty: pretty,
+        onTimeout,
+      });
+      jest.advanceTimersByTime(durationMs - 1);
+      expect(onTimeout).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(onTimeout).toHaveBeenCalledWith(meeting);
+      expect(meeting.endReason).toBe("timeout");
+      expect(notifyRecordingLimit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          limitType: "meeting_duration",
+          limitSurface: "duration_stop",
+          outcome: "ended_session",
+          limitMinutes: durationMs / 60_000,
+          userId: "creator-1",
+        }),
+        options.textChannel,
+        meeting.recordingLimitNotice,
+      );
+      expect(meeting.recordingLimitNotice?.pending).toBeDefined();
+      expect(options.textChannel.send).not.toHaveBeenCalled();
+      deleteMeeting(meeting);
+    },
+  );
 
   it("does not create capture or recording plumbing for TTS-only sessions", async () => {
     const { meeting } = await startTtsOnlyMeeting();

@@ -482,6 +482,7 @@ jobs:
 
       - name: Build, tag, and push image to Amazon ECR
         id: build-image
+        timeout-minutes: 20
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}

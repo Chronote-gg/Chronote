@@ -2,6 +2,7 @@
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 
 import { getVoiceConnection, type VoiceConnection } from "@discordjs/voice";
+import { FOUR_HOUR_MEETING_DURATION_MS } from "../../src/constants";
 import type { MeetingInitOptions } from "../../src/meetings";
 import {
   createMeetingStart,
@@ -192,10 +193,10 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
   expect(world.calls.at(-1)).toBe("history:starting->in_progress");
 });
 
-test("renewal starts before protection is requested and before voice is joined", async () => {
+test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {
   const world = setup();
 
-  await world.start();
+  await world.start({ maxMeetingDurationMs: FOUR_HOUR_MEETING_DURATION_MS });
 
   expect(world.calls).toEqual([
     "acquire",
@@ -205,6 +206,7 @@ test("renewal starts before protection is requested and before voice is joined",
     "build",
     "history:starting->in_progress",
   ]);
+  expect(world.hooks()?.maxDurationMs).toBe(FOUR_HOUR_MEETING_DURATION_MS);
   expect(world.hooks()?.snapshot()).toEqual(
     expect.objectContaining({ status: "in_progress" }),
   );
