@@ -46,7 +46,8 @@ export const LIFECYCLE = {
   // The dead-man line the finisher scan alarm watches.
   finisherScanLogMs: 60_000,
   abandonedGraceSeconds: 120,
-  stuckAlarmSeconds: 4 * 3_600,
+  // A full four-hour capture can use the 15-minute close grace and a 45-minute finish attempt.
+  stuckAlarmSeconds: 5 * 3_600,
   // Past the quick delivery retries (about 21 minutes in all), so only a lasting failure alarms.
   deliveryStuckAlarmSeconds: 3_600,
   abandonSeconds: 86_400,

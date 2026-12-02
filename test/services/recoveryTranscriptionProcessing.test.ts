@@ -36,8 +36,12 @@ import {
   recoveryPcmBudget,
 } from "../../src/services/meetingRecoveryContent";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
-import { PROCESSING_RETRY_MAX_CONCURRENT } from "../../src/constants";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  FOUR_HOUR_MEETING_DURATION_MS,
+  PROCESSING_RETRY_MAX_CONCURRENT,
+} from "../../src/constants";
+import { mkdtempSync, promises as fs, rmSync } from "node:fs";
+import { renderCheckpointRecording } from "../../src/services/recoveryTranscriptionProcessing";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { renderMixedPcmTracks } from "../../src/services/mixedPcmService";
@@ -309,6 +313,35 @@ function addIntervalAudio(
   f.content.manifest.artifacts.push(audio);
   return audio;
 }
+
+test("recording render accepts closing audio beyond four hours and rejects audio past the grace period", async () => {
+  const write = jest.fn(async (bytes: Uint8Array) => ({
+    bytesWritten: bytes.byteLength,
+  }));
+  // Mock the sparse track handle so Windows does not allocate four hours of PCM for this test.
+  const open = jest.spyOn(fs, "open").mockResolvedValue({
+    write,
+    close: jest.fn(async () => {}),
+  } as Awaited<ReturnType<typeof fs.open>>);
+  try {
+    const f = await fixture();
+    const audio = addIntervalAudio(f, [
+      { startOffsetMs: FOUR_HOUR_MEETING_DURATION_MS, durationMs: 20 },
+    ]);
+    await expect(
+      renderCheckpointRecording(f.content, f.reader, ".", f.signal),
+    ).resolves.toBe("mixed.mp3");
+    expect(write).toHaveBeenCalledTimes(1);
+
+    audio.coverage.intervals[0].startOffsetMs += LIFECYCLE.leaseCapGraceMs;
+    await expect(
+      renderCheckpointRecording(f.content, f.reader, ".", f.signal),
+    ).rejects.toThrow("Finalized PCM exceeds recording duration");
+    expect(write).toHaveBeenCalledTimes(1);
+  } finally {
+    open.mockRestore();
+  }
+});
 
 test("1001 jittered packets use one accounted ASR chunk with exact source bytes and ephemeral gap silence", async () => {
   const f = await fixture();
