@@ -157,14 +157,18 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     await requireConnector(current.taskDefinition);
     if (current.desiredCount !== 1)
       await aws("ecs", "update-service", { ...serviceArgs, desiredCount: 1 });
-    await until("one running Sandbox task", 15 * 60_000, async () => {
-      const live = await service();
-      return (
-        live.runningCount === 1 &&
-        live.pendingCount === 0 &&
-        live.taskDefinition === current.taskDefinition
-      );
-    });
+    await until(
+      "the Sandbox service to start a task",
+      15 * 60_000,
+      async () => {
+        const live = await service();
+        return (
+          live.runningCount >= 1 &&
+          live.pendingCount === 0 &&
+          live.taskDefinition === current.taskDefinition
+        );
+      },
+    );
     await waitReady(Number(current.taskDefinition.split(":").at(-1)));
     await until("a fresh Sandbox tunnel health response", 5 * 60_000, probe);
     log("Sandbox tunnel and worker are ready.");

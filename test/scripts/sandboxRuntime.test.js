@@ -148,6 +148,16 @@ test("starts a parked tunnel task and waits for worker and public API", async ()
   expect(aws.mock.calls.some(([provider]) => provider === "elbv2")).toBe(false);
 });
 
+test("waits for the new worker without waiting for a protected older task to stop", async () => {
+  const { runtime, svc, waitReady } = fixture(
+    { runningCount: 2, loadBalancers: [] },
+    true,
+  );
+  await runtime.start();
+  expect(waitReady).toHaveBeenCalledWith(48);
+  expect(svc.runningCount).toBe(2);
+});
+
 test("refuses tunnel start if an ALB target is still attached", async () => {
   const { runtime, aws } = fixture({}, true);
   await expect(runtime.start()).rejects.toThrow("detaching");
