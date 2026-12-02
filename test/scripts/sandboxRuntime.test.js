@@ -11,9 +11,9 @@ const prefix = "arn:aws:elasticloadbalancing:us-east-1:079358094174:";
 const target = prefix + "targetgroup/meeting-notes-sandbox-a/id";
 const listener = prefix + "listener/app/meeting-notes-sandbox-api/a/b";
 
-function fixture(overrides = {}, tunnel = false, initialReads = 0) {
+function fixture(overrides = {}, tunnel = false) {
   let time = 1_000_000;
-  let reads = initialReads;
+  let reads = 0;
   const svc = {
     status: "ACTIVE",
     serviceArn: "arn:aws:ecs:us-east-1:079358094174:service/sandbox",
@@ -156,19 +156,40 @@ test("refuses tunnel start if an ALB target is still attached", async () => {
   ).toBe(false);
 });
 
-test("deployment replacement uses native scaling without the manual parking readiness checks", async () => {
-  const { runtime, aws } = fixture({ loadBalancers: [] }, true, 3);
-  const defined = {
-    taskDefinition: "sandbox:49",
-    healthCheckGracePeriodSeconds: 300,
-  };
-  await runtime.replaceTaskDefinition(defined);
+test.each([0, 1])(
+  "rolls to the new tunnel revision and one desired task in a single ECS write (was %s)",
+  async (desiredCount) => {
+    const { runtime, aws } = fixture(
+      { desiredCount, runningCount: desiredCount, loadBalancers: [] },
+      true,
+    );
+    await runtime.replaceTaskDefinition({
+      taskDefinition: "sandbox:49",
+      healthCheckGracePeriodSeconds: 300,
+    });
+    expect(
+      aws.mock.calls.filter(([provider]) => provider === "dynamodb"),
+    ).toEqual([]);
+    expect(
+      aws.mock.calls.filter(([, operation]) => operation === "update-service"),
+    ).toEqual([
+      [
+        "ecs",
+        "update-service",
+        { taskDefinition: "sandbox:49", desiredCount: 1 },
+      ],
+    ]);
+  },
+);
+
+test("does not update the service if the candidate has no tunnel connector", async () => {
+  const { runtime, aws } = fixture({ loadBalancers: [] });
+  await expect(
+    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+  ).rejects.toThrow("Missing Sandbox tunnel connector");
   expect(
-    aws.mock.calls.filter(([provider]) => provider === "dynamodb"),
-  ).toHaveLength(1);
-  expect(aws).toHaveBeenLastCalledWith("ecs", "update-service", {
-    taskDefinition: "sandbox:49",
-  });
+    aws.mock.calls.some(([, operation]) => operation === "update-service"),
+  ).toBe(false);
 });
 
 test("tunnel rollout emits the revision for the workflow JSON output", async () => {
@@ -205,71 +226,3 @@ test.each([true, false])(
     expect(runtime.start).toHaveBeenCalledTimes(Number(accepted));
   },
 );
-
-test.each([1, 0])(
-  "restores the original desired count when ECS rejects the revision switch (%s)",
-  async (desiredCount) => {
-    const { runtime, aws, svc } = fixture(
-      { desiredCount, runningCount: desiredCount, loadBalancers: [] },
-      true,
-      3,
-    );
-    const original = aws.getMockImplementation();
-    const error = new Error("ECS rejected the replacement");
-    aws.mockImplementation(async (provider, operation, input) => {
-      if (operation === "update-service" && input.taskDefinition) throw error;
-      return original(provider, operation, input);
-    });
-    await expect(
-      runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
-    ).rejects.toBe(error);
-    expect(svc.taskDefinition).toBe("sandbox:48");
-    expect(svc.desiredCount).toBe(desiredCount);
-  },
-);
-
-test("restores service if the first observation after scaling to zero fails", async () => {
-  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true, 3);
-  const original = aws.getMockImplementation();
-  const error = new Error("Transient service read failure");
-  aws.mockImplementation(async (provider, operation, input) => {
-    const response = await original(provider, operation, input);
-    if (operation === "update-service" && input.desiredCount === 0)
-      aws.mockRejectedValueOnce(error);
-    return response;
-  });
-  await expect(
-    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
-  ).rejects.toBe(error);
-  expect(svc.taskDefinition).toBe("sandbox:48");
-  expect(svc.desiredCount).toBe(1);
-});
-
-test("an active Sandbox capture refuses replacement before any ECS write", async () => {
-  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true);
-  await expect(
-    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
-  ).rejects.toThrow("Sandbox is recording");
-  expect(svc.desiredCount).toBe(1);
-  expect(
-    aws.mock.calls.some(([, operation]) => operation === "update-service"),
-  ).toBe(false);
-});
-
-test("a task that stays protected after the preflight restores desired count on timeout", async () => {
-  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true, 3);
-  const original = aws.getMockImplementation();
-  aws.mockImplementation(async (provider, operation, input) => {
-    if (operation === "update-service" && input.desiredCount === 0) {
-      svc.desiredCount = 0;
-      return { service: svc };
-    }
-    return original(provider, operation, input);
-  });
-  await expect(
-    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
-  ).rejects.toThrow("Timed out waiting for the service to reach zero tasks");
-  expect(svc.desiredCount).toBe(1);
-  expect(svc.taskDefinition).toBe("sandbox:48");
-  expect(aws.mock.calls.length).toBeLessThan(50);
-});

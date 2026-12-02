@@ -170,16 +170,6 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     log("Sandbox tunnel and worker are ready.");
   }
 
-  async function workerRecords() {
-    const { Items } = await aws("dynamodb", "query", {
-      TableName: "meeting-notes-sandbox-DeploymentControlTable",
-      KeyConditionExpression: "pk = :workers",
-      ExpressionAttributeValues: { ":workers": { S: "WORKERS" } },
-      ConsistentRead: true,
-    });
-    return (Items ?? []).map((item) => unmarshall(item));
-  }
-
   async function idle(current) {
     if (current.pendingCount !== 0) return false;
     if (current.runningCount === 0) return true;
@@ -190,7 +180,13 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     });
     if (!taskArns?.length || taskArns.length !== current.runningCount)
       return false;
-    const records = await workerRecords();
+    const { Items } = await aws("dynamodb", "query", {
+      TableName: "meeting-notes-sandbox-DeploymentControlTable",
+      KeyConditionExpression: "pk = :workers",
+      ExpressionAttributeValues: { ":workers": { S: "WORKERS" } },
+      ConsistentRead: true,
+    });
+    const records = (Items ?? []).map((item) => unmarshall(item));
     return taskArns.every((taskArn) =>
       records.some(
         (record) =>
@@ -203,7 +199,7 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     );
   }
 
-  async function scaleToZero(timeoutMs) {
+  async function scaleToZero() {
     const before = await service();
     if (before.desiredCount !== 0)
       await aws("ecs", "update-service", {
@@ -212,7 +208,7 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
       });
     // ECS observes the task's native protection. Never forcibly clear it or
     // stop a task here, including if a capture starts during the final check.
-    await until("the service to reach zero tasks", timeoutMs, async () => {
+    await until("the service to reach zero tasks", 160 * 60_000, async () => {
       const live = await service();
       return (
         live.desiredCount === 0 &&
@@ -232,7 +228,7 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
       }
       return ++idlePolls === 2;
     });
-    await scaleToZero(160 * 60_000);
+    await scaleToZero();
     if ((await service()).loadBalancers?.length)
       await aws("ecs", "update-service", {
         ...serviceArgs,
@@ -253,46 +249,14 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     );
   }
 
-  async function assertNoLiveCaptures(current) {
-    if (!current.runningCount) return;
-    const { taskArns } = await aws("ecs", "list-tasks", {
-      cluster,
-      serviceName,
-      desiredStatus: "RUNNING",
-    });
-    const freshAfter = Math.floor(now() / 1000) - 30;
-    const capturing = (await workerRecords()).some(
-      (record) =>
-        taskArns.includes(record.taskArn) &&
-        record.heartbeatAt >= freshAfter &&
-        record.captures > 0,
-    );
-    if (capturing)
-      throw new Error(
-        "Sandbox is recording. Retry deployment after the capture ends.",
-      );
-  }
-
   async function replaceTaskDefinition(params) {
     await verifyIdentity();
-    const previous = await service();
-    if (previous.loadBalancers?.length)
+    if ((await service()).loadBalancers?.length)
       throw new Error("Detach the Sandbox ALB before a tunnel rollout");
     await requireConnector(params.taskDefinition);
-    await assertNoLiveCaptures(previous);
-    const replacement = { ...params };
+    const replacement = { ...params, desiredCount: 1 };
     delete replacement.healthCheckGracePeriodSeconds;
-    try {
-      await scaleToZero(5 * 60_000);
-      return await aws("ecs", "update-service", replacement);
-    } catch (error) {
-      if (previous.desiredCount === 1) {
-        const current = await service();
-        if (current.taskDefinition === previous.taskDefinition)
-          await startTunnel(current);
-      }
-      throw error;
-    }
+    return aws("ecs", "update-service", replacement);
   }
 
   return {
