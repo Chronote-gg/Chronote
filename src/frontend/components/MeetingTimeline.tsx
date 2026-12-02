@@ -11,7 +11,9 @@ import {
   Box,
   Button,
   Center,
+  Checkbox,
   Group,
+  Popover,
   ScrollArea,
   Stack,
   Text,
@@ -36,15 +38,15 @@ import type {
 import { formatBytes } from "../../utils/formatBytes";
 import { uiSpacing } from "../uiTokens";
 
-export const MEETING_TIMELINE_FILTERS: Array<{
+const MEETING_TIMELINE_FILTERS: Array<{
   value: MeetingEventType;
   label: string;
 }> = [
   { value: "voice", label: "Voice" },
   { value: "chat", label: "Chat" },
   { value: "tts", label: "Spoken chat" },
-  { value: "presence", label: "Joins/Leaves" },
-  { value: "bot", label: "Bot" },
+  { value: "presence", label: "Joins and leaves" },
+  { value: "bot", label: "Chronote events" },
 ];
 
 const EVENT_META: Record<
@@ -79,7 +81,7 @@ function playbackAction(
 type MeetingTimelineProps = {
   events: MeetingEvent[];
   activeFilters: MeetingEventType[];
-  onToggleFilter?: (filter: MeetingEventType) => void;
+  onFiltersChange?: (filters: MeetingEventType[]) => void;
   height: number | string;
   emptyLabel: string;
   title?: string;
@@ -94,7 +96,7 @@ type MeetingTimelineProps = {
 export default function MeetingTimeline({
   events,
   activeFilters,
-  onToggleFilter,
+  onFiltersChange,
   height,
   emptyLabel,
   title = "Timeline",
@@ -109,10 +111,22 @@ export default function MeetingTimeline({
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
   const isFillHeight = height === "100%";
-  const toggleFilter = onToggleFilter ?? (() => {});
-  const visibleEvents = showFilters
+  const showAllImplicitly = activeFilters.length === 0;
+  const isFiltered =
+    showFilters &&
+    !showAllImplicitly &&
+    activeFilters.length < MEETING_TIMELINE_FILTERS.length;
+  const visibleEvents = isFiltered
     ? events.filter((event) => activeFilters.includes(event.type))
     : events;
+  const selectedLabel = MEETING_TIMELINE_FILTERS.find(
+    ({ value }) => activeFilters.length === 1 && value === activeFilters[0],
+  )?.label;
+  const filterLabel = isFiltered
+    ? selectedLabel
+      ? `Filters · ${selectedLabel}`
+      : `Filters (${activeFilters.length}/${MEETING_TIMELINE_FILTERS.length})`
+    : "Filters";
 
   const scrollAreaProps = isFillHeight
     ? { style: { flex: 1, minHeight: 0 } }
@@ -126,30 +140,85 @@ export default function MeetingTimeline({
       }
     >
       <Group justify="space-between" align="center" wrap="wrap">
-        <Group gap="sm">
-          <ThemeIcon variant="light" color="brand">
-            <IconFilter size={16} />
-          </ThemeIcon>
-          <Text fw={600}>{title}</Text>
-        </Group>
+        <Text fw={600}>{title}</Text>
         <Group gap="xs" align="center" wrap="wrap">
           {headerActions}
-          {showFilters
-            ? MEETING_TIMELINE_FILTERS.map((filter) => {
-                const isActive = activeFilters.includes(filter.value);
-                return (
+          {showFilters && onFiltersChange ? (
+            <Popover
+              position="bottom-end"
+              width={240}
+              shadow="md"
+              trapFocus
+              returnFocus
+            >
+              <Popover.Target>
+                <Button
+                  size="sm"
+                  mih={44}
+                  variant={isFiltered ? "light" : "default"}
+                  leftSection={<IconFilter size={16} aria-hidden="true" />}
+                >
+                  {filterLabel}
+                </Button>
+              </Popover.Target>
+              <Popover.Dropdown
+                p="xs"
+                maw="calc(100vw - 24px)"
+                data-mantine-stop-propagation="true"
+              >
+                <Group justify="space-between" gap="xs" pl="xs">
+                  <Text size="sm" fw={600}>
+                    Event types
+                  </Text>
                   <Button
-                    key={filter.value}
-                    size="xs"
-                    variant={isActive ? "light" : "subtle"}
-                    color={isActive ? "cyan" : "gray"}
-                    onClick={() => toggleFilter(filter.value)}
+                    size="compact-sm"
+                    mih={44}
+                    variant="subtle"
+                    onClick={() => onFiltersChange([])}
+                    data-mantine-stop-propagation="true"
                   >
-                    {filter.label}
+                    Show all
                   </Button>
-                );
-              })
-            : null}
+                </Group>
+                {MEETING_TIMELINE_FILTERS.map(({ value, label }, index) => (
+                  <Checkbox
+                    key={value}
+                    label={label}
+                    checked={activeFilters.includes(value)}
+                    onChange={(event) =>
+                      onFiltersChange(
+                        event.currentTarget.checked
+                          ? [...activeFilters, value]
+                          : activeFilters.filter((filter) => filter !== value),
+                      )
+                    }
+                    data-autofocus={index === 0 || undefined}
+                    data-mantine-stop-propagation="true"
+                    styles={{
+                      body: {
+                        alignItems: "center",
+                        paddingInlineStart: "var(--mantine-spacing-xs)",
+                      },
+                      labelWrapper: { flex: 1 },
+                      label: {
+                        display: "flex",
+                        alignItems: "center",
+                        minHeight: 44,
+                        cursor: "pointer",
+                      },
+                      icon: showAllImplicitly
+                        ? {
+                            opacity: 0.5,
+                            transform: "none",
+                            color: "var(--mantine-color-text)",
+                          }
+                        : undefined,
+                    }}
+                  />
+                ))}
+              </Popover.Dropdown>
+            </Popover>
+          ) : null}
         </Group>
       </Group>
       <ScrollArea
@@ -169,7 +238,9 @@ export default function MeetingTimeline({
         {visibleEvents.length === 0 ? (
           <Center py="xl">
             <Text size="sm" c="dimmed">
-              {emptyLabel}
+              {isFiltered && events.length > 0
+                ? "No events match these filters."
+                : emptyLabel}
             </Text>
           </Center>
         ) : (

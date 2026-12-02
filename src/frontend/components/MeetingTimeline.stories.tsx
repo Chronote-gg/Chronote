@@ -1,7 +1,12 @@
+import { useState } from "react";
+import { Drawer } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, fn, within } from "storybook/test";
-import MeetingTimeline, { MEETING_TIMELINE_FILTERS } from "./MeetingTimeline";
-import type { MeetingEvent } from "../../types/meetingTimeline";
+import MeetingTimeline from "./MeetingTimeline";
+import type {
+  MeetingEvent,
+  MeetingEventType,
+} from "../../types/meetingTimeline";
 
 const events: MeetingEvent[] = [
   {
@@ -63,7 +68,7 @@ const meta: Meta<typeof MeetingTimeline> = {
   component: MeetingTimeline,
   args: {
     events,
-    activeFilters: MEETING_TIMELINE_FILTERS.map((filter) => filter.value),
+    activeFilters: [],
     height: 320,
     emptyLabel: "No transcript activity yet.",
   },
@@ -73,8 +78,83 @@ export default meta;
 
 type Story = StoryObj<typeof MeetingTimeline>;
 
+function FilterableTimeline(
+  args: React.ComponentProps<typeof MeetingTimeline>,
+) {
+  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
+  return (
+    <MeetingTimeline
+      {...args}
+      activeFilters={activeFilters}
+      onFiltersChange={setActiveFilters}
+    />
+  );
+}
+
 export const Default: Story = {
-  render: (args) => <MeetingTimeline {...args} />,
+  tags: ["transcript-filters"],
+  render: (args) => <FilterableTimeline {...args} />,
+};
+
+export const FiltersMobile: Story = {
+  tags: ["transcript-filters"],
+  render: (args) => (
+    <Drawer opened onClose={fn()} size="100%" title="Sample meeting">
+      <FilterableTimeline {...args} title="Transcript" />
+    </Drawer>
+  ),
+  play: async ({ userEvent }) => {
+    const body = within(document.body);
+    const meeting = within(
+      await body.findByRole("dialog", { name: "Sample meeting" }),
+    );
+    const filters = meeting.getByRole("button", { name: "Filters" });
+    await expect(meeting.getByText(events[0].text)).toBeVisible();
+    await userEvent.click(filters);
+
+    const panel = await body.findByRole("dialog", {
+      name: /^Filters$/,
+    });
+    const controls = within(panel);
+    const voice = controls.getByRole("checkbox", { name: /^Voice$/ });
+    const chat = controls.getByRole("checkbox", { name: /^Chat$/ });
+    await expect(voice).not.toBeChecked();
+    await expect(chat).not.toBeChecked();
+    await userEvent.click(chat);
+    await expect(chat).toBeChecked();
+    await expect(meeting.getByText(events[2].text)).toBeVisible();
+    await expect(meeting.queryByText(events[0].text)).not.toBeInTheDocument();
+    await expect(
+      meeting.getByRole("button", { name: "Filters · Chat" }),
+    ).toBeVisible();
+
+    await userEvent.click(voice);
+    await expect(meeting.getByText(events[0].text)).toBeVisible();
+    for (const checkbox of controls.getAllByRole("checkbox")) {
+      if (!(checkbox as HTMLInputElement).checked)
+        await userEvent.click(checkbox);
+      await expect(checkbox).toBeChecked();
+    }
+    await expect(
+      controls.getAllByRole("checkbox", { checked: true }),
+    ).toHaveLength(5);
+
+    await userEvent.click(controls.getByRole("button", { name: "Show all" }));
+    await expect(panel).toBeVisible();
+    await expect(
+      controls.queryAllByRole("checkbox", { checked: true }),
+    ).toHaveLength(0);
+    await expect(meeting.getByText(events[0].text)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect(filters).toHaveFocus();
+    await expect(
+      body.getByRole("dialog", { name: "Sample meeting" }),
+    ).toBeVisible();
+    await userEvent.click(filters);
+    await expect(
+      await body.findByRole("dialog", { name: /^Filters$/ }),
+    ).toBeVisible();
+  },
 };
 
 export const PlaybackMobile: Story = {
