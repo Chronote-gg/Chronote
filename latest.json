@@ -1,1 +1,13 @@
-{"version":"0.0.0","platforms":{}}
+{
+  "version": "0.1.2",
+  "platforms": {
+    "windows-x86_64-nsis": {
+      "url": "https://github.com/Chronote-gg/Chronote/releases/download/desktop-v0.1.2/Chronote.Desktop_0.1.2_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTc3FHWElBNzNZRE05NDNKMDd6Z2xveWFhWGRESjhEM0pZY1pXNVlaUEIzbFl1eFhtazB1MmdzTFBPdWl0U1dnUjFQYzN3Q3ZzdU1SVm41WCtVc2t1TjU5aG9LY29iVmdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTk2MDY3CWZpbGU6Q2hyb25vdGUgRGVza3RvcF8wLjEuMl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjIKbXBTN0NncFk3YXRDVE1MUW84dFNtRVJyQ1VTRDEzMXhkZjllTC9oM2FoVU16bkgzaStiT0xWbHZRZ2pwYkRER01nV1lEWVpmanFENXNzNVQxMCtMQmc9PQo="
+    },
+    "windows-x86_64-msi": {
+      "url": "https://github.com/Chronote-gg/Chronote/releases/download/desktop-v0.1.2/Chronote.Desktop_0.1.2_x64_en-US.msi",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTc3FHWElBNzNZRExWcThURjBnL0FkVVNBZW5RUWxnNUd0TWdObmVVSWlxaklsd3RkMzVnV0h4MUJEelpsdWs2V2NCUnRsQjNscTY2eGhpZjJJdTdzUUZmVWQ3enlXQ1FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTk2MDY3CWZpbGU6Q2hyb25vdGUgRGVza3RvcF8wLjEuMl94NjRfZW4tVVMubXNpCXZlcnNpb246MC4xLjIKU3JCcTJmYXRTYTJ1S3dOa0x2c1pKZ0RRTTJoWnE4a2E5QmhPL2MxbkEydEkxZTg2bEtCS2dxcVFvQzRnd0xVTVpZQ05GWUltL3pySFgzUjVOUG91Q2c9PQo="
+    }
+  }
+}
