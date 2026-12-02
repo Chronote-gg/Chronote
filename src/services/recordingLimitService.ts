@@ -132,7 +132,7 @@ function benefitFor(tier: PaidTier, input: RecordingLimitInput) {
   if (input.limitType === "meeting_duration")
     return `${name} allows meetings up to ${formatMinutes(minutes)}.`;
   return minutes === Infinity
-    ? "Pro has no weekly recording cap. The two-hour limit per meeting still applies."
+    ? "Pro has no weekly recording cap."
     : `${name} includes ${formatMinutes(minutes)} per rolling week for everyone in this server.`;
 }
 function resolveAction(

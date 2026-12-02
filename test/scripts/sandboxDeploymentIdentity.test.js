@@ -87,7 +87,7 @@ test("backend uses OIDC and validates identity before any image or service write
   expect(backend.steps[auth].with).toMatchObject({
     "role-to-assume": "${{ vars.SANDBOX_BACKEND_DEPLOY_ROLE_ARN }}",
     "allowed-account-ids": "${{ vars.AWS_ACCOUNT_ID }}",
-    "role-duration-seconds": 10800,
+    "role-duration-seconds": 18000,
     "unset-current-credentials": true,
   });
   expect(backend.steps[auth].with).not.toHaveProperty("aws-access-key-id");
@@ -98,7 +98,7 @@ test("backend uses OIDC and validates identity before any image or service write
   const image = backend.steps.findIndex((step) => step.id === "build-image");
   expect(check).toBeGreaterThan(auth);
   expect(check).toBeLessThan(image);
-  expect(backend["timeout-minutes"]).toBe(300);
+  expect(backend["timeout-minutes"]).toBe(360);
 });
 
 test.each(["frontend", "docs"])(

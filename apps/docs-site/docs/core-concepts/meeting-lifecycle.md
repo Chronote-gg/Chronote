@@ -90,11 +90,17 @@ If an auto-recorded meeting produces too little content (e.g., someone briefly j
 
 ## Meeting duration limit
 
-Meetings are capped at 2 hours. If the limit is reached, the meeting ends automatically and processing begins.
+Free servers can record up to 90 minutes per meeting. Basic and Pro servers
+can record up to 2 hours. Selected Basic and Pro servers in the four-hour
+pilot can record up to 4 hours per meeting. When a meeting reaches its limit,
+Chronote ends the recording and starts processing it.
 
 ## Weekly minutes limit
 
-Each subscription tier includes a weekly meeting minutes allowance. If the limit is reached, new meetings cannot start until the next billing cycle. A warning is posted when the server approaches or hits the limit.
+Free and Basic have rolling seven-day recording allowances. If a server reaches
+its allowance, new meetings can start once enough older recording time falls
+outside that window. Chronote posts a warning when the server approaches or
+reaches its allowance. Basic's 20-hour allowance also applies during the pilot.
 
 ## Context and quality factors
 

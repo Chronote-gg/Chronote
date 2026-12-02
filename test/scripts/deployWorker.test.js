@@ -64,37 +64,40 @@ describe("wait-drain", () => {
     CUTOVER,
     worker("i-new", { heartbeatAt: Math.floor(clock / 1000) }),
   ];
-  test("drain wait returns when no older task runs", async () => {
-    const h = harness({
-      tasks: [
-        {
-          taskArn: "task/new",
-          taskDefinitionArn: CURRENT_ARN,
-          lastStatus: "RUNNING",
+  test.each([10, 265])(
+    "drain wait returns when the older task exits after %i minutes",
+    async (minutes) => {
+      const h = harness({
+        tasks: [
+          {
+            taskArn: "task/new",
+            taskDefinitionArn: CURRENT_ARN,
+            lastStatus: "RUNNING",
+          },
+          {
+            taskArn: "task/old",
+            taskDefinitionArn: OLD_ARN,
+            lastStatus: "RUNNING",
+          },
+        ],
+        onSleep: (clock, state) => {
+          if (clock - START_MS >= minutes * MINUTE_MS)
+            state.tasks = state.tasks.filter((t) => t.taskArn !== "task/old");
         },
-        {
-          taskArn: "task/old",
-          taskDefinitionArn: OLD_ARN,
-          lastStatus: "RUNNING",
-        },
-      ],
-      onSleep: (clock, state) => {
-        if (clock - START_MS >= 10 * MINUTE_MS)
-          state.tasks = state.tasks.filter((t) => t.taskArn !== "task/old");
-      },
-    });
-    await expect(h.deploy.waitDrain()).resolves.toBeUndefined();
-    expect(h.named("ecs.list-tasks")[0].params.desiredStatus).toBe("RUNNING");
-    expect(h.named("cloudwatch.put-metric-data")).toHaveLength(0);
-    expect(h.named("ecs.stop-task")).toHaveLength(0);
-    expect(
-      h.logs.some((line) =>
-        /1 older task waited for \(0 draining, 1 unknown\)/.test(line),
-      ),
-    ).toBe(true);
-    expect(h.elapsed()).toBeGreaterThanOrEqual(10 * MINUTE_MS);
-  });
-  test("drain wait times out at 160 minutes and publishes the metric", async () => {
+      });
+      await expect(h.deploy.waitDrain()).resolves.toBeUndefined();
+      expect(h.named("ecs.list-tasks")[0].params.desiredStatus).toBe("RUNNING");
+      expect(h.named("cloudwatch.put-metric-data")).toHaveLength(0);
+      expect(h.named("ecs.stop-task")).toHaveLength(0);
+      expect(
+        h.logs.some((line) =>
+          /1 older task waited for \(0 draining, 1 unknown\)/.test(line),
+        ),
+      ).toBe(true);
+      expect(h.elapsed()).toBeGreaterThanOrEqual(minutes * MINUTE_MS);
+    },
+  );
+  test("drain wait times out at 280 minutes and publishes the metric", async () => {
     const h = harness({
       registry: supersededByRevision7,
       tasks: [
@@ -105,9 +108,9 @@ describe("wait-drain", () => {
         },
       ],
     });
-    await expect(h.deploy.waitDrain()).rejects.toThrow(/160 minutes/);
-    expect(h.elapsed()).toBeGreaterThanOrEqual(160 * MINUTE_MS);
-    expect(h.elapsed()).toBeLessThan(162 * MINUTE_MS);
+    await expect(h.deploy.waitDrain()).rejects.toThrow(/280 minutes/);
+    expect(h.elapsed()).toBeGreaterThanOrEqual(280 * MINUTE_MS);
+    expect(h.elapsed()).toBeLessThan(282 * MINUTE_MS);
     const metric = h.named("cloudwatch.put-metric-data");
     expect(metric).toHaveLength(1);
     expect(metric[0].params).toEqual({

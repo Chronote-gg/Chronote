@@ -1,6 +1,7 @@
 export const CONFIG_KEYS = {
   features: {
     experimental: "features.experimental",
+    fourHourMeetingGuilds: "features.fourHourMeetingGuilds",
   },
   transcription: {
     language: "transcription.language",

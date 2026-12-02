@@ -58,6 +58,60 @@ const contextSnapshot = (sequence: number): CheckpointArtifactInput => ({
   coverage: { kind: "unknown" },
 });
 
+test("a transcript delta recovers after three failed commits and later audio still publishes", async () => {
+  const commit = jest
+    .fn<Promise<boolean>, [readonly CheckpointArtifactInput[], AbortSignal]>()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValue(true);
+  const f = fixture(commit);
+  const delta: CheckpointArtifactInput = {
+    ...contextSnapshot(1),
+    kind: "transcription_delta",
+  };
+  try {
+    expect(f.capture.queueContent(delta)).toBe(true);
+    expect(f.capture.push("user:speaker", pcm(), 0)).toBe(true);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    expect(commit.mock.calls.slice(0, 4).map(([items]) => items)).toEqual([
+      [delta],
+      [delta],
+      [delta],
+      [delta],
+    ]);
+    expect(commit.mock.calls[4]?.[0][0].kind).toBe("audio");
+    expect(f.stopped).not.toHaveBeenCalled();
+    expect(f.capture.pending()).toEqual([]);
+  } finally {
+    f.capture.retire();
+  }
+});
+
+test("a closing capture returns with an unconfirmed delta still available for preservation", async () => {
+  const f = fixture(jest.fn(async () => false));
+  const delta: CheckpointArtifactInput = {
+    ...contextSnapshot(1),
+    kind: "transcription_delta",
+  };
+  try {
+    expect(f.capture.queueContent(delta)).toBe(true);
+    const finishing = f.capture.finish();
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    await expect(finishing).resolves.toBe(false);
+    expect(f.commit).toHaveBeenCalledTimes(10);
+    expect(f.capture.pending().map(({ artifact }) => artifact)).toEqual([
+      delta,
+    ]);
+    expect(f.stopped).not.toHaveBeenCalled();
+  } finally {
+    f.capture.retire();
+  }
+});
+
 test("a disk-free capture retries the final seal once without resending pieces", async () => {
   jest.useRealTimers();
   let seals = 0;
@@ -494,6 +548,41 @@ test("a capture refused by the shared budget reports the budget and the refused 
   releaseCheckpointPcm(filler);
   await releaseHeld(a);
   expect(getCheckpointPcmBudget().reservedBytes).toBe(0);
+});
+
+test("queued transcript deltas preserve every batch while the publisher is busy", async () => {
+  let release!: (value: boolean) => void;
+  const firstCommit = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  const commit = jest
+    .fn<Promise<boolean>, [readonly CheckpointArtifactInput[], AbortSignal]>(
+      async () => true,
+    )
+    .mockReturnValueOnce(firstCommit);
+  const f = fixture(commit);
+  try {
+    f.capture.queueContent(contextSnapshot(1));
+    for (const sequence of [2, 3, 4]) {
+      expect(
+        f.capture.queueContent({
+          ...contextSnapshot(sequence),
+          kind: "transcription_delta",
+          sourceId: "transcription_delta",
+        }),
+      ).toBe(true);
+    }
+    release(true);
+    expect(await f.capture.drainContent()).toBe(true);
+    expect(
+      f.commit.mock.calls
+        .flatMap(([items]) => items)
+        .filter(({ kind }) => kind === "transcription_delta")
+        .map(({ sequence }) => sequence),
+    ).toEqual([2, 3, 4]);
+  } finally {
+    f.capture.retire();
+  }
 });
 
 test("completed text remains publishable after complete PCM capture", async () => {

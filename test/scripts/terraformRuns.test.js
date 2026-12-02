@@ -453,7 +453,7 @@ describe("waitForApplyIdle", () => {
   });
 
   // Proceeding could overlap an Apply, so an unreadable API fails the deploy,
-  // but after 5 minutes and with its own message, not after the Apply hour.
+  // but after 5 minutes and with its own message.
   test("fails after 5 minutes of unreadable polls, naming the cause", async () => {
     const h = harness([new Error("unavailable")]);
     await expect(h.wait("production")).rejects.toThrow(
@@ -489,13 +489,21 @@ describe("waitForApplyIdle", () => {
     expect(h.calls).toHaveLength(2);
   });
 
-  test("fails after 60 minutes of a running Apply", async () => {
-    const h = harness([page("production")]);
-    await expect(h.wait("production")).rejects.toThrow(
-      "Terraform Apply for production is still in progress after 60 minutes; deploy again once it finishes",
-    );
-    expect(h.elapsed()).toBe(60 * 60 * 1000);
-  });
+  test.each([false, true])(
+    "bounds the Apply wait to 15 minutes with intermittent API errors=%s",
+    async (intermittent) => {
+      const responses = Array.from({ length: 32 }, (_, index) =>
+        intermittent && index % 2 === 0
+          ? new Error("down")
+          : page("production"),
+      );
+      const h = harness(responses);
+      await expect(h.wait("production")).rejects.toThrow(
+        "Terraform Apply for production did not become idle after 15 minutes; deploy again once it finishes",
+      );
+      expect(h.elapsed()).toBe(15 * 60 * 1000);
+    },
+  );
 });
 
 describe("planSummary", () => {

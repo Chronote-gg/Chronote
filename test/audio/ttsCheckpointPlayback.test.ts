@@ -33,7 +33,7 @@ import {
   guardRecordingFinalization,
   captureRecordingTranscriptScope,
 } from "../../src/services/recordingContentService";
-import { completedTranscriptionSchema } from "../../src/types/recordingContent";
+import { readTestTranscript } from "../fixtures/settledTranscriptCheckpoints";
 import type { CheckpointArtifactInput } from "../../src/types/recordingCheckpoint";
 jest.mock("../../src/services/recordingCheckpointPlayback", () => ({
   createCheckpointPlaybackTap: jest.fn(
@@ -328,14 +328,9 @@ test.each([false, true])(
     expect(f.meeting.audioData.audioFiles).toHaveLength(1);
     mockCommands[0].emit("end");
     await settle();
-    const raw = artifacts
-      .filter((artifact) => artifact.kind === "transcription")
-      .at(-1)!;
-    const result = completedTranscriptionSchema.parse(
-      JSON.parse(Buffer.from(raw.bytes).toString()),
-    );
+    const result = await readTestTranscript(artifacts);
     expect(result.entries.map((entry) => entry.text)).toEqual([
-      acknowledged ? "Finalized result" : "Before finalization",
+      "Before finalization",
       item.text,
     ]);
     expect(result.entries[1].correspondence).toEqual({ kind: "text_only" });

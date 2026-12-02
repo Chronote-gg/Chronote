@@ -1,4 +1,5 @@
 import type { ConfigEntry } from "./types";
+import { CONFIG_KEYS } from "./keys";
 import { attendeeAccessConfigEntry } from "./attendeeAccess";
 import { transcriptionLanguageConfigEntry } from "./transcriptionLanguage";
 import {
@@ -32,6 +33,17 @@ import {
 
 export const CONFIG_REGISTRY: ConfigEntry[] = [
   transcriptionLanguageConfigEntry,
+  {
+    key: CONFIG_KEYS.features.fourHourMeetingGuilds,
+    label: "Four-hour meeting pilot",
+    description:
+      "Comma-separated Discord server IDs. Applies to new meetings on Basic and Pro servers.",
+    category: "Meetings",
+    group: "Experimental",
+    valueType: "string",
+    scopes: { global: scope(true, false, "superadmin", "text") },
+    ui: { type: "text" },
+  },
   {
     key: "features.experimental",
     label: "Experimental features",

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { rm } from "node:fs/promises";
 import { fixture } from "../helpers/recordingContentFixture";
+import { readTestTranscript } from "../fixtures/settledTranscriptCheckpoints";
 import {
   recordSpeechRejection,
   startRecordingContentCheckpoint,
@@ -27,9 +28,7 @@ test("speech rejection receipts survive empty checkpoints and both phases withou
   recordSpeechRejection(meeting, snippet, coverage, "fast");
   recordSpeechRejection(meeting, snippet, coverage, "fast");
   recordSpeechRejection(meeting, snippet, coverage, "slow");
-  let payload = completedTranscriptionSchema.parse(
-    JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-  );
+  let payload = await readTestTranscript(artifacts);
   expect(payload.entries).toEqual([]);
   expect(payload.speechRejections).toHaveLength(2);
   expect(payload.speechRejections?.map((r) => r.phase)).toEqual([

@@ -222,10 +222,19 @@ export function createRecordingCheckpointCapture(input: Input) {
     });
   }
 
+  function attemptsExhausted(item: Closed) {
+    if (item.artifact.kind === "transcription_delta") {
+      // Retry live deltas until the age guard fences them. A closing capture
+      // has a separate flush budget and needs time to preserve failed evidence.
+      return intakeStopped && item.attempts >= 10;
+    }
+    return item.attempts >= 3;
+  }
+
   async function publish() {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
-      if (next.attempts >= 3) return;
+      if (attemptsExhausted(next)) return;
       next.attempts++;
       let confirmed = false;
       try {
@@ -234,7 +243,7 @@ export function createRecordingCheckpointCapture(input: Input) {
         /* Retain exact bytes and identity. */
       }
       if (!confirmed || signal.aborted) {
-        retryAt = next.attempts < 3 ? Date.now() + 1000 : Infinity;
+        retryAt = attemptsExhausted(next) ? Infinity : Date.now() + 1000;
         return;
       }
       closed.shift();
@@ -421,11 +430,14 @@ export function createRecordingCheckpointCapture(input: Input) {
       `${artifact.kind}-${artifact.sequence}.json`,
     );
     if (!writeArtifact(file, artifact)) return false;
-    // Completed-text snapshots are cumulative; retain only the newest unstarted snapshot in memory.
-    const previous = closed.findIndex(
-      (item, index) =>
-        item.artifact.kind === artifact.kind && (!worker || index > 0),
-    );
+    // Each transcript delta owns evidence absent from later deltas.
+    const previous =
+      artifact.kind === "transcription_delta"
+        ? -1
+        : closed.findIndex(
+            (item, index) =>
+              item.artifact.kind === artifact.kind && (!worker || index > 0),
+          );
     const superseded =
       previous >= 0 ? closed.splice(previous, 1)[0] : undefined;
     closed.push({
@@ -453,7 +465,7 @@ export function createRecordingCheckpointCapture(input: Input) {
       startWorker();
       await worker;
       if (!closed.length || signal.aborted) break;
-      if (closed[0].attempts >= 3) return false;
+      if (attemptsExhausted(closed[0])) return false;
       // Stopping must await the publisher's existing retry, not report it as loss.
       await delay(Math.max(0, retryAt - Date.now()), undefined, {
         signal,

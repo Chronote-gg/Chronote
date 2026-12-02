@@ -57,12 +57,11 @@ type Frozen = Pick<
   rejectionEvidenceIncomplete: boolean;
   sequence: number;
   phase: "capturing" | "finalizing" | "finalized";
-  prePass?: {
-    files: Set<AudioFileData>;
-    entries: CompletedTranscriptionCheckpoint["entries"];
-    omitted?: TranscriptCorrespondence;
-    supplemental: Map<AudioFileData, ReturnType<typeof selectFile>>;
-  };
+  checkpointedFiles: WeakSet<AudioFileData>;
+  pendingFiles: Map<AudioFileData, ReturnType<typeof selectFile>>;
+  checkpointedProcessing?: CompletedTranscriptionCheckpoint["processing"];
+  checkpointedRejectionOutcomes: Map<string, SpeechRejection["outcome"]>;
+  checkpointedRejectionEvidenceIncomplete: boolean;
   aggregate?: {
     files: Map<AudioFileData, string>;
     correspondence?: TranscriptCorrespondence;
@@ -270,7 +269,7 @@ function snapshotDynamic(
 function enqueue(
   meeting: MeetingData,
   frozen: Frozen,
-  kind: "context" | "transcription",
+  kind: "context" | "transcription_delta",
   payload: unknown,
 ) {
   const bytes = Buffer.from(JSON.stringify(payload));
@@ -303,7 +302,7 @@ function selectFile(file: AudioFileData) {
     revision: file.fastTranscripts?.length ?? 0,
   };
 }
-function selectSettledFiles(files: AudioFileData[]) {
+function selectSettledFiles(files: readonly AudioFileData[]) {
   // Let the remote finisher retry failed snippets from their saved PCM.
   const retryFromCheckpoint = Boolean(config.storage.notesFinishFunction);
   return files
@@ -345,17 +344,26 @@ function snapshotOmissions(selected: ReturnType<typeof selectFile>[]) {
     .map((item) => item.correspondence);
   return values.length ? combineCorrespondence(values) : undefined;
 }
-/** Seal opportunistic snapshots before finalization starts. */
+function stageSettledFiles(
+  frozen: Frozen,
+  selected: ReturnType<typeof selectFile>[],
+): void {
+  for (const item of selected) {
+    if (
+      (item.text || item.correspondence) &&
+      !frozen.checkpointedFiles.has(item.file) &&
+      !frozen.pendingFiles.has(item.file)
+    ) {
+      frozen.pendingFiles.set(item.file, item);
+    }
+  }
+}
+
+/** Freeze pending settled data before asynchronous compilation can change it. */
 export function guardRecordingFinalization(meeting: MeetingData): void {
   const frozen = snapshots.get(meeting);
   if (frozen?.phase !== "capturing") return;
-  const selected = selectSettledFiles(meeting.audioData.audioFiles);
-  frozen.prePass = {
-    files: new Set(selected.map(({ file }) => file)),
-    entries: snapshotEntries(meeting, selected, new Date().toISOString()),
-    omitted: snapshotOmissions(selected),
-    supplemental: new Map(),
-  };
+  stageSettledFiles(frozen, selectSettledFiles(meeting.audioData.audioFiles));
   frozen.phase = "finalizing";
 }
 /** Called at the exact synchronous selection boundary before asynchronous cleanup. */
@@ -380,36 +388,6 @@ export function captureRecordingTranscriptScope(
     ),
   };
 }
-/** Preserve new late input beside the immutable pre-pass baseline while guarded. */
-function snapshotGuardedTranscription(
-  meeting: MeetingData,
-  baseline: Frozen["prePass"],
-  selected: ReturnType<typeof selectFile>[],
-  completedAt: string,
-) {
-  if (!baseline) return;
-  for (const item of selected) {
-    if (
-      !baseline.files.has(item.file) &&
-      !baseline.supplemental.has(item.file) &&
-      (item.text || item.correspondence)
-    )
-      baseline.supplemental.set(item.file, item);
-  }
-  if (!baseline.supplemental.size) return;
-  // Preserve sole late text without republishing the sealed baseline.
-  selected = [...baseline.supplemental.values()];
-  const entries = [
-    ...baseline.entries,
-    ...snapshotEntries(meeting, selected, completedAt),
-  ];
-  const lateOmitted = snapshotOmissions(selected);
-  const omitted =
-    baseline.omitted && lateOmitted
-      ? combineCorrespondence([baseline.omitted, lateOmitted])
-      : (baseline.omitted ?? lateOmitted);
-  return { selected, entries, omitted };
-}
 /** Supplemental evidence is sticky and never widens acknowledged aggregate scope. */
 function markSupplementalTranscriptEntries(
   frozen: Frozen,
@@ -424,8 +402,12 @@ function markSupplementalTranscriptEntries(
         (!aggregate.files.has(item.file) ||
           aggregate.files.get(item.file) !== item.text),
     );
-  if (supplemental && frozen.processing)
-    frozen.processing.supplementalEntries = true;
+  if (
+    supplemental &&
+    frozen.processing &&
+    !frozen.processing.supplementalEntries
+  )
+    frozen.processing = { ...frozen.processing, supplementalEntries: true };
 }
 /** Preserve actual admission decisions, never inferred empty transcript results. */
 export function recordSpeechRejection(
@@ -468,21 +450,83 @@ export function recordSpeechRejection(
       });
       frozen.rejections.set(id, receipt);
     }
-    checkpointCompletedTranscription(meeting);
+    checkpointCompletedTranscription(meeting, undefined, []);
   } catch {
     if (frozen) frozen.rejectionEvidenceIncomplete = true;
     console.error("Speech rejection review evidence unavailable.");
     try {
-      checkpointCompletedTranscription(meeting);
+      checkpointCompletedTranscription(meeting, undefined, []);
     } catch {
       /* Recording must continue. */
     }
   }
 }
 
+function changedSpeechRejections(meeting: MeetingData, frozen: Frozen) {
+  return Array.from(frozen.rejections.values(), (receipt) => {
+    const file = meeting.audioData.audioFiles.find(
+      (f) =>
+        f.userId === receipt.userId && f.timestamp === receipt.snippetTimestamp,
+    );
+    const outcome =
+      file?.finalSpeechRejection?.pcmSha256 === receipt.pcmSha256
+        ? "final_omission"
+        : file && resolveAudioFileTranscript(file).text?.trim()
+          ? "transcript_present"
+          : "request_skipped";
+    return { ...receipt, outcome };
+  }).filter(
+    ({ id, outcome }) =>
+      frozen.checkpointedRejectionOutcomes.get(id) !== outcome,
+  );
+}
+
+function queueTranscriptDelta(
+  meeting: MeetingData,
+  frozen: Frozen,
+  pending: ReturnType<typeof selectFile>[],
+): void {
+  const speechRejections = changedSpeechRejections(meeting, frozen);
+  const processingChanged = frozen.processing !== frozen.checkpointedProcessing;
+  const rejectionEvidenceChanged =
+    frozen.rejectionEvidenceIncomplete !==
+      frozen.checkpointedRejectionEvidenceIncomplete ||
+    speechRejections.length > 0;
+  if (!pending.length && !processingChanged && !rejectionEvidenceChanged)
+    return;
+
+  const capturedAt = new Date().toISOString();
+  const payload = completedTranscriptionSchema.parse({
+    schemaVersion: 1,
+    kind: "completed_transcription",
+    speechRejections: rejectionEvidenceChanged ? speechRejections : undefined,
+    speechRejectionEvidenceIncomplete: rejectionEvidenceChanged
+      ? frozen.rejectionEvidenceIncomplete
+      : undefined,
+    processing: processingChanged ? frozen.processing : undefined,
+    capture: frozen.capture,
+    capturedAt,
+    entries: snapshotEntries(meeting, pending, capturedAt),
+    omitted: snapshotOmissions(pending),
+  });
+  checkpointRecordingContext(meeting);
+  if (!enqueue(meeting, frozen, "transcription_delta", payload)) return;
+  for (const { file } of pending) {
+    frozen.checkpointedFiles.add(file);
+    frozen.pendingFiles.delete(file);
+  }
+  frozen.checkpointedProcessing = frozen.processing;
+  for (const { id, outcome } of payload.speechRejections ?? [])
+    frozen.checkpointedRejectionOutcomes.set(id, outcome);
+  frozen.checkpointedRejectionEvidenceIncomplete =
+    payload.speechRejectionEvidenceIncomplete ??
+    frozen.checkpointedRejectionEvidenceIncomplete;
+}
+
 export function checkpointCompletedTranscription(
   meeting: MeetingData,
   processing?: CompletedTranscriptionCheckpoint["processing"],
+  files: readonly AudioFileData[] = meeting.audioData.audioFiles,
 ): void {
   const frozen = snapshots.get(meeting);
   if (!frozen || !frozen.capture.requested.transcribeMeeting) return;
@@ -495,55 +539,17 @@ export function checkpointCompletedTranscription(
     };
     frozen.phase = "finalized";
   }
-  const completedAt = new Date().toISOString();
-  let selected = selectSettledFiles(meeting.audioData.audioFiles);
-  let entries = snapshotEntries(meeting, selected, completedAt);
-  let omitted = snapshotOmissions(selected);
-  if (!processing && frozen.phase === "finalizing") {
-    const guarded = snapshotGuardedTranscription(
-      meeting,
-      frozen.prePass,
-      selected,
-      completedAt,
-    );
-    if (!guarded) return;
-    ({ selected, entries, omitted } = guarded);
-  }
-  markSupplementalTranscriptEntries(frozen, selected);
-  if (
-    !entries.length &&
-    !omitted &&
-    !frozen.processing &&
-    !frozen.rejections.size &&
-    !frozen.rejectionEvidenceIncomplete
-  )
-    return;
-  const speechRejections = Array.from(frozen.rejections.values(), (receipt) => {
-    const file = meeting.audioData.audioFiles.find(
-      (f) =>
-        f.userId === receipt.userId && f.timestamp === receipt.snippetTimestamp,
-    );
-    const outcome =
-      file?.finalSpeechRejection?.pcmSha256 === receipt.pcmSha256
-        ? "final_omission"
-        : file && resolveAudioFileTranscript(file).text?.trim()
-          ? "transcript_present"
-          : "request_skipped";
-    return { ...receipt, outcome };
-  });
-  const payload = completedTranscriptionSchema.parse({
-    schemaVersion: 1,
-    kind: "completed_transcription",
-    speechRejections,
-    speechRejectionEvidenceIncomplete: frozen.rejectionEvidenceIncomplete,
-    processing: frozen.processing,
-    capture: frozen.capture,
-    capturedAt: completedAt,
-    entries,
-    omitted,
-  });
-  checkpointRecordingContext(meeting);
-  enqueue(meeting, frozen, "transcription", payload);
+  // Normal settlement calls pass just the newly settled file. Calls at close
+  // can catch any settled evidence that the publisher previously refused.
+  const selected = selectSettledFiles(
+    processing
+      ? files
+      : files.filter((file) => !frozen.checkpointedFiles.has(file)),
+  );
+  stageSettledFiles(frozen, selected);
+  const pending = [...frozen.pendingFiles.values()];
+  markSupplementalTranscriptEntries(frozen, processing ? selected : pending);
+  queueTranscriptDelta(meeting, frozen, pending);
 }
 
 async function capturePrompts(
@@ -635,6 +641,10 @@ export function startRecordingContentCheckpoint(meeting: MeetingData): void {
     rejectionEvidenceIncomplete: false,
     sequence: 0,
     phase: "capturing",
+    checkpointedFiles: new WeakSet(),
+    pendingFiles: new Map(),
+    checkpointedRejectionOutcomes: new Map(),
+    checkpointedRejectionEvidenceIncomplete: false,
     settings: { availability: "unavailable" },
     prompts: {},
     recentMeetingNames: { availability: "unavailable" },
