@@ -500,13 +500,17 @@ export function buildManualMeetingStartedMessage(
   return { embeds: [embed], components: [row] };
 }
 
+class RecordingEndedBeforeConfirmationError extends Error {}
+
 export async function publishManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ): Promise<Message<true>> {
   meeting.ownershipSignal?.throwIfAborted();
   if (meeting.finishing || meeting.finished)
-    throw new Error("Meeting ended before start confirmation");
+    throw new RecordingEndedBeforeConfirmationError(
+      "Recording ended before Chronote could post the start message.",
+    );
   try {
     const message = await meeting.textChannel.send(
       buildManualMeetingStartedMessage(meeting, liveMeetingUrl),
@@ -641,10 +645,12 @@ export async function handleRequestStartMeeting(
   let message: Message<true>;
   try {
     message = await publishManualMeetingStartedMessage(meeting, liveMeetingUrl);
-  } catch {
+  } catch (error) {
     await replyStartMeetingError(
       interaction,
-      "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.",
+      error instanceof RecordingEndedBeforeConfirmationError
+        ? `${error.message} Any notes will appear in <#${meeting.textChannel.id}>.`
+        : "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.",
     );
     return;
   }

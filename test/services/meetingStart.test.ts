@@ -199,11 +199,26 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
   expect(world.calls.at(-1)).toBe("history:starting->in_progress");
 });
 
-test.each(["ready", "timeout", "caller abort", "lease lost"] as const)(
+test.each([
+  "ready",
+  "timeout",
+  "caller abort",
+  "lease lost",
+  "connection closed at timeout",
+] as const)(
   "capture stays active while start confirmation waits for DAVE (%s)",
   async (outcome) => {
     const world = setup();
     world.meeting.captureAudio = true;
+    const grace = new AbortController();
+    if (outcome === "connection closed at timeout") {
+      const timeout = AbortSignal.timeout;
+      jest
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) =>
+          ms === LIFECYCLE.voiceStartNoticeGraceMs ? grace.signal : timeout(ms),
+        );
+    }
     const native = { ready: false };
     Object.assign(world.connection, {
       state: {
@@ -231,18 +246,29 @@ test.each(["ready", "timeout", "caller abort", "lease lost"] as const)(
     if (outcome === "ready") native.ready = true;
     if (outcome === "caller abort") caller.abort(new Error("Start cancelled"));
     if (outcome === "lease lost") world.hooks()?.onLost();
+    if (outcome === "connection closed at timeout") {
+      grace.abort();
+      Object.assign(world.connection, {
+        state: { status: VoiceConnectionStatus.Destroyed },
+      });
+    }
 
-    if (outcome === "caller abort" || outcome === "lease lost") {
-      await expect(starting).rejects.toThrow(
-        outcome === "caller abort"
-          ? "Start cancelled"
-          : "Meeting lease lost to another meeting",
-      );
+    const failure = {
+      ready: undefined,
+      timeout: undefined,
+      "caller abort": "Start cancelled",
+      "lease lost": "Meeting lease lost to another meeting",
+      "connection closed at timeout":
+        "Voice connection closed during recording start",
+    }[outcome];
+    if (failure) {
+      await expect(starting).rejects.toThrow(failure);
       expect(world.deps.disposeFailedSession).toHaveBeenCalledTimes(1);
+      expect(world.transitions.at(-1)?.patch.status).toBe("failed");
       expect(
-        outcome === "caller abort"
-          ? world.deps.leaveVoice
-          : world.deps.dropVoiceLocally,
+        outcome === "lease lost"
+          ? world.deps.dropVoiceLocally
+          : world.deps.leaveVoice,
       ).toHaveBeenCalledTimes(1);
     } else {
       await expect(starting).resolves.toBe(world.meeting);

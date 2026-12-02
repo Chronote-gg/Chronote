@@ -1,4 +1,4 @@
-import type { VoiceConnection } from "@discordjs/voice";
+import { VoiceConnectionStatus, type VoiceConnection } from "@discordjs/voice";
 import { setTimeout as sleep } from "node:timers/promises";
 import { v4 as uuidv4 } from "uuid";
 import { MAXIMUM_MEETING_DURATION } from "../constants";
@@ -137,11 +137,14 @@ async function checkVoiceReadinessAtStart(
   );
   signal.throwIfAborted();
   ownershipSignal.throwIfAborted();
-  if (ready || meeting.finishing || meeting.finished) return;
-  if (!grace.aborted) {
+  if (meeting.finishing || meeting.finished) return;
+  if (
+    connection.state.status === VoiceConnectionStatus.Destroyed ||
+    (!ready && !grace.aborted)
+  ) {
     throw new Error("Voice connection closed during recording start");
   }
-  meeting.voiceReadinessUnconfirmedAtStart = true;
+  if (!ready) meeting.voiceReadinessUnconfirmedAtStart = true;
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */

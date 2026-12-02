@@ -133,16 +133,14 @@ test("rejects altered authenticated media rather than returning it as plaintext"
   }
 });
 
-test("the same decoder handles plaintext before welcome and authenticated Opus after welcome", async () => {
-  const { alice, bob, external } = createMembers();
-  const opus = generatedOpus();
+function createReceiver(dave) {
   const connection = new EventEmitter();
   connection.state = {
     status: "ready",
-    networking: { state: { code: 4, dave: bob } },
+    networking: { state: { code: 4, dave } },
   };
   const receiver = new VoiceReceiver(connection);
-  let input = opus;
+  let input;
   receiver.decrypt = () => input;
   receiver.connectionData = {
     encryptionMode: "aead_aes256_gcm_rtpsize",
@@ -150,6 +148,21 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
     secretKey: Buffer.alloc(32),
   };
   receiver.ssrcMap.update({ userId: ALICE, audioSSRC: 123 });
+  const rtp = Buffer.alloc(16);
+  rtp[0] = 0x80;
+  rtp[1] = 0x78;
+  rtp.writeUInt32BE(123, 8);
+  const feed = (payload) => {
+    input = payload;
+    receiver.onUdpMessage(rtp);
+  };
+  return { receiver, feed };
+}
+
+test("the same decoder handles plaintext before welcome and authenticated Opus after welcome", async () => {
+  const { alice, bob, external } = createMembers();
+  const opus = generatedOpus();
+  const { receiver, feed } = createReceiver(bob);
   const stream = receiver.subscribe(ALICE, {
     end: { behavior: EndBehaviorType.Manual },
   });
@@ -169,18 +182,13 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
   decoder.on("data", () => decoded++);
   decoder.on("error", (error) => errors.push(error));
   stream.pipe(decoder);
-  const rtp = Buffer.alloc(16);
-  rtp[0] = 0x80;
-  rtp[1] = 0x78;
-  rtp.writeUInt32BE(123, 8);
   try {
-    receiver.onUdpMessage(rtp);
+    feed(opus);
     await setImmediate();
     expect(decoded).toBe(1);
     const welcome = prepareWelcome(alice, bob, external, 1);
     expect(bob.session.ready).toBe(false);
-    input = alice.session.encryptOpus(opus);
-    receiver.onUdpMessage(rtp);
+    feed(alice.session.encryptOpus(opus));
     await setImmediate();
     expect(decoded).toBe(1);
     expect(pendingLosses).toBe(1);
@@ -188,8 +196,7 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
     expect(stream.destroyed).toBe(false);
     expect(decoder.destroyed).toBe(false);
     expect(bob.processWelcome(welcome).success).toBe(true);
-    input = alice.session.encryptOpus(opus);
-    receiver.onUdpMessage(rtp);
+    feed(alice.session.encryptOpus(opus));
     await setImmediate();
     expect(received).toEqual(["not-ready", "native-decrypt-returned"]);
     expect(decoded).toBe(2);
@@ -209,20 +216,7 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
 async function measureStartup({ subscribeAfterWelcome, welcomeArrives }) {
   const { alice, bob, external } = createMembers();
   const opus = generatedOpus();
-  const connection = new EventEmitter();
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave: bob } },
-  };
-  const receiver = new VoiceReceiver(connection);
-  let input = opus;
-  receiver.decrypt = () => input;
-  receiver.connectionData = {
-    encryptionMode: "aead_aes256_gcm_rtpsize",
-    nonceBuffer: Buffer.alloc(12),
-    secretKey: Buffer.alloc(32),
-  };
-  receiver.ssrcMap.update({ userId: ALICE, audioSSRC: 123 });
+  const { receiver, feed } = createReceiver(bob);
   let stream;
   let decoder;
   const decodedAt = [];
@@ -246,18 +240,10 @@ async function measureStartup({ subscribeAfterWelcome, welcomeArrives }) {
     decoder.on("error", (error) => errors.push(error));
     stream.pipe(decoder);
   }
-  const rtp = Buffer.alloc(16);
-  rtp[0] = 0x80;
-  rtp[1] = 0x78;
-  rtp.writeUInt32BE(123, 8);
   try {
     if (!subscribeAfterWelcome) subscribe();
     await setImmediate();
     const welcome = prepareWelcome(alice, bob, external, 0);
-    const feed = (payload) => {
-      input = payload;
-      receiver.onUdpMessage(rtp);
-    };
     setTimeout(() => feed(opus), 20);
     for (const at of [40, 60]) {
       setTimeout(() => {
