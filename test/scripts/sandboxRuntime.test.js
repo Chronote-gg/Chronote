@@ -44,7 +44,16 @@ function fixture(overrides = {}, tunnel = false) {
       case "describe-task-definition":
         return {
           taskDefinition: {
-            containerDefinitions: tunnel ? [{ name: "cloudflared" }] : [],
+            containerDefinitions: tunnel
+              ? [
+                  { name: "cloudflared" },
+                  {
+                    name: "meeting-notes-sandbox-bot",
+                    essential: true,
+                    healthCheck: { command: ["CMD", "node"] },
+                  },
+                ]
+              : [],
           },
         };
       case "list-tasks":
@@ -197,6 +206,24 @@ test("does not update the service if the candidate has no tunnel connector", asy
   await expect(
     runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
   ).rejects.toThrow("Missing Sandbox tunnel connector");
+  expect(
+    aws.mock.calls.some(([, operation]) => operation === "update-service"),
+  ).toBe(false);
+});
+
+test("requires the ECS app health check before a rolling deployment", async () => {
+  const { runtime, aws } = fixture({ loadBalancers: [] }, true);
+  const original = aws.getMockImplementation();
+  aws.mockImplementation(async (provider, operation, input) => {
+    if (operation === "describe-task-definition")
+      return {
+        taskDefinition: { containerDefinitions: [{ name: "cloudflared" }] },
+      };
+    return original(provider, operation, input);
+  });
+  await expect(
+    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+  ).rejects.toThrow("Apply the reviewed Sandbox app health check");
   expect(
     aws.mock.calls.some(([, operation]) => operation === "update-service"),
   ).toBe(false);

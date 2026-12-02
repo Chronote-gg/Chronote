@@ -137,16 +137,25 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     log("Sandbox is ready.");
   }
 
-  async function requireConnector(definition) {
+  async function requireConnector(definition, checkAppHealth = false) {
     const { taskDefinition } = await aws("ecs", "describe-task-definition", {
       taskDefinition: definition,
     });
+    const containers = taskDefinition?.containerDefinitions ?? [];
+    if (!containers.some(({ name }) => name === "cloudflared"))
+      throw new Error("Missing Sandbox tunnel connector");
     if (
-      !taskDefinition?.containerDefinitions?.some(
-        ({ name }) => name === "cloudflared",
+      checkAppHealth &&
+      !containers.some(
+        ({ name, essential, healthCheck }) =>
+          name === "meeting-notes-sandbox-bot" &&
+          essential &&
+          healthCheck?.command?.length,
       )
     )
-      throw new Error("Missing Sandbox tunnel connector");
+      throw new Error(
+        "Apply the reviewed Sandbox app health check before deploying",
+      );
   }
 
   async function startTunnel(current) {
@@ -257,7 +266,7 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     await verifyIdentity();
     if ((await service()).loadBalancers?.length)
       throw new Error("Detach the Sandbox ALB before a tunnel rollout");
-    await requireConnector(params.taskDefinition);
+    await requireConnector(params.taskDefinition, true);
     const replacement = { ...params, desiredCount: 1 };
     delete replacement.healthCheckGracePeriodSeconds;
     return aws("ecs", "update-service", replacement);

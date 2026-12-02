@@ -24,12 +24,20 @@ locals {
   sandbox_tunnel_enabled = var.environment == "sandbox" && var.SANDBOX_TUNNEL_ID != ""
   sandbox_tunnel_active  = local.sandbox_tunnel_enabled && !var.ENABLE_API_ALB
   sandbox_tunnel_origin  = "chronote-sandbox-tunnel.basicbit.net"
+  sandbox_tunnel_app_health = {
+    command     = ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+    interval    = 10
+    timeout     = 5
+    retries     = 3
+    startPeriod = 120
+  }
   sandbox_tunnel_container = {
     name      = "cloudflared"
     image     = "docker.io/cloudflare/cloudflared@sha256:a402a90577df31aa392dbce73d056ece0fe9083642eeefff28a5a94656e9e4a2"
     cpu       = 64
     memory    = 128
     essential = false
+    dependsOn = [{ containerName = "${local.name_prefix}-bot", condition = "HEALTHY" }]
     command   = ["tunnel", "--no-autoupdate", "run", "--url", "http://127.0.0.1:3001", var.SANDBOX_TUNNEL_ID]
     secrets   = [{ name = "TUNNEL_CRED_CONTENTS", valueFrom = var.SANDBOX_TUNNEL_SECRET_ARN }]
     logConfiguration = {

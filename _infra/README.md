@@ -532,8 +532,10 @@ Chronote and reads its separate connector secret. Use the same `drain` and `star
 commands to park and resume the task. A parked task returns no live API response.
 Sandbox image deploys set the new revision and the desired count of one in the
 same ECS update. The old and new connectors can briefly serve the same API
-hostname. ECS task protection keeps a recording task alive until its capture
-ends. Use the manual drain only when parking Sandbox.
+hostname. ECS waits for the incoming app's local health check and task
+protection keeps a recording task alive until its capture ends. Apply the
+reviewed Sandbox task definition with the health check before the first rolling
+deploy. Use the manual drain only when parking Sandbox.
 
 Set Sandbox GitHub variables `SANDBOX_TUNNEL_MODE=true`,
 `TFVAR_ENABLE_API_ALB=false`, and `TFVAR_ECS_DESIRED_COUNT=0`. Keep
