@@ -46,7 +46,18 @@ class FakeReceiver {
 
 class FakeVoiceConnection extends EventEmitter {
   readonly receiver = new FakeReceiver();
-  state: { status: DiscordVoice.VoiceConnectionStatus };
+  state:
+    | {
+        status:
+          | DiscordVoice.VoiceConnectionStatus.Signalling
+          | DiscordVoice.VoiceConnectionStatus.Destroyed;
+      }
+    | {
+        status: DiscordVoice.VoiceConnectionStatus.Ready;
+        networking: {
+          state: Pick<DiscordVoice.NetworkingReadyState, "code" | "dave">;
+        };
+      };
 
   constructor(
     readonly joinConfig: { guildId: string; channelId: string | null },
@@ -59,11 +70,13 @@ class FakeVoiceConnection extends EventEmitter {
     private readonly alive: () => boolean,
   ) {
     super();
-    this.state = {
-      status: stalled
-        ? voice.VoiceConnectionStatus.Signalling
-        : voice.VoiceConnectionStatus.Ready,
-    };
+    this.state = stalled
+      ? { status: voice.VoiceConnectionStatus.Signalling }
+      : {
+          status: voice.VoiceConnectionStatus.Ready,
+          // Scenario audio bypasses Discord transport and never negotiates DAVE.
+          networking: { state: { code: voice.NetworkingStatusCode.Ready } },
+        };
   }
 
   subscribe() {
