@@ -139,10 +139,7 @@ async function checkVoiceReadinessAtStart(
   if (meeting.finishing || meeting.finished) return;
   signal.throwIfAborted();
   ownershipSignal.throwIfAborted();
-  if (
-    connection.state.status === VoiceConnectionStatus.Destroyed ||
-    (!ready && !grace.aborted)
-  ) {
+  if (connection.state.status === VoiceConnectionStatus.Destroyed) {
     throw new Error("Voice connection closed during recording start");
   }
   if (!ready) meeting.voiceReadinessUnconfirmedAtStart = true;

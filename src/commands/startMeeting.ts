@@ -512,11 +512,11 @@ export async function publishManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ): Promise<Message<true>> {
-  meeting.ownershipSignal?.throwIfAborted();
   if (meeting.finishing || meeting.finished)
     throw new RecordingEndedBeforeConfirmationError(
       "Recording ended before Chronote could post the start message.",
     );
+  meeting.ownershipSignal?.throwIfAborted();
   try {
     const message = await meeting.textChannel.send(
       buildManualMeetingStartedMessage(meeting, liveMeetingUrl),
