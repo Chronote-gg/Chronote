@@ -45,7 +45,7 @@ resource "aws_iam_role" "sandbox_deploy" {
       condition = var.github_environment == "sandbox" && (
         var.ENABLE_API_ALB
         ? var.API_DOMAIN != "" && (var.API_CERT_ARN != "" || var.HOSTED_ZONE_NAME != "")
-        : var.ECS_DESIRED_COUNT == 0
+        : local.sandbox_tunnel_active || var.ECS_DESIRED_COUNT == 0
       )
       error_message = "Sandbox deployment requires the sandbox GitHub environment and HTTPS deployment routing, except while parked at zero tasks."
     }

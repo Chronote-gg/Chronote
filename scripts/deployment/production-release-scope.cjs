@@ -3,16 +3,19 @@ const { execFileSync } = require("node:child_process");
 
 const infrastructureOnlyPaths = new Set([
   ".github/workflows/copy-production-plan-inputs.yml",
+  ".github/workflows/deploy-staging.yml",
   ".github/workflows/terraform-apply.yml",
   ".github/workflows/terraform-plan.yml",
   "README.md",
   "docs/engineering/infrastructure.md",
   "docs/terraform-delivery.md",
   "scripts/deployment/production-release-scope.cjs",
+  "scripts/deployment/sandbox-runtime.cjs",
   "scripts/deployment/terraform-runs.cjs",
   "scripts/deployment/terraform-tfvars.py",
   "test/scripts/deployConcurrency.test.ts",
   "test/scripts/productionReleaseScope.test.js",
+  "test/scripts/sandboxRuntime.test.js",
   "test/scripts/terraformRuns.test.js",
   "test/scripts/terraformTfvars.test.js",
 ]);

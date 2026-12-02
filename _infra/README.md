@@ -525,6 +525,14 @@ For Sandbox, use the local start and drain commands below. Keep one
 GitHub environment named `sandbox`. Use a local saved Terraform plan for
 infrastructure changes and apply it only after BASIC reviews the exact plan.
 
+With Sandbox tunnel settings present and the API ALB disabled, the Sandbox
+CloudFront distribution preserves the existing public API hostname and forwards
+requests to the tunnel without caching. The ECS task runs the connector alongside
+Chronote and reads its separate connector secret. Use the same `drain` and `start`
+commands to park and resume the task. A parked task returns no live API response.
+Sandbox image deploys drain before replacement in this mode so the tunnel does not
+route to a retiring worker.
+
 **Stop after a test.** Wait for any Sandbox deploy or Terraform apply to
 finish. Run `node scripts/deployment/sandbox-runtime.cjs drain` from the
 repository root with the Sandbox AWS session. It checks all running workers

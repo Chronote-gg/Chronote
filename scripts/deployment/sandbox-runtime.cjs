@@ -2,7 +2,7 @@
 
 const { execFileSync } = require("node:child_process");
 const { unmarshall } = require("@aws-sdk/util-dynamodb");
-const { awsCli, createDeploy } = require("./deploy.cjs");
+const { awsCli, createDeploy, parseArguments } = require("./deploy.cjs");
 
 const cluster = "meeting-notes-sandbox-bot-cluster";
 const serviceName = "meeting-notes-sandbox-bot-service";
@@ -21,7 +21,7 @@ function activeTarget(listener) {
   if (groups.length === 1) return groups[0].TargetGroupArn;
 }
 
-function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
+function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
   async function service() {
     const { services } = await aws("ecs", "describe-services", {
       cluster,
@@ -83,6 +83,10 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
   async function start() {
     await verifyIdentity();
     const current = await service();
+    if (routing().tunnel) {
+      await startTunnel(current);
+      return;
+    }
     const { listener, target } = await activeRoute();
     const bound = current.loadBalancers ?? [];
     const alreadyBound =
@@ -131,6 +135,35 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
     await waitReady(Number((await service()).taskDefinition.split(":").at(-1)));
     log(`Current Sandbox deployment listener: ${listener}`);
     log("Sandbox is ready.");
+  }
+
+  async function startTunnel(current) {
+    if (current.loadBalancers?.length)
+      throw new Error(
+        "Tunnel start requires detaching the Sandbox service from the ALB",
+      );
+    const { taskDefinition } = await aws("ecs", "describe-task-definition", {
+      taskDefinition: current.taskDefinition,
+    });
+    if (
+      !taskDefinition?.containerDefinitions?.some(
+        ({ name }) => name === "cloudflared",
+      )
+    )
+      throw new Error("Missing Sandbox tunnel connector");
+    if (current.desiredCount !== 1)
+      await aws("ecs", "update-service", { ...serviceArgs, desiredCount: 1 });
+    await until("one running Sandbox task", 15 * 60_000, async () => {
+      const live = await service();
+      return (
+        live.runningCount === 1 &&
+        live.pendingCount === 0 &&
+        live.taskDefinition === current.taskDefinition
+      );
+    });
+    await waitReady(Number(current.taskDefinition.split(":").at(-1)));
+    await until("a fresh Sandbox tunnel health response", 5 * 60_000, probe);
+    log("Sandbox tunnel and worker are ready.");
   }
 
   async function idle(current) {
@@ -211,30 +244,76 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
   return { start, drain };
 }
 
-async function main(command) {
-  if (!["start", "drain"].includes(command))
+async function main(command, ...argv) {
+  const tunnel = process.env.SANDBOX_TUNNEL_MODE === "true";
+  if (!["start", "drain", "rollout", "rollback"].includes(command))
     throw new Error(
-      "Usage: node scripts/deployment/sandbox-runtime.cjs <start|drain>",
+      "Usage: node scripts/deployment/sandbox-runtime.cjs <start|drain|rollout|rollback>",
     );
   process.env.AWS_REGION = "us-east-1";
   process.env.AWS_DEFAULT_REGION = "us-east-1";
   const deploy = createDeploy({
-    aws: awsCli,
+    async aws(provider, operation, params) {
+      if (
+        tunnel &&
+        provider === "ecs" &&
+        operation === "update-service" &&
+        params.taskDefinition
+      ) {
+        const { services } = await awsCli("ecs", "describe-services", {
+          cluster,
+          services: [serviceName],
+        });
+        const [current] = services ?? [];
+        if (
+          !current ||
+          current.desiredCount !== 0 ||
+          current.runningCount !== 0 ||
+          current.pendingCount !== 0 ||
+          current.loadBalancers?.length
+        )
+          throw new Error(
+            "Tunnel rollout requires a fully parked Sandbox service",
+          );
+        delete params.healthCheckGracePeriodSeconds;
+      }
+      return awsCli(provider, operation, params);
+    },
     env: {
       ECS_CLUSTER: cluster,
       ECS_SERVICE: serviceName,
+      ECS_TASK_FAMILY: "meeting-notes-sandbox-bot-task",
+      SECRETS_PREFIX: "meeting-notes-sandbox",
       DEPLOYMENT_CONTROL_TABLE: "meeting-notes-sandbox-DeploymentControlTable",
     },
     now: Date.now,
     sleep: pause,
-    log: console.log,
+    log: console.error,
+    output: (value) => console.log(JSON.stringify(value)),
   });
-  await createRuntime({
+  const runtime = createRuntime({
     aws: awsCli,
     now: Date.now,
     sleep: pause,
     log: console.log,
+    async probe() {
+      try {
+        const response = await fetch(
+          "https://api.sandbox.chronote.gg/health?probe=" + Date.now(),
+          {
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+        await response.body?.cancel();
+        return response.ok;
+      } catch {
+        return false;
+      }
+    },
     routing() {
+      if (tunnel) return { tunnel: true };
       const options = {
         encoding: "utf8",
         env: { ...process.env, TF_WORKSPACE: "sandbox" },
@@ -248,11 +327,19 @@ async function main(command) {
       );
     },
     waitReady: (release) => deploy.waitReady({ release }),
-  })[command]();
+  });
+  if (command === "start" || command === "drain") {
+    await runtime[command]();
+    return;
+  }
+  if (!tunnel)
+    throw new Error("This rollout command is only for the Sandbox tunnel");
+  await runtime.drain();
+  await deploy[command](parseArguments([command, ...argv]).options);
 }
 
 if (require.main === module)
-  main(process.argv[2]).catch((error) => {
+  main(...process.argv.slice(2)).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });

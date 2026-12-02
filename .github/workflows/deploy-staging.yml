@@ -341,6 +341,7 @@ jobs:
       id-token: write
       actions: read
     env:
+      SANDBOX_TUNNEL_MODE: ${{ vars.SANDBOX_TUNNEL_MODE }}
       DEPLOYMENT_CONTROL_TABLE: ${{ vars.DEPLOYMENT_CONTROL_TABLE }}
       ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
       ECS_SERVICE: ${{ vars.ECS_SERVICE }}
@@ -525,7 +526,9 @@ jobs:
           set -uo pipefail
           output="$RUNNER_TEMP/rollout.jsonl"
           set +e
-          node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
+          script=deploy
+          if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi
+          node "scripts/deployment/$script.cjs" rollout --image "$CANDIDATE_IMAGE" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
@@ -538,7 +541,12 @@ jobs:
         id: wait-ready
         env:
           RELEASE: ${{ steps.rollout.outputs.revision }}
-        run: node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
+        run: |
+          if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then
+            node scripts/deployment/sandbox-runtime.cjs start
+          else
+            node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
+          fi
 
       - name: Roll back to the previous image
         if: failure() && (steps.rollout.outcome == 'failure' || steps.wait-ready.outcome == 'failure') && steps.rollout.outputs.previous_image != ''
@@ -546,7 +554,11 @@ jobs:
           PREVIOUS_IMAGE: ${{ steps.rollout.outputs.previous_image }}
           PREVIOUS_TASK_DEFINITION: ${{ steps.rollout.outputs.previous_task_definition }}
           ROLLOUT_CUTOVER: ${{ steps.rollout.outputs.cutover }}
-        run: node scripts/deployment/deploy.cjs rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"
+        run: |
+          script=deploy
+          if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi
+          node "scripts/deployment/$script.cjs" rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"
+          if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then node scripts/deployment/sandbox-runtime.cjs start; fi
 
       - name: Create deployment summary
         if: always()

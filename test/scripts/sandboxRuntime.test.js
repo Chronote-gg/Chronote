@@ -8,7 +8,7 @@ const prefix = "arn:aws:elasticloadbalancing:us-east-1:079358094174:";
 const target = prefix + "targetgroup/meeting-notes-sandbox-a/id";
 const listener = prefix + "listener/app/meeting-notes-sandbox-api/a/b";
 
-function fixture(overrides = {}) {
+function fixture(overrides = {}, tunnel = false) {
   let time = 1_000_000;
   let reads = 0;
   const svc = {
@@ -27,6 +27,12 @@ function fixture(overrides = {}) {
         return { Account: "079358094174" };
       case "describe-services":
         return { services: [{ ...svc }] };
+      case "describe-task-definition":
+        return {
+          taskDefinition: {
+            containerDefinitions: tunnel ? [{ name: "cloudflared" }] : [],
+          },
+        };
       case "list-tasks":
         return { taskArns: [task] };
       case "query":
@@ -67,17 +73,19 @@ function fixture(overrides = {}) {
     }
   });
   const waitReady = jest.fn();
+  const probe = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
   const runtime = createRuntime({
+    probe,
     aws,
     waitReady,
     now: () => time,
     sleep: async (ms) => {
       time += ms;
     },
-    routing: () => ({ listener_arn: listener, target_group_a: target }),
+    routing: () => ({ tunnel, listener_arn: listener, target_group_a: target }),
     log: jest.fn(),
   });
-  return { runtime, aws, waitReady, svc };
+  return { runtime, aws, waitReady, probe, svc };
 }
 
 test("drains an active capture, scales to zero, then detaches the target", async () => {
@@ -115,4 +123,29 @@ test("refuses another AWS account before accessing the service", async () => {
   aws.mockResolvedValueOnce({ Account: "123456789012" });
   await expect(runtime.drain()).rejects.toThrow("Use the Sandbox AWS account");
   expect(aws).toHaveBeenCalledTimes(1);
+});
+
+test("starts a parked tunnel task and waits for worker and public API", async () => {
+  const { runtime, svc, aws, waitReady, probe } = fixture(
+    {
+      desiredCount: 0,
+      runningCount: 0,
+      loadBalancers: [],
+    },
+    true,
+  );
+  await runtime.start();
+  expect(svc.desiredCount).toBe(1);
+  expect(svc.loadBalancers).toEqual([]);
+  expect(waitReady).toHaveBeenCalledWith(48);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(aws.mock.calls.some(([provider]) => provider === "elbv2")).toBe(false);
+});
+
+test("refuses tunnel start if an ALB target is still attached", async () => {
+  const { runtime, aws } = fixture({}, true);
+  await expect(runtime.start()).rejects.toThrow("detaching");
+  expect(
+    aws.mock.calls.some(([, operation]) => operation === "update-service"),
+  ).toBe(false);
 });
