@@ -21,6 +21,17 @@ function fixture(overrides = {}, tunnel = false) {
     loadBalancers: [{ targetGroupArn: target }],
     ...overrides,
   };
+  function updateService(input) {
+    if (input.desiredCount === 0 && reads < 3)
+      throw new Error("Scaled before the capture drained");
+    if (input.loadBalancers?.length === 0 && svc.runningCount)
+      throw new Error("Detached before the task stopped");
+    if (input.desiredCount !== undefined) {
+      svc.desiredCount = input.desiredCount;
+      svc.runningCount = input.desiredCount;
+    }
+    if (input.loadBalancers) svc.loadBalancers = input.loadBalancers;
+  }
   const aws = jest.fn(async (service, operation, input) => {
     switch (operation) {
       case "get-caller-identity":
@@ -58,15 +69,7 @@ function fixture(overrides = {}, tunnel = false) {
           TargetHealthDescriptions: [{ TargetHealth: { State: "healthy" } }],
         };
       case "update-service":
-        if (input.desiredCount === 0 && reads < 3)
-          throw new Error("Scaled before the capture drained");
-        if (input.loadBalancers?.length === 0 && svc.runningCount)
-          throw new Error("Detached before the task stopped");
-        if (input.desiredCount !== undefined) {
-          svc.desiredCount = input.desiredCount;
-          svc.runningCount = input.desiredCount;
-        }
-        if (input.loadBalancers) svc.loadBalancers = input.loadBalancers;
+        updateService(input);
         return { service: svc };
       default:
         throw new Error(`Unexpected ${service} ${operation}`);

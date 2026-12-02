@@ -104,11 +104,3 @@ resource "aws_cloudfront_distribution" "sandbox_tunnel_api" {
 
   depends_on = [aws_acm_certificate_validation.api_cert]
 }
-
-resource "github_actions_environment_variable" "sandbox_tunnel_mode" {
-  count         = local.sandbox_tunnel_enabled ? 1 : 0
-  repository    = var.github_repository
-  environment   = "sandbox"
-  variable_name = "SANDBOX_TUNNEL_MODE"
-  value         = tostring(local.sandbox_tunnel_active)
-}

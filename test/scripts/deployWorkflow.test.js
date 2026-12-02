@@ -4,6 +4,7 @@ import { describe, expect, test } from "@jest/globals";
 import { parse } from "yaml";
 
 const DEPLOY_SCRIPT = "node scripts/deployment/deploy.cjs";
+const SELECTED_DEPLOY_SCRIPT = 'node "scripts/deployment/$script.cjs"';
 const MINIMUM_BACKEND_TIMEOUT_MINUTES = 200;
 const FILES = ["deploy.yml", "deploy-staging.yml"];
 const ASSUME_ROLE = "aws-actions/configure-aws-credentials@";
@@ -11,7 +12,11 @@ const ASSUME_ROLE = "aws-actions/configure-aws-credentials@";
 const read = (name) => readFileSync(`.github/workflows/${name}`, "utf8");
 const runs = (job) => job.steps.map((step) => step.run ?? "");
 const indexOfCommand = (job, command) =>
-  runs(job).findIndex((run) => run.includes(`${DEPLOY_SCRIPT} ${command}`));
+  runs(job).findIndex((run) =>
+    [DEPLOY_SCRIPT, SELECTED_DEPLOY_SCRIPT].some((script) =>
+      run.includes(`${script} ${command}`),
+    ),
+  );
 const roleAssumptions = (job) =>
   job.steps.flatMap((step, index) =>
     step.uses?.startsWith(ASSUME_ROLE) ? [index] : [],
@@ -111,8 +116,10 @@ describe.each(FILES)("%s", (name) => {
       "PREVIOUS_TASK_DEFINITION",
       "ROLLOUT_CUTOVER",
     ]);
-    expect(rollback.run.trim()).toBe(
-      `${DEPLOY_SCRIPT} rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"`,
+    const script =
+      name === "deploy.yml" ? DEPLOY_SCRIPT : SELECTED_DEPLOY_SCRIPT;
+    expect(rollback.run).toContain(
+      `${script} rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"`,
     );
   });
 
@@ -135,12 +142,17 @@ test("both workflows invoke the same deploy script", () => {
   );
 });
 
-test("both workflows roll back and capture rollout outputs identically", () => {
-  const [production, staging] = FILES.map((name) => {
-    const backend = parse(read(name)).jobs.deploybackend;
-    return ["rollout", "rollback"].map(
-      (command) => backend.steps[indexOfCommand(backend, command)],
+test("Sandbox selects the tunnel runtime for rollout and rollback only in tunnel mode", () => {
+  const backend = parse(read("deploy-staging.yml")).jobs.deploybackend;
+  for (const command of ["rollout", "rollback"]) {
+    const step = backend.steps[indexOfCommand(backend, command)];
+    expect(step.run).toContain("script=deploy");
+    expect(step.run).toContain(
+      'if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi',
     );
-  });
-  expect(staging).toEqual(production);
+  }
+  const ready = backend.steps[indexOfCommand(backend, "wait-ready")];
+  expect(ready.run).toContain(
+    "node scripts/deployment/sandbox-runtime.cjs start",
+  );
 });
