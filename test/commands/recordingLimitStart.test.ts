@@ -152,16 +152,17 @@ test("auto refusal passes a real trigger to the shared delivery policy", async (
   expect(initializeMeeting).not.toHaveBeenCalled();
 });
 
-test("a manual start keeps controls available when audio capture is still pending", () => {
+test("a manual start with unconfirmed audio readiness retains its confirmation and controls", () => {
   const pending = {
-    voiceStartPending: true,
+    voiceReadinessUnconfirmedAtStart: true,
     voiceChannel,
     startTime: new Date("2026-10-16T00:00:00Z"),
   } as MeetingData;
   const message = buildManualMeetingStartedMessage(pending, null);
   expect(message.embeds[0].toJSON()).toMatchObject({
-    title: "Voice Still Connecting",
-    description: expect.stringContaining("Some opening audio may be missing."),
+    title: "Meeting Started",
+    description:
+      "The meeting has started in **Voice**.\nChronote could not confirm audio was ready when the recording started.",
   });
   expect(message.components[0].components[0].toJSON()).toMatchObject({
     custom_id: "end_meeting",
@@ -198,7 +199,7 @@ test.each([
   [true, true],
 ] as const)(
   "an auto start enforces the tier cap and only pings the demo starter (demo=%s, pending=%s)",
-  async (guidedDemo, voiceStartPending) => {
+  async (guidedDemo, voiceReadinessUnconfirmedAtStart) => {
     const starter = "200000000000000001";
     const freeLimits = getLimitsForTier("free");
     mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
@@ -208,7 +209,7 @@ test.each([
       voiceChannel,
       textChannel,
       startTime: new Date("2026-10-16T00:00:00Z"),
-      voiceStartPending,
+      voiceReadinessUnconfirmedAtStart,
     } as never);
     jest
       .mocked(textChannel.send)
@@ -236,9 +237,7 @@ test.each([
     const payload = jest.mocked(textChannel.send).mock.calls[0][0];
     if (guidedDemo) {
       expect(payload).toMatchObject({
-        content: voiceStartPending
-          ? expect.stringContaining(`<@${starter}> Chronote joined voice`)
-          : `<@${starter}> Your Chronote demo recording has started.`,
+        content: `<@${starter}> Your Chronote demo recording has started.`,
         allowedMentions: { parse: [], users: [starter] },
       });
     } else {
@@ -249,9 +248,10 @@ test.each([
       embeds: [
         expect.objectContaining({
           data: expect.objectContaining({
-            title: voiceStartPending
-              ? "Voice Still Connecting"
-              : "🔴 Auto-Recording Started",
+            title: "🔴 Auto-Recording Started",
+            description: voiceReadinessUnconfirmedAtStart
+              ? "Auto-recording has started in **Voice**.\nChronote could not confirm audio was ready when the recording started."
+              : "Auto-recording has started in **Voice**.",
           }),
         }),
       ],

@@ -436,21 +436,23 @@ export async function startManualMeetingFromChannels({
   };
 }
 
-const VOICE_START_PENDING_NOTICE =
-  "Chronote joined voice and is still setting up audio capture. Some opening audio may be missing.";
+function withVoiceStartReadiness(meeting: MeetingData, message: string) {
+  return meeting.voiceReadinessUnconfirmedAtStart
+    ? `${message}\nChronote could not confirm audio was ready when the recording started.`
+    : message;
+}
 
 export function buildManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ) {
   const embed = new EmbedBuilder()
-    .setTitle(
-      meeting.voiceStartPending ? "Voice Still Connecting" : "Meeting Started",
-    )
+    .setTitle("Meeting Started")
     .setDescription(
-      meeting.voiceStartPending
-        ? `**${meeting.voiceChannel.name}**\n${VOICE_START_PENDING_NOTICE}`
-        : `The meeting has started in **${meeting.voiceChannel.name}**.`,
+      withVoiceStartReadiness(
+        meeting,
+        `The meeting has started in **${meeting.voiceChannel.name}**.`,
+      ),
     )
     .addFields({
       name: "Start Time",
@@ -668,37 +670,29 @@ export async function handleRequestStartMeeting(
   }
 }
 
-function guidedDemoStartMention(
-  voiceStartPending: boolean,
-  demo?: boolean,
-  starterId?: string,
-) {
+function guidedDemoStartMention(demo?: boolean, starterId?: string) {
   if (!demo || !starterId || !/^\d{17,20}$/.test(starterId)) return {};
   return {
-    content: voiceStartPending
-      ? `<@${starterId}> ${VOICE_START_PENDING_NOTICE}`
-      : `<@${starterId}> Your Chronote demo recording has started.`,
+    content: `<@${starterId}> Your Chronote demo recording has started.`,
     allowedMentions: { parse: [] as [], users: [starterId] },
   };
 }
 
 function manualStartAcknowledgement(meeting: MeetingData) {
-  return meeting.voiceStartPending
-    ? `${VOICE_START_PENDING_NOTICE} Controls and notes are in <#${meeting.textChannel.id}>.`
-    : `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`;
+  return withVoiceStartReadiness(
+    meeting,
+    `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
+  );
 }
 
 function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
   return new EmbedBuilder()
-    .setTitle(
-      meeting.voiceStartPending
-        ? "Voice Still Connecting"
-        : "🔴 Auto-Recording Started",
-    )
+    .setTitle("🔴 Auto-Recording Started")
     .setDescription(
-      meeting.voiceStartPending
-        ? `**${channelName}**\n${VOICE_START_PENDING_NOTICE}`
-        : `Auto-recording has started in **${channelName}**`,
+      withVoiceStartReadiness(
+        meeting,
+        `Auto-recording has started in **${channelName}**.`,
+      ),
     )
     .addFields({
       name: "Start Time",
@@ -868,7 +862,6 @@ export async function handleAutoStartMeeting(
     embeds: [embed],
     components: [row],
     ...guidedDemoStartMention(
-      meeting.voiceStartPending === true,
       options.guidedDemo,
       options.startTriggeredByUserId,
     ),

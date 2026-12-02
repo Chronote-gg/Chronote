@@ -48,8 +48,6 @@ import {
 } from "./voiceSession";
 
 const MS_PER_SECOND = 1000;
-// Bound how long an active recording can wait for its Discord start notice.
-const VOICE_START_NOTICE_GRACE_MS = 750;
 /** A failed start may already have written `in_progress`, so both are tried. */
 const FAILABLE_STATUSES: readonly MeetingStatus[] = [
   MEETING_STATUS.STARTING,
@@ -124,7 +122,7 @@ function callerSignals(options: MeetingInitOptions): AbortSignal[] {
   return options.startSignal ? [options.startSignal] : [];
 }
 
-async function confirmVoiceReceiveReady(
+async function checkVoiceReadinessAtStart(
   meeting: MeetingData,
   connection: VoiceConnection,
   signal: AbortSignal,
@@ -132,15 +130,18 @@ async function confirmVoiceReceiveReady(
 ) {
   if (!meeting.captureAudio || meeting.finishing || meeting.finished) return;
   // The receiver is already active. Only hold the confirmation while DAVE initializes.
+  const grace = AbortSignal.timeout(LIFECYCLE.voiceStartNoticeGraceMs);
   const ready = await waitForVoiceReceiveReady(
     connection,
-    AbortSignal.any([
-      signal,
-      ownershipSignal,
-      AbortSignal.timeout(VOICE_START_NOTICE_GRACE_MS),
-    ]),
+    AbortSignal.any([signal, ownershipSignal, grace]),
   );
-  if (!ready) meeting.voiceStartPending = true;
+  signal.throwIfAborted();
+  ownershipSignal.throwIfAborted();
+  if (ready || meeting.finishing || meeting.finished) return;
+  if (!grace.aborted) {
+    throw new Error("Voice connection closed during recording start");
+  }
+  meeting.voiceReadinessUnconfirmedAtStart = true;
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -386,6 +387,14 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         if (outcome !== "applied")
           throw new Error("Meeting start lost its history row");
       }
+      if (!pendingEndRequest) {
+        await checkVoiceReadinessAtStart(
+          meeting,
+          connection,
+          signal,
+          ownership.signal,
+        );
+      }
     } catch (error) {
       // Leave first: disposing can take seconds, and the bot should not linger in voice meanwhile.
       if (connection)
@@ -404,12 +413,6 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     }
     indexStartedMeeting(leaseInput, meeting, meetingId);
     if (pendingEndRequest) endRequested(pendingEndRequest);
-    await confirmVoiceReceiveReady(
-      meeting,
-      connection,
-      signal,
-      ownership.signal,
-    );
     return meeting;
   }
 

@@ -133,6 +133,79 @@ test("rejects altered authenticated media rather than returning it as plaintext"
   }
 });
 
+test("the same decoder handles plaintext before welcome and authenticated Opus after welcome", async () => {
+  const { alice, bob, external } = createMembers();
+  const opus = generatedOpus();
+  const connection = new EventEmitter();
+  connection.state = {
+    status: "ready",
+    networking: { state: { code: 4, dave: bob } },
+  };
+  const receiver = new VoiceReceiver(connection);
+  let input = opus;
+  receiver.decrypt = () => input;
+  receiver.connectionData = {
+    encryptionMode: "aead_aes256_gcm_rtpsize",
+    nonceBuffer: Buffer.alloc(12),
+    secretKey: Buffer.alloc(32),
+  };
+  receiver.ssrcMap.update({ userId: ALICE, audioSSRC: 123 });
+  const stream = receiver.subscribe(ALICE, {
+    end: { behavior: EndBehaviorType.Manual },
+  });
+  const decoder = new OpusDiagnosticDecoder(receiver, {
+    rate: 48000,
+    channels: 2,
+    frameSize: 960,
+  });
+  const received = [];
+  let pendingLosses = 0;
+  stream.on("davePendingInput", () => pendingLosses++);
+  let decoded = 0;
+  const errors = [];
+  stream.on("data", (packet) =>
+    received.push(receiver.packetDiagnostics.get(packet).daveDecryptDecision),
+  );
+  decoder.on("data", () => decoded++);
+  decoder.on("error", (error) => errors.push(error));
+  stream.pipe(decoder);
+  const rtp = Buffer.alloc(16);
+  rtp[0] = 0x80;
+  rtp[1] = 0x78;
+  rtp.writeUInt32BE(123, 8);
+  try {
+    receiver.onUdpMessage(rtp);
+    await setImmediate();
+    expect(decoded).toBe(1);
+    const welcome = prepareWelcome(alice, bob, external, 1);
+    expect(bob.session.ready).toBe(false);
+    input = alice.session.encryptOpus(opus);
+    receiver.onUdpMessage(rtp);
+    await setImmediate();
+    expect(decoded).toBe(1);
+    expect(pendingLosses).toBe(1);
+    expect(errors).toEqual([]);
+    expect(stream.destroyed).toBe(false);
+    expect(decoder.destroyed).toBe(false);
+    expect(bob.processWelcome(welcome).success).toBe(true);
+    input = alice.session.encryptOpus(opus);
+    receiver.onUdpMessage(rtp);
+    await setImmediate();
+    expect(received).toEqual(["not-ready", "native-decrypt-returned"]);
+    expect(decoded).toBe(2);
+    expect(errors).toEqual([]);
+    expect(bob.session.getDecryptionStats(ALICE)).toMatchObject({
+      successes: 1,
+      passthroughs: 0,
+    });
+  } finally {
+    stream.destroy();
+    decoder.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
 async function measureStartup({ subscribeAfterWelcome, welcomeArrives }) {
   const { alice, bob, external } = createMembers();
   const opus = generatedOpus();

@@ -199,9 +199,9 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
   expect(world.calls.at(-1)).toBe("history:starting->in_progress");
 });
 
-test.each([true, false])(
-  "capture stays active while start confirmation waits for DAVE (becomes ready=%s)",
-  async (becomesReady) => {
+test.each(["ready", "timeout", "caller abort", "lease lost"] as const)(
+  "capture stays active while start confirmation waits for DAVE (%s)",
+  async (outcome) => {
     const world = setup();
     world.meeting.captureAudio = true;
     const native = { ready: false };
@@ -217,22 +217,41 @@ test.each([true, false])(
       },
     });
     let confirmed = false;
-    const starting = world.start().then((meeting) => {
-      confirmed = true;
-      return meeting;
-    });
+    const caller = new AbortController();
+    const starting = world
+      .start({ startSignal: caller.signal })
+      .then((meeting) => {
+        confirmed = true;
+        return meeting;
+      });
 
     await nextTurn();
     expect(world.calls.at(-1)).toBe("history:starting->in_progress");
     expect(confirmed).toBe(false);
-    if (becomesReady) native.ready = true;
+    if (outcome === "ready") native.ready = true;
+    if (outcome === "caller abort") caller.abort(new Error("Start cancelled"));
+    if (outcome === "lease lost") world.hooks()?.onLost();
 
-    await expect(starting).resolves.toBe(world.meeting);
-    expect(world.meeting.voiceStartPending).toBe(
-      becomesReady ? undefined : true,
+    if (outcome === "caller abort" || outcome === "lease lost") {
+      await expect(starting).rejects.toThrow(
+        outcome === "caller abort"
+          ? "Start cancelled"
+          : "Meeting lease lost to another meeting",
+      );
+      expect(world.deps.disposeFailedSession).toHaveBeenCalledTimes(1);
+      expect(
+        outcome === "caller abort"
+          ? world.deps.leaveVoice
+          : world.deps.dropVoiceLocally,
+      ).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(starting).resolves.toBe(world.meeting);
+      expect(world.deps.leaveVoice).not.toHaveBeenCalled();
+      expect(world.deps.disposeFailedSession).not.toHaveBeenCalled();
+    }
+    expect(world.meeting.voiceReadinessUnconfirmedAtStart).toBe(
+      outcome === "timeout" ? true : undefined,
     );
-    expect(world.deps.leaveVoice).not.toHaveBeenCalled();
-    expect(world.deps.disposeFailedSession).not.toHaveBeenCalled();
   },
 );
 
