@@ -221,16 +221,16 @@ resource "aws_lb_listener" "api_https" {
 }
 
 resource "aws_route53_record" "api_alias" {
-  count = var.ENABLE_API_ALB && var.API_DOMAIN != "" && var.HOSTED_ZONE_NAME != "" ? 1 : 0
+  count = (var.ENABLE_API_ALB || local.sandbox_tunnel_active) && var.API_DOMAIN != "" && var.HOSTED_ZONE_NAME != "" ? 1 : 0
 
   zone_id = data.aws_route53_zone.api_hosted_zone[0].zone_id
   name    = var.API_DOMAIN
   type    = "A"
 
   alias {
-    name                   = aws_lb.api_alb[0].dns_name
-    zone_id                = aws_lb.api_alb[0].zone_id
-    evaluate_target_health = true
+    name                   = local.sandbox_tunnel_active ? aws_cloudfront_distribution.sandbox_tunnel_api[0].domain_name : aws_lb.api_alb[0].dns_name
+    zone_id                = local.sandbox_tunnel_active ? aws_cloudfront_distribution.sandbox_tunnel_api[0].hosted_zone_id : aws_lb.api_alb[0].zone_id
+    evaluate_target_health = !local.sandbox_tunnel_active
   }
 }
 
@@ -245,6 +245,7 @@ output "api_domain" {
 
 output "deployment_routing" {
   value = {
+    tunnel         = local.sandbox_tunnel_active
     listener_arn   = length(aws_lb_listener.api_https) > 0 ? aws_lb_listener.api_https[0].arn : ""
     target_group_a = length(aws_lb_target_group.api_tg) > 0 ? aws_lb_target_group.api_tg[0].arn : ""
     target_group_b = length(aws_lb_target_group.api_spare_tg) > 0 ? aws_lb_target_group.api_spare_tg[0].arn : ""

@@ -1746,12 +1746,12 @@ resource "aws_ecs_task_definition" "app_task" {
     }
   }
 
-  container_definitions = jsonencode([
-    {
+  container_definitions = jsonencode(concat([
+    merge({
       name        = "${local.name_prefix}-bot"
       image       = aws_ecr_repository.app_ecr_repo.repository_url
-      cpu         = local.bot_task_cpu
-      memory      = local.bot_task_memory
+      cpu         = local.bot_task_cpu - (local.sandbox_tunnel_enabled ? 64 : 0)
+      memory      = local.bot_task_memory - (local.sandbox_tunnel_enabled ? 128 : 0)
       essential   = true
       stopTimeout = 120
       portMappings = [
@@ -2088,15 +2088,8 @@ resource "aws_ecs_task_definition" "app_task" {
           valueFrom = aws_secretsmanager_secret.stripe_webhook_secret.arn
         },
       ]
-      #      healthCheck = {
-      #        command     = ["CMD-SHELL", "curl -f http://127.0.0.1:3001/health || exit 1"]
-      #        interval    = 30      # seconds
-      #        timeout     = 5       # seconds
-      #        retries     = 3
-      #        startPeriod = 120      # seconds, grace period before health checks start
-      #      }
-    }
-  ])
+    }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {})
+  ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : []))
 }
 
 #checkov:skip=CKV_AWS_333 reason: Assigning public IP for now to avoid NAT Gateway cost; will migrate to private subnets with NAT when budget allows.

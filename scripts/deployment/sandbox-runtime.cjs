@@ -2,7 +2,7 @@
 
 const { execFileSync } = require("node:child_process");
 const { unmarshall } = require("@aws-sdk/util-dynamodb");
-const { awsCli, createDeploy } = require("./deploy.cjs");
+const { awsCli, createDeploy, parseArguments } = require("./deploy.cjs");
 
 const cluster = "meeting-notes-sandbox-bot-cluster";
 const serviceName = "meeting-notes-sandbox-bot-service";
@@ -21,7 +21,7 @@ function activeTarget(listener) {
   if (groups.length === 1) return groups[0].TargetGroupArn;
 }
 
-function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
+function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
   async function service() {
     const { services } = await aws("ecs", "describe-services", {
       cluster,
@@ -83,6 +83,10 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
   async function start() {
     await verifyIdentity();
     const current = await service();
+    if (routing().tunnel) {
+      await startTunnel(current);
+      return;
+    }
     const { listener, target } = await activeRoute();
     const bound = current.loadBalancers ?? [];
     const alreadyBound =
@@ -133,6 +137,52 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
     log("Sandbox is ready.");
   }
 
+  async function requireConnector(definition, checkAppHealth = false) {
+    const { taskDefinition } = await aws("ecs", "describe-task-definition", {
+      taskDefinition: definition,
+    });
+    const containers = taskDefinition?.containerDefinitions ?? [];
+    if (!containers.some(({ name }) => name === "cloudflared"))
+      throw new Error("Missing Sandbox tunnel connector");
+    if (
+      checkAppHealth &&
+      !containers.some(
+        ({ name, essential, healthCheck }) =>
+          name === "meeting-notes-sandbox-bot" &&
+          essential &&
+          healthCheck?.command?.length,
+      )
+    )
+      throw new Error(
+        "Apply the reviewed Sandbox app health check before deploying",
+      );
+  }
+
+  async function startTunnel(current) {
+    if (current.loadBalancers?.length)
+      throw new Error(
+        "Tunnel start requires detaching the Sandbox service from the ALB",
+      );
+    await requireConnector(current.taskDefinition);
+    if (current.desiredCount !== 1)
+      await aws("ecs", "update-service", { ...serviceArgs, desiredCount: 1 });
+    await until(
+      "the Sandbox service to start a task",
+      15 * 60_000,
+      async () => {
+        const live = await service();
+        return (
+          live.runningCount >= 1 &&
+          live.pendingCount === 0 &&
+          live.taskDefinition === current.taskDefinition
+        );
+      },
+    );
+    await waitReady(Number(current.taskDefinition.split(":").at(-1)));
+    await until("a fresh Sandbox tunnel health response", 5 * 60_000, probe);
+    log("Sandbox tunnel and worker are ready.");
+  }
+
   async function idle(current) {
     if (current.pendingCount !== 0) return false;
     if (current.runningCount === 0) return true;
@@ -162,16 +212,7 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
     );
   }
 
-  async function drain() {
-    await verifyIdentity();
-    let idlePolls = 0;
-    await until("two idle worker checks", 160 * 60_000, async () => {
-      if (!(await idle(await service()))) {
-        idlePolls = 0;
-        return false;
-      }
-      return ++idlePolls === 2;
-    });
+  async function scaleToZero() {
     const before = await service();
     if (before.desiredCount !== 0)
       await aws("ecs", "update-service", {
@@ -188,6 +229,19 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
         live.pendingCount === 0
       );
     });
+  }
+
+  async function drain() {
+    await verifyIdentity();
+    let idlePolls = 0;
+    await until("two idle worker checks", 160 * 60_000, async () => {
+      if (!(await idle(await service()))) {
+        idlePolls = 0;
+        return false;
+      }
+      return ++idlePolls === 2;
+    });
+    await scaleToZero();
     if ((await service()).loadBalancers?.length)
       await aws("ecs", "update-service", {
         ...serviceArgs,
@@ -208,33 +262,105 @@ function createRuntime({ aws, routing, waitReady, now, sleep, log }) {
     );
   }
 
-  return { start, drain };
+  async function replaceTaskDefinition(params) {
+    await verifyIdentity();
+    if ((await service()).loadBalancers?.length)
+      throw new Error("Detach the Sandbox ALB before a tunnel rollout");
+    await requireConnector(params.taskDefinition, true);
+    const replacement = { ...params, desiredCount: 1 };
+    delete replacement.healthCheckGracePeriodSeconds;
+    return aws("ecs", "update-service", replacement);
+  }
+
+  return {
+    start,
+    drain,
+    replaceTaskDefinition,
+    async isCurrentDefinition(definition) {
+      return (await service()).taskDefinition === definition;
+    },
+  };
 }
 
-async function main(command) {
-  if (!["start", "drain"].includes(command))
+async function runTunnelDeployment({
+  command,
+  options,
+  create,
+  runtime,
+  output,
+}) {
+  let rollbackDefinition;
+  const deploy = create(async (provider, operation, params) => {
+    if (
+      provider !== "ecs" ||
+      operation !== "update-service" ||
+      !params.taskDefinition
+    )
+      return awsCli(provider, operation, params);
+    if (command === "rollback") rollbackDefinition = params.taskDefinition;
+    return runtime.replaceTaskDefinition(params);
+  });
+  try {
+    const result = await deploy[command](options);
+    if (result !== undefined) output(result);
+  } finally {
+    // The deploy command reports failure even after an accepted image rollback.
+    if (
+      rollbackDefinition &&
+      (await runtime.isCurrentDefinition(rollbackDefinition))
+    )
+      await runtime.start();
+  }
+}
+
+async function main(command, ...argv) {
+  const tunnel = process.env.SANDBOX_TUNNEL_MODE === "true";
+  if (!["start", "drain", "rollout", "rollback"].includes(command))
     throw new Error(
-      "Usage: node scripts/deployment/sandbox-runtime.cjs <start|drain>",
+      "Usage: node scripts/deployment/sandbox-runtime.cjs <start|drain|rollout|rollback>",
     );
   process.env.AWS_REGION = "us-east-1";
   process.env.AWS_DEFAULT_REGION = "us-east-1";
-  const deploy = createDeploy({
+  const output = (value) => console.log(JSON.stringify(value));
+  const create = (aws) =>
+    createDeploy({
+      aws,
+      env: {
+        ECS_CLUSTER: cluster,
+        ECS_SERVICE: serviceName,
+        ECS_TASK_FAMILY: "meeting-notes-sandbox-bot-task",
+        SECRETS_PREFIX: "meeting-notes-sandbox",
+        DEPLOYMENT_CONTROL_TABLE:
+          "meeting-notes-sandbox-DeploymentControlTable",
+      },
+      now: Date.now,
+      sleep: pause,
+      log: console.error,
+      output,
+    });
+  const runtime = createRuntime({
     aws: awsCli,
-    env: {
-      ECS_CLUSTER: cluster,
-      ECS_SERVICE: serviceName,
-      DEPLOYMENT_CONTROL_TABLE: "meeting-notes-sandbox-DeploymentControlTable",
+    now: Date.now,
+    sleep: pause,
+    log: console.error,
+    async probe() {
+      try {
+        const response = await fetch(
+          "https://api.sandbox.chronote.gg/health?probe=" + Date.now(),
+          {
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+        await response.body?.cancel();
+        return response.ok;
+      } catch {
+        return false;
+      }
     },
-    now: Date.now,
-    sleep: pause,
-    log: console.log,
-  });
-  await createRuntime({
-    aws: awsCli,
-    now: Date.now,
-    sleep: pause,
-    log: console.log,
     routing() {
+      if (tunnel) return { tunnel: true };
       const options = {
         encoding: "utf8",
         env: { ...process.env, TF_WORKSPACE: "sandbox" },
@@ -247,14 +373,27 @@ async function main(command) {
         ),
       );
     },
-    waitReady: (release) => deploy.waitReady({ release }),
-  })[command]();
+    waitReady: (release) => create(awsCli).waitReady({ release }),
+  });
+  if (command === "start" || command === "drain") {
+    await runtime[command]();
+    return;
+  }
+  if (!tunnel)
+    throw new Error("This rollout command is only for the Sandbox tunnel");
+  await runTunnelDeployment({
+    command,
+    options: parseArguments([command, ...argv]).options,
+    create,
+    runtime,
+    output,
+  });
 }
 
 if (require.main === module)
-  main(process.argv[2]).catch((error) => {
+  main(...process.argv.slice(2)).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });
 
-module.exports = { createRuntime };
+module.exports = { createRuntime, runTunnelDeployment };

@@ -525,29 +525,36 @@ For Sandbox, use the local start and drain commands below. Keep one
 GitHub environment named `sandbox`. Use a local saved Terraform plan for
 infrastructure changes and apply it only after BASIC reviews the exact plan.
 
-**Stop after a test.** Wait for any Sandbox deploy or Terraform apply to
-finish. Run `node scripts/deployment/sandbox-runtime.cjs drain` from the
-repository root with the Sandbox AWS session. It checks all running workers
-for fresh, idle status before requesting zero tasks. It then confirms that
-ECS is empty and detaches the target group. Close the test meetings if the
-workers are still busy. Keep the recording and notes Lambdas available for
-durable handoffs.
+With Sandbox tunnel settings present and the API ALB disabled, the Sandbox
+CloudFront distribution preserves the existing public API hostname and forwards
+requests to the tunnel without caching. The ECS task runs the connector alongside
+Chronote and reads its separate connector secret. Use the same `drain` and `start`
+commands to park and resume the task. A parked task returns no live API response.
+Sandbox image deploys set the new revision and the desired count of one in the
+same ECS update. The old and new connectors can briefly serve the same API
+hostname. ECS waits for the incoming app's local health check and task
+protection keeps a recording task alive until its capture ends. Apply the
+reviewed Sandbox task definition with the health check before the first rolling
+deploy. Use the manual drain only when parking Sandbox.
 
-With ECS detached, plan locally in the `sandbox` workspace using the
-approved Sandbox inputs and overrides `ECS_DESIRED_COUNT=0` and
-`ENABLE_API_ALB=false`. If ALB deletion protection is enabled, clear it
-with a separate reviewed apply first. The park plan should remove the
-ALB, listeners, target groups, API DNS alias and ALB-specific health
-monitoring and routing resources. Keep stateful resources, including the
-DNS zone, certificate and its validation records. Exclude unrelated drift.
+Set Sandbox GitHub variables `SANDBOX_TUNNEL_MODE=true`,
+`TFVAR_ENABLE_API_ALB=false`, and `TFVAR_ECS_DESIRED_COUNT=0`. Keep
+`TFVAR_SANDBOX_TUNNEL_ID` and `TFVAR_SANDBOX_TUNNEL_SECRET_ARN` set to the
+existing connector identifiers. Its Secrets Manager resource policy grants
+`GetSecretValue` to the Sandbox task execution role.
+Park Sandbox before planning or applying Terraform, since Terraform reconciles
+the service to zero tasks. Start it afterward when needed.
 
-**Start for a test.** Review and apply a local plan with
-`ENABLE_API_ALB=true` and `ECS_DESIRED_COUNT=0`. Then run
-`node scripts/deployment/sandbox-runtime.cjs start`. It attaches the
-target group selected by the new listener, scales to one and waits for
-ECS target health and worker readiness. After replacing the ALB, use
-the new listener ARN printed by the command for the GitHub Sandbox
-`DEPLOYMENT_LISTENER_ARN` variable before another app deploy.
+**Stop after a test.** Wait for any Sandbox deploy or Terraform apply to finish.
+Run `node scripts/deployment/sandbox-runtime.cjs drain` with the Sandbox AWS
+session. It checks for fresh, idle workers before scaling to zero. If it waits
+on active work, end any test meetings and let them finish normally.
+
+**Start for a test.** Run `node scripts/deployment/sandbox-runtime.cjs start`
+with the same AWS session and the Sandbox Terraform workspace configured.
+It waits for the ECS worker and the public API. The GitHub Sandbox workflow
+sets `SANDBOX_TUNNEL_MODE` from its environment so it can start without local
+Terraform state.
 
 **One-time approval migration.** Disable the hosted Sandbox Apply role
 through the Sandbox bootstrap root with

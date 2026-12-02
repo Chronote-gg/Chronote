@@ -18,8 +18,10 @@ test("skips the Terraform-only Grafana retirement and repository operations docs
       "README.md",
       "docs/engineering/infrastructure.md",
       "docs/terraform-delivery.md",
+      "scripts/deployment/sandbox-runtime.cjs",
       "scripts/deployment/terraform-runs.cjs",
       "scripts/deployment/terraform-tfvars.py",
+      "test/scripts/sandboxRuntime.test.js",
       "test/scripts/terraformRuns.test.js",
     ]),
   ).toBe(false);
@@ -225,6 +227,7 @@ test.each(["completed", "waiting"])(
 test("only exempts the reviewed Terraform and operator paths", () => {
   expect(infrastructureOnlyPaths).toEqual(
     new Set([
+      ".github/workflows/deploy-staging.yml",
       ".github/workflows/terraform-apply.yml",
       ".github/workflows/copy-production-plan-inputs.yml",
       ".github/workflows/terraform-plan.yml",
@@ -232,10 +235,13 @@ test("only exempts the reviewed Terraform and operator paths", () => {
       "docs/engineering/infrastructure.md",
       "docs/terraform-delivery.md",
       "scripts/deployment/production-release-scope.cjs",
+      "scripts/deployment/sandbox-runtime.cjs",
       "scripts/deployment/terraform-runs.cjs",
       "scripts/deployment/terraform-tfvars.py",
       "test/scripts/deployConcurrency.test.ts",
+      "test/scripts/deployWorkflow.test.js",
       "test/scripts/productionReleaseScope.test.js",
+      "test/scripts/sandboxRuntime.test.js",
       "test/scripts/terraformRuns.test.js",
       "test/scripts/terraformTfvars.test.js",
     ]),
