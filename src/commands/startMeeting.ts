@@ -833,8 +833,6 @@ export async function handleAutoStartMeeting(
     subscriptionTier: subscription.tier,
   });
 
-  if (!canPublishAutoStart(meeting)) return false;
-
   const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
 
   const endButton = new ButtonBuilder()
@@ -865,6 +863,7 @@ export async function handleAutoStartMeeting(
     ...components,
   );
 
+  if (!canPublishAutoStart(meeting)) return false;
   const message = await textChannel.send({
     embeds: [embed],
     components: [row],

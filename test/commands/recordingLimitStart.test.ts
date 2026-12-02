@@ -28,6 +28,7 @@ import {
   getLimitsForTier,
 } from "../../src/services/subscriptionService";
 import { initializeMeeting } from "../../src/meetings";
+import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
 import { GUIDED_DEMO_CONTEXT } from "../../src/services/chronoteDemo";
@@ -165,6 +166,30 @@ test("a manual start keeps controls available when audio capture is still pendin
   expect(message.components[0].components[0].toJSON()).toMatchObject({
     custom_id: "end_meeting",
   });
+});
+
+test("auto-record skips the start notice if the meeting ends during the artifact access lookup", async () => {
+  mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+  const meeting = {
+    guildId: guild.id,
+    meetingId: "auto-1",
+    voiceChannel,
+    textChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+    finishing: false,
+  } as MeetingData;
+  jest.mocked(initializeMeeting).mockResolvedValue(meeting);
+  jest
+    .mocked(resolveServerMeetingArtifactAccess)
+    .mockImplementationOnce(async () => {
+      meeting.finishing = true;
+      return { transcriptAccessEnabled: false, audioAccessEnabled: false };
+    });
+
+  await expect(
+    handleAutoStartMeeting(client, voiceChannel, textChannel),
+  ).resolves.toBe(false);
+  expect(textChannel.send).not.toHaveBeenCalled();
 });
 
 test.each([

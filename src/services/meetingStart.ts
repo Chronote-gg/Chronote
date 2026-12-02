@@ -48,6 +48,7 @@ import {
 } from "./voiceSession";
 
 const MS_PER_SECOND = 1000;
+// Bound how long an active recording can wait for its Discord start notice.
 const VOICE_START_NOTICE_GRACE_MS = 750;
 /** A failed start may already have written `in_progress`, so both are tried. */
 const FAILABLE_STATUSES: readonly MeetingStatus[] = [
@@ -123,7 +124,6 @@ function callerSignals(options: MeetingInitOptions): AbortSignal[] {
   return options.startSignal ? [options.startSignal] : [];
 }
 
-/** As close does: once the lease is gone a held piece could only time out into a failure notice. */
 async function confirmVoiceReceiveReady(
   meeting: MeetingData,
   connection: VoiceConnection,
@@ -143,6 +143,7 @@ async function confirmVoiceReceiveReady(
   if (!ready) meeting.voiceStartPending = true;
 }
 
+/** As close does: once the lease is gone a held piece could only time out into a failure notice. */
 function retireStartedCapture(started: MeetingData | undefined) {
   if (started) {
     started.recordingCapture?.retire();
