@@ -116,9 +116,10 @@ describe.each(FILES)("%s", (name) => {
       "PREVIOUS_TASK_DEFINITION",
       "ROLLOUT_CUTOVER",
     ]);
-    const script =
-      name === "deploy.yml" ? DEPLOY_SCRIPT : SELECTED_DEPLOY_SCRIPT;
-    expect(rollback.run).toContain(
+    const production = name === "deploy.yml";
+    const script = production ? DEPLOY_SCRIPT : SELECTED_DEPLOY_SCRIPT;
+    const run = rollback.run.trim();
+    expect(production ? run : run.split("\n").at(-1)).toBe(
       `${script} rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"`,
     );
   });

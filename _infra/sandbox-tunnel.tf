@@ -4,6 +4,16 @@ variable "SANDBOX_TUNNEL_ID" {
   default     = ""
 
   validation {
+    condition = (
+      var.environment != "sandbox" ||
+      var.API_DOMAIN != "api.sandbox.chronote.gg" ||
+      var.ENABLE_API_ALB ||
+      var.SANDBOX_TUNNEL_ID != ""
+    )
+    error_message = "Supply the Sandbox tunnel ID before planning with the Sandbox API ALB disabled."
+  }
+
+  validation {
     condition = var.SANDBOX_TUNNEL_ID == "" || (
       var.environment == "sandbox" &&
       var.API_DOMAIN == "api.sandbox.chronote.gg" &&
@@ -26,10 +36,10 @@ locals {
   sandbox_tunnel_origin  = "chronote-sandbox-tunnel.basicbit.net"
   sandbox_tunnel_app_health = {
     command     = ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-    interval    = 10
+    interval    = 30
     timeout     = 5
     retries     = 3
-    startPeriod = 120
+    startPeriod = 300
   }
   sandbox_tunnel_container = {
     name      = "cloudflared"
@@ -48,7 +58,7 @@ locals {
         awslogs-stream-prefix = "cloudflared"
       }
     }
-    restartPolicy = { enabled = true }
+    restartPolicy = { enabled = true, restartAttemptPeriod = 60 }
   }
 }
 
