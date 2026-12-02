@@ -45,6 +45,13 @@ locals {
 }
 
 resource "aws_cloudfront_distribution" "sandbox_tunnel_api" {
+  #checkov:skip=CKV_AWS_305:API must forward the original root path without rewriting to a default index.
+  #checkov:skip=CKV_AWS_86:Sandbox API keeps existing app logging. This test edge creates no second access-log pipeline.
+  #checkov:skip=CKV_AWS_310:Only the Sandbox tunnel can serve this API. Parking intentionally leaves no origin.
+  #checkov:skip=CKV_AWS_374:Sandbox tests must remain accessible to authorized testers without geographic filtering.
+  #checkov:skip=CKV_AWS_68:Sandbox requests go through the Cloudflare edge. No second paid WAF is added to this test route.
+  #checkov:skip=CKV2_AWS_47:This Sandbox-only distribution does not add a separate AWS Web ACL.
+  #checkov:skip=CKV2_AWS_32:Uses AWS Managed-SecurityHeadersPolicy. Checkov cannot follow the AWS-managed policy ID.
   count               = local.sandbox_tunnel_enabled ? 1 : 0
   enabled             = true
   aliases             = [var.API_DOMAIN]
@@ -66,12 +73,13 @@ resource "aws_cloudfront_distribution" "sandbox_tunnel_api" {
   }
 
   default_cache_behavior {
-    allowed_methods          = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
-    cached_methods           = ["GET", "HEAD"]
-    target_origin_id         = "sandbox-cloudflare-tunnel"
-    viewer_protocol_policy   = "https-only"
-    cache_policy_id          = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
-    origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac" # AllViewerExceptHostHeader
+    allowed_methods            = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+    cached_methods             = ["GET", "HEAD"]
+    target_origin_id           = "sandbox-cloudflare-tunnel"
+    viewer_protocol_policy     = "https-only"
+    cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
+    origin_request_policy_id   = "b689b0a8-53d0-40ab-baf2-68738e2966ac" # AllViewerExceptHostHeader
+    response_headers_policy_id = "67f7725c-6f97-4210-82d7-5512b31e9d03" # SecurityHeadersPolicy
   }
 
   dynamic "custom_error_response" {
