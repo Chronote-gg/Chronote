@@ -558,7 +558,6 @@ jobs:
           script=deploy
           if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi
           node "scripts/deployment/$script.cjs" rollback --image "$PREVIOUS_IMAGE" --previous-task-definition "$PREVIOUS_TASK_DEFINITION" --rollout-cutover "$ROLLOUT_CUTOVER"
-          if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then node scripts/deployment/sandbox-runtime.cjs start; fi
 
       - name: Create deployment summary
         if: always()

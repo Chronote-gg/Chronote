@@ -1,16 +1,19 @@
 /** @jest-environment node */
 import { marshall } from "@aws-sdk/util-dynamodb";
 import { expect, jest, test } from "@jest/globals";
-import { createRuntime } from "../../scripts/deployment/sandbox-runtime.cjs";
+import {
+  createRuntime,
+  runTunnelDeployment,
+} from "../../scripts/deployment/sandbox-runtime.cjs";
 
 const task = "sandbox-task";
 const prefix = "arn:aws:elasticloadbalancing:us-east-1:079358094174:";
 const target = prefix + "targetgroup/meeting-notes-sandbox-a/id";
 const listener = prefix + "listener/app/meeting-notes-sandbox-api/a/b";
 
-function fixture(overrides = {}, tunnel = false) {
+function fixture(overrides = {}, tunnel = false, initialReads = 0) {
   let time = 1_000_000;
-  let reads = 0;
+  let reads = initialReads;
   const svc = {
     status: "ACTIVE",
     serviceArn: "arn:aws:ecs:us-east-1:079358094174:service/sandbox",
@@ -152,3 +155,53 @@ test("refuses tunnel start if an ALB target is still attached", async () => {
     aws.mock.calls.some(([, operation]) => operation === "update-service"),
   ).toBe(false);
 });
+
+test("deployment replacement uses native scaling without the manual parking readiness checks", async () => {
+  const { runtime, aws } = fixture({ loadBalancers: [] }, true, 3);
+  const defined = {
+    taskDefinition: "sandbox:49",
+    healthCheckGracePeriodSeconds: 300,
+  };
+  await runtime.replaceTaskDefinition(defined);
+  expect(aws.mock.calls).not.toContainEqual(
+    expect.arrayContaining(["dynamodb", "query"]),
+  );
+  expect(aws).toHaveBeenLastCalledWith("ecs", "update-service", {
+    taskDefinition: "sandbox:49",
+  });
+});
+
+test("tunnel rollout emits the revision for the workflow JSON output", async () => {
+  const result = { revision: 49, previousImage: "old" };
+  const output = jest.fn();
+  await runTunnelDeployment({
+    command: "rollout",
+    create: () => ({ rollout: async () => result }),
+    output,
+  });
+  expect(output).toHaveBeenCalledWith(result);
+});
+
+test.each([true, false])(
+  "only restarts an accepted rollback (%s)",
+  async (accepted) => {
+    const error = new Error("Rollout remains failed");
+    const taskDefinition = "sandbox:50";
+    const runtime = {
+      replaceTaskDefinition: jest.fn(),
+      isCurrentDefinition: jest.fn().mockResolvedValue(accepted),
+      start: jest.fn(),
+    };
+    const create = (aws) => ({
+      async rollback() {
+        await aws("ecs", "update-service", { taskDefinition });
+        throw error;
+      },
+    });
+    await expect(
+      runTunnelDeployment({ command: "rollback", create, runtime }),
+    ).rejects.toBe(error);
+    expect(runtime.isCurrentDefinition).toHaveBeenCalledWith(taskDefinition);
+    expect(runtime.start).toHaveBeenCalledTimes(Number(accepted));
+  },
+);

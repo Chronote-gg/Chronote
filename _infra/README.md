@@ -530,8 +530,10 @@ CloudFront distribution preserves the existing public API hostname and forwards
 requests to the tunnel without caching. The ECS task runs the connector alongside
 Chronote and reads its separate connector secret. Use the same `drain` and `start`
 commands to park and resume the task. A parked task returns no live API response.
-Sandbox image deploys drain before replacement in this mode so the tunnel does not
-route to a retiring worker.
+Sandbox image deploys scale to zero before switching revisions so the tunnel
+does not route to a retiring worker. ECS task protection covers live recordings
+during that wait. The deploy can replace an unhealthy task or a task with
+unfinished notes.
 
 Set Sandbox GitHub variables `SANDBOX_TUNNEL_MODE=true`,
 `TFVAR_ENABLE_API_ALB=false`, and `TFVAR_ECS_DESIRED_COUNT=0`. Keep
