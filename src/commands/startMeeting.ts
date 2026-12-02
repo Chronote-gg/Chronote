@@ -502,6 +502,12 @@ export function buildManualMeetingStartedMessage(
 
 class RecordingEndedBeforeConfirmationError extends Error {}
 
+function startPublicationFailureMessage(error: unknown, meeting: MeetingData) {
+  return error instanceof RecordingEndedBeforeConfirmationError
+    ? `${error.message} Any notes will appear in <#${meeting.textChannel.id}>.`
+    : "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.";
+}
+
 export async function publishManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
@@ -648,9 +654,7 @@ export async function handleRequestStartMeeting(
   } catch (error) {
     await replyStartMeetingError(
       interaction,
-      error instanceof RecordingEndedBeforeConfirmationError
-        ? `${error.message} Any notes will appear in <#${meeting.textChannel.id}>.`
-        : "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.",
+      startPublicationFailureMessage(error, meeting),
     );
     return;
   }
