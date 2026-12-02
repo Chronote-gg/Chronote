@@ -193,6 +193,15 @@ const installDesktopMock = async (
       return null;
     };
 
+    const invokeUpdate = (command: string) => {
+      if (command === "desktop_updates_enabled") return Boolean(options.update);
+      if (command === "check_desktop_update") return options.update ?? null;
+      if (command === "install_desktop_update") {
+        throw new Error("The update is no longer available.");
+      }
+      throw new Error(`Unhandled desktop command: ${command}`);
+    };
+
     const desktopWindow = window as unknown as {
       __TAURI__: {
         core: {
@@ -277,13 +286,7 @@ const installDesktopMock = async (
             return { job: state.job };
           }
           if (command === "get_upload_status") return getUploadStatus();
-          if (command === "desktop_updates_enabled")
-            return Boolean(options.update);
-          if (command === "check_desktop_update") return options.update ?? null;
-          if (command === "install_desktop_update") {
-            throw new Error("The update is no longer available.");
-          }
-          throw new Error(`Unhandled desktop command: ${command}`);
+          return invokeUpdate(command);
         },
       },
       event: {

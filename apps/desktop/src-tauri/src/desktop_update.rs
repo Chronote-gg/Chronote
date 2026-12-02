@@ -35,12 +35,14 @@ pub async fn install_desktop_update(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let _install = state.reserve_update_install()?;
-    let update = check(&app)
+    let mut update = check(&app)
         .await?
         .filter(|update| update.version == version)
         .ok_or_else(|| {
             "This update is no longer available. Check for updates again.".to_string()
         })?;
+    // The checked update inherits the manifest HTTP timeout. The download has its own deadline.
+    update.timeout = None;
     let bytes = tokio::time::timeout(Duration::from_secs(180), update.download(|_, _| {}, || {}))
         .await
         .map_err(|_| "The update download timed out. Try again.".to_string())?

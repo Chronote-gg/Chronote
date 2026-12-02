@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { formatError, invoke } from "./desktopBridge";
 
 export function DesktopUpdates({
-  blocked,
+  recordingBusy,
+  isRecording,
   showSettings,
 }: {
-  blocked: boolean;
+  recordingBusy: boolean;
+  isRecording: boolean;
   showSettings: boolean;
 }) {
+  const blocked = recordingBusy || isRecording;
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);

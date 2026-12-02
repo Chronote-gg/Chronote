@@ -651,7 +651,8 @@ export default function App() {
       </header>
 
       <DesktopUpdates
-        blocked={busy || recording.isRecording}
+        recordingBusy={busy}
+        isRecording={recording.isRecording}
         showSettings={showSettings}
       />
 
