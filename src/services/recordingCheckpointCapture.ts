@@ -223,8 +223,12 @@ export function createRecordingCheckpointCapture(input: Input) {
   }
 
   function attemptsExhausted(item: Closed) {
-    // A later delta cannot replace this evidence. Retry until the age guard fences it.
-    return item.artifact.kind !== "transcription_delta" && item.attempts >= 3;
+    if (item.artifact.kind === "transcription_delta") {
+      // Retry live deltas until the age guard fences them. A closing capture
+      // has a separate flush budget and needs time to preserve failed evidence.
+      return intakeStopped && item.attempts >= 10;
+    }
+    return item.attempts >= 3;
   }
 
   async function publish() {

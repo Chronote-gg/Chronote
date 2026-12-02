@@ -104,6 +104,9 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       SECRETS_PREFIX: ${{ vars.SECRETS_PREFIX }}
     steps:
+      - name: Record backend job start
+        run: echo "BACKEND_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -289,6 +292,13 @@ jobs:
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
 
+      - name: Confirm time remains to roll out and roll back
+        run: |
+          if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then
+            echo "::error::Insufficient time for a safe backend rollout. Start a new deployment."
+            exit 1
+          fi
+
       # The script prints the previous image before it updates the service, so
       # the outputs are captured even when the rollout itself fails.
       - name: Roll out candidate revision
@@ -297,7 +307,7 @@ jobs:
           set -uo pipefail
           output="$RUNNER_TEMP/rollout.jsonl"
           set +e
-          node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
+          timeout 5m node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
@@ -310,10 +320,11 @@ jobs:
         id: wait-ready
         env:
           RELEASE: ${{ steps.rollout.outputs.revision }}
-        run: node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
+        run: timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
 
       - name: Roll back to the previous image
         if: failure() && (steps.rollout.outcome == 'failure' || steps.wait-ready.outcome == 'failure') && steps.rollout.outputs.previous_image != ''
+        timeout-minutes: 10
         env:
           PREVIOUS_IMAGE: ${{ steps.rollout.outputs.previous_image }}
           PREVIOUS_TASK_DEFINITION: ${{ steps.rollout.outputs.previous_task_definition }}

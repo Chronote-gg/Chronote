@@ -72,6 +72,24 @@ describe.each(FILES)("%s", (name) => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
+  test("the backend reserves time before mutating the service", () => {
+    const guard = backend.steps.findIndex((step) =>
+      step.run?.includes("Insufficient time for a safe backend rollout"),
+    );
+    const rollout = indexOfCommand(backend, "rollout");
+    const ready = backend.steps[indexOfCommand(backend, "wait-ready")];
+    const rollback = backend.steps[indexOfCommand(backend, "rollback")];
+    expect(backend.steps[0].run).toContain("BACKEND_STARTED_AT");
+    expect(guard).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+    expect(guard).toBeLessThan(rollout);
+    expect(backend.steps[guard].run).toContain("325 * 60");
+    expect(backend.steps[rollout].run).toContain("timeout 5m node");
+    expect(ready.run).toContain("timeout 16m node");
+    expect(5 + 16 + rollback["timeout-minutes"]).toBeLessThan(
+      backend["timeout-minutes"] - 325,
+    );
+  });
+
   test("rollback runs only when the rollout or the ready wait failed and a previous image is known", () => {
     const rollback = backend.steps[indexOfCommand(backend, "rollback")];
     expect(rollback).toBeDefined();

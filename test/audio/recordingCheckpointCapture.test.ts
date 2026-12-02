@@ -90,6 +90,28 @@ test("a transcript delta recovers after three failed commits and later audio sti
   }
 });
 
+test("a closing capture returns with an unconfirmed delta still available for preservation", async () => {
+  const f = fixture(jest.fn(async () => false));
+  const delta: CheckpointArtifactInput = {
+    ...contextSnapshot(1),
+    kind: "transcription_delta",
+  };
+  try {
+    expect(f.capture.queueContent(delta)).toBe(true);
+    const finishing = f.capture.finish();
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    await expect(finishing).resolves.toBe(false);
+    expect(f.commit).toHaveBeenCalledTimes(10);
+    expect(f.capture.pending().map(({ artifact }) => artifact)).toEqual([
+      delta,
+    ]);
+    expect(f.stopped).not.toHaveBeenCalled();
+  } finally {
+    f.capture.retire();
+  }
+});
+
 test("a disk-free capture retries the final seal once without resending pieces", async () => {
   jest.useRealTimers();
   let seals = 0;

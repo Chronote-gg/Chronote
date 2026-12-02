@@ -96,7 +96,7 @@ To go back, delete the repository variable `DEPLOY_ENVIRONMENT`. Runs that start
 
 ### One deployment at a time
 
-The backend job holds the concurrency group `backend-rollout-production` (Sandbox: `backend-rollout-sandbox`) with `cancel-in-progress: false`, and the drain wait and the rollout run inside that one job, so no other run can roll out between them. GitHub keeps one pending job per group and cancels the older pending one, so when several runs queue, the newest commit is the one that deploys. The job times out at 360 minutes. The 15-minute Apply wait and the 20-minute image build limit leave time for the drain, readiness checks, and rollback.
+The backend job holds the concurrency group `backend-rollout-production` (Sandbox: `backend-rollout-sandbox`) with `cancel-in-progress: false`, and the drain wait and the rollout run inside that one job, so no other run can roll out between them. GitHub keeps one pending job per group and cancels the older pending one, so when several runs queue, the newest commit is the one that deploys. The job times out at 360 minutes. It waits up to 15 minutes for an Apply and gives the image build up to 20 minutes. It starts changing the service only when at least 35 minutes remain for rollout, readiness checks, and rollback.
 
 A deployment that arrives while an older worker drains therefore waits for that worker's live meeting, up to the length of a meeting. That is the only wait that depends on a meeting; the others are the five minute protection wait, the 15 minute ready wait and, while the jobs run in `production`, the environment approval.
 
