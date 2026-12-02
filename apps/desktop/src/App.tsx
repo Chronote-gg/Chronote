@@ -1,5 +1,7 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import chronoteIconSrc from "../src-tauri/icons/64x64.png";
+import { DesktopUpdates } from "./DesktopUpdates";
+import { formatError, invoke } from "./desktopBridge";
 import { RecorderPanel, type SourceSignal } from "./RecorderPanel";
 import {
   RetainedRecordingCard,
@@ -82,16 +84,6 @@ const RECORDING_SIGNAL_EVENT = "recording-source-signal";
 const RECORDING_LIMIT_EVENT = "recording-limit-reached";
 const INTERACTIVE_SELECTOR = "button, input, select, textarea, a";
 
-const invoke = <T,>(command: string, args?: Record<string, unknown>) => {
-  const tauriInvoke = window.__TAURI__?.core.invoke;
-  if (!tauriInvoke) {
-    return Promise.reject(
-      new Error("Chronote Desktop is not running inside Tauri."),
-    );
-  }
-  return tauriInvoke<T>(command, args);
-};
-
 const parseTags = (value: string) =>
   value
     .split(",")
@@ -103,12 +95,6 @@ const formatLimitHours = (limitMillis: number) => {
   const hours = limitMillis / (60 * 60 * 1000);
   const rounded = Number.isInteger(hours) ? hours : Math.round(hours * 10) / 10;
   return `${rounded} hour${rounded === 1 ? "" : "s"}`;
-};
-
-const formatError = (err: unknown, fallback: string) => {
-  if (err instanceof Error) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
 };
 
 const isProcessingJob = (job?: UploadJob | null) =>
@@ -663,6 +649,11 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      <DesktopUpdates
+        blocked={busy || recording.isRecording}
+        showSettings={showSettings}
+      />
 
       {!user ? (
         <section className="panel auth-panel">

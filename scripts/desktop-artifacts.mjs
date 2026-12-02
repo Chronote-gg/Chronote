@@ -17,6 +17,7 @@ const bundleRoot = path.resolve(
   process.env.DESKTOP_ARTIFACT_DIR || defaultBundleRoot,
 );
 const shouldWriteChecksums = args.has("--write");
+const shouldWriteUpdateManifest = args.has("--write-updater-manifest");
 const checksumPathMode =
   args.has("--checksum-paths=basename") ||
   process.env.DESKTOP_ARTIFACT_CHECKSUM_PATHS === "basename"
@@ -93,10 +94,6 @@ const files = await listFiles(bundleRoot);
 const releaseArtifacts = files.filter((filePath) =>
   releaseExtensions.has(path.extname(filePath).toLowerCase()),
 );
-const metadataArtifacts = files.filter((filePath) =>
-  metadataExtensions.has(path.extname(filePath).toLowerCase()),
-);
-
 if (releaseArtifacts.length === 0) {
   throw new Error(
     `No Windows desktop release artifacts found under ${bundleRoot}. Expected .exe or .msi files.`,
@@ -115,6 +112,53 @@ if (invalidNames.length > 0) {
       .join(", ")}`,
   );
 }
+
+if (shouldWriteUpdateManifest) {
+  const tag = `desktop-v${expectedVersion}`;
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (
+    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(expectedVersion) ||
+    process.env.RELEASE_TAG !== tag ||
+    !/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")
+  ) {
+    throw new Error(
+      "Updater manifests require a matching numeric tag and GitHub repository.",
+    );
+  }
+
+  const platforms = {};
+  for (const [target, filePattern] of [
+    ["windows-x86_64-nsis", "_x64-setup.exe"],
+    ["windows-x86_64-msi", "_x64_en-US.msi"],
+  ]) {
+    const matches = releaseArtifacts.filter((filePath) =>
+      path.basename(filePath).endsWith(`_${expectedVersion}${filePattern}`),
+    );
+    if (matches.length !== 1) {
+      throw new Error(
+        `Expected exactly one versioned installer for ${target}.`,
+      );
+    }
+    const [installer] = matches;
+    const signature = (await fs.readFile(`${installer}.sig`, "utf8")).trim();
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) {
+      throw new Error(`Invalid detached signature for ${target}.`);
+    }
+    platforms[target] = {
+      url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(path.basename(installer))}`,
+      signature,
+    };
+  }
+  const manifest = path.join(bundleRoot, "latest.json");
+  await fs.writeFile(
+    manifest,
+    `${JSON.stringify({ version: expectedVersion, platforms }, null, 2)}\n`,
+  );
+  if (!files.includes(manifest)) files.push(manifest);
+}
+const metadataArtifacts = files.filter((filePath) =>
+  metadataExtensions.has(path.extname(filePath).toLowerCase()),
+);
 
 const checksumLines = [];
 for (const artifact of [...releaseArtifacts, ...metadataArtifacts].sort()) {

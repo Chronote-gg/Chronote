@@ -37,4 +37,6 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-updater = "2.14.1"
 wasapi = "0.26"
