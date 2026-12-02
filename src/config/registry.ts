@@ -38,7 +38,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     label: "Four-hour meeting pilot",
     description:
       "Comma-separated Discord server IDs. Applies to new meetings on Basic and Pro servers.",
-    category: "Experimental",
+    category: "Meetings",
     group: "Experimental",
     valueType: "string",
     scopes: { global: scope(true, false, "superadmin", "text") },
