@@ -255,10 +255,10 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     if (previous.loadBalancers?.length)
       throw new Error("Detach the Sandbox ALB before a tunnel rollout");
     await requireConnector(params.taskDefinition);
-    await scaleToZero();
     const replacement = { ...params };
     delete replacement.healthCheckGracePeriodSeconds;
     try {
+      await scaleToZero();
       return await aws("ecs", "update-service", replacement);
     } catch (error) {
       if (previous.desiredCount === 1) {

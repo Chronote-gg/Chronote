@@ -227,3 +227,20 @@ test.each([1, 0])(
     expect(svc.desiredCount).toBe(desiredCount);
   },
 );
+
+test("restores service if the first observation after scaling to zero fails", async () => {
+  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true, 3);
+  const original = aws.getMockImplementation();
+  const error = new Error("Transient service read failure");
+  aws.mockImplementation(async (provider, operation, input) => {
+    const response = await original(provider, operation, input);
+    if (operation === "update-service" && input.desiredCount === 0)
+      aws.mockRejectedValueOnce(error);
+    return response;
+  });
+  await expect(
+    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+  ).rejects.toBe(error);
+  expect(svc.taskDefinition).toBe("sandbox:48");
+  expect(svc.desiredCount).toBe(1);
+});
