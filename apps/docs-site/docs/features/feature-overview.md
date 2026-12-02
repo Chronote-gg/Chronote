@@ -398,6 +398,8 @@ Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and up
 
 Desktop recordings use your Chronote account and do not require a Discord voice channel. Keep the app open until the upload is received. Processing continues in Chronote after the upload completes. If upload fails, or if the app closes after one or more segments were sealed, Chronote Desktop keeps the local recording available in **Saved recordings** so you can retry the upload, open the local folder, or delete it when you no longer need it. Use **Open Chronote** in the desktop app to open **My Meetings** in the web portal.
 
+On builds that offer in-app updates, Desktop checks after launch. You can also choose **Settings > Check for updates**. Finish recording and uploading before choosing **Install and restart**. For older builds without **Check for updates**, use the current Windows installer.
+
 ## Context menu commands
 
 Right-click a user in the voice channel to access:
