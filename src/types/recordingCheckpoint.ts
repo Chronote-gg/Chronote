@@ -169,6 +169,7 @@ export const checkpointArtifactSchema = z
       })
       .strict(),
     artifactBase.extend({ kind: z.literal("transcription") }).strict(),
+    artifactBase.extend({ kind: z.literal("transcription_delta") }).strict(),
     artifactBase.extend({ kind: z.literal("context") }).strict(),
   ])
   .refine(
@@ -233,7 +234,13 @@ export type RecordingCheckpoint = z.infer<typeof recordingCheckpointSchema>;
 type ArtifactBytes = { bytes: Uint8Array; checksumSha256: string };
 export type CheckpointArtifactInput = (
   | Omit<CheckpointSegment, "object">
-  | Omit<Extract<CheckpointArtifact, { kind: "transcription" }>, "object">
+  | Omit<
+      Extract<
+        CheckpointArtifact,
+        { kind: "transcription" | "transcription_delta" }
+      >,
+      "object"
+    >
   | Omit<Extract<CheckpointArtifact, { kind: "context" }>, "object">
 ) &
   ArtifactBytes;

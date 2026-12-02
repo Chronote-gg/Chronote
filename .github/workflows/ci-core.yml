@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_speech_detector_eval:
+        description: Run the provider-free detector regression on affected pull requests
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   code-quality:
@@ -144,8 +149,6 @@ jobs:
           cache: yarn
       - name: Install dependencies
         run: bash scripts/ci-install-dependencies.sh
-      - name: Install FFmpeg for scenario audio
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build application image for native deployment fixtures
@@ -163,6 +166,17 @@ jobs:
         run: |
           docker run --rm --network none --cpus 0.5 --memory 1g "$DEPLOYMENT_TEST_IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
           docker run --rm --network none "$DEPLOYMENT_TEST_IMAGE" sh -c 'test ! -e .cache'
+      - name: Run speech detector regression
+        if: inputs.run_speech_detector_eval
+        timeout-minutes: 5
+        run: |
+          docker run --rm --network none "$DEPLOYMENT_TEST_IMAGE" sh -ec '
+            for phase in fast slow; do
+              node --env-file=scripts/mock.env.example scripts/speech-detection/evaluate-detector.mjs \
+                --manifest test/fixtures/transcription-public/manifest.json \
+                --split tune --runs 3 --pass-mode "$phase" --assert-controls
+            done
+          '
       - name: Build isolated object storage from pinned source
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         env:
@@ -174,6 +188,8 @@ jobs:
           tags: chronote-minio-test:source
           cache-from: type=gha,scope=chronote-minio-fixture,timeout=2m
           cache-to: type=gha,scope=chronote-minio-fixture,timeout=2m,ignore-error=true
+      - name: Install FFmpeg for scenario audio
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Run integration tests
         env:
           # The serial Jest process exhausted its default heap near 4 GiB.

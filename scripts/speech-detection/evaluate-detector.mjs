@@ -18,8 +18,27 @@ const { values } = parseArgs({
     "artifact-dir": { type: "string" },
     "max-clip-seconds": { type: "string", default: "60" },
     "pass-mode": { type: "string", default: "slow" },
+    "assert-controls": { type: "boolean", default: false },
   },
 });
+function checkControls(results, phase) {
+  if (!values["assert-controls"]) return;
+  const rejectedSpeech = results
+    .filter(
+      ({ label, assessment }) =>
+        label.kind === "speech" && assessment.kind === "non_speech",
+    )
+    .map(({ caseId }) => caseId);
+  const detectedNonspeech = results.some(
+    ({ label, assessment }) =>
+      label.kind === "nonspeech" && assessment.kind === "non_speech",
+  );
+  if (rejectedSpeech.length || !detectedNonspeech) {
+    console.error(JSON.stringify({ phase, rejectedSpeech, detectedNonspeech }));
+    process.exitCode = 1;
+  }
+}
+
 async function main() {
   const runs = Number(values.runs),
     maxSeconds = Number(values["max-clip-seconds"]),
@@ -114,6 +133,7 @@ async function main() {
       results,
     });
     if (!complete) process.exitCode = 1;
+    checkControls(results, phase);
     console.log(
       JSON.stringify({
         complete,

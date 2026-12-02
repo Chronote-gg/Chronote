@@ -1,3 +1,4 @@
+import { getConfigEntry } from "../../src/config/registry";
 import { resolveMeetingRuntimeConfig } from "../../src/services/meetingConfigService";
 import { resetMockStore } from "../../src/repositories/mockStore";
 import { getGlobalConfigValues } from "../../src/services/appConfigService";
@@ -19,28 +20,24 @@ beforeEach(() => {
   jest.mocked(getGlobalConfigValues).mockResolvedValue({});
 });
 
-it("defaultsSpeechDetectionOff", async () => {
-  const resolved = await resolve();
-  expect(resolved.transcription).toHaveProperty("speechDetectionMode", "off");
-});
+it.each([undefined, "off", "shadow", "enforce"])(
+  "enforces speech detection for new meetings with legacy global mode %s",
+  async (mode) => {
+    if (mode !== undefined) {
+      jest
+        .mocked(getGlobalConfigValues)
+        .mockResolvedValue({ "transcription.speechDetection.mode": mode });
+    }
+    const resolved = await resolve();
+    expect(resolved.transcription).toHaveProperty(
+      "speechDetectionMode",
+      "enforce",
+    );
+  },
+);
 
-it("captures the mode for a meeting while newly resolved meetings see global changes", async () => {
-  jest
-    .mocked(getGlobalConfigValues)
-    .mockResolvedValue({ "transcription.speechDetection.mode": "shadow" });
-  const activeMeeting = await resolve();
-  jest
-    .mocked(getGlobalConfigValues)
-    .mockResolvedValue({ "transcription.speechDetection.mode": "enforce" });
-  const newMeeting = await resolve();
-  expect(activeMeeting.transcription).toHaveProperty(
-    "speechDetectionMode",
-    "shadow",
-  );
-  expect(newMeeting.transcription).toHaveProperty(
-    "speechDetectionMode",
-    "enforce",
-  );
+it("does not expose a live speech detection setting", () => {
+  expect(getConfigEntry("transcription.speechDetection.mode")).toBeUndefined();
 });
 
 it("defaults the transcription language to auto detection", async () => {

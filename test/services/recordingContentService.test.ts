@@ -71,36 +71,41 @@ test("completedTranscriptionCheckpointSurvivesWithoutFinalization", async () => 
   });
 });
 
-test("a remote checkpoint leaves provisional speech for recovery to transcribe", async () => {
-  const { meeting, artifacts } = await fixture();
-  const previous = config.storage.notesFinishFunction;
-  config.storage.notesFinishFunction = "synthetic-notes";
-  try {
-    startRecordingContentCheckpoint(meeting);
-    await meeting.recordingContentTask;
-    const file = {
-      userId: "speaker",
-      timestamp: 2000,
-      transcript: "Unconfirmed fast speech",
-      processing: true,
-      audioOnlyProcessing: false,
-    };
-    meeting.audioData.audioFiles.push(file);
-    checkpointCompletedTranscription(meeting);
-    expect(artifacts.some(({ kind }) => kind === "transcription")).toBe(false);
-    file.transcript = "Authoritative slow speech";
-    file.processing = false;
-    checkpointCompletedTranscription(meeting);
-    const payload = completedTranscriptionSchema.parse(
-      JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-    );
-    expect(payload.entries.map(({ text }) => text)).toEqual([
-      "Authoritative slow speech",
-    ]);
-  } finally {
-    config.storage.notesFinishFunction = previous;
-  }
-});
+test.each([undefined, "synthetic-notes"])(
+  "a checkpoint leaves provisional speech unpublished with notes worker %s",
+  async (notesWorker) => {
+    const { meeting, artifacts } = await fixture();
+    const previous = config.storage.notesFinishFunction;
+    config.storage.notesFinishFunction = notesWorker;
+    try {
+      startRecordingContentCheckpoint(meeting);
+      await meeting.recordingContentTask;
+      const file = {
+        userId: "speaker",
+        timestamp: 2000,
+        transcript: "Unconfirmed fast speech",
+        processing: true,
+        audioOnlyProcessing: false,
+      };
+      meeting.audioData.audioFiles.push(file);
+      checkpointCompletedTranscription(meeting);
+      expect(artifacts.some(({ kind }) => kind === "transcription")).toBe(
+        false,
+      );
+      file.transcript = "Authoritative slow speech";
+      file.processing = false;
+      checkpointCompletedTranscription(meeting);
+      const payload = completedTranscriptionSchema.parse(
+        JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
+      );
+      expect(payload.entries.map(({ text }) => text)).toEqual([
+        "Authoritative slow speech",
+      ]);
+    } finally {
+      config.storage.notesFinishFunction = previous;
+    }
+  },
+);
 
 test("later model/context changes cannot rewrite original generation settings", async () => {
   const { meeting, artifacts } = await fixture();
@@ -279,7 +284,7 @@ test("older recording shapes still parse", async () => {
     throw new Error("Original recording settings unavailable");
   const saved = payload.settings.value;
   const { speechDetectionMode, ...withoutMode } = saved.transcription;
-  expect(speechDetectionMode).toBe("off");
+  expect(speechDetectionMode).toBe("enforce");
   const legacySettings = savedRecordingSettingsSchema.parse({
     ...saved,
     models: { ...saved.models, transcriptionCoalesce: saved.models.notes },
@@ -598,6 +603,13 @@ test("failed finalization keeps immutable pre-pass baseline and sole late text e
   };
   meeting.audioData.audioFiles.push(baseline);
   checkpointCompletedTranscription(meeting);
+  const pending = {
+    ...baseline,
+    timestamp: 2500,
+    transcript: "Provisional speech still running at finalization",
+    processing: true,
+  };
+  meeting.audioData.audioFiles.push(pending);
   guardRecordingFinalization(meeting);
   Object.assign(baseline, { transcript: "Mutated finalized words" });
   const before = artifacts.length;
@@ -624,6 +636,14 @@ test("failed finalization keeps immutable pre-pass baseline and sole late text e
   expect(lastTranscript(artifacts).entries.map((entry) => entry.text)).toEqual([
     "Original pre-pass words",
     "Sole late TTS text",
+  ]);
+  pending.transcript = "Settled while finalization was running";
+  pending.processing = false;
+  checkpointCompletedTranscription(meeting);
+  expect(lastTranscript(artifacts).entries.map((entry) => entry.text)).toEqual([
+    "Original pre-pass words",
+    "Sole late TTS text",
+    "Settled while finalization was running",
   ]);
 });
 test.each(["pcm", "text_only"] as const)(

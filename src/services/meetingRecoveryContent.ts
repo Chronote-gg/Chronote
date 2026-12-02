@@ -22,10 +22,10 @@ import type { MeetingHistory } from "../types/db";
 import type { MeetingNotesInput } from "../types/meeting-data";
 import {
   generationContextSchema,
-  completedTranscriptionSchema,
   type GenerationContextCheckpoint,
   type SavedRecordingSettings,
 } from "../types/recordingContent";
+import { readCheckpointTranscription } from "./checkpointTranscriptionReader";
 import { recordingCheckpointSchema } from "../types/recordingCheckpoint";
 import type {
   CheckpointArtifact,
@@ -110,36 +110,27 @@ export async function readRecoveryContent(
     JSON.parse(Buffer.from(contextBytes).toString("utf8")),
   );
   boundContent(pointer.capture, context.capture);
-  const latestTranscript = latest(verified.manifest.artifacts, "transcription");
-  const transcriptRef =
-    latestTranscript &&
-    verified.verified.find(
-      (item) => item.object.key === latestTranscript.object.key,
-    );
-  let processing: import("../types/recordingContent").CompletedTranscriptionCheckpoint["processing"];
-  let entries:
-    | import("../types/recordingContent").CompletedTranscriptionCheckpoint["entries"]
-    | undefined;
-  let omitted: import("../types/recordingContent").CompletedTranscriptionCheckpoint["omitted"];
-  if (transcriptRef) {
-    const bytes = await reader.readVerifiedObject(transcriptRef.object, signal);
-    if (!bytes)
-      throw new InvalidRecoveryContent("Transcription verification changed");
-    const transcript = completedTranscriptionSchema.parse(
-      JSON.parse(Buffer.from(bytes).toString("utf8")),
-    );
-    boundContent(pointer.capture, transcript.capture);
-    entries = transcript.entries;
-    processing = transcript.processing;
-    omitted = transcript.omitted;
-  }
+  const verifiedKeys = new Set(
+    verified.verified.map(({ object }) => object.key),
+  );
+  const transcript = await readCheckpointTranscription(
+    verified.manifest.artifacts,
+    pointer.capture,
+    async (object) => {
+      if (!verifiedKeys.has(object.key)) return undefined;
+      const bytes = await reader.readVerifiedObject(object, signal);
+      if (!bytes)
+        throw new InvalidRecoveryContent("Transcription verification changed");
+      return bytes;
+    },
+  );
   signal.throwIfAborted();
   return {
     ...verified,
     context,
-    entries,
-    processing,
-    omitted,
+    entries: transcript?.entries,
+    processing: transcript?.processing,
+    omitted: transcript?.omitted,
   };
 }
 export type RecoveryContent = Awaited<ReturnType<typeof readRecoveryContent>>;

@@ -46,6 +46,9 @@ export async function recoveryFixture(
     context?: (
       context: ReturnType<typeof generationContextSchema.parse>,
     ) => void;
+    transcriptDeltas?: (
+      transcript: ReturnType<typeof completedTranscriptionSchema.parse>,
+    ) => ReturnType<typeof completedTranscriptionSchema.parse>[];
     transcript?: (
       transcript: ReturnType<typeof completedTranscriptionSchema.parse>,
     ) => void;
@@ -213,19 +216,26 @@ export async function recoveryFixture(
       : [],
   });
   function artifact(
-    kind: "context" | "transcription",
+    kind: "context" | "transcription" | "transcription_delta",
     value: unknown,
+    sequence = 1,
   ): CheckpointArtifactInput {
     const bytes = Buffer.from(JSON.stringify(value));
     return {
       kind,
       sourceId: kind,
-      sequence: 1,
+      sequence,
       contentType: "application/json",
       coverage: { kind: "unknown" },
       bytes,
       checksumSha256: createHash("sha256").update(bytes).digest("hex"),
     };
+  }
+  function transcriptDeltaArtifacts() {
+    const deltas = options.transcriptDeltas?.(transcript) ?? [];
+    return deltas.map((delta, i) =>
+      artifact("transcription_delta", delta, i + 2),
+    );
   }
   options.context?.(payload);
   options.transcript?.(transcript);
@@ -242,6 +252,7 @@ export async function recoveryFixture(
     artifacts: [
       artifact("context", payload),
       artifact("transcription", transcript),
+      ...transcriptDeltaArtifacts(),
       ...(options.artifacts ?? []),
     ],
   });

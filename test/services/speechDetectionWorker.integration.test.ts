@@ -407,13 +407,13 @@ it("does not consider a live process exited after five seconds", () => {
   expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
 });
 
-it(
-  "releases the real child after its owner process is killed",
-  () =>
+it.each(["exits", "is killed"])(
+  "releases the real child after its owner %s",
+  (ownerEnd) =>
     withCompiledFixture((fixture) => {
       const marker = path.join(fixture, "child-pid");
       const script = `const fs=require('node:fs');const cp=require('node:child_process');const fork=cp.fork;cp.fork=(...args)=>{const child=fork(...args);fs.writeFileSync(process.argv[2],String(child.pid));return child;};
-  const {getSpeechDetector}=require(process.argv[1]);getSpeechDetector().warm().then(ready=>{if(!ready)process.exit(2);process.kill(process.pid,'SIGKILL')});`;
+  const {getSpeechDetector}=require(process.argv[1]);getSpeechDetector().warm().then(ready=>{if(!ready)process.exit(2);if(process.argv[3]==='is killed')process.kill(process.pid,'SIGKILL')});`;
       const owner = spawnSync(
         process.execPath,
         [
@@ -421,6 +421,7 @@ it(
           script,
           path.join(fixture, "dist/services/speechDetectionService.js"),
           marker,
+          ownerEnd,
         ],
         {
           cwd: fixture,
@@ -429,7 +430,9 @@ it(
           env: { ...process.env, NODE_PATH: path.join(root, "node_modules") },
         },
       );
-      expect(owner.status).not.toBe(0);
+      expect(owner.error).toBeUndefined();
+      if (ownerEnd === "exits") expect(owner.status).toBe(0);
+      else expect(owner.status).not.toBe(0);
       const pid = Number(readFileSync(marker, "utf8"));
       const check = waitForProcessExit(pid, 5000);
       if (check.status !== 0)

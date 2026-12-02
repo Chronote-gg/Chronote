@@ -1,6 +1,5 @@
 import type { ConfigEntry } from "./types";
 import { attendeeAccessConfigEntry } from "./attendeeAccess";
-import { speechDetectionConfigEntry } from "./speechDetection";
 import { transcriptionLanguageConfigEntry } from "./transcriptionLanguage";
 import {
   FAST_SILENCE_THRESHOLD,
@@ -32,7 +31,6 @@ import {
 } from "./configEntryBuilders";
 
 export const CONFIG_REGISTRY: ConfigEntry[] = [
-  speechDetectionConfigEntry,
   transcriptionLanguageConfigEntry,
   {
     key: "features.experimental",

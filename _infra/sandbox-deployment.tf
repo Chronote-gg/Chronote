@@ -12,7 +12,7 @@ data "github_organization" "deployment_owner" {
 resource "aws_iam_role" "sandbox_deploy" {
   count                = var.environment == "sandbox" ? 1 : 0
   name                 = "${local.name_prefix}-github-deploy"
-  max_session_duration = 10800
+  max_session_duration = 18000
   assume_role_policy = jsonencode({
     Version = "2012-10-17",
     Statement = [

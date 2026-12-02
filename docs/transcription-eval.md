@@ -41,7 +41,9 @@ See [the October 13 findings and run instructions](analysis/2026-10-13-transcrip
 
 ## Bundled speech detection and packaging proof
 
-The Discord pipeline includes `transcription.speechDetection.mode`, with `off`, `shadow`, and `enforce` options. The default is `off`. It is a global superadmin setting in Experimental, captured at meeting start. Switching off changes new meetings and does not cancel detector work in an active meeting.
+New Discord meetings enforce speech detection automatically. The evaluation runner
+still supports `off`, `shadow`, and `enforce` comparisons. Recovery can read
+the mode saved with older recordings.
 
 Enforce mode gates whole snippets, retaining original audio and offsets. Uncertain or unavailable assessments preserve transcription. Forced transcription bypasses the detector. Exact audio and policy coverage can be reused, but uncertainty or a failed coverage proof can require additional provider submissions. This behavior alone proves neither quality improvement nor request savings.
 
@@ -151,11 +153,9 @@ Notes:
 
 ## Production speech detector evaluation
 
-The runtime default remains `off`. The October 13 constrained development benchmark
+The October 13 constrained development benchmark
 failed steady availability and memory overhead gates. Human-reviewed release
-holdout evidence is also missing. This is tested evaluation tooling, not approval
-to enforce speech rejection. Preserve the failed measurements when revising the
-design. Do not increase CPU, memory, deadlines, or substitute model/runtime assets
+holdout evidence is also missing. Preserve the failed measurements when revising the design. Do not increase CPU, memory, deadlines, or substitute model/runtime assets
 without reviewing that design change.
 
 The October 27 child-process recovery benchmark used the same 0.5 CPU / 1 GiB
@@ -221,6 +221,11 @@ be regenerated before a matched latency comparison.
 Recovery re-transcription of changed PCM and whole-meeting
 reprocessing can add SDK calls that this snippet replay does not model; use live
 SDK counters to measure those calls, and never extrapolate guaranteed savings.
+
+CI runs the detector-only public corpus in both phases on detector or audio
+input changes. With `--assert-controls`, it fails if the detector rejects any
+labeled speech or never detects nonspeech in the controls. This check uses no
+provider calls. The separate holdout still measures release quality.
 
 ### Human review and holdout freeze
 

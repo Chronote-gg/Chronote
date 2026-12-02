@@ -148,9 +148,11 @@ export async function loadMeeting(input, read) {
     recordingManifestSchema,
   } = require("../../dist/types/recordingCheckpoint.js");
   const {
-    completedTranscriptionSchema,
     generationContextSchema,
   } = require("../../dist/types/recordingContent.js");
+  const {
+    readCheckpointTranscription,
+  } = require("../../dist/services/checkpointTranscriptionReader.js");
   const pointer = recordingCheckpointSchema.parse(input.checkpoint);
   if (
     pointer.capture.meetingId !== input.meetingId ||
@@ -165,12 +167,14 @@ export async function loadMeeting(input, read) {
     manifest.artifacts
       .filter((a) => a.kind === kind)
       .sort((a, b) => b.sequence - a.sequence)[0];
-  const transcriptRef = latest("transcription"),
-    contextRef = latest("context");
-  if (!transcriptRef || !contextRef) throw Error("review_evidence_unavailable");
-  const transcript = completedTranscriptionSchema.parse(
-    JSON.parse((await verified(transcriptRef.object, read)).toString("utf8")),
+  const contextRef = latest("context");
+  if (!contextRef) throw Error("review_evidence_unavailable");
+  const transcript = await readCheckpointTranscription(
+    manifest.artifacts,
+    pointer.capture,
+    (object) => verified(object, read),
   );
+  if (!transcript) throw Error("review_evidence_unavailable");
   const context = generationContextSchema.parse(
     JSON.parse((await verified(contextRef.object, read)).toString("utf8")),
   );

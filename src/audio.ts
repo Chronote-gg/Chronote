@@ -394,7 +394,6 @@ export function startProcessingSnippet(
               if (!transcription.trim())
                 audioFileData.terminalOmission =
                   copyCorrespondence(inputCorrespondence);
-              checkpointCompletedTranscription(meeting);
               if (!options.skipLiveVoice) {
                 void runMeetingProcessingEffect(meeting, () =>
                   maybeRespondLive(meeting, {

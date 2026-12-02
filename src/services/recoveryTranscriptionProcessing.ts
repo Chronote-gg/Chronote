@@ -152,6 +152,8 @@ async function writeVerifiedTrack(
     await handle.close();
   }
 }
+const MAX_CHECKPOINT_RENDER_DURATION_MS = 4 * 60 * 60 * 1000;
+
 async function writeTrackIntervals(
   handle: import("node:fs/promises").FileHandle,
   bytes: Uint8Array,
@@ -163,7 +165,10 @@ async function writeTrackIntervals(
   let cursor = 0;
   for (const interval of intervals) {
     signal.throwIfAborted();
-    if (interval.startOffsetMs + interval.durationMs > 2 * 60 * 60 * 1000)
+    if (
+      interval.startOffsetMs + interval.durationMs >
+      MAX_CHECKPOINT_RENDER_DURATION_MS
+    )
       throw new InvalidRecoveryContent(
         "Finalized PCM exceeds recording duration",
       );

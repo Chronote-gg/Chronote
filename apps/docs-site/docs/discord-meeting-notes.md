@@ -32,13 +32,11 @@ See [Meeting Lifecycle](/core-concepts/meeting-lifecycle/) for the complete reco
 
 By default Chronote detects the spoken language of each audio snippet, so meetings held in a language other than English are transcribed in that language. Server admins can pin a language in **Server Settings** under **Advanced** -> **Transcription** -> **Transcription language**. Pinning is recommended for servers that mostly speak one language other than English, because very short utterances are otherwise occasionally detected as the wrong language. Each meeting keeps the language it had when it started, so a change applies to new meetings.
 
-## Experimental speech detection
+## Automatic speech detection {#experimental-speech-detection}
 
-Chronote's software includes optional speech detection for Discord recordings. It is off by default. When enabled in enforce mode, it can skip transcription for a whole audio snippet that it identifies as nonspeech. It does not trim speech or remove audio from the recording.
+Chronote automatically checks Discord audio snippets for speech. It can skip transcription for a whole snippet when it detects only silence or background noise. The recording still includes that audio.
 
-Uncertain results and detector failures still go through transcription. Shadow mode measures decisions while keeping transcription unchanged. Only Chronote superadmins can change this global setting in Experimental settings. Each meeting keeps the mode it had when it started, so a setting change applies to new meetings.
-
-Availability in the software does not mean the option is enabled on the hosted service. Speech detection can make mistakes, including with quiet or brief speech. It needs evaluation on reviewed recordings before enforcement is enabled.
+If the check is uncertain or fails, Chronote sends the snippet for transcription. Very quiet or brief speech can still be missed.
 
 ## Updates and interrupted recordings
 
