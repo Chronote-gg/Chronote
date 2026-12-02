@@ -38,6 +38,8 @@ You can also start from **Apps** -> **Start meeting** on yourself, Chronote, or 
 
 Chronote joins the voice channel and begins recording. The private **View recording** link opens the published recording message with its **End Meeting** button, including when it is in the same channel where you ran the command.
 
+If the recording message says **Voice Still Connecting**, Chronote is still setting up audio capture and some opening audio may be missing. The recording controls are available during setup. The same notice can appear for automatic recordings.
+
 Controls and notes go to your one-meeting choice, then the voice-channel override, then the server default. If none is configured, they go to the text channel where you ran the command. A deleted or inaccessible destination blocks the start without fallback. Changing a default during recording affects the next meeting.
 
 ## Find your notes
