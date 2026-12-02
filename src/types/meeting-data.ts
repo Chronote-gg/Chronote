@@ -81,6 +81,8 @@ export interface MeetingData {
   startTime: Date;
   /** Actual receive setup time, separate from the stable reservation/history timestamp. */
   captureStartedAt?: Date;
+  /** Voice receive readiness was still unconfirmed when the start grace period ended. */
+  voiceReadinessUnconfirmedAtStart?: true;
   endTime?: Date;
   timeoutTimer?: ReturnType<typeof setTimeout>;
   creator: User;

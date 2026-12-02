@@ -15,6 +15,7 @@ import {
 import Davey from "@snazzah/davey";
 import { VoiceOpcodes } from "discord-api-types/voice/v8";
 import prism from "prism-media";
+import { waitForVoiceReceiveReady } from "../../src/services/voiceSession";
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
 import controls from "./fixtures/davePublicControls.cjs";
@@ -66,13 +67,13 @@ function networkAt(
   return network;
 }
 
-function installDave(network) {
+function installDave(network, protocolVersion = 1) {
   network.onWsPacket({
     op: VoiceOpcodes.SessionDescription,
     d: {
       mode: "aead_aes256_gcm_rtpsize",
       secret_key: Array(32).fill(1),
-      dave_protocol_version: 1,
+      dave_protocol_version: protocolVersion,
     },
   });
   return network.state.dave;
@@ -292,9 +293,8 @@ test.each([
   },
 );
 
-test("native activation and resume recovery retain the latest episode without retry", () => {
+function connectOfflineNetwork(network) {
   const connection = offlineVoiceConnection(VoiceConnection);
-  const network = networkAt();
   network.on("stateChange", connection.onNetworkingStateChange);
   network.on("transitioned", connection.onNetworkingTransitioned);
   connection.state = {
@@ -302,6 +302,41 @@ test("native activation and resume recovery retain the latest episode without re
     status: VoiceConnectionStatus.Connecting,
     networking: network,
   };
+  return connection;
+}
+
+test.each([0, 1])(
+  "receive readiness follows real negotiation for DAVE protocol %s",
+  async (protocolVersion) => {
+    const network = networkAt();
+    const connection = connectOfflineNetwork(network);
+    try {
+      const dave = installDave(network, protocolVersion);
+      expect(connection.state.status).toBe(VoiceConnectionStatus.Ready);
+      expect(dave.session?.ready).toBe(
+        protocolVersion === 1 ? false : undefined,
+      );
+      let ready = false;
+      const waiting = waitForVoiceReceiveReady(
+        connection,
+        AbortSignal.timeout(1_000),
+      ).then((result) => {
+        ready = result;
+        return result;
+      });
+      await setImmediate();
+      expect(ready).toBe(protocolVersion === 0);
+      if (protocolVersion === 1) activate(network);
+      await expect(waiting).resolves.toBe(true);
+    } finally {
+      connection.destroy();
+    }
+  },
+);
+
+test("native activation and resume recovery retain the latest episode without retry", () => {
+  const network = networkAt();
+  const connection = connectOfflineNetwork(network);
   try {
     const dave = installDave(network);
     const first = dave.resetDiagnostics;

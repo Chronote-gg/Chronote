@@ -89,6 +89,26 @@ describe("voice subscriptions", () => {
     expect(meeting.startTime.getTime()).toBe(100);
   });
 
+  test("pending DAVE input marks subscribed capture incomplete on the first drop", async () => {
+    const streams: PassThrough[] = [];
+    const { meeting, receiver } = createMeeting(streams);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await subscribeToUserVoice(meeting, "user-1");
+
+    streams[0].emit("davePendingInput");
+    streams[0].emit("davePendingInput");
+
+    expect(meeting.audioData.captureIncomplete).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("Meeting capture marked incomplete", {
+      meetingId: meeting.meetingId,
+      reason: "dave-pending-input",
+    });
+    expect(receiver.subscribe).toHaveBeenCalledTimes(1);
+    expect(streams[0].destroyed).toBe(false);
+    expect(mockDecoders[0].destroyed).toBe(false);
+  });
+
   test.each(["receiver", "decoder", "pipe"])(
     "cleans up a failed awaited %s construction and preserves the rejection",
     async (stage) => {

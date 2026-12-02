@@ -16,6 +16,8 @@ export const LIFECYCLE = {
   // Added to the meeting duration cap so a full-length meeting can still close.
   leaseCapGraceMs: 15 * 60_000,
   startDeadlineMs: 30_000,
+  // Bound how long an active recording can wait for its Discord start notice.
+  voiceStartNoticeGraceMs: 750,
   // Pause before retrying a start transaction cancelled by a concurrent start.
   startConflictRetryMs: 200,
   // A recording's open audio piece is sealed and uploaded this long after its first audio.

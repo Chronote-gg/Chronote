@@ -436,6 +436,12 @@ export async function startManualMeetingFromChannels({
   };
 }
 
+function withVoiceStartReadiness(meeting: MeetingData, message: string) {
+  return meeting.voiceReadinessUnconfirmedAtStart
+    ? `${message}\nChronote could not confirm audio was ready when the recording started.`
+    : message;
+}
+
 export function buildManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
@@ -443,7 +449,10 @@ export function buildManualMeetingStartedMessage(
   const embed = new EmbedBuilder()
     .setTitle("Meeting Started")
     .setDescription(
-      `The meeting has started in **${meeting.voiceChannel.name}**.`,
+      withVoiceStartReadiness(
+        meeting,
+        `The meeting has started in **${meeting.voiceChannel.name}**.`,
+      ),
     )
     .addFields({
       name: "Start Time",
@@ -491,10 +500,26 @@ export function buildManualMeetingStartedMessage(
   return { embeds: [embed], components: [row] };
 }
 
+class RecordingStartNoticeSkippedError extends Error {}
+
+function startPublicationFailureMessage(error: unknown, meeting: MeetingData) {
+  return error instanceof RecordingStartNoticeSkippedError
+    ? `${error.message} Any notes will appear in <#${meeting.textChannel.id}>.`
+    : "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.";
+}
+
 export async function publishManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
 ): Promise<Message<true>> {
+  if (meeting.finishing || meeting.finished)
+    throw new RecordingStartNoticeSkippedError(
+      "Recording ended before Chronote could post the start message.",
+    );
+  if (meeting.ownershipSignal?.aborted)
+    throw new RecordingStartNoticeSkippedError(
+      "Chronote lost control of the recording before it could post the start message.",
+    );
   try {
     const message = await meeting.textChannel.send(
       buildManualMeetingStartedMessage(meeting, liveMeetingUrl),
@@ -629,16 +654,16 @@ export async function handleRequestStartMeeting(
   let message: Message<true>;
   try {
     message = await publishManualMeetingStartedMessage(meeting, liveMeetingUrl);
-  } catch {
+  } catch (error) {
     await replyStartMeetingError(
       interaction,
-      "Recording start or publication could not be confirmed. Check the notes channel before trying again. Chronote has started preserving the recording for recovery.",
+      startPublicationFailureMessage(error, meeting),
     );
     return;
   }
   try {
     await interaction.editReply({
-      content: `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
+      content: manualStartAcknowledgement(meeting),
       components: [
         new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
@@ -664,6 +689,41 @@ function guidedDemoStartMention(demo?: boolean, starterId?: string) {
     content: `<@${starterId}> Your Chronote demo recording has started.`,
     allowedMentions: { parse: [] as [], users: [starterId] },
   };
+}
+
+function manualStartAcknowledgement(meeting: MeetingData) {
+  return withVoiceStartReadiness(
+    meeting,
+    `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
+  );
+}
+
+function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
+  return new EmbedBuilder()
+    .setTitle("🔴 Auto-Recording Started")
+    .setDescription(
+      withVoiceStartReadiness(
+        meeting,
+        `Auto-recording has started in **${channelName}**.`,
+      ),
+    )
+    .addFields({
+      name: "Start Time",
+      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
+    })
+    .addFields({
+      name: "Tip",
+      value:
+        'Right click Chronote in voice and choose "Stop recording" to end the meeting.',
+    })
+    .setColor(0xff0000)
+    .setTimestamp();
+}
+
+function canPublishAutoStart(meeting: MeetingData) {
+  return (
+    !meeting.finishing && !meeting.finished && !meeting.ownershipSignal?.aborted
+  );
 }
 
 export async function handleAutoStartMeeting(
@@ -780,21 +840,7 @@ export async function handleAutoStartMeeting(
     subscriptionTier: subscription.tier,
   });
 
-  // Send notification that auto-recording has started
-  const embed = new EmbedBuilder()
-    .setTitle("🔴 Auto-Recording Started")
-    .setDescription(`Auto-recording has started in **${voiceChannel.name}**`)
-    .addFields({
-      name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
-    })
-    .addFields({
-      name: "Tip",
-      value:
-        'Right click Chronote in voice and choose "Stop recording" to end the meeting.',
-    })
-    .setColor(0xff0000)
-    .setTimestamp();
+  const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
 
   const endButton = new ButtonBuilder()
     .setCustomId("end_meeting")
@@ -824,6 +870,7 @@ export async function handleAutoStartMeeting(
     ...components,
   );
 
+  if (!canPublishAutoStart(meeting)) return true;
   const message = await textChannel.send({
     embeds: [embed],
     components: [row],

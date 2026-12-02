@@ -15,6 +15,7 @@ jest.mock("../../src/services/recordingLimitService", () => ({
   notifyRecordingLimit: jest.fn(),
 }));
 import {
+  buildManualMeetingStartedMessage,
   startManualMeetingFromChannels,
   handleAutoStartMeeting,
 } from "../../src/commands/startMeeting";
@@ -27,6 +28,8 @@ import {
   getLimitsForTier,
 } from "../../src/services/subscriptionService";
 import { initializeMeeting } from "../../src/meetings";
+import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
+import type { MeetingData } from "../../src/types/meeting-data";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
 import { GUIDED_DEMO_CONTEXT } from "../../src/services/chronoteDemo";
 import type {
@@ -42,7 +45,11 @@ const guild = {
   members: { cache: new Map([["bot-1", { id: "bot-1" }]]) },
 } as unknown as Guild;
 const textChannel = { send: jest.fn() } as unknown as TextChannel;
-const voiceChannel = { id: "voice-1", guild } as VoiceBasedChannel;
+const voiceChannel = {
+  id: "voice-1",
+  name: "Voice",
+  guild,
+} as VoiceBasedChannel;
 const client = { user: { id: "bot-1" } } as Client;
 const ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES = 10_000;
 const creator = { id: "actor-1" } as User;
@@ -145,9 +152,54 @@ test("auto refusal passes a real trigger to the shared delivery policy", async (
   expect(initializeMeeting).not.toHaveBeenCalled();
 });
 
-test.each([false, true])(
-  "an auto start enforces the tier cap and only pings the demo starter (demo=%s)",
-  async (guidedDemo) => {
+test("a manual start with unconfirmed audio readiness retains its confirmation and controls", () => {
+  const pending = {
+    voiceReadinessUnconfirmedAtStart: true,
+    voiceChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+  } as MeetingData;
+  const message = buildManualMeetingStartedMessage(pending, null);
+  expect(message.embeds[0].toJSON()).toMatchObject({
+    title: "Meeting Started",
+    description:
+      "The meeting has started in **Voice**.\nChronote could not confirm audio was ready when the recording started.",
+  });
+  expect(message.components[0].components[0].toJSON()).toMatchObject({
+    custom_id: "end_meeting",
+  });
+});
+
+test("auto-record skips the start notice if the meeting ends during the artifact access lookup", async () => {
+  mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+  const meeting = {
+    guildId: guild.id,
+    meetingId: "auto-1",
+    voiceChannel,
+    textChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+    finishing: false,
+  } as MeetingData;
+  jest.mocked(initializeMeeting).mockResolvedValue(meeting);
+  jest
+    .mocked(resolveServerMeetingArtifactAccess)
+    .mockImplementationOnce(async () => {
+      meeting.finishing = true;
+      return { transcriptAccessEnabled: false, audioAccessEnabled: false };
+    });
+
+  await expect(
+    handleAutoStartMeeting(client, voiceChannel, textChannel),
+  ).resolves.toBe(true);
+  expect(textChannel.send).not.toHaveBeenCalled();
+});
+
+test.each([
+  [false, undefined],
+  [true, undefined],
+  [true, true],
+] as const)(
+  "an auto start enforces the tier cap and only pings the demo starter (demo=%s, pending=%s)",
+  async (guidedDemo, voiceReadinessUnconfirmedAtStart) => {
     const starter = "200000000000000001";
     const freeLimits = getLimitsForTier("free");
     mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
@@ -157,6 +209,7 @@ test.each([false, true])(
       voiceChannel,
       textChannel,
       startTime: new Date("2026-10-16T00:00:00Z"),
+      voiceReadinessUnconfirmedAtStart,
     } as never);
     jest
       .mocked(textChannel.send)
@@ -191,5 +244,17 @@ test.each([false, true])(
       expect(payload).not.toHaveProperty("content");
       expect(payload).not.toHaveProperty("allowedMentions");
     }
+    expect(payload).toMatchObject({
+      embeds: [
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: "🔴 Auto-Recording Started",
+            description: voiceReadinessUnconfirmedAtStart
+              ? "Auto-recording has started in **Voice**.\nChronote could not confirm audio was ready when the recording started."
+              : "Auto-recording has started in **Voice**.",
+          }),
+        }),
+      ],
+    });
   },
 );

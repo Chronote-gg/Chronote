@@ -423,6 +423,39 @@ test("initialization rejection does not publish or invent a success link", async
   expect(closeMeeting).not.toHaveBeenCalled();
 });
 
+test.each([
+  [
+    true,
+    false,
+    "Recording ended before Chronote could post the start message.",
+  ],
+  [true, true, "Recording ended before Chronote could post the start message."],
+  [
+    false,
+    true,
+    "Chronote lost control of the recording before it could post the start message.",
+  ],
+] as const)(
+  "a skipped start notice replies without claiming recovery (finishing=%s, lease lost=%s)",
+  async (finishing, leaseLost, reason) => {
+    jest.mocked(initializeMeeting).mockResolvedValueOnce({
+      guildId: guild.id,
+      meetingId: "already-ended",
+      voiceChannel: voice,
+      textChannel: notes,
+      finishing,
+      ownershipSignal: leaseLost ? AbortSignal.abort() : undefined,
+    } as MeetingData);
+    const request = interaction();
+    await handleRequestStartMeeting(request);
+    expect(send).not.toHaveBeenCalled();
+    expect(closeMeeting).not.toHaveBeenCalled();
+    expect(request.editReply).toHaveBeenCalledWith(
+      `${reason} Any notes will appear in <#${notes.id}>.`,
+    );
+  },
+);
+
 test("accessible destination bot permissions are checked at that destination", async () => {
   jest.mocked(checkBotPermissions).mockReturnValueOnce({
     success: false,

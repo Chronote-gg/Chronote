@@ -1,10 +1,42 @@
 import {
   entersState,
   joinVoiceChannel,
+  NetworkingStatusCode,
   VoiceConnectionStatus,
   type VoiceConnection,
 } from "@discordjs/voice";
 import type { Guild, VoiceBasedChannel } from "discord.js";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export async function waitForVoiceReceiveReady(
+  connection: VoiceConnection,
+  signal: AbortSignal,
+): Promise<boolean> {
+  while (!signal.aborted) {
+    const state = connection.state;
+    if (state.status === VoiceConnectionStatus.Destroyed) return false;
+    if (
+      state.status === VoiceConnectionStatus.Ready ||
+      state.status === VoiceConnectionStatus.Connecting
+    ) {
+      const network = state.networking.state;
+      if (
+        (network.code === NetworkingStatusCode.Ready ||
+          network.code === NetworkingStatusCode.Resuming) &&
+        (!network.dave?.protocolVersion || network.dave.session?.ready)
+      ) {
+        return true;
+      }
+    }
+    // Native receive can become ready before the public transitioned event.
+    try {
+      await sleep(20, undefined, { signal });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+  return false;
+}
 
 /**
  * Joins and waits for Ready within the caller's signal. A join that is not
