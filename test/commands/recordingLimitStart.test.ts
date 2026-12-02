@@ -189,7 +189,7 @@ test("auto-record skips the start notice if the meeting ends during the artifact
 
   await expect(
     handleAutoStartMeeting(client, voiceChannel, textChannel),
-  ).resolves.toBe(false);
+  ).resolves.toBe(true);
   expect(textChannel.send).not.toHaveBeenCalled();
 });
 

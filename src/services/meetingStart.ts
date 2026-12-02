@@ -130,14 +130,15 @@ async function checkVoiceReadinessAtStart(
 ) {
   if (!meeting.captureAudio || meeting.finishing || meeting.finished) return;
   // The receiver is already active. Only hold the confirmation while DAVE initializes.
+  const waitStartedAt = performance.now();
   const grace = AbortSignal.timeout(LIFECYCLE.voiceStartNoticeGraceMs);
   const ready = await waitForVoiceReceiveReady(
     connection,
     AbortSignal.any([signal, ownershipSignal, grace]),
   );
+  if (meeting.finishing || meeting.finished) return;
   signal.throwIfAborted();
   ownershipSignal.throwIfAborted();
-  if (meeting.finishing || meeting.finished) return;
   if (
     connection.state.status === VoiceConnectionStatus.Destroyed ||
     (!ready && !grace.aborted)
@@ -145,6 +146,13 @@ async function checkVoiceReadinessAtStart(
     throw new Error("Voice connection closed during recording start");
   }
   if (!ready) meeting.voiceReadinessUnconfirmedAtStart = true;
+  console.info(
+    "Recording voice readiness:",
+    JSON.stringify({
+      outcome: ready ? "ready" : "grace-expired",
+      waitMs: Math.round(performance.now() - waitStartedAt),
+    }),
+  );
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */

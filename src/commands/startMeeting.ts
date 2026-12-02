@@ -867,7 +867,7 @@ export async function handleAutoStartMeeting(
     ...components,
   );
 
-  if (!canPublishAutoStart(meeting)) return false;
+  if (!canPublishAutoStart(meeting)) return true;
   const message = await textChannel.send({
     embeds: [embed],
     components: [row],

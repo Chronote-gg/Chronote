@@ -204,12 +204,16 @@ test.each([
   "timeout",
   "caller abort",
   "lease lost",
+  "lease lost while closing",
   "connection closed at timeout",
 ] as const)(
   "capture stays active while start confirmation waits for DAVE (%s)",
   async (outcome) => {
     const world = setup();
     world.meeting.captureAudio = true;
+    const voiceReadinessLog = jest
+      .spyOn(console, "info")
+      .mockImplementation(() => undefined);
     const grace = new AbortController();
     if (outcome === "connection closed at timeout") {
       const timeout = AbortSignal.timeout;
@@ -245,6 +249,12 @@ test.each([
     expect(confirmed).toBe(false);
     if (outcome === "ready") native.ready = true;
     if (outcome === "caller abort") caller.abort(new Error("Start cancelled"));
+    if (outcome === "lease lost while closing") {
+      world.captureEnd.onLost.mockImplementationOnce(() => {
+        world.meeting.finishing = true;
+      });
+      world.hooks()?.onLost();
+    }
     if (outcome === "lease lost") world.hooks()?.onLost();
     if (outcome === "connection closed at timeout") {
       grace.abort();
@@ -253,16 +263,18 @@ test.each([
       });
     }
 
-    const failure = {
-      ready: undefined,
-      timeout: undefined,
-      "caller abort": "Start cancelled",
-      "lease lost": "Meeting lease lost to another meeting",
-      "connection closed at timeout":
-        "Voice connection closed during recording start",
+    const expected: { failure?: string; logOutcome?: string } = {
+      ready: { logOutcome: "ready" },
+      timeout: { logOutcome: "grace-expired" },
+      "caller abort": { failure: "Start cancelled" },
+      "lease lost": { failure: "Meeting lease lost to another meeting" },
+      "lease lost while closing": {},
+      "connection closed at timeout": {
+        failure: "Voice connection closed during recording start",
+      },
     }[outcome];
-    if (failure) {
-      await expect(starting).rejects.toThrow(failure);
+    if (expected.failure) {
+      await expect(starting).rejects.toThrow(expected.failure);
       expect(world.deps.disposeFailedSession).toHaveBeenCalledTimes(1);
       expect(world.transitions.at(-1)?.patch.status).toBe("failed");
       expect(
@@ -278,6 +290,17 @@ test.each([
     expect(world.meeting.voiceReadinessUnconfirmedAtStart).toBe(
       outcome === "timeout" ? true : undefined,
     );
+    if (expected.logOutcome) {
+      expect(voiceReadinessLog).toHaveBeenCalledTimes(1);
+      const [label, payload] = voiceReadinessLog.mock.calls[0];
+      expect(label).toBe("Recording voice readiness:");
+      expect(JSON.parse(payload)).toEqual({
+        outcome: expected.logOutcome,
+        waitMs: expect.any(Number),
+      });
+    } else {
+      expect(voiceReadinessLog).not.toHaveBeenCalled();
+    }
   },
 );
 
