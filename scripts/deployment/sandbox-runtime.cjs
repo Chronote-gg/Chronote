@@ -251,13 +251,23 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
 
   async function replaceTaskDefinition(params) {
     await verifyIdentity();
-    if ((await service()).loadBalancers?.length)
+    const previous = await service();
+    if (previous.loadBalancers?.length)
       throw new Error("Detach the Sandbox ALB before a tunnel rollout");
     await requireConnector(params.taskDefinition);
     await scaleToZero();
     const replacement = { ...params };
     delete replacement.healthCheckGracePeriodSeconds;
-    return aws("ecs", "update-service", replacement);
+    try {
+      return await aws("ecs", "update-service", replacement);
+    } catch (error) {
+      if (previous.desiredCount === 1) {
+        const current = await service();
+        if (current.taskDefinition === previous.taskDefinition)
+          await startTunnel(current);
+      }
+      throw error;
+    }
   }
 
   return {

@@ -205,3 +205,25 @@ test.each([true, false])(
     expect(runtime.start).toHaveBeenCalledTimes(Number(accepted));
   },
 );
+
+test.each([1, 0])(
+  "restores the original desired count when ECS rejects the revision switch (%s)",
+  async (desiredCount) => {
+    const { runtime, aws, svc } = fixture(
+      { desiredCount, runningCount: desiredCount, loadBalancers: [] },
+      true,
+      3,
+    );
+    const original = aws.getMockImplementation();
+    const error = new Error("ECS rejected the replacement");
+    aws.mockImplementation(async (provider, operation, input) => {
+      if (operation === "update-service" && input.taskDefinition) throw error;
+      return original(provider, operation, input);
+    });
+    await expect(
+      runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+    ).rejects.toBe(error);
+    expect(svc.taskDefinition).toBe("sandbox:48");
+    expect(svc.desiredCount).toBe(desiredCount);
+  },
+);
