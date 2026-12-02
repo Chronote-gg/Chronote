@@ -37,6 +37,7 @@ $config = @{
     updater = @{
       pubkey = $env:DESKTOP_UPDATER_PUBLIC_KEY
       endpoints = @($feed.AbsoluteUri)
+      requireSignedVersion = $true
     }
   }
 }
@@ -58,8 +59,9 @@ if ($publisherSigning) {
   $dlib = @(Get-ChildItem -LiteralPath $package -File -Recurse -Filter '*Dlib.dll' |
     Where-Object { $_.Directory.Name -eq 'x64' })
   if ($dlib.Count -ne 1) { throw 'Expected one x64 Artifact Signing Dlib.' }
-  if ((Get-AuthenticodeSignature -LiteralPath $dlib[0].FullName).Status -ne 'Valid') {
-    throw 'Microsoft Artifact Signing Dlib has no valid Windows signature.'
+  $signature = Get-AuthenticodeSignature -LiteralPath $dlib[0].FullName
+  if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') {
+    throw 'Microsoft Artifact Signing Dlib requires a valid Microsoft publisher signature.'
   }
 
   $metadata = Join-Path $env:RUNNER_TEMP 'desktop-signing-metadata.json'

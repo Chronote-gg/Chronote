@@ -409,6 +409,11 @@ test.describe("desktop visual regression", () => {
       }),
     ).toBeVisible();
 
+    await waitForVisualReady(page);
+    await expect(
+      page.getByRole("region", { name: "Desktop updates" }),
+    ).toHaveScreenshot("desktop-update-recording.png");
+
     await page.getByRole("button", { name: "Stop and upload" }).click();
     await expect(install).toBeEnabled();
     await install.click();

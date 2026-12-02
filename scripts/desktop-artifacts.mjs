@@ -140,12 +140,18 @@ if (shouldWriteUpdateManifest) {
       );
     }
     const [installer] = matches;
+    const assetName = path.basename(installer);
+    if (!/^[A-Za-z0-9._-]+$/.test(assetName)) {
+      throw new Error(
+        `Updater asset name must survive GitHub upload: ${assetName}`,
+      );
+    }
     const signature = (await fs.readFile(`${installer}.sig`, "utf8")).trim();
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) {
       throw new Error(`Invalid detached signature for ${target}.`);
     }
     platforms[target] = {
-      url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(path.basename(installer))}`,
+      url: `https://github.com/${repo}/releases/download/${tag}/${assetName}`,
       signature,
     };
   }

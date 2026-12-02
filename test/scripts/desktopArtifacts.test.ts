@@ -107,8 +107,8 @@ describe("desktop artifact validation", () => {
   });
 
   test("writes a manifest for both installer formats and includes it in checksums", () => {
-    const nsis = `Chronote Desktop_${fixtureVersion}_x64-setup.exe`;
-    const msi = `Chronote Desktop_${fixtureVersion}_x64_en-US.msi`;
+    const nsis = `Chronote.Desktop_${fixtureVersion}_x64-setup.exe`;
+    const msi = `Chronote.Desktop_${fixtureVersion}_x64_en-US.msi`;
     for (const installer of [nsis, msi]) {
       writeFileSync(path.join(artifactDir, installer), "test installer");
       writeFileSync(path.join(artifactDir, `${installer}.sig`), "dGVzdA==\n");
@@ -125,11 +125,11 @@ describe("desktop artifact validation", () => {
       version: fixtureVersion,
       platforms: {
         "windows-x86_64-nsis": {
-          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${encodeURIComponent(nsis)}`,
+          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${nsis}`,
           signature: "dGVzdA==",
         },
         "windows-x86_64-msi": {
-          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${encodeURIComponent(msi)}`,
+          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${msi}`,
           signature: "dGVzdA==",
         },
       },
@@ -139,21 +139,25 @@ describe("desktop artifact validation", () => {
     ).toContain("  latest.json");
   });
 
-  test("does not write an updater manifest if either installer lacks a signature", () => {
-    const nsis = `Chronote Desktop_${fixtureVersion}_x64-setup.exe`;
-    writeFileSync(path.join(artifactDir, nsis), "test installer");
-    writeFileSync(path.join(artifactDir, `${nsis}.sig`), "dGVzdA==");
-    writeFileSync(
-      path.join(
-        artifactDir,
-        `Chronote Desktop_${fixtureVersion}_x64_en-US.msi`,
-      ),
-      "test installer",
-    );
-    const result = runArtifactsScript(artifactDir, [
-      "--write-updater-manifest",
-    ]);
-    expect(result.status).not.toBe(0);
-    expect(existsSync(path.join(artifactDir, "latest.json"))).toBe(false);
-  });
+  test.each([
+    ["Chronote.Desktop", "ENOENT"],
+    ["Chronote Desktop", "Updater asset name must survive GitHub upload"],
+  ])(
+    "rejects unsafe or incompletely signed %s updater assets",
+    (prefix, error) => {
+      const nsis = `${prefix}_${fixtureVersion}_x64-setup.exe`;
+      writeFileSync(path.join(artifactDir, nsis), "test installer");
+      writeFileSync(path.join(artifactDir, `${nsis}.sig`), "dGVzdA==");
+      writeFileSync(
+        path.join(artifactDir, `${prefix}_${fixtureVersion}_x64_en-US.msi`),
+        "test installer",
+      );
+      const result = runArtifactsScript(artifactDir, [
+        "--write-updater-manifest",
+      ]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(error);
+      expect(existsSync(path.join(artifactDir, "latest.json"))).toBe(false);
+    },
+  );
 });
