@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FOUR_HOUR_MEETING_DURATION_MS } from "../../src/constants";
+import { LIFECYCLE } from "../../src/services/lifecycleTiming";
 import {
   readRecoveryContent,
   recoverTranscript,
@@ -20,7 +22,7 @@ jest.mock("../../src/services/transcriptionService", () => ({
 }));
 
 const fullRecording = process.env.TEST_FOUR_HOUR_RECORDING === "1";
-const durationMs = fullRecording ? 4 * 60 * 60 * 1000 : 10_000;
+const durationMs = fullRecording ? FOUR_HOUR_MEETING_DURATION_MS : 10_000;
 const renderDeadlineMs = 15 * 60 * 1000;
 
 function tone(frequency: number, durationMs: number) {
@@ -195,7 +197,7 @@ test(
   renderDeadlineMs + 10_000,
 );
 
-test("refuses a track that would extend beyond four hours", async () => {
+test("refuses a track that would extend beyond four hours and the close grace", async () => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "checkpoint-render-bound-"),
   );
@@ -203,7 +205,11 @@ test("refuses a track that would extend beyond four hours", async () => {
     const f = await recoveryFixture("", {
       artifacts: [
         pcmArtifact("user:123", 0, tone(440, 1000), [
-          { startOffsetMs: 4 * 60 * 60 * 1000, durationMs: 1000 },
+          {
+            startOffsetMs:
+              FOUR_HOUR_MEETING_DURATION_MS + LIFECYCLE.leaseCapGraceMs,
+            durationMs: 1000,
+          },
         ]),
       ],
     });

@@ -328,14 +328,14 @@ jobs:
     # can roll out between this run's drain wait and its rollout. GitHub keeps
     # at most one pending job per group and cancels the older pending one, so
     # when several runs queue the newest commit is the one that deploys.
-    # The drain wait alone can take 160 minutes.
+    # The drain wait alone can take 280 minutes.
     concurrency:
       group: backend-rollout-sandbox
       cancel-in-progress: false
     needs: [deploy-target-preflight, deploy-docs]
     runs-on: ubuntu-latest
     environment: sandbox
-    timeout-minutes: 300
+    timeout-minutes: 360
     permissions:
       contents: read
       id-token: write
@@ -350,6 +350,9 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       SECRETS_PREFIX: ${{ vars.SECRETS_PREFIX }}
     steps:
+      - name: Record backend job start
+        run: echo "BACKEND_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -374,7 +377,7 @@ jobs:
           role-to-assume: ${{ vars.SANDBOX_BACKEND_DEPLOY_ROLE_ARN }}
           allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
           role-session-name: chronote-sandbox-${{ github.run_id }}-${{ github.run_attempt }}
-          role-duration-seconds: 10800
+          role-duration-seconds: 18000
           aws-region: ${{ vars.AWS_REGION }}
           unset-current-credentials: true
           mask-aws-account-id: true
@@ -483,6 +486,7 @@ jobs:
 
       - name: Build, tag, and push image to Amazon ECR
         id: build-image
+        timeout-minutes: 20
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
@@ -518,6 +522,13 @@ jobs:
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
 
+      - name: Confirm time remains to roll out and roll back
+        run: |
+          if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then
+            echo "::error::Insufficient time for a safe backend rollout. Start a new deployment."
+            exit 1
+          fi
+
       # The script prints the previous image before it updates the service, so
       # the outputs are captured even when the rollout itself fails.
       - name: Roll out candidate revision
@@ -528,7 +539,7 @@ jobs:
           set +e
           script=deploy
           if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi
-          node "scripts/deployment/$script.cjs" rollout --image "$CANDIDATE_IMAGE" > "$output"
+          timeout 5m node "scripts/deployment/$script.cjs" rollout --image "$CANDIDATE_IMAGE" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
@@ -543,13 +554,14 @@ jobs:
           RELEASE: ${{ steps.rollout.outputs.revision }}
         run: |
           if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then
-            node scripts/deployment/sandbox-runtime.cjs start
+            timeout 16m node scripts/deployment/sandbox-runtime.cjs start
           else
-            node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
+            timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
           fi
 
       - name: Roll back to the previous image
         if: failure() && (steps.rollout.outcome == 'failure' || steps.wait-ready.outcome == 'failure') && steps.rollout.outputs.previous_image != ''
+        timeout-minutes: 10
         env:
           PREVIOUS_IMAGE: ${{ steps.rollout.outputs.previous_image }}
           PREVIOUS_TASK_DEFINITION: ${{ steps.rollout.outputs.previous_task_definition }}

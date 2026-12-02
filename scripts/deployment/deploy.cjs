@@ -5,7 +5,8 @@ const { unmarshall } = require("@aws-sdk/util-dynamodb");
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
-const DRAIN_TIMEOUT_MS = 160 * MINUTE_MS;
+// Four-hour capture, up to 25 minutes of lease/protection grace, then 15 minutes to drain.
+const DRAIN_TIMEOUT_MS = 280 * MINUTE_MS;
 const DRAIN_POLL_MS = 30 * SECOND_MS;
 const PROTECTION_WAIT_MS = 5 * MINUTE_MS;
 const READY_TIMEOUT_MS = 15 * MINUTE_MS;

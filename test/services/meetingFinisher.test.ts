@@ -373,19 +373,25 @@ test("shutdown releases claims without counting an attempt", async () => {
   await world.settle();
 });
 
-test("a row this process is finishing still logs the stuck line", async () => {
-  const local = row("a", {
-    timestamp: isoAt(NOW - LIFECYCLE.stuckAlarmSeconds - 1),
-    finish: claimedBy("synthetic-worker-b:local"),
-  });
-  const world = setup([local]);
-  void world.loop.runLocalFinish(
-    localMeeting(local),
-    "synthetic-worker-b:local",
-  );
-  await flush();
-  await world.scan();
-  expect(logged(MEETING_STUCK_LOG)).toBe(1);
-  expect(world.deps.finish).toHaveBeenCalledTimes(1);
-  await world.settle();
-});
+test.each([
+  { age: 4 * 3_600 + 1, alerts: 0 },
+  { age: LIFECYCLE.stuckAlarmSeconds + 1, alerts: 1 },
+])(
+  "a local finish aged $age seconds logs $alerts stuck alerts",
+  async ({ age, alerts }) => {
+    const local = row("a", {
+      timestamp: isoAt(NOW - age),
+      finish: claimedBy("synthetic-worker-b:local"),
+    });
+    const world = setup([local]);
+    void world.loop.runLocalFinish(
+      localMeeting(local),
+      "synthetic-worker-b:local",
+    );
+    await flush();
+    await world.scan();
+    expect(logged(MEETING_STUCK_LOG)).toBe(alerts);
+    expect(world.deps.finish).toHaveBeenCalledTimes(1);
+    await world.settle();
+  },
+);

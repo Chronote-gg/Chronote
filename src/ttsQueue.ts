@@ -297,7 +297,7 @@ async function playTtsItem(
     messageId: item.messageId,
   };
   meeting.audioData.audioFiles.push(entry);
-  checkpointCompletedTranscription(meeting);
+  checkpointCompletedTranscription(meeting, undefined, [entry]);
 
   if (item.source === "chat_tts") {
     chatTtsSpoken.inc();

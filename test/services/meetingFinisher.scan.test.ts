@@ -70,7 +70,7 @@ test("one failing row does not stop the scan", async () => {
 test("stuck and abandoned rows log the alarm lines", async () => {
   const fiveHours = 5 * HOUR_SECONDS;
   const stuck = row("stuck", {
-    timestamp: isoAt(NOW - fiveHours),
+    timestamp: isoAt(NOW - LIFECYCLE.stuckAlarmSeconds - 1),
     finish: { attempts: 1, nextAttemptAt: NOW + 1, phase: "process" },
   });
   const abandoned = row("abandoned", {

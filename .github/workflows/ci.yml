@@ -145,17 +145,6 @@ jobs:
       - name: Install desktop dependencies
         run: yarn desktop:install
 
-      - name: Restore baseline snapshots
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          git fetch origin "$BASE_REF" --depth=1
-          if git diff --name-only "origin/${BASE_REF}...HEAD" -- ':(glob)test/e2e/*-snapshots/**' | grep -q .; then
-            echo "Snapshots updated in this PR, skipping baseline restore."
-          else
-            git checkout "origin/${BASE_REF}" -- ':(glob)test/e2e/*-snapshots/**' || echo "No baseline snapshots found"
-          fi
-
       - name: Run visual tests
         id: visual-tests
         continue-on-error: true
@@ -178,9 +167,10 @@ jobs:
         id: snapshot-changes
         if: always()
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git diff --name-status "origin/${BASE_REF}...HEAD" -- ':(glob)test/e2e/*-snapshots/**' > snapshot-changes.txt || true
+          # The checkout already contains the PR merge's snapshots. Compare with its pinned base.
+          git diff --name-status "$BASE_SHA" HEAD -- ':(glob)test/e2e/*-snapshots/**' > snapshot-changes.txt
           if [ -s snapshot-changes.txt ]; then
             echo "has_snapshot_changes=true" >> "$GITHUB_OUTPUT"
           else

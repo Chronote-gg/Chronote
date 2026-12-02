@@ -436,7 +436,7 @@ export function startProcessingSnippet(
     Promise.all(promises).then(() => {
       audioFileData.processing = false;
       if (!getMeetingProcessingSignal(meeting).aborted)
-        checkpointCompletedTranscription(meeting);
+        checkpointCompletedTranscription(meeting, undefined, [audioFileData]);
     }),
   );
 

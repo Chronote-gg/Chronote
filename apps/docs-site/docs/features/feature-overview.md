@@ -60,12 +60,14 @@ Returning from Stripe takes you back to the same server's Billing page.
 | Limit                             | Free                        | Basic                       | Pro                         |
 | --------------------------------- | --------------------------- | --------------------------- | --------------------------- |
 | Recording time per rolling 7 days | 4 hours                     | 20 hours                    | No weekly limit             |
-| Maximum meeting length            | 90 minutes                  | 2 hours                     | 2 hours                     |
+| Maximum meeting length            | 90 minutes                  | 2 hours by default          | 2 hours by default          |
 | Meetings eligible for Ask         | Accessible retained history | Accessible retained history | Accessible retained history |
 
-Ask uses the same accessible retained history on every plan when search is enabled. Pro's lack of a weekly recording limit does not remove the
-two-hour limit on each meeting. Review available billing changes before
-confirming payment.
+Selected Basic and Pro servers in the four-hour pilot can record up to 4 hours
+per meeting. Basic keeps its 20-hour recording allowance per rolling seven days.
+
+Ask uses the same accessible retained history on every plan when search is
+enabled. Review available billing changes before confirming payment.
 
 When temporary complimentary access expires, the remaining plan gets a fresh
 weekly recording allowance. Recordings started before that expiry do not use
@@ -395,6 +397,8 @@ Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and up
 5. Click **Stop and upload** when the meeting ends.
 
 Desktop recordings use your Chronote account and do not require a Discord voice channel. Keep the app open until the upload is received. Processing continues in Chronote after the upload completes. If upload fails, or if the app closes after one or more segments were sealed, Chronote Desktop keeps the local recording available in **Saved recordings** so you can retry the upload, open the local folder, or delete it when you no longer need it. Use **Open Chronote** in the desktop app to open **My Meetings** in the web portal.
+
+On builds that offer in-app updates, Desktop checks after launch. You can also choose **Settings > Check for updates**. Finish recording and uploading before choosing **Install and restart**. For older builds without **Check for updates**, use the current Windows installer.
 
 ## Context menu commands
 

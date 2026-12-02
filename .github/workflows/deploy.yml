@@ -79,11 +79,11 @@ jobs:
     # can roll out between this run's drain wait and its rollout. GitHub keeps
     # at most one pending job per group and cancels the older pending one, so
     # when several runs queue the newest commit is the one that deploys.
-    # The drain wait alone can take 160 minutes.
+    # The drain wait alone can take 280 minutes.
     concurrency:
       group: backend-rollout-production
       cancel-in-progress: false
-    timeout-minutes: 300
+    timeout-minutes: 360
     # Publish privacy/What's New notices before expanded capture goes live.
     needs: [ci, deploy-docs]
     if: ${{ !cancelled() && needs.ci.result == 'success' && needs.deploy-docs.result == 'success' }}
@@ -104,6 +104,9 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       SECRETS_PREFIX: ${{ vars.SECRETS_PREFIX }}
     steps:
+      - name: Record backend job start
+        run: echo "BACKEND_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -128,7 +131,7 @@ jobs:
           role-to-assume: ${{ vars.PRODUCTION_BACKEND_DEPLOY_ROLE_ARN }}
           allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
           role-session-name: chronote-production-${{ github.run_id }}-${{ github.run_attempt }}
-          role-duration-seconds: 10800
+          role-duration-seconds: 18000
           unset-current-credentials: true
           aws-region: ${{ vars.AWS_REGION }}
 
@@ -257,6 +260,7 @@ jobs:
 
       - name: Build application image using the CI cache
         if: steps.build-image.outputs.needs_build == 'true'
+        timeout-minutes: 20
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -288,6 +292,13 @@ jobs:
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
 
+      - name: Confirm time remains to roll out and roll back
+        run: |
+          if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then
+            echo "::error::Insufficient time for a safe backend rollout. Start a new deployment."
+            exit 1
+          fi
+
       # The script prints the previous image before it updates the service, so
       # the outputs are captured even when the rollout itself fails.
       - name: Roll out candidate revision
@@ -296,7 +307,7 @@ jobs:
           set -uo pipefail
           output="$RUNNER_TEMP/rollout.jsonl"
           set +e
-          node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
+          timeout 5m node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
@@ -309,10 +320,11 @@ jobs:
         id: wait-ready
         env:
           RELEASE: ${{ steps.rollout.outputs.revision }}
-        run: node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
+        run: timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"
 
       - name: Roll back to the previous image
         if: failure() && (steps.rollout.outcome == 'failure' || steps.wait-ready.outcome == 'failure') && steps.rollout.outputs.previous_image != ''
+        timeout-minutes: 10
         env:
           PREVIOUS_IMAGE: ${{ steps.rollout.outputs.previous_image }}
           PREVIOUS_TASK_DEFINITION: ${{ steps.rollout.outputs.previous_task_definition }}

@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import { readRecoveryContent } from "../../src/services/meetingRecoveryContent";
+import {
+  readRecoveryContent,
+  recoveredTranscriptionOutcome,
+} from "../../src/services/meetingRecoveryContent";
 import { recoveryFixture } from "./meetingRecoveryFixtures";
 
 test.each([false, true])(
@@ -44,5 +47,8 @@ test.each([false, true])(
       "Second new settled snippet",
     ]);
     expect(recovered.missing).toHaveLength(missing ? 1 : 0);
+    expect(recoveredTranscriptionOutcome(recovered, false)).toBe(
+      missing ? "partial" : "ready",
+    );
   },
 );

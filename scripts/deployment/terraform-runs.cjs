@@ -209,7 +209,8 @@ async function assertProductionIdle(get, repository) {
 }
 
 const applyPollMs = 30 * 1000;
-const applyWaitMs = 60 * 60 * 1000;
+const applyWaitMinutes = 15;
+const applyWaitMs = applyWaitMinutes * 60 * 1000;
 const applyUnreadableMs = 5 * 60 * 1000;
 // The runs API omits dispatch inputs; the Apply run name starts with them.
 async function applyInProgress(get, repository, environment) {
@@ -249,13 +250,12 @@ async function waitForApplyIdle(
           "Terraform Apply state could not be read for 5 minutes; deploy again once the GitHub Actions API answers",
         );
       log("Terraform Apply runs could not be read; counting as in progress");
-      await sleep(applyPollMs);
-      continue;
+      busy = true;
     }
     if (!busy) return "idle";
     if (now() - start >= applyWaitMs)
       throw new Error(
-        `Terraform Apply for ${environment} is still in progress after 60 minutes; deploy again once it finishes`,
+        `Terraform Apply for ${environment} did not become idle after ${applyWaitMinutes} minutes; deploy again once it finishes`,
       );
     log(`Terraform Apply for ${environment} is in progress; waiting`);
     await sleep(applyPollMs);

@@ -5,7 +5,7 @@ import { parse } from "yaml";
 
 const DEPLOY_SCRIPT = "node scripts/deployment/deploy.cjs";
 const SELECTED_DEPLOY_SCRIPT = 'node "scripts/deployment/$script.cjs"';
-const MINIMUM_BACKEND_TIMEOUT_MINUTES = 200;
+const MINIMUM_BACKEND_TIMEOUT_MINUTES = 360;
 const FILES = ["deploy.yml", "deploy-staging.yml"];
 const ASSUME_ROLE = "aws-actions/configure-aws-credentials@";
 
@@ -41,7 +41,11 @@ describe.each(FILES)("%s", (name) => {
     expect(drain).toBeGreaterThanOrEqual(0);
     expect(drain).toBeLessThan(rollout);
     const assumptions = roleAssumptions(backend);
-    expect(assumptions.some((index) => index < drain)).toBe(true);
+    const beforeDrain = assumptions.find((index) => index < drain);
+    expect(beforeDrain).toBeDefined();
+    expect(
+      backend.steps[beforeDrain].with["role-duration-seconds"],
+    ).toBeGreaterThan((280 + 5) * 60);
     expect(assumptions.some((index) => index > drain && index < rollout)).toBe(
       true,
     );
@@ -71,6 +75,26 @@ describe.each(FILES)("%s", (name) => {
     );
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  test("the backend reserves time before mutating the service", () => {
+    const guard = backend.steps.findIndex((step) =>
+      step.run?.includes("Insufficient time for a safe backend rollout"),
+    );
+    const rollout = indexOfCommand(backend, "rollout");
+    const ready = backend.steps[indexOfCommand(backend, "wait-ready")];
+    const rollback = backend.steps[indexOfCommand(backend, "rollback")];
+    expect(backend.steps[0].run).toContain("BACKEND_STARTED_AT");
+    expect(guard).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+    expect(guard).toBeLessThan(rollout);
+    expect(backend.steps[guard].run).toContain("325 * 60");
+    expect(backend.steps[rollout].run).toContain("timeout 5m node");
+    expect(ready.run).toContain(
+      'timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"',
+    );
+    expect(5 + 16 + rollback["timeout-minutes"]).toBeLessThan(
+      backend["timeout-minutes"] - 325,
+    );
   });
 
   test("rollback runs only when the rollout or the ready wait failed and a previous image is known", () => {
@@ -154,6 +178,22 @@ test("Sandbox selects the tunnel runtime for rollout and rollback only in tunnel
   }
   const ready = backend.steps[indexOfCommand(backend, "wait-ready")];
   expect(ready.run).toContain(
-    "node scripts/deployment/sandbox-runtime.cjs start",
+    "timeout 16m node scripts/deployment/sandbox-runtime.cjs start",
   );
+});
+
+test("Sandbox rollout retains the shared output capture and exit status", () => {
+  const [production, sandbox] = FILES.map((name) => {
+    const backend = parse(read(name)).jobs.deploybackend;
+    return backend.steps[indexOfCommand(backend, "rollout")].run;
+  });
+  expect(
+    sandbox
+      .replace(/^script=deploy\n/m, "")
+      .replace(
+        /^if \[\[ "\$SANDBOX_TUNNEL_MODE" == true \]\]; then script=sandbox-runtime; fi\n/m,
+        "",
+      )
+      .replace(SELECTED_DEPLOY_SCRIPT, DEPLOY_SCRIPT),
+  ).toBe(production);
 });

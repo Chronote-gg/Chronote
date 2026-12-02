@@ -9,9 +9,9 @@ Tracking issue: [#249](https://github.com/Chronote-gg/Chronote/issues/249)
 - Windows is the first supported desktop target.
 - Desktop API access is open to any signed-in account, gated by desktop OAuth token scopes.
 - Production desktop builds must not include OpenAI credentials.
-- Beta artifacts may be unsigned while the Windows Authenticode provider is deferred.
+- Updater-enabled beta artifacts require Tauri signatures. Windows publisher signing is optional for beta.
 - Stable releases are blocked until Authenticode signing is configured and verified.
-- Updater UX is deferred until release artifacts and updater metadata are reliable.
+- The Windows updater is available in pilot builds configured with a test feed. Standard packages omit the feed until release signing and manifest promotion are ready.
 
 ## CI/CD Surfaces
 
@@ -31,13 +31,21 @@ The smoke build uses two Rust features that must not be enabled for production r
 - `synthetic-audio`: returns deterministic fake mic/output devices, writes valid WAV files, and emits signal events without hardware.
 - `test-hooks`: preloads a desktop session from CI environment variables so the smoke test avoids brittle browser OAuth automation.
 
+### Windows updater pilot
+
+Build two versions with the same isolated pilot identifier and installer format. Supply a Tauri config overlay with the pilot public key, test feed endpoint and `bundle.createUpdaterArtifacts` enabled. Set the test signing key for the two builds through `TAURI_SIGNING_PRIVATE_KEY`. The production release workflow does not publish a feed yet.
+
+Install the first version, then expose the second version and its detached signature through the pilot feed. Verify that **Install and restart** is unavailable during capture, final upload and a saved-recording retry. Check that a modified download or withdrawn offer leaves the current version running. Then verify an in-place upgrade and relaunch with the saved recordings intact.
+
+The installer terminates Desktop during handoff. The Rust update reservation blocks new recording and upload work through that handoff, and the single-instance plugin prevents a second app window from bypassing the reservation.
+
 ### Manual Desktop Release
 
 `.github/workflows/desktop-release.yml` is manually dispatched with a tag such as `desktop-v0.1.0-beta.1`.
 
 It creates a draft GitHub Release and uploads Windows artifacts plus `SHA256SUMS.txt`.
 
-By default the workflow builds unsigned beta artifacts with `--no-sign`. Set `DESKTOP_SIGNING_ENABLED=true` in the protected `desktop-release` GitHub environment only after Azure Artifact Signing and signature verification are ready.
+By default the workflow stages a prerelease without Windows publisher signing. Set `DESKTOP_SIGNING_ENABLED=true` in the protected `desktop-release` GitHub environment once Azure Artifact Signing and signature verification are ready. Stable builds require this setting.
 
 Required `desktop-release` environment variables for signed builds:
 
@@ -50,6 +58,21 @@ Required `desktop-release` environment variables for signed builds:
 - `DESKTOP_SIGNING_ENABLED=true`
 
 The signed path uses GitHub OIDC through `azure/login`, signs built `.exe` and `.msi` files with `azure/artifact-signing-action`, and verifies Authenticode signatures before validating checksums or uploading release assets. Keep `DESKTOP_SIGNING_ENABLED=false` for unsigned beta drafts.
+
+### Stage an updater release
+
+Protect the `desktop-release` environment with a master-only deployment rule and a release reviewer before storing a production signing key. Add these environment settings.
+
+- Variable `DESKTOP_BETA_UPDATER_ENDPOINT` with the public HTTPS beta manifest URL. Use a dedicated feed so a repository-wide latest release or a stable build cannot change what beta clients see.
+- Variable `DESKTOP_UPDATER_ENDPOINT` with a separate stable HTTPS manifest URL when stable rollout is ready.
+- Variable `DESKTOP_UPDATER_PUBLIC_KEY` with the Tauri public key contents.
+- Secret `TAURI_SIGNING_PRIVATE_KEY` with the matching private key and, for a password-protected key, secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep a separate encrypted recovery copy.
+
+Dispatch **Desktop Release** from master with `updater` and `prerelease` enabled and a numeric, increasing tag such as `desktop-v0.1.1`. The workflow stages the MSI, NSIS installer, detached updater signatures, checksums and `latest.json` as draft release assets. Tauri verifies updates with the public key embedded in the app. Windows may warn about the publisher when running a beta installer.
+
+For stable rollout, configure the Azure Public Trust certificate profile and scope the GitHub OIDC identity to that profile. With Windows publisher signing enabled, Tauri's bundler signs the executable and installers before it creates the detached updater signatures.
+
+Publish the manifest at the configured HTTPS URL only after release approval and after verifying that both versioned installer URLs are anonymously downloadable and match the reviewed checksums. Include a real Windows upgrade and a Sandbox recording-to-notes check in release acceptance. Current installs without the updater need the new installer once.
 
 ### Production Desktop API Enablement
 
