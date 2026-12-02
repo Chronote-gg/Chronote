@@ -1,3 +1,4 @@
+import childProcess, { type ChildProcess } from "node:child_process";
 import type * as DynamoSdk from "@aws-sdk/client-dynamodb";
 import type * as DiscordJs from "discord.js";
 import type * as DiscordVoice from "@discordjs/voice";
@@ -303,6 +304,19 @@ export async function createWorld(): Promise<World> {
   const ecsAgent = new FakeEcsAgent(discord.workers);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ecsAgent.fetch(discord.fetch(originalFetch));
+  const speechWorkers = new Set<ChildProcess>();
+  const fork = childProcess.fork;
+  const forkSpy = jest
+    .spyOn(childProcess, "fork")
+    .mockImplementation((...args) => {
+      const child = fork(...args);
+      if (String(args[0]).endsWith("speechDetectionWorker.ts")) {
+        // A simulated process death can leave a real detector behind in Jest.
+        speechWorkers.add(child);
+        child.once("close", () => speechWorkers.delete(child));
+      }
+      return child;
+    });
   const world: World = {
     discord,
     ecsAgent,
@@ -312,6 +326,8 @@ export async function createWorld(): Promise<World> {
     seedLegacyRuntime: tables.seedLegacyRuntime,
     rows: tables.rows,
     async dispose() {
+      forkSpy.mockRestore();
+      for (const child of speechWorkers) child.kill("SIGKILL");
       globalThis.fetch = originalFetch;
       if (previousPrefix === undefined) delete process.env.DDB_TABLE_PREFIX;
       else process.env.DDB_TABLE_PREFIX = previousPrefix;
