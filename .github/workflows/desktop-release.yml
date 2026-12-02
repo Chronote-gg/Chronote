@@ -12,6 +12,10 @@ on:
         required: true
         default: true
         type: boolean
+      updater:
+        description: Build updater-enabled installers and stage an update manifest
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -22,7 +26,6 @@ concurrency:
 
 env:
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
-  DESKTOP_SIGNING_ENABLED: ${{ vars.DESKTOP_SIGNING_ENABLED || 'false' }}
 
 jobs:
   release-windows:
@@ -33,6 +36,21 @@ jobs:
       contents: write
       id-token: write
     steps:
+      - name: Read desktop release settings
+        shell: pwsh
+        env:
+          RELEASE_SIGNING: ${{ vars.DESKTOP_SIGNING_ENABLED || 'false' }}
+          UPDATER_RELEASE: ${{ inputs.updater }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if ($env:PRERELEASE -ne "true" -and $env:RELEASE_SIGNING -ne "true") {
+            throw "Stable desktop releases require Windows publisher signing."
+          }
+          if ($env:UPDATER_RELEASE -eq "true" -and $env:GITHUB_REF -ne "refs/heads/master") {
+            throw "Updater releases must be built from master."
+          }
+          "DESKTOP_SIGNING_ENABLED=$env:RELEASE_SIGNING" >> $env:GITHUB_ENV
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -95,10 +113,44 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Build desktop release artifacts
+        if: "!inputs.updater"
         run: yarn desktop:package
 
+      - name: Set up Artifact Signing runtime
+        if: inputs.updater && env.DESKTOP_SIGNING_ENABLED == 'true'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Prepare signed updater build
+        if: inputs.updater
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
+          DESKTOP_UPDATER_ENDPOINT: ${{ vars.DESKTOP_UPDATER_ENDPOINT }}
+          DESKTOP_BETA_UPDATER_ENDPOINT: ${{ vars.DESKTOP_BETA_UPDATER_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}
+        run: ./scripts/desktop-prepare-updater-release.ps1
+
+      - name: Build and sign updater-enabled Windows artifacts
+        if: inputs.updater
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "TAURI_SIGNING_PRIVATE_KEY is required for updater releases."
+          }
+          yarn --cwd apps/desktop tauri build --ci --config "$env:DESKTOP_UPDATER_CONFIG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Sign Windows artifacts
-        if: env.DESKTOP_SIGNING_ENABLED == 'true'
+        if: env.DESKTOP_SIGNING_ENABLED == 'true' && !inputs.updater
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
@@ -144,7 +196,22 @@ jobs:
           }
 
       - name: Validate desktop artifacts
-        run: yarn desktop:artifacts --write --checksum-paths=basename
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          DESKTOP_UPDATER_RELEASE: ${{ inputs.updater }}
+        run: |
+          $arguments = @("--write", "--checksum-paths=basename")
+          if ($env:DESKTOP_UPDATER_RELEASE -eq "true") {
+            $bundle = "apps/desktop/src-tauri/target/release/bundle"
+            Get-ChildItem -LiteralPath $bundle -Recurse -File -Include *.exe,*.msi,*.sig | ForEach-Object {
+              $name = $_.Name -replace ' ', '.'
+              if ($name -cne $_.Name) { Rename-Item -LiteralPath $_.FullName -NewName $name }
+            }
+            $arguments += "--write-updater-manifest"
+          }
+          yarn desktop:artifacts @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload checksum artifact
         uses: actions/upload-artifact@v7
@@ -157,6 +224,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
+          DESKTOP_UPDATER_RELEASE: ${{ inputs.updater }}
         shell: pwsh
         run: |
           $notesPath = Join-Path $env:RUNNER_TEMP "desktop-release-notes.md"
@@ -169,8 +237,17 @@ jobs:
           )
           Set-Content -Path $notesPath -Value $notes -Encoding utf8
 
-          gh release view "$env:RELEASE_TAG" --repo "$env:GITHUB_REPOSITORY" *> $null
-          if ($LASTEXITCODE -ne 0) {
+          $existing = gh release view "$env:RELEASE_TAG" --repo "$env:GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $draft = $existing | ConvertFrom-Json
+            if (-not $draft.isDraft) {
+              throw "Desktop release assets are only staged to drafts."
+            }
+            if ($env:DESKTOP_UPDATER_RELEASE -eq "true" -and
+                ($draft.targetCommitish -ne $env:GITHUB_SHA -or $draft.isPrerelease -ne ($env:PRERELEASE -eq "true"))) {
+              throw "Updater release assets require a draft for this commit and release channel."
+            }
+          } else {
             $createArgs = @(
               "release",
               "create",
@@ -191,12 +268,14 @@ jobs:
             }
 
             & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
       - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          DESKTOP_UPDATER_RELEASE: ${{ inputs.updater }}
         shell: pwsh
         run: |
           $bundlePath = "apps/desktop/src-tauri/target/release/bundle"
@@ -214,5 +293,7 @@ jobs:
             throw "No desktop release assets found under $bundlePath."
           }
 
-          $uploadArgs = @("release", "upload", $env:RELEASE_TAG) + $assetPaths + @("--clobber", "--repo", $env:GITHUB_REPOSITORY)
+          $uploadArgs = @("release", "upload", $env:RELEASE_TAG) + $assetPaths + @("--repo", $env:GITHUB_REPOSITORY)
+          if ($env:DESKTOP_UPDATER_RELEASE -ne "true") { $uploadArgs += "--clobber" }
           & gh @uploadArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -7,5 +7,5 @@ export default defineConfig({
   server: {
     strictPort: true,
   },
-  envPrefix: ["VITE_", "TAURI_"],
+  envPrefix: "VITE_",
 });

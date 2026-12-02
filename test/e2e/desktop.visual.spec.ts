@@ -53,7 +53,7 @@ const expectDesktopScreenshot = async (
 
 const installDesktopMock = async (
   page: Page,
-  options = { paused: false, pausedOnPoll: false },
+  options: { paused?: boolean; pausedOnPoll?: boolean; update?: string } = {},
 ): Promise<void> => {
   await page.addInitScript((options) => {
     const state = {
@@ -193,6 +193,15 @@ const installDesktopMock = async (
       return null;
     };
 
+    const invokeUpdate = (command: string) => {
+      if (command === "desktop_updates_enabled") return Boolean(options.update);
+      if (command === "check_desktop_update") return options.update ?? null;
+      if (command === "install_desktop_update") {
+        throw new Error("The update is no longer available.");
+      }
+      throw new Error(`Unhandled desktop command: ${command}`);
+    };
+
     const desktopWindow = window as unknown as {
       __TAURI__: {
         core: {
@@ -277,7 +286,7 @@ const installDesktopMock = async (
             return { job: state.job };
           }
           if (command === "get_upload_status") return getUploadStatus();
-          throw new Error(`Unhandled desktop command: ${command}`);
+          return invokeUpdate(command);
         },
       },
       event: {
@@ -307,10 +316,10 @@ test.describe("desktop visual regression", () => {
 
   test.beforeEach(async ({ page }) => {
     await applyVisualDefaults(page);
-    await installDesktopMock(page);
   });
 
   test("desktop recorder flow @visual", async ({ page }) => {
+    await installDesktopMock(page);
     await page.goto(desktopUrl);
     await expect(
       page.getByRole("heading", {
@@ -374,11 +383,43 @@ test.describe("desktop visual regression", () => {
   });
 
   test("desktop recorder narrow layout @visual", async ({ page }) => {
+    await installDesktopMock(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(desktopUrl);
     await page.getByRole("button", { name: "Sign in with Chronote" }).click();
     await expect(page.getByText("Signed in as Visual Tester")).toBeVisible();
     await expectDesktopScreenshot(page, "desktop-mobile-ready");
+  });
+
+  test("desktop update waits for recording and surfaces a withdrawn offer @visual", async ({
+    page,
+  }) => {
+    await installDesktopMock(page, { update: "0.1.2" });
+    await page.goto(desktopUrl);
+    await expect(page.getByText("Version 0.1.2 is available.")).toBeVisible();
+    await page.getByRole("button", { name: "Sign in with Chronote" }).click();
+    const install = page.getByRole("button", { name: "Install and restart" });
+    await expect(install).toBeEnabled();
+
+    await page.getByRole("button", { name: "Record" }).click();
+    await expect(install).toBeDisabled();
+    await expect(
+      page.getByRole("status").filter({
+        hasText: "Finish recording or uploading before installing the update.",
+      }),
+    ).toBeVisible();
+
+    await waitForVisualReady(page);
+    await expect(
+      page.getByRole("region", { name: "Desktop updates" }),
+    ).toHaveScreenshot("desktop-update-recording.png");
+
+    await page.getByRole("button", { name: "Stop and upload" }).click();
+    await expect(install).toBeEnabled();
+    await install.click();
+    await expect(
+      page.getByText("The update is no longer available."),
+    ).toBeVisible();
   });
 
   test("desktop retained paused draft @visual", async ({ page }) => {

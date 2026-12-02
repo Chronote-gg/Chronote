@@ -21,6 +21,8 @@ function runArtifactsScript(artifactDir: string, args: string[] = []) {
       ...process.env,
       DESKTOP_ARTIFACT_DIR: artifactDir,
       DESKTOP_ARTIFACT_VERSION: fixtureVersion,
+      RELEASE_TAG: `desktop-v${fixtureVersion}`,
+      GITHUB_REPOSITORY: "Chronote-gg/Chronote",
     },
     encoding: "utf8",
   });
@@ -103,4 +105,59 @@ describe("desktop artifact validation", () => {
       "Desktop artifacts do not include expected product/version",
     );
   });
+
+  test("writes a manifest for both installer formats and includes it in checksums", () => {
+    const nsis = `Chronote.Desktop_${fixtureVersion}_x64-setup.exe`;
+    const msi = `Chronote.Desktop_${fixtureVersion}_x64_en-US.msi`;
+    for (const installer of [nsis, msi]) {
+      writeFileSync(path.join(artifactDir, installer), "test installer");
+      writeFileSync(path.join(artifactDir, `${installer}.sig`), "dGVzdA==\n");
+    }
+    const result = runArtifactsScript(artifactDir, [
+      "--write",
+      "--write-updater-manifest",
+    ]);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(
+      JSON.parse(readFileSync(path.join(artifactDir, "latest.json"), "utf8")),
+    ).toEqual({
+      version: fixtureVersion,
+      platforms: {
+        "windows-x86_64-nsis": {
+          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${nsis}`,
+          signature: "dGVzdA==",
+        },
+        "windows-x86_64-msi": {
+          url: `https://github.com/Chronote-gg/Chronote/releases/download/desktop-v${fixtureVersion}/${msi}`,
+          signature: "dGVzdA==",
+        },
+      },
+    });
+    expect(
+      readFileSync(path.join(artifactDir, "SHA256SUMS.txt"), "utf8"),
+    ).toContain("  latest.json");
+  });
+
+  test.each([
+    ["Chronote.Desktop", "ENOENT"],
+    ["Chronote Desktop", "Updater asset name must survive GitHub upload"],
+  ])(
+    "rejects unsafe or incompletely signed %s updater assets",
+    (prefix, error) => {
+      const nsis = `${prefix}_${fixtureVersion}_x64-setup.exe`;
+      writeFileSync(path.join(artifactDir, nsis), "test installer");
+      writeFileSync(path.join(artifactDir, `${nsis}.sig`), "dGVzdA==");
+      writeFileSync(
+        path.join(artifactDir, `${prefix}_${fixtureVersion}_x64_en-US.msi`),
+        "test installer",
+      );
+      const result = runArtifactsScript(artifactDir, [
+        "--write-updater-manifest",
+      ]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(error);
+      expect(existsSync(path.join(artifactDir, "latest.json"))).toBe(false);
+    },
+  );
 });

@@ -5,6 +5,8 @@
 
 mod audio;
 mod crypto;
+#[cfg(windows)]
+mod desktop_update;
 mod recording_upload;
 use recording_upload::{submit_recording_manifest, upload_segment_file};
 
@@ -62,6 +64,15 @@ const RECORDING_SEGMENT_STATUS_FAILED: &str = "failed";
 struct AppState {
     session: Mutex<Option<DesktopSession>>,
     recording: Mutex<Option<ActiveRecording>>,
+    recording_work: tokio::sync::RwLock<()>,
+}
+
+impl AppState {
+    fn reserve_recording_work(&self) -> Result<tokio::sync::RwLockReadGuard<'_, ()>, String> {
+        self.recording_work
+            .try_read()
+            .map_err(|_| "Chronote Desktop is installing an update.".to_string())
+    }
 }
 
 struct ActiveRecording {
@@ -491,6 +502,7 @@ async fn start_recording(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RecordingStatus, String> {
+    let _work = state.reserve_recording_work()?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
     let title = normalize_optional_title(title);
     let tags = normalize_tags(tags);
@@ -591,6 +603,7 @@ async fn stop_and_upload_recording(
     tags: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<UploadResult, String> {
+    let _work = state.reserve_recording_work()?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
     let title = normalize_optional_title(title);
     let tags = normalize_tags(tags);
@@ -624,7 +637,8 @@ async fn stop_and_upload_recording(
 }
 
 #[tauri::command]
-fn list_retained_recordings() -> Result<Vec<RetainedRecording>, String> {
+fn list_retained_recordings(state: State<'_, AppState>) -> Result<Vec<RetainedRecording>, String> {
+    let _work = state.reserve_recording_work()?;
     let base = recording_base_directory()?;
     if !base.exists() {
         return Ok(Vec::new());
@@ -677,6 +691,7 @@ async fn retry_retained_recording(
     recording_id: String,
     state: State<'_, AppState>,
 ) -> Result<UploadResult, String> {
+    let _work = state.reserve_recording_work()?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
     let directory = retained_recording_directory(&recording_id)?;
     let mut manifest = read_retained_recording_manifest(&directory)?;
@@ -726,7 +741,11 @@ fn open_retained_recording(recording_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn delete_retained_recording(recording_id: String) -> Result<(), String> {
+fn delete_retained_recording(
+    recording_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let _work = state.reserve_recording_work()?;
     let directory = retained_recording_directory(&recording_id)?;
     if !directory.exists() {
         return Ok(());
@@ -799,7 +818,21 @@ fn main() {
         }
         context
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = if context.config().plugins.0.contains_key("updater") {
+        builder
+            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
+    builder
         .manage(initial_app_state())
         .invoke_handler(tauri::generate_handler![
             get_session,
@@ -819,6 +852,12 @@ fn main() {
             minimize_window,
             toggle_maximize_window,
             close_window,
+            #[cfg(windows)]
+            desktop_update::desktop_updates_enabled,
+            #[cfg(windows)]
+            desktop_update::check_desktop_update,
+            #[cfg(windows)]
+            desktop_update::install_desktop_update,
         ])
         .run(context)
         .expect("error while running Chronote Desktop");
@@ -1706,6 +1745,12 @@ fn normalize_tags(tags: Vec<String>) -> Vec<String> {
 }
 
 fn recording_base_directory() -> Result<PathBuf, String> {
+    #[cfg(feature = "test-hooks")]
+    if let Some(path) = std::env::var_os("CHRONOTE_DESKTOP_TEST_RECORDINGS_DIR")
+        .or_else(|| option_env!("CHRONOTE_DESKTOP_TEST_RECORDINGS_DIR").map(Into::into))
+    {
+        return Ok(PathBuf::from(path));
+    }
     let base = ProjectDirs::from("gg", "Chronote", "Chronote Desktop")
         .map(|dirs| dirs.data_local_dir().to_path_buf())
         .unwrap_or_else(|| std::env::temp_dir().join("chronote-desktop"));
