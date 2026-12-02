@@ -163,9 +163,9 @@ test("deployment replacement uses native scaling without the manual parking read
     healthCheckGracePeriodSeconds: 300,
   };
   await runtime.replaceTaskDefinition(defined);
-  expect(aws.mock.calls).not.toContainEqual(
-    expect.arrayContaining(["dynamodb", "query"]),
-  );
+  expect(
+    aws.mock.calls.filter(([provider]) => provider === "dynamodb"),
+  ).toHaveLength(1);
   expect(aws).toHaveBeenLastCalledWith("ecs", "update-service", {
     taskDefinition: "sandbox:49",
   });
@@ -243,4 +243,33 @@ test("restores service if the first observation after scaling to zero fails", as
   ).rejects.toBe(error);
   expect(svc.taskDefinition).toBe("sandbox:48");
   expect(svc.desiredCount).toBe(1);
+});
+
+test("an active Sandbox capture refuses replacement before any ECS write", async () => {
+  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true);
+  await expect(
+    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+  ).rejects.toThrow("Sandbox is recording");
+  expect(svc.desiredCount).toBe(1);
+  expect(
+    aws.mock.calls.some(([, operation]) => operation === "update-service"),
+  ).toBe(false);
+});
+
+test("a task that stays protected after the preflight restores desired count on timeout", async () => {
+  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true, 3);
+  const original = aws.getMockImplementation();
+  aws.mockImplementation(async (provider, operation, input) => {
+    if (operation === "update-service" && input.desiredCount === 0) {
+      svc.desiredCount = 0;
+      return { service: svc };
+    }
+    return original(provider, operation, input);
+  });
+  await expect(
+    runtime.replaceTaskDefinition({ taskDefinition: "sandbox:49" }),
+  ).rejects.toThrow("Timed out waiting for the service to reach zero tasks");
+  expect(svc.desiredCount).toBe(1);
+  expect(svc.taskDefinition).toBe("sandbox:48");
+  expect(aws.mock.calls.length).toBeLessThan(50);
 });

@@ -530,15 +530,18 @@ CloudFront distribution preserves the existing public API hostname and forwards
 requests to the tunnel without caching. The ECS task runs the connector alongside
 Chronote and reads its separate connector secret. Use the same `drain` and `start`
 commands to park and resume the task. A parked task returns no live API response.
-Sandbox image deploys scale to zero before switching revisions so the tunnel
-does not route to a retiring worker. ECS task protection covers live recordings
-during that wait. The deploy can replace an unhealthy task or a task with
-unfinished notes.
+Sandbox image deploys refuse to scale down while the current worker reports a
+live capture. Retry after the recording ends. ECS task protection covers a
+capture that starts during the switch. The scale-down wait is capped at five
+minutes and a failed switch restores the previously running revision. An
+unhealthy task or unfinished notes can still be replaced.
 
 Set Sandbox GitHub variables `SANDBOX_TUNNEL_MODE=true`,
 `TFVAR_ENABLE_API_ALB=false`, and `TFVAR_ECS_DESIRED_COUNT=0`. Keep
 `TFVAR_SANDBOX_TUNNEL_ID` and `TFVAR_SANDBOX_TUNNEL_SECRET_ARN` set to the
 existing connector identifiers. ECS loads the credential from Secrets Manager.
+Park Sandbox before planning or applying Terraform, since Terraform reconciles
+the service to zero tasks. Start it afterward when needed.
 
 **Stop after a test.** Wait for any Sandbox deploy or Terraform apply to finish.
 Run `node scripts/deployment/sandbox-runtime.cjs drain` with the Sandbox AWS
