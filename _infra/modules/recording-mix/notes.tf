@@ -8,6 +8,21 @@ resource "aws_sqs_queue" "failures" {
   sqs_managed_sse_enabled   = true
 }
 
+resource "aws_cloudwatch_metric_alarm" "worker_failure_queue" {
+  alarm_name          = "${var.table_prefix}finish-worker-failures"
+  alarm_description   = "A meeting finish worker sent failed work to its failure queue. Check the notes and recording Lambda logs and the queue."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.failures.name }
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  threshold           = 1
+  period              = 60
+  statistic           = "Maximum"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.alert_actions
+}
+
 resource "aws_lambda_event_source_mapping" "recording" {
   event_source_arn       = var.stream_arn
   function_name          = aws_lambda_function.renderer.arn

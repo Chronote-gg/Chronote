@@ -151,7 +151,13 @@ const isStuck = (row: FinisherRow, now: number) =>
   isOpen(row.status) && ageOf(row, now) > LIFECYCLE.stuckAlarmSeconds;
 
 function recordingIsStuck(row: FinisherRow, now: number) {
-  if (row.recordingJob?.state !== "pending") return false;
+  if (
+    row.recordingJob?.state !== "pending" ||
+    isOpen(row.status) ||
+    claimHeld(row, now)
+  ) {
+    return false;
+  }
   const idleSeconds = now - epochSeconds(row.updatedAt ?? row.timestamp);
   // Let the shared alarm reset even when a lost stream event needs manual repair.
   return (

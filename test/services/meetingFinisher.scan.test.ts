@@ -157,6 +157,7 @@ test("a completed meeting with a stale recording job alarms without claiming not
     stale,
     recording("active", 60),
     recording("past-alarm-window", LIFECYCLE.abandonSeconds + 1),
+    { ...recording("notes-pending", 4_000), status: "processing" },
   ]);
   await world.scan();
   expect(logged(MEETING_STUCK_LOG)).toBe(1);
@@ -165,7 +166,11 @@ test("a completed meeting with a stale recording job alarms without claiming not
     meetingId: stale.meetingId,
     phase: "recording",
   });
-  expect(world.deps.finish).not.toHaveBeenCalled();
+  expect(world.deps.finish).not.toHaveBeenCalledWith(
+    expect.objectContaining({ meetingId: stale.meetingId }),
+    expect.any(Function),
+    expect.anything(),
+  );
 });
 
 test("the bot retains transcript-only legacy recovery when notes Lambda is enabled", async () => {
