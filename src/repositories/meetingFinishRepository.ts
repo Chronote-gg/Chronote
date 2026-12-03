@@ -45,6 +45,9 @@ export type FinisherRow = Pick<
   | "lifecycleVersion"
   | "finish"
   | "ownerInstanceId"
+  | "recordingJob"
+  | "checkpoint"
+  | "transcriptS3Key"
 >;
 export type FinishClaim = {
   key: HistoryKey;
@@ -186,6 +189,9 @@ const FINISHER_ROW_FIELDS = [
   "lifecycleVersion",
   "finish",
   "ownerInstanceId",
+  "recordingJob",
+  "checkpoint",
+  "transcriptS3Key",
 ] as const satisfies readonly (keyof FinisherRow)[];
 
 const isoAt = (now: number) => new Date(now * MS_PER_SECOND).toISOString();
@@ -476,7 +482,8 @@ export function createDynamoMeetingFinishRepository(
   return {
     async *scan(signal) {
       const e = new Expression();
-      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}))`;
+      const pendingRecording = `${e.path("recordingJob", "state")} = ${e.value("pending")}`;
+      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording})`;
       const projection = FINISHER_ROW_FIELDS.map((field) => e.path(field)).join(
         ", ",
       );
@@ -741,28 +748,9 @@ function mockLeaseNames(
 }
 
 function projectFinisherRow(row: MeetingHistory): FinisherRow {
-  const {
-    guildId,
-    channelId_timestamp,
-    meetingId,
-    status,
-    timestamp,
-    updatedAt,
-    lifecycleVersion,
-    finish,
-    ownerInstanceId,
-  } = row;
-  return structuredClone({
-    guildId,
-    channelId_timestamp,
-    meetingId,
-    status,
-    timestamp,
-    updatedAt,
-    lifecycleVersion,
-    finish,
-    ownerInstanceId,
-  });
+  return structuredClone(
+    Object.fromEntries(FINISHER_ROW_FIELDS.map((field) => [field, row[field]])),
+  ) as FinisherRow;
 }
 
 export function createMockMeetingFinishRepository(
@@ -792,7 +780,9 @@ export function createMockMeetingFinishRepository(
         if (signal.aborted) return;
         if (
           row.lifecycleVersion === LIFECYCLE_VERSION &&
-          (isOpen(row.status) || row.finish !== undefined)
+          (isOpen(row.status) ||
+            row.finish !== undefined ||
+            row.recordingJob?.state === "pending")
         )
           yield projectFinisherRow(row);
       }

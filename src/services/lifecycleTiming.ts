@@ -31,6 +31,7 @@ export const LIFECYCLE = {
   closeSuppressionWaitMs: 2_000,
   // Bounds ending the audio encoder of a meeting no local finish loads.
   closeEncoderMs: 5_000,
+  closeNotesWakeupMs: 3_000,
   closeWriteAttempts: 3,
   finishClaimSeconds: 120,
   finishClaimRenewMs: 30_000,
@@ -52,6 +53,7 @@ export const LIFECYCLE = {
   stuckAlarmSeconds: 5 * 3_600,
   // Past the quick delivery retries (about 21 minutes in all), so only a lasting failure alarms.
   deliveryStuckAlarmSeconds: 3_600,
+  recordingStuckAlarmSeconds: 3_600,
   abandonSeconds: 86_400,
   maxConcurrentFinishes: 2,
   // How long shutdown waits for aborted finish attempts before releasing their claims anyway.

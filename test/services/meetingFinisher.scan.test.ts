@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { getEventListeners } from "node:events";
+import { config } from "../../src/services/configService";
+import * as dispatch from "../../src/services/dispatchNotesFinish";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
 import {
   MEETING_ABANDONED_LOG,
@@ -141,6 +143,59 @@ test("a complete row whose delivery has failed for over an hour logs the stuck l
     meetingId: failing.meetingId,
     deliveryFailingSince: isoAt(NOW - LIFECYCLE.deliveryStuckAlarmSeconds - 1),
   });
+});
+
+test("a completed meeting with a stale recording job alarms without claiming notes", async () => {
+  const recording = (id: string, seconds: number) =>
+    row(id, {
+      status: "complete",
+      recordingJob: { id, state: "pending", omittedAudio: [] },
+      updatedAt: isoAt(NOW - seconds),
+    });
+  const stale = recording("stale", LIFECYCLE.recordingStuckAlarmSeconds + 1);
+  const world = setup([
+    stale,
+    recording("active", 60),
+    recording("past-alarm-window", LIFECYCLE.abandonSeconds + 1),
+    { ...recording("notes-pending", 4_000), status: "processing" },
+  ]);
+  await world.scan();
+  expect(logged(MEETING_STUCK_LOG)).toBe(1);
+  expect(jest.mocked(console.error)).toHaveBeenCalledWith(MEETING_STUCK_LOG, {
+    guildId: stale.guildId,
+    meetingId: stale.meetingId,
+    phase: "recording",
+  });
+  expect(world.deps.finish).not.toHaveBeenCalledWith(
+    expect.objectContaining({ meetingId: stale.meetingId }),
+    expect.any(Function),
+    expect.anything(),
+  );
+});
+
+test("the bot retains transcript-only legacy recovery when notes Lambda is enabled", async () => {
+  const legacy = row("legacy", { transcriptS3Key: "synthetic-transcript" });
+  const world = setup([legacy]);
+  const mode = jest.replaceProperty(
+    config.storage,
+    "notesFinishFunction",
+    "fixture",
+  );
+  const invoke = jest
+    .spyOn(dispatch, "dispatchNotesFinish")
+    .mockResolvedValue(undefined);
+  try {
+    await world.scan();
+    await flush();
+    expect(world.deps.loadRecovery).toHaveBeenCalledWith(
+      expect.objectContaining({ meetingId: legacy.meetingId }),
+      expect.any(AbortSignal),
+    );
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    mode.restore();
+    invoke.mockRestore();
+  }
 });
 
 test("a row another worker claims between this worker's read and its abandon write is left alone", async () => {

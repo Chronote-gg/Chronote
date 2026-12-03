@@ -465,10 +465,11 @@ test.each([
 );
 
 test.each([true, false])(
-  "a remote close releases the server before dispatch with flush=%s",
+  "a draining recorder dispatches remote finish before releasing protection with flush=%s",
   async (flushed) => {
     const meeting = meetingFor();
     const t = setup([meeting]);
+    t.deps.isEligible.mockReturnValue(false);
     t.deps.flushCapture.mockResolvedValue(flushed);
     const mode = jest.replaceProperty(
       config.storage,
@@ -478,12 +479,16 @@ test.each([true, false])(
     const invoke = jest
       .spyOn(dispatch, "dispatchNotesFinish")
       .mockImplementation(async () => {
-        expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+        expect(t.deps.finish.recordCaptureEnd).toHaveBeenCalledTimes(1);
+        expect(t.deps.lease.releaseSessionLease).not.toHaveBeenCalled();
+        expect(t.deps.releaseCaptureProtection).not.toHaveBeenCalled();
         throw new Error("synthetic lost wake-up");
       });
     try {
       await t.close.closeMeeting(meeting, button);
       expect(invoke).toHaveBeenCalledTimes(1);
+      expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+      expect(t.deps.releaseCaptureProtection).toHaveBeenCalledTimes(1);
       expect(t.recorded()[0].claimOwner).toBeUndefined();
       expect(t.recorded()[0].patch.capture?.kind).toBe(
         flushed ? "complete" : "interrupted",
@@ -495,3 +500,30 @@ test.each([true, false])(
     }
   },
 );
+
+test("a stalled notes wake-up releases the lease and task protection after its bound", async () => {
+  const meeting = meetingFor();
+  const t = setup([meeting], {
+    sleep: async (ms) => {
+      if (ms !== LIFECYCLE.closeNotesWakeupMs) await never();
+    },
+  });
+  const mode = jest.replaceProperty(
+    config.storage,
+    "notesFinishFunction",
+    "fixture",
+  );
+  const invoke = jest
+    .spyOn(dispatch, "dispatchNotesFinish")
+    .mockImplementation(never);
+  try {
+    await t.close.closeMeeting(meeting, button);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+    expect(t.deps.releaseCaptureProtection).toHaveBeenCalledTimes(1);
+    expect(t.starter).not.toHaveBeenCalled();
+  } finally {
+    mode.restore();
+    invoke.mockRestore();
+  }
+});

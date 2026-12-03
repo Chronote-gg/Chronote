@@ -1,15 +1,32 @@
 locals { notes_name = "${var.table_prefix}notes-finish" }
 
+variable "stream_start" { type = string }
+
 resource "aws_sqs_queue" "failures" {
   name                      = "${var.table_prefix}finish-worker-failures"
   message_retention_seconds = 1209600
   sqs_managed_sse_enabled   = true
 }
 
+resource "aws_cloudwatch_metric_alarm" "worker_failure_queue" {
+  alarm_name          = "${var.table_prefix}finish-worker-failures"
+  alarm_description   = "A meeting finish worker sent failed work to its failure queue. Check the notes and recording Lambda logs and the queue."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.failures.name }
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  threshold           = 1
+  period              = 60
+  statistic           = "Maximum"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.alert_actions
+}
+
 resource "aws_lambda_event_source_mapping" "recording" {
   event_source_arn       = var.stream_arn
   function_name          = aws_lambda_function.renderer.arn
-  starting_position      = "TRIM_HORIZON"
+  starting_position      = var.stream_start
   batch_size             = 1
   maximum_retry_attempts = 5
   filter_criteria {
@@ -50,7 +67,7 @@ resource "aws_iam_role_policy" "notes" {
 }
 
 resource "aws_lambda_function" "notes" {
-  #checkov:skip=CKV_AWS_117 reason: The notes worker uses public model and Discord endpoints. Sandbox has no NAT gateway.
+  #checkov:skip=CKV_AWS_117 reason: The notes worker uses public model and Discord endpoints from the Lambda-managed network.
   #checkov:skip=CKV_AWS_272 reason: Lambda code signing supports ZIP packages. This container is pinned to its reviewed ECR digest.
   kms_key_arn   = var.kms_key_arn
   function_name = local.notes_name

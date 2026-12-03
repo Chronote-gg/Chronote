@@ -94,7 +94,7 @@ resource "aws_sns_topic_subscription" "critical_alerts_email" {
 resource "aws_cloudwatch_metric_alarm" "ecs_no_running_tasks" {
   # treat_missing_data is "breaching", so a parked environment would sit in ALARM
   # and page for its intended state.
-  count               = local.alerts_enabled && var.ECS_DESIRED_COUNT > 0 ? 1 : 0
+  count               = local.alerts_enabled && local.container_insights_enabled && var.ECS_DESIRED_COUNT > 0 ? 1 : 0
   alarm_name          = "${local.name_prefix}-ecs-no-running-tasks"
   alarm_description   = "ECS bot service has zero running tasks"
   namespace           = "ECS/ContainerInsights"
@@ -147,7 +147,7 @@ resource "aws_cloudwatch_metric_alarm" "ecs_no_running_tasks" {
 # minimum from 13.3 to 18.1 overnight and then to the 21.5 ceiling. Minimum over
 # an hour separates 13.3 from 18.1 cleanly and ignores the 19.4 peak entirely.
 resource "aws_cloudwatch_metric_alarm" "ecs_ephemeral_storage_leak" {
-  count              = local.alerts_enabled ? 1 : 0
+  count              = local.alerts_enabled && local.container_insights_enabled ? 1 : 0
   alarm_name         = "${local.name_prefix}-ecs-ephemeral-storage-leak"
   alarm_description  = "The bot task's disk usage never drops below ${floor(local.bot_task_storage_gb * 0.75)} GB of its ${format("%.2f", local.bot_task_storage_gb)} GB, so something is accumulating rather than being cleaned up. Check for leftover meeting audio and transcript files in the task's working directories."
   namespace          = "ECS/ContainerInsights"
@@ -178,7 +178,7 @@ resource "aws_cloudwatch_metric_alarm" "ecs_ephemeral_storage_leak" {
 # this close to full the peak is what matters and there is no room left to wait
 # three hours for a floor to confirm.
 resource "aws_cloudwatch_metric_alarm" "ecs_ephemeral_storage_critical" {
-  count              = local.alerts_enabled ? 1 : 0
+  count              = local.alerts_enabled && local.container_insights_enabled ? 1 : 0
   alarm_name         = "${local.name_prefix}-ecs-ephemeral-storage-critical"
   alarm_description  = "The bot task's disk is within 5 percent of full (${floor(local.bot_task_storage_gb * 9.5) / 10} of ${format("%.2f", local.bot_task_storage_gb)} GB). Recording, transcription and notes writes are about to start failing while the task stays healthy."
   namespace          = "ECS/ContainerInsights"

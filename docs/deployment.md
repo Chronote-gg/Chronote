@@ -120,6 +120,29 @@ The deploy role may call `StopTask` only when `TFVAR_ENABLE_DEPLOY_RETIRE=true` 
 
 ### Terraform Apply during a deployment
 
+#### Asynchronous meeting finish
+
+Set `TFVAR_FINISH_WORKER_IMAGE_DIGEST` to the reviewed Linux AMD64 finish-worker
+image digest in the environment's application ECR repository. Production uses
+the `default` Terraform workspace. Apply the reviewed plan and verify the
+recording stream mapping is enabled before rolling out the new task definition.
+
+The recorder seals the checkpoint, writes the recording job, and sends the
+asynchronous notes invocation before releasing its lease and task protection.
+This also applies to a draining recorder. Notes can publish while the recording
+renders. If the invocation is missed, the finisher scan wakes the notes Lambda
+from the durable history row.
+
+Keep the recording stream mapping in place for routine worker image updates.
+If the mapping must be replaced, stop routing new closes to the Lambdas and
+allow in-flight renders to settle first. A new mapping starts at `LATEST` and
+does not pick up jobs written before it became enabled.
+
+To stop routing new meetings to Lambda, roll ECS back to a reader-compatible
+task definition without the worker environment variables. Keep both Lambdas and
+the mapping until pending jobs settle, then remove the digest through a separate
+reviewed plan.
+
 #### Four-hour meeting pilot
 
 Deploy recovery readers that understand both cumulative and incremental

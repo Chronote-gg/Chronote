@@ -1,5 +1,5 @@
 variable "FINISH_WORKER_IMAGE_DIGEST" {
-  description = "Reviewed linux/amd64 finish-worker image in the Sandbox app ECR repository."
+  description = "Reviewed linux/amd64 finish-worker image in this environment's app ECR repository. Empty disables the finish workers."
   type        = string
   default     = ""
   validation {
@@ -9,15 +9,40 @@ variable "FINISH_WORKER_IMAGE_DIGEST" {
 }
 
 locals {
-  sandbox_recording_mix = terraform.workspace == "sandbox" && var.environment == "sandbox" && var.FINISH_WORKER_IMAGE_DIGEST != ""
+  finish_worker_workspace = (terraform.workspace == "sandbox" && var.environment == "sandbox") || (terraform.workspace == "default" && var.environment == "prod")
+  finish_workers_enabled  = local.finish_worker_workspace && var.FINISH_WORKER_IMAGE_DIGEST != ""
   recording_mix_environment = flatten([for workers in module.recording_mix : [
     { name = "RECORDING_MIX_FUNCTION", value = workers.function_name },
     { name = "NOTES_FINISH_FUNCTION", value = workers.notes_name }
   ]])
 }
 
+resource "aws_ecr_repository_policy" "finish_workers" {
+  # Sandbox already has a Lambda-managed pull grant. This owns the grant on the
+  # Production repository, which had no repository policy before activation.
+  count      = local.finish_workers_enabled && var.environment == "prod" ? 1 : 0
+  repository = aws_ecr_repository.app_ecr_repo.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "LambdaECRImageRetrievalPolicy"
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+      Condition = {
+        ArnLike = {
+          "aws:SourceArn" = [
+            "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-recording-mix",
+            "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-notes-finish"
+          ]
+        }
+      }
+    }]
+  })
+}
+
 module "recording_mix" {
-  count         = local.sandbox_recording_mix ? 1 : 0
+  count         = local.finish_workers_enabled ? 1 : 0
   source        = "./modules/recording-mix"
   name          = "${local.name_prefix}-recording-mix"
   bucket_arn    = aws_s3_bucket.transcripts.arn
@@ -29,12 +54,14 @@ module "recording_mix" {
   image_uri     = "${aws_ecr_repository.app_ecr_repo.repository_url}@${var.FINISH_WORKER_IMAGE_DIGEST}"
   history_arn   = aws_dynamodb_table.meeting_history_table.arn
   stream_arn    = aws_dynamodb_table.meeting_history_table.stream_arn
+  stream_start  = var.environment == "prod" ? "LATEST" : "TRIM_HORIZON"
   alert_actions = aws_sns_topic.critical_alerts[*].arn
   table_prefix  = "${local.name_prefix}-"
   notes_env = {
     ENABLE_OAUTH                      = "false"
     ENABLE_MCP                        = "false"
     APP_CONFIG_ENABLED                = "false"
+    METRICS_NAMESPACE                 = local.lifecycle_metrics_namespace
     OPENAI_ORGANIZATION_ID            = var.OPENAI_ORGANIZATION_ID
     OPENAI_PROJECT_ID                 = var.OPENAI_PROJECT_ID
     NOTION_CLIENT_ID                  = var.NOTION_CLIENT_ID
@@ -44,7 +71,7 @@ module "recording_mix" {
     LANGFUSE_BASE_URL                 = var.LANGFUSE_BASE_URL
     LANGFUSE_PROMPT_LABEL             = var.LANGFUSE_PROMPT_LABEL
     LANGFUSE_TRACING_ENABLED          = var.LANGFUSE_TRACING_ENABLED
-    LANGFUSE_TRACING_ENVIRONMENT      = "sandbox"
+    LANGFUSE_TRACING_ENVIRONMENT      = var.environment == "sandbox" ? "sandbox" : var.LANGFUSE_TRACING_ENVIRONMENT
     POSTHOG_KEY                       = var.POSTHOG_KEY
     STRIPE_MODE                       = var.STRIPE_MODE
     STRIPE_RENEWAL_GRACE_ENABLED      = tostring(var.STRIPE_RENEWAL_GRACE_ENABLED)
@@ -68,4 +95,5 @@ module "recording_mix" {
   notes_read_tables = [aws_dynamodb_table.server_context_table.arn, aws_dynamodb_table.channel_context_table.arn, aws_dynamodb_table.dictionary_table.arn,
   aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn]
   notes_write_tables = [aws_dynamodb_table.meeting_user_index_table.arn, aws_dynamodb_table.interaction_receipt_table.arn, aws_dynamodb_table.notion_integration_table.arn]
+  depends_on         = [aws_ecr_repository_policy.finish_workers]
 }

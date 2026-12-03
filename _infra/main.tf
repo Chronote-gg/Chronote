@@ -526,9 +526,10 @@ provider "github" {
 }
 
 locals {
-  name_prefix     = "${var.project_name}-${var.environment}"
-  bot_task_cpu    = var.environment == "prod" ? 1024 : 512
-  bot_task_memory = var.environment == "prod" ? 2048 : 1024
+  name_prefix                = "${var.project_name}-${var.environment}"
+  bot_task_cpu               = var.environment == "prod" ? 1024 : 512
+  bot_task_memory            = var.environment == "prod" ? 2048 : 1024
+  container_insights_enabled = var.environment != "sandbox"
   # Per-speaker PCM is about 0.69 GB per speaker-hour, so one long meeting with
   # many speakers can fill the 20 GiB Fargate default. Sandbox keeps the default.
   bot_task_storage_gib = var.environment == "prod" ? 60 : 20
@@ -1506,11 +1507,12 @@ resource "aws_s3_bucket_lifecycle_configuration" "transcripts" {
 }
 
 resource "aws_ecs_cluster" "main" {
+  #checkov:skip=CKV_AWS_65:Production keeps Container Insights enabled. Sandbox disables it to control test-environment costs, with both settings asserted in task-capacity.tftest.hcl.
   name = "${local.name_prefix}-bot-cluster"
 
   setting {
     name  = "containerInsights"
-    value = "enabled"
+    value = local.container_insights_enabled ? "enabled" : "disabled"
   }
 }
 
@@ -2952,8 +2954,8 @@ resource "aws_dynamodb_table" "meeting_history_table" {
   billing_mode     = "PAY_PER_REQUEST"
   hash_key         = "guildId"
   range_key        = "channelId_timestamp"
-  stream_enabled   = var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix
-  stream_view_type = (var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix) ? "NEW_AND_OLD_IMAGES" : null
+  stream_enabled   = var.ENABLE_SEARCH_PROJECTION || local.finish_workers_enabled
+  stream_view_type = (var.ENABLE_SEARCH_PROJECTION || local.finish_workers_enabled) ? "NEW_AND_OLD_IMAGES" : null
 
   attribute {
     name = "guildId"

@@ -51,9 +51,11 @@ import { dropVoiceLocally, leaveVoice } from "./voiceSession";
 import { isEligible } from "./workerRegistry";
 
 const MS_PER_SECOND = 1000;
-/** What a shutdown close still does after its flush: one capture-end write, the lease release, the encoder end. */
+/** A shutdown close still needs a capture-end write, a notes wake-up, the lease release, and the encoder end. */
 const SHUTDOWN_AFTER_FLUSH_MS =
-  2 * LIFECYCLE.leaseHeartbeatMs + LIFECYCLE.closeEncoderMs;
+  2 * LIFECYCLE.leaseHeartbeatMs +
+  LIFECYCLE.closeNotesWakeupMs +
+  LIFECYCLE.closeEncoderMs;
 const TIMED_OUT = Symbol("timed out");
 
 export type CloseCause = {
@@ -480,27 +482,18 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
   ) {
     // The processing row is durable, so the scanner can repair a missed wake-up.
     try {
-      await dispatchNotesFinish({
-        ...reservation.historyKey,
-        meetingId: meeting.meetingId,
-      });
+      const notified = await within(
+        dispatchNotesFinish({
+          ...reservation.historyKey,
+          meetingId: meeting.meetingId,
+        }),
+        LIFECYCLE.closeNotesWakeupMs,
+      );
+      if (notified !== TIMED_OUT) return;
     } catch {
-      console.warn("Checkpoint finish wake-up deferred to the finisher scan");
-    } finally {
-      await stopMeetingProcessing(meeting);
-      await fs.rm(getMeetingTempDir(meeting), { recursive: true, force: true });
+      // The durable processing row remains eligible for the scan.
     }
-  }
-
-  async function finishClosedMeeting(
-    meeting: MeetingData,
-    reservation: SessionReservation,
-    claimOwner: string | undefined,
-    handedOff: boolean,
-  ) {
-    if (handedOff && reservation.sessionMode === "meeting")
-      await notifyNotesWorker(meeting, reservation);
-    if (claimOwner) await startLocalFinish(meeting, claimOwner);
+    console.warn("Checkpoint finish wake-up deferred to the finisher scan");
   }
 
   /**
@@ -540,6 +533,8 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       ) {
         claimOwner = owner;
         handedOff = Boolean(config.storage.notesFinishFunction);
+        // A draining task may stop as soon as free() releases protection.
+        if (handedOff) await notifyNotesWorker(meeting, reservation);
       }
     } finally {
       await free(meeting, reservation, lost, cause.beforeRelease);
@@ -547,7 +542,11 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       if (!claimOwner && reservation.sessionMode === "meeting")
         await endEncoder(meeting);
     }
-    await finishClosedMeeting(meeting, reservation, claimOwner, handedOff);
+    if (handedOff) {
+      await stopMeetingProcessing(meeting);
+      await fs.rm(getMeetingTempDir(meeting), { recursive: true, force: true });
+    }
+    if (claimOwner) await startLocalFinish(meeting, claimOwner);
   }
 
   /** A capture whose lease this worker no longer holds, or that a failed start is already disposing, is not this module's to close. */

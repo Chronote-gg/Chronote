@@ -148,8 +148,11 @@ run "policy_limits" {
   assert {
     condition = alltrue([
       for arn in ["arn:aws:s3vectors:us-east-1:123456789012:bucket/meeting-notes-prod-*", "arn:aws:sqs:us-east-1:123456789012:meeting-notes-prod-*"] : contains(one([for s in jsondecode(aws_iam_policy.production_terraform_delivery[0].policy).Statement : s if s.Sid == "NamedResources"]).Resource, arn)
-    ]) && one([for s in jsondecode(aws_iam_policy.production_terraform_delivery[0].policy).Statement : s if s.Sid == "SearchProjectionMapping"]).Condition.ArnEquals["lambda:FunctionArn"] == "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-search-projection"
-    error_message = "Search infrastructure grants stay on production names and mappings stay bound to the projection function."
+      ]) && toset(one([for s in jsondecode(aws_iam_policy.production_terraform_delivery[0].policy).Statement : s if s.Sid == "ApplicationStreamMappings"]).Condition.ArnEquals["lambda:FunctionArn"]) == toset([
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-search-projection",
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix"
+    ])
+    error_message = "Stream mapping writes are limited to the Production search and recording functions."
   }
   assert {
     condition     = alltrue([for policy in [aws_iam_role_policy.production_terraform[0].policy, aws_iam_role_policy.production_terraform_plan[0].policy] : contains(one([for s in jsondecode(policy).Statement : s if s.Sid == "CustomerData"]).Action, "s3vectors:QueryVectors") && contains(one([for s in jsondecode(policy).Statement : s if s.Sid == "CustomerData"]).Resource, "arn:aws:s3vectors:us-east-1:123456789012:bucket/meeting-notes-prod-*/index/*")])
@@ -210,8 +213,15 @@ run "policy_limits" {
     error_message = "The Plan role reads through ReadOnlyAccess."
   }
   assert {
-    condition     = toset(flatten([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Action if s.Effect == "Allow"])) == toset(["dynamodb:PutItem", "dynamodb:DeleteItem", "secretsmanager:GetSecretValue", "kms:Decrypt", "s3:PutObject"]) && one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Sid if s.Effect == "Deny"]) == "CustomerData"
-    error_message = "Beyond ReadOnlyAccess the Plan role may only take the state lock, read secrets a refresh needs and store its plan, and is denied customer data."
+    condition     = toset(flatten([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Action if s.Effect == "Allow"])) == toset(["dynamodb:PutItem", "dynamodb:DeleteItem", "secretsmanager:GetSecretValue", "kms:Decrypt", "s3:PutObject", "s3vectors:ListTagsForResource"]) && one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Sid if s.Effect == "Deny"]) == "CustomerData"
+    error_message = "Beyond ReadOnlyAccess the Plan role may only manage the state lock, read required secrets and search tags, and store its plan. Customer data remains denied."
+  }
+  assert {
+    condition = toset(one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s if s.Sid == "SearchTagMetadata"]).Resource) == toset([
+      "arn:aws:s3vectors:us-east-1:123456789012:bucket/meeting-notes-prod-search-123456789012",
+      "arn:aws:s3vectors:us-east-1:123456789012:bucket/meeting-notes-prod-search-123456789012/index/*"
+    ])
+    error_message = "The Plan role may list tags only on the Production search bucket and its indexes."
   }
   assert {
     condition     = one([for s in jsondecode(aws_iam_policy.production_terraform_delivery[0].policy).Statement : s if s.Sid == "ProductionKeyCreation"]) == { Sid = "ProductionKeyCreation", Effect = "Allow", Action = ["kms:CreateKey", "kms:TagResource"], Resource = "*", Condition = { StringEquals = { "aws:RequestTag/Environment" = "prod" } } }

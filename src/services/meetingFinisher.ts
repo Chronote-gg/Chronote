@@ -150,6 +150,22 @@ export function classifyFinisherRow(
 const isStuck = (row: FinisherRow, now: number) =>
   isOpen(row.status) && ageOf(row, now) > LIFECYCLE.stuckAlarmSeconds;
 
+function recordingIsStuck(row: FinisherRow, now: number) {
+  if (
+    row.recordingJob?.state !== "pending" ||
+    isOpen(row.status) ||
+    claimHeld(row, now)
+  ) {
+    return false;
+  }
+  const idleSeconds = now - epochSeconds(row.updatedAt ?? row.timestamp);
+  // Let the shared alarm reset even when a lost stream event needs manual repair.
+  return (
+    idleSeconds > LIFECYCLE.recordingStuckAlarmSeconds &&
+    idleSeconds < LIFECYCLE.abandonSeconds
+  );
+}
+
 /** When a terminal row's delivery started failing, once that has lasted past the alarm threshold. */
 function deliveryFailingSince(row: FinisherRow, now: number) {
   const since =
@@ -160,7 +176,7 @@ function deliveryFailingSince(row: FinisherRow, now: number) {
     : undefined;
 }
 
-/** The stuck alarm line and metric, for an unfinished row or a delivery that keeps failing. */
+/** The stuck alarm covers unfinished meetings, Discord delivery, and recording renders. */
 function logIfStuck(row: FinisherRow, now: number) {
   const failingSince = deliveryFailingSince(row, now);
   if (failingSince !== undefined) {
@@ -169,10 +185,26 @@ function logIfStuck(row: FinisherRow, now: number) {
       deliveryFailingSince: isoAt(failingSince),
     });
     emitMetric(LIFECYCLE_METRICS.meetingStuck, { Phase: "delivery" });
+  } else if (recordingIsStuck(row, now)) {
+    console.error(MEETING_STUCK_LOG, {
+      ...logContext(row),
+      phase: "recording",
+    });
+    emitMetric(LIFECYCLE_METRICS.meetingStuck, { Phase: "recording" });
   } else if (isStuck(row, now)) {
     console.error(MEETING_STUCK_LOG, logContext(row));
     emitMetric(LIFECYCLE_METRICS.meetingStuck, { Phase: "open" });
   }
+}
+
+function shouldWakeNotes(
+  row: Pick<FinisherRow, "checkpoint" | "transcriptS3Key">,
+) {
+  // Transcript-only legacy recovery needs the bot's current server and global config.
+  return (
+    config.storage.notesFinishFunction &&
+    (row.checkpoint || !row.transcriptS3Key)
+  );
 }
 
 /**
@@ -488,12 +520,12 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     if (stopping || running.size >= LIFECYCLE.maxConcurrentFinishes)
       return false;
     const slot = track(rowId(row), row.meetingId, async (slot) => {
-      if (config.storage.notesFinishFunction && action === "claim") {
+      if (action === "claim" && shouldWakeNotes(row)) {
         await dispatchNotesFinish(row, slot.controller.signal);
         return;
       }
       const claim = await claimWithin(row, action, slot.controller.signal);
-      if (claim && config.storage.notesFinishFunction) {
+      if (claim && shouldWakeNotes(claim.history)) {
         await deps.repository.releaseUnclaimed(claim);
         await dispatchNotesFinish(row, slot.controller.signal);
         return;
