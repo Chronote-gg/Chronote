@@ -74,6 +74,8 @@ module "recording_mix" {
     LANGFUSE_TRACING_ENVIRONMENT      = var.environment == "sandbox" ? "sandbox" : var.LANGFUSE_TRACING_ENVIRONMENT
     POSTHOG_KEY                       = var.POSTHOG_KEY
     STRIPE_MODE                       = var.STRIPE_MODE
+    STRIPE_SUCCESS_URL                = var.STRIPE_SUCCESS_URL
+    STRIPE_CANCEL_URL                 = var.STRIPE_CANCEL_URL
     STRIPE_RENEWAL_GRACE_ENABLED      = tostring(var.STRIPE_RENEWAL_GRACE_ENABLED)
     STRIPE_PRICE_BASIC                = var.STRIPE_PRICE_BASIC
     STRIPE_PRICE_LOOKUP_BASIC_MONTHLY = var.STRIPE_PRICE_LOOKUP_BASIC_MONTHLY
