@@ -89,6 +89,14 @@ resource "aws_lambda_function" "notes" {
       RECORDING_MIX_FUNCTION = var.name, FINISH_SECRET_ARNS = jsonencode(var.notes_secrets)
     })
   }
+  lifecycle {
+    precondition {
+      condition = !contains(keys(var.notes_secrets), "STRIPE_SECRET_KEY") || alltrue([
+        for name in ["STRIPE_SUCCESS_URL", "STRIPE_CANCEL_URL"] : trimspace(lookup(var.notes_env, name, "")) != ""
+      ])
+      error_message = "The notes Lambda requires STRIPE_SUCCESS_URL and STRIPE_CANCEL_URL when configured with STRIPE_SECRET_KEY."
+    }
+  }
   depends_on = [aws_iam_role_policy.notes]
 }
 
