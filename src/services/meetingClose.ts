@@ -51,9 +51,11 @@ import { dropVoiceLocally, leaveVoice } from "./voiceSession";
 import { isEligible } from "./workerRegistry";
 
 const MS_PER_SECOND = 1000;
-/** What a shutdown close still does after its flush: one capture-end write, the lease release, the encoder end. */
+/** A shutdown close still needs a capture-end write, a notes wake-up, the lease release, and the encoder end. */
 const SHUTDOWN_AFTER_FLUSH_MS =
-  2 * LIFECYCLE.leaseHeartbeatMs + LIFECYCLE.closeEncoderMs;
+  2 * LIFECYCLE.leaseHeartbeatMs +
+  LIFECYCLE.closeNotesWakeupMs +
+  LIFECYCLE.closeEncoderMs;
 const TIMED_OUT = Symbol("timed out");
 
 export type CloseCause = {
@@ -480,13 +482,18 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
   ) {
     // The processing row is durable, so the scanner can repair a missed wake-up.
     try {
-      await dispatchNotesFinish({
-        ...reservation.historyKey,
-        meetingId: meeting.meetingId,
-      });
+      const notified = await within(
+        dispatchNotesFinish({
+          ...reservation.historyKey,
+          meetingId: meeting.meetingId,
+        }),
+        LIFECYCLE.closeNotesWakeupMs,
+      );
+      if (notified !== TIMED_OUT) return;
     } catch {
-      console.warn("Checkpoint finish wake-up deferred to the finisher scan");
+      // The durable processing row remains eligible for the scan.
     }
+    console.warn("Checkpoint finish wake-up deferred to the finisher scan");
   }
 
   /**

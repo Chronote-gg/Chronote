@@ -1,6 +1,7 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { config } from "./configService";
 import type { MeetingHistory } from "../types/db";
+import { LIFECYCLE } from "./lifecycleTiming";
 export type FinishWakeup = Pick<
   MeetingHistory,
   "guildId" | "channelId_timestamp" | "meetingId"
@@ -23,7 +24,7 @@ export async function dispatchNotesFinish(
     }),
     {
       abortSignal: AbortSignal.any([
-        AbortSignal.timeout(3000),
+        AbortSignal.timeout(LIFECYCLE.closeNotesWakeupMs),
         ...(signal ? [signal] : []),
       ]),
     },

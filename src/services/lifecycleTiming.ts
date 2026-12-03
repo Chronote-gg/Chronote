@@ -31,6 +31,7 @@ export const LIFECYCLE = {
   closeSuppressionWaitMs: 2_000,
   // Bounds ending the audio encoder of a meeting no local finish loads.
   closeEncoderMs: 5_000,
+  closeNotesWakeupMs: 3_000,
   closeWriteAttempts: 3,
   finishClaimSeconds: 120,
   finishClaimRenewMs: 30_000,

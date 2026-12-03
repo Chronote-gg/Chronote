@@ -500,3 +500,30 @@ test.each([true, false])(
     }
   },
 );
+
+test("a stalled notes wake-up releases the lease and task protection after its bound", async () => {
+  const meeting = meetingFor();
+  const t = setup([meeting], {
+    sleep: async (ms) => {
+      if (ms !== LIFECYCLE.closeNotesWakeupMs) await never();
+    },
+  });
+  const mode = jest.replaceProperty(
+    config.storage,
+    "notesFinishFunction",
+    "fixture",
+  );
+  const invoke = jest
+    .spyOn(dispatch, "dispatchNotesFinish")
+    .mockImplementation(never);
+  try {
+    await t.close.closeMeeting(meeting, button);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+    expect(t.deps.releaseCaptureProtection).toHaveBeenCalledTimes(1);
+    expect(t.starter).not.toHaveBeenCalled();
+  } finally {
+    mode.restore();
+    invoke.mockRestore();
+  }
+});

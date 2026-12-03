@@ -159,8 +159,11 @@ function shuttingDownWithHungFlush() {
 test("a close at shutdown flushes within the shutdown bound, writes once, and ends inside its deadline", async () => {
   const { meeting, bounds, t } = shuttingDownWithHungFlush();
   t.deps.finish.recordCaptureEnd.mockRejectedValue(new Error("synthetic"));
-  // Leaves just enough after the flush for one write, the lease release and the encoder.
-  const afterFlush = 2 * LIFECYCLE.leaseHeartbeatMs + LIFECYCLE.closeEncoderMs;
+  // Reserve time after the flush for the write, notes wake-up, release, and encoder.
+  const afterFlush =
+    2 * LIFECYCLE.leaseHeartbeatMs +
+    LIFECYCLE.closeNotesWakeupMs +
+    LIFECYCLE.closeEncoderMs;
   const deadlineMs = NOW_MS + afterFlush + 7_000;
 
   await t.close.closeMeeting(meeting, {

@@ -133,6 +133,11 @@ This also applies to a draining recorder. Notes can publish while the recording
 renders. If the invocation is missed, the finisher scan wakes the notes Lambda
 from the durable history row.
 
+Keep the recording stream mapping in place for routine worker image updates.
+If the mapping must be replaced, stop routing new closes to the Lambdas and
+allow in-flight renders to settle first. A new mapping starts at `LATEST` and
+does not pick up jobs written before it became enabled.
+
 To stop routing new meetings to Lambda, roll ECS back to a reader-compatible
 task definition without the worker environment variables. Keep both Lambdas and
 the mapping until pending jobs settle, then remove the digest through a separate

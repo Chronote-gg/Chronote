@@ -18,6 +18,8 @@ locals {
 }
 
 resource "aws_ecr_repository_policy" "finish_workers" {
+  # Sandbox already has a Lambda-managed pull grant. This owns the grant on the
+  # Production repository, which had no repository policy before activation.
   count      = local.finish_workers_enabled && var.environment == "prod" ? 1 : 0
   repository = aws_ecr_repository.app_ecr_repo.name
   policy = jsonencode({
