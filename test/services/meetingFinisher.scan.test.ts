@@ -153,7 +153,11 @@ test("a completed meeting with a stale recording job alarms without claiming not
       updatedAt: isoAt(NOW - seconds),
     });
   const stale = recording("stale", LIFECYCLE.recordingStuckAlarmSeconds + 1);
-  const world = setup([stale, recording("active", 60)]);
+  const world = setup([
+    stale,
+    recording("active", 60),
+    recording("past-alarm-window", LIFECYCLE.abandonSeconds + 1),
+  ]);
   await world.scan();
   expect(logged(MEETING_STUCK_LOG)).toBe(1);
   expect(jest.mocked(console.error)).toHaveBeenCalledWith(MEETING_STUCK_LOG, {

@@ -150,6 +150,16 @@ export function classifyFinisherRow(
 const isStuck = (row: FinisherRow, now: number) =>
   isOpen(row.status) && ageOf(row, now) > LIFECYCLE.stuckAlarmSeconds;
 
+function recordingIsStuck(row: FinisherRow, now: number) {
+  if (row.recordingJob?.state !== "pending") return false;
+  const idleSeconds = now - epochSeconds(row.updatedAt ?? row.timestamp);
+  // Let the shared alarm reset even when a lost stream event needs manual repair.
+  return (
+    idleSeconds > LIFECYCLE.recordingStuckAlarmSeconds &&
+    idleSeconds < LIFECYCLE.abandonSeconds
+  );
+}
+
 /** When a terminal row's delivery started failing, once that has lasted past the alarm threshold. */
 function deliveryFailingSince(row: FinisherRow, now: number) {
   const since =
@@ -169,11 +179,7 @@ function logIfStuck(row: FinisherRow, now: number) {
       deliveryFailingSince: isoAt(failingSince),
     });
     emitMetric(LIFECYCLE_METRICS.meetingStuck, { Phase: "delivery" });
-  } else if (
-    row.recordingJob?.state === "pending" &&
-    now - epochSeconds(row.updatedAt ?? row.timestamp) >
-      LIFECYCLE.recordingStuckAlarmSeconds
-  ) {
+  } else if (recordingIsStuck(row, now)) {
     console.error(MEETING_STUCK_LOG, {
       ...logContext(row),
       phase: "recording",
