@@ -1507,6 +1507,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "transcripts" {
 }
 
 resource "aws_ecs_cluster" "main" {
+  #checkov:skip=CKV_AWS_65:Production keeps Container Insights enabled. Sandbox disables it to control test-environment costs, with both settings asserted in task-capacity.tftest.hcl.
   name = "${local.name_prefix}-bot-cluster"
 
   setting {
