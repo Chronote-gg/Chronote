@@ -47,7 +47,7 @@ The processing step typically takes 1-3 minutes depending on meeting length.
 
 ## Stage 4: Publish
 
-Once processing ends, Chronote posts the available results to Discord:
+Chronote posts the available results to Discord once the notes are ready. The full audio recording may still be processing when the notes appear. Open the meeting in the library to find the recording when it is ready.
 
 - A **Meeting Summary** embed with: meeting name, one-sentence summary, start/end times, duration, attendees, voice channel, and tags.
 - One or more **Meeting Notes** embeds containing the full generated notes (paginated if long).
