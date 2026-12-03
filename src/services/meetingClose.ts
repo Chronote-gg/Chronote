@@ -486,21 +486,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       });
     } catch {
       console.warn("Checkpoint finish wake-up deferred to the finisher scan");
-    } finally {
-      await stopMeetingProcessing(meeting);
-      await fs.rm(getMeetingTempDir(meeting), { recursive: true, force: true });
     }
-  }
-
-  async function finishClosedMeeting(
-    meeting: MeetingData,
-    reservation: SessionReservation,
-    claimOwner: string | undefined,
-    handedOff: boolean,
-  ) {
-    if (handedOff && reservation.sessionMode === "meeting")
-      await notifyNotesWorker(meeting, reservation);
-    if (claimOwner) await startLocalFinish(meeting, claimOwner);
   }
 
   /**
@@ -540,6 +526,8 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       ) {
         claimOwner = owner;
         handedOff = Boolean(config.storage.notesFinishFunction);
+        // A draining task may stop as soon as free() releases protection.
+        if (handedOff) await notifyNotesWorker(meeting, reservation);
       }
     } finally {
       await free(meeting, reservation, lost, cause.beforeRelease);
@@ -547,7 +535,11 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       if (!claimOwner && reservation.sessionMode === "meeting")
         await endEncoder(meeting);
     }
-    await finishClosedMeeting(meeting, reservation, claimOwner, handedOff);
+    if (handedOff) {
+      await stopMeetingProcessing(meeting);
+      await fs.rm(getMeetingTempDir(meeting), { recursive: true, force: true });
+    }
+    if (claimOwner) await startLocalFinish(meeting, claimOwner);
   }
 
   /** A capture whose lease this worker no longer holds, or that a failed start is already disposing, is not this module's to close. */

@@ -2952,8 +2952,8 @@ resource "aws_dynamodb_table" "meeting_history_table" {
   billing_mode     = "PAY_PER_REQUEST"
   hash_key         = "guildId"
   range_key        = "channelId_timestamp"
-  stream_enabled   = var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix
-  stream_view_type = (var.ENABLE_SEARCH_PROJECTION || local.sandbox_recording_mix) ? "NEW_AND_OLD_IMAGES" : null
+  stream_enabled   = var.ENABLE_SEARCH_PROJECTION || local.finish_workers_enabled
+  stream_view_type = (var.ENABLE_SEARCH_PROJECTION || local.finish_workers_enabled) ? "NEW_AND_OLD_IMAGES" : null
 
   attribute {
     name = "guildId"

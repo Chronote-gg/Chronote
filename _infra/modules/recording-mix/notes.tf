@@ -1,5 +1,7 @@
 locals { notes_name = "${var.table_prefix}notes-finish" }
 
+variable "stream_start" { type = string }
+
 resource "aws_sqs_queue" "failures" {
   name                      = "${var.table_prefix}finish-worker-failures"
   message_retention_seconds = 1209600
@@ -9,7 +11,7 @@ resource "aws_sqs_queue" "failures" {
 resource "aws_lambda_event_source_mapping" "recording" {
   event_source_arn       = var.stream_arn
   function_name          = aws_lambda_function.renderer.arn
-  starting_position      = "TRIM_HORIZON"
+  starting_position      = var.stream_start
   batch_size             = 1
   maximum_retry_attempts = 5
   filter_criteria {
@@ -50,7 +52,7 @@ resource "aws_iam_role_policy" "notes" {
 }
 
 resource "aws_lambda_function" "notes" {
-  #checkov:skip=CKV_AWS_117 reason: The notes worker uses public model and Discord endpoints. Sandbox has no NAT gateway.
+  #checkov:skip=CKV_AWS_117 reason: The notes worker uses public model and Discord endpoints from the Lambda-managed network.
   #checkov:skip=CKV_AWS_272 reason: Lambda code signing supports ZIP packages. This container is pinned to its reviewed ECR digest.
   kms_key_arn   = var.kms_key_arn
   function_name = local.notes_name

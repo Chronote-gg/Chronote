@@ -85,7 +85,7 @@ locals {
     Version = "2012-10-17"
     Statement = [
       { Sid = "NamedResources", Effect = "Allow", Action = ["dynamodb:*", "s3:*", "s3vectors:*", "sqs:*", "logs:*", "cloudwatch:*", "sns:*", "lambda:*", "events:*", "ecr:*", "ecs:*", "elasticloadbalancing:*", "secretsmanager:*"], Resource = local.named_resources },
-      { Sid = "SearchProjectionMapping", Effect = "Allow", Action = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping"], Resource = "arn:aws:lambda:${local.region_account}:event-source-mapping:*", Condition = { ArnEquals = { "lambda:FunctionArn" = "arn:aws:lambda:${local.region_account}:function:meeting-notes-prod-search-projection" } } },
+      { Sid = "ApplicationStreamMappings", Effect = "Allow", Action = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping"], Resource = "arn:aws:lambda:${local.region_account}:event-source-mapping:*", Condition = { ArnEquals = { "lambda:FunctionArn" = [for name in ["search-projection", "recording-mix"] : "arn:aws:lambda:${local.region_account}:function:meeting-notes-prod-${name}"] } } },
       { Sid = "SearchMappingTags", Effect = "Allow", Action = "lambda:TagResource", Resource = "arn:aws:lambda:${local.region_account}:event-source-mapping:*", Condition = { StringEquals = { "aws:RequestTag/Environment" = "prod" }, StringEqualsIfExists = { "aws:ResourceTag/Environment" = "prod" } } },
       { Sid = "SearchMappingUntag", Effect = "Allow", Action = "lambda:UntagResource", Resource = "arn:aws:lambda:${local.region_account}:event-source-mapping:*", Condition = { StringEquals = { "aws:ResourceTag/Environment" = "prod" } } },
       # These ARNs carry generated IDs, not names. Sandbox resources of these
@@ -186,6 +186,8 @@ resource "aws_iam_role_policy" "production_terraform_plan" {
       merge({ Sid = "PlanStore" }, local.plan_store_statement),
       { Sid = "SecretRefresh", Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = "arn:aws:secretsmanager:${local.region_account}:secret:meeting-notes-prod/*" },
       { Sid = "SecretDecrypt", Effect = "Allow", Action = "kms:Decrypt", Resource = "arn:aws:kms:${local.region_account}:key/*", Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-east-1.amazonaws.com", "aws:ResourceTag/Environment" = "prod" } } },
+      # Terraform refresh reads tags on the existing Production search bucket and indexes.
+      { Sid = "SearchTagMetadata", Effect = "Allow", Action = "s3vectors:ListTagsForResource", Resource = ["arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-search-${var.production_account_id}", "arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-search-${var.production_account_id}/index/*"] },
       { Sid = "CustomerData", Effect = "Deny", Action = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PartiQLSelect", "dynamodb:Export*", "s3:GetObject*", "s3vectors:QueryVectors", "s3vectors:GetVectors", "s3vectors:ListVectors"], Resource = ["arn:aws:dynamodb:${local.region_account}:table/meeting-notes-prod-*", "arn:aws:s3:::meeting-notes-prod-*/*", "arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-*/index/*"] }
     ]
   })
