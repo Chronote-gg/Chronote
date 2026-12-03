@@ -250,6 +250,7 @@ describe("MeetingDetailDrawer summary copy", () => {
           speaker: "Jamie",
           text: "First line",
           offsetSeconds: 0,
+          speechRanges: [{ start: 0, end: 3 }],
         },
         {
           id: "second",
@@ -258,6 +259,7 @@ describe("MeetingDetailDrawer summary copy", () => {
           speaker: "Alex",
           text: "Second line",
           offsetSeconds: 5,
+          speechRanges: [{ start: 5, end: 6 }],
         },
       ],
     });
@@ -283,12 +285,17 @@ describe("MeetingDetailDrawer summary copy", () => {
       const second = screen.getByText("Second line").closest("[data-event-id]");
       expect(first).toHaveAttribute("aria-current", "true");
 
+      jest.spyOn(audio, "paused", "get").mockReturnValue(false);
+      audio.currentTime = 1.5;
+      fireEvent.timeUpdate(audio);
+      expect(first).not.toHaveAttribute("aria-current");
+      expect(second).not.toHaveAttribute("aria-current");
+
       fireEvent.click(
         screen.getByRole("button", { name: "Play from here, Alex at 0:05" }),
       );
       expect(play).toHaveBeenCalledTimes(2);
       expect(audio.currentTime).toBe(3);
-      jest.spyOn(audio, "paused", "get").mockReturnValue(false);
       fireEvent.timeUpdate(audio);
       expect(first).not.toHaveAttribute("aria-current");
       expect(second).toHaveAttribute("aria-current", "true");

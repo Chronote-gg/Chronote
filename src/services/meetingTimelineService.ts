@@ -163,6 +163,7 @@ const buildTranscriptEvents = (
   transcriptSegments: TranscriptSegment[],
   transcriptText: string | undefined,
   meetingStartMs: number,
+  avatars: ReadonlyMap<string, string | undefined>,
 ) => {
   const spokenChatIds = new Set<string>();
   if (transcriptSegments.length === 0 && !transcriptText?.trim()) {
@@ -193,6 +194,7 @@ const buildTranscriptEvents = (
         type: "tts",
         time: formatElapsed(seconds),
         speaker: resolveSegmentSpeaker(segment),
+        avatarUrl: avatars.get(segment.userId),
         text: segment.text,
         messageId: segment.messageId,
       });
@@ -212,6 +214,19 @@ const buildTranscriptEvents = (
       type: "voice",
       time: formatElapsed(seconds),
       speaker: resolveSegmentSpeaker(segment),
+      avatarUrl: avatars.get(segment.userId),
+      speechRanges: segment.speechRangesMs
+        ?.filter(
+          ({ start, end }) =>
+            Number.isFinite(start) &&
+            Number.isFinite(end) &&
+            end > start &&
+            end > meetingStartMs,
+        )
+        .map(({ start, end }) => ({
+          start: Math.max(0, (start - meetingStartMs) / 1000),
+          end: (end - meetingStartMs) / 1000,
+        })),
       text: segment.text,
     });
   }
@@ -224,16 +239,20 @@ const buildChatEvents = (
   chatEntries: ChatEntry[] | undefined,
   meetingStartMs: number,
   spokenChatIds: Set<string>,
+  avatars: ReadonlyMap<string, string | undefined>,
 ) => {
   for (const entry of chatEntries ?? []) {
-    if (entry.messageId && spokenChatIds.has(entry.messageId)) {
+    const spoken = Boolean(
+      entry.messageId && spokenChatIds.has(entry.messageId),
+    );
+    if (spoken && !entry.attachments?.length) {
       continue;
     }
     const startedAtMs = toTimestampMsSafe(entry.timestamp, meetingStartMs);
     const elapsedSeconds = (startedAtMs - meetingStartMs) / 1000;
     const seconds = Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0;
     if (entry.type === "message") {
-      const rawContent = entry.content ?? "";
+      const rawContent = spoken ? "" : (entry.content ?? "");
       const trimmedContent = rawContent.trim();
       const attachments = entry.attachments?.length
         ? entry.attachments
@@ -265,9 +284,11 @@ const buildChatEvents = (
         type: "chat",
         time: formatElapsed(seconds),
         speaker: resolveParticipantLabel(entry.user),
+        avatarUrl: avatars.get(entry.user.id) ?? entry.user.avatarUrl,
         text: trimmedContent ? rawContent : fallbackText,
         messageId: entry.messageId,
         attachments,
+        attachmentOnly: !trimmedContent && hasAttachments ? true : undefined,
       });
       continue;
     }
@@ -280,6 +301,7 @@ const buildChatEvents = (
       type: "presence",
       time: formatElapsed(seconds),
       speaker: resolveParticipantLabel(entry.user),
+      avatarUrl: avatars.get(entry.user.id) ?? entry.user.avatarUrl,
       text: entry.type === "join" ? "joined the channel" : "left the channel",
     });
   }
@@ -293,6 +315,14 @@ export function buildMeetingTimelineEventsFromHistory(options: {
   const { history, transcriptPayload, chatEntries } = options;
   const meetingStartMs = toTimestampMsSafe(history.timestamp);
   const events: EventWithSeconds[] = [];
+  const avatars = new Map(
+    [
+      ...(chatEntries?.map((entry) => entry.user) ?? []),
+      ...(history.participants ?? []),
+    ]
+      .filter(({ avatarUrl }) => avatarUrl)
+      .map(({ id, avatarUrl }) => [id, avatarUrl]),
+  );
 
   const transcriptSegments = transcriptPayload?.segments ?? [];
   const spokenChatIds = buildTranscriptEvents(
@@ -300,8 +330,9 @@ export function buildMeetingTimelineEventsFromHistory(options: {
     transcriptSegments,
     transcriptPayload?.text,
     meetingStartMs,
+    avatars,
   );
-  buildChatEvents(events, chatEntries, meetingStartMs, spokenChatIds);
+  buildChatEvents(events, chatEntries, meetingStartMs, spokenChatIds, avatars);
 
   if (history.notesChannelId) {
     buildNotesPostedEvent(
@@ -391,6 +422,12 @@ export function buildLiveMeetingTimelineEvents(
 ): MeetingEvent[] {
   const meetingStartMs = meeting.startTime.getTime();
   const events: EventWithSeconds[] = [];
+  const avatars = new Map(
+    Array.from(meeting.participants.values(), ({ id, avatarUrl }) => [
+      id,
+      avatarUrl,
+    ]),
+  );
   const transcriptSegments = buildTranscriptSegmentsFromMeeting(meeting);
 
   const spokenChatIds = new Set<string>();
@@ -412,6 +449,7 @@ export function buildLiveMeetingTimelineEvents(
         type: "tts",
         time: formatElapsed(seconds),
         speaker: resolveLiveSpeaker(meeting, segment.userId),
+        avatarUrl: avatars.get(segment.userId),
         text: segment.text,
         messageId: segment.messageId,
       });
@@ -431,11 +469,18 @@ export function buildLiveMeetingTimelineEvents(
       type: "voice",
       time: formatElapsed(seconds),
       speaker: resolveLiveSpeaker(meeting, segment.userId),
+      avatarUrl: avatars.get(segment.userId),
       text: segment.text,
     });
   }
 
-  buildChatEvents(events, meeting.chatLog, meetingStartMs, spokenChatIds);
+  buildChatEvents(
+    events,
+    meeting.chatLog,
+    meetingStartMs,
+    spokenChatIds,
+    avatars,
+  );
 
   if (meeting.notesChannelId) {
     buildNotesPostedEvent(

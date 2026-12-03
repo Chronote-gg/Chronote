@@ -765,18 +765,46 @@ async function composeOwnedRecoveredTranscript(
   // again is "nothing to retry" rather than a recovered transcript.
   const retranscribedRanges = files.length - savedCount;
   const text = await processRecoveryTranscript(content, files, signal);
+  const captureStart = Date.parse(
+    content.manifest.capture.captureStartedAt ?? "",
+  );
+  const trackBySpan = new Map(
+    audio.map((item) => [`${item.sourceId}/${item.sequence}`, item]),
+  );
   // Cleanup can alter aggregate text, but cannot invent a more precise
   // speaker/time alignment for a segment.
   const segments = files.map((file): TranscriptSegment => {
     const participant = content.context.participants.find(
       (p) => p.id === file.userId,
     );
+    const correspondence = file.transcriptCorrespondence;
+    const speechRangesMs =
+      correspondence?.kind === "pcm" && Number.isFinite(captureStart)
+        ? correspondence.spans.flatMap((span) => {
+            const item = trackBySpan.get(`${span.sourceId}/${span.sequence}`);
+            if (item?.coverage.kind !== "known") return [];
+            try {
+              return audioGroups(item, item.object.byteLength, [span]).flatMap(
+                ({ slices }) =>
+                  slices.map(({ startFrame, frames }) => ({
+                    start: captureStart + startFrame / 48,
+                    end: captureStart + (startFrame + frames) / 48,
+                  })),
+              );
+            } catch (error) {
+              // An unavailable playback cue must not discard an already saved transcript.
+              if (error instanceof InvalidRecoveryContent) return [];
+              throw error;
+            }
+          })
+        : undefined;
     return {
       userId: file.userId,
       username: participant?.username,
       displayName: participant?.displayName,
       serverNickname: participant?.serverNickname,
       startedAt: new Date(file.timestamp).toISOString(),
+      ...(speechRangesMs?.length ? { speechRangesMs } : {}),
       text: resolveAudioFileText(file),
       source: file.source,
     };

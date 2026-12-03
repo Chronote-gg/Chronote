@@ -6,8 +6,8 @@ import type {
 } from "react";
 import {
   ActionIcon,
-  Anchor,
   Avatar,
+  Badge,
   Box,
   Button,
   Center,
@@ -35,8 +35,9 @@ import type {
   MeetingEvent,
   MeetingEventType,
 } from "../../types/meetingTimeline";
-import { formatBytes } from "../../utils/formatBytes";
 import { uiSpacing } from "../uiTokens";
+import { MeetingTimelineAttachment } from "./MeetingTimelineAttachment";
+import classes from "./MeetingTimeline.module.css";
 
 const MEETING_TIMELINE_FILTERS: Array<{
   value: MeetingEventType;
@@ -88,7 +89,7 @@ type MeetingTimelineProps = {
   headerActions?: ReactNode;
   showFilters?: boolean;
   onPlayFrom?: (seconds: number) => void;
-  playbackEventId?: string | null;
+  playbackEventIds?: readonly string[];
   viewportRef?: RefObject<HTMLDivElement | null>;
   viewportProps?: HTMLAttributes<HTMLDivElement>;
 };
@@ -103,7 +104,7 @@ export default function MeetingTimeline({
   headerActions,
   showFilters = true,
   onPlayFrom,
-  playbackEventId,
+  playbackEventIds,
   viewportRef,
   viewportProps,
 }: MeetingTimelineProps) {
@@ -252,10 +253,11 @@ export default function MeetingTimeline({
               const Icon = meta.icon;
               const showMetaLabel = Boolean(event.speaker);
               const playFrom = playbackAction(event, onPlayFrom);
-              const isPlaying = event.id === playbackEventId;
+              const isPlaying = playbackEventIds?.includes(event.id);
               return (
                 <Box
                   key={event.id}
+                  className={classes.row}
                   id={anchorId}
                   data-event-id={event.id}
                   aria-current={isPlaying || undefined}
@@ -269,16 +271,14 @@ export default function MeetingTimeline({
                   }}
                 >
                   <Group gap="sm" align="flex-start" wrap="nowrap">
-                    {playFrom && event.speaker ? (
+                    {event.type !== "bot" && event.speaker ? (
                       <Avatar
+                        className={classes.avatar}
                         name={event.speaker}
+                        src={event.avatarUrl}
+                        alt=""
                         size={32}
                         color="initials"
-                        style={{
-                          boxShadow: isPlaying
-                            ? "0 0 0 2px var(--mantine-color-green-5)"
-                            : undefined,
-                        }}
                       />
                     ) : (
                       <ThemeIcon variant="light" color={meta.color} size={32}>
@@ -293,38 +293,34 @@ export default function MeetingTimeline({
                         <Text size="xs" c="dimmed">
                           {event.time}
                         </Text>
-                        {showMetaLabel ? (
+                        {event.type === "chat" ? (
+                          <Badge
+                            color="cyan"
+                            size="sm"
+                            variant="light"
+                            tt="none"
+                          >
+                            Chat
+                          </Badge>
+                        ) : showMetaLabel ? (
                           <Text size="xs" c="dimmed">
                             • {meta.label}
                           </Text>
                         ) : null}
                       </Group>
                       <Stack gap={4}>
-                        <Text size="sm" c="dimmed">
-                          {event.text}
-                        </Text>
+                        {!event.attachmentOnly && event.text ? (
+                          <Text size="sm" c="dimmed">
+                            {event.text}
+                          </Text>
+                        ) : null}
                         {event.attachments && event.attachments.length > 0 ? (
-                          <Stack gap={2}>
+                          <Stack gap="xs" align="flex-start">
                             {event.attachments.map((attachment) => (
-                              <Group
+                              <MeetingTimelineAttachment
                                 key={attachment.id}
-                                gap="xs"
-                                align="baseline"
-                                wrap="wrap"
-                              >
-                                <Anchor
-                                  href={attachment.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  size="sm"
-                                  style={{ wordBreak: "break-word" }}
-                                >
-                                  {attachment.name}
-                                </Anchor>
-                                <Text size="xs" c="dimmed">
-                                  {formatBytes(attachment.size)}
-                                </Text>
-                              </Group>
+                                attachment={attachment}
+                              />
                             ))}
                           </Stack>
                         ) : null}
@@ -336,6 +332,7 @@ export default function MeetingTimeline({
                         events={{ hover: true, focus: true, touch: false }}
                       >
                         <ActionIcon
+                          className={classes.play}
                           variant="subtle"
                           color="brand"
                           size={44}

@@ -162,7 +162,7 @@ export const PlaybackMobile: Story = {
   args: {
     events: [{ ...events[0], offsetSeconds: 463 }, ...events.slice(1)],
     onPlayFrom: fn(),
-    playbackEventId: "event-1",
+    playbackEventIds: ["event-1"],
   },
   play: async ({ args, canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
@@ -178,5 +178,40 @@ export const PlaybackMobile: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(args.onPlayFrom).toHaveBeenCalledWith(463);
     play.blur();
+  },
+};
+
+export const TranscriptRowsMobile: Story = {
+  tags: ["transcript-rows"],
+  args: {
+    events: [
+      { ...events[0], offsetSeconds: 463, avatarUrl: "/logo192.png" },
+      {
+        ...events[2],
+        speaker: events[0].speaker,
+        avatarUrl: "/logo192.png",
+        attachments: [
+          ...(events[2].attachments ?? []),
+          {
+            id: "expired",
+            url: "https://cdn.discordapp.com/attachments/mock/old.png?ex=1",
+            size: 200,
+            name: "old.png",
+            contentType: "image/png",
+          },
+        ],
+      },
+    ],
+    onPlayFrom: fn(),
+    playbackEventIds: ["event-1"],
+    height: 500,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByText("Speaker A")).toHaveLength(2);
+    await expect(canvas.getByText("Chat", { exact: true })).toBeVisible();
+    await expect(canvas.getByText("notes.pdf")).toBeVisible();
+    await expect(
+      canvas.getByText("old.png · Attachment unavailable"),
+    ).toBeVisible();
   },
 };

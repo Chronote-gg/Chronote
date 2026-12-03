@@ -1,0 +1,52 @@
+.avatar {
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 140ms ease-out;
+}
+
+.row[aria-current="true"] .avatar {
+  box-shadow: 0 0 0 2px var(--mantine-color-green-5);
+  transition-duration: 100ms;
+}
+
+.imageAttachment,
+.fileAttachment {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.imageAttachment {
+  display: block;
+  width: min(100%, 300px);
+}
+
+.preview {
+  max-height: 220px;
+  object-fit: contain;
+  object-position: left center;
+  border-radius: var(--mantine-radius-md);
+}
+
+.fileAttachment {
+  display: block;
+  padding: 6px 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.filename {
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row:not(:hover):not(:focus-within) .play {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row .avatar,
+  .row[aria-current="true"] .avatar {
+    transition: none;
+  }
+}

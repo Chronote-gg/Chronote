@@ -45,10 +45,14 @@ export function MeetingAudioPanel({
           onTimeUpdate={(event) => {
             const audio = event.currentTarget;
             onPlaybackTimeChange?.(
-              audio.paused || audio.ended ? null : audio.currentTime,
+              audio.paused || audio.ended || audio.seeking
+                ? null
+                : audio.currentTime,
             );
           }}
           onPause={() => onPlaybackTimeChange?.(null)}
+          onSeeking={() => onPlaybackTimeChange?.(null)}
+          onWaiting={() => onPlaybackTimeChange?.(null)}
           onEnded={() => onPlaybackTimeChange?.(null)}
           onEmptied={() => onPlaybackTimeChange?.(null)}
           onError={() => onPlaybackTimeChange?.(null)}
