@@ -8,8 +8,7 @@
 // (_infra/alerts-lifecycle.tf); test/scripts/lifecycleAlarms.test.ts keeps
 // both sides identical.
 export const LIFECYCLE_METRICS = {
-  // Phase: open (unfinished past the alarm age), abandoned, or delivery (a
-  // finished meeting whose Discord delivery has kept failing for over an hour).
+  // Phase: open, abandoned, delivery, or recording.
   meetingStuck: "MeetingStuck",
   // Phase: finish or delivery, after their retries ran out.
   meetingFailed: "MeetingFailed",

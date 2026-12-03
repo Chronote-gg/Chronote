@@ -53,6 +53,7 @@ export const LIFECYCLE = {
   stuckAlarmSeconds: 5 * 3_600,
   // Past the quick delivery retries (about 21 minutes in all), so only a lasting failure alarms.
   deliveryStuckAlarmSeconds: 3_600,
+  recordingStuckAlarmSeconds: 3_600,
   abandonSeconds: 86_400,
   maxConcurrentFinishes: 2,
   // How long shutdown waits for aborted finish attempts before releasing their claims anyway.
