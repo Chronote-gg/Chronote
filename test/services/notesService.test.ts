@@ -240,18 +240,44 @@ test.each([
   },
 );
 
-test("uses one plain notes request for a frozen model without structured output", async () => {
-  const { module, chat } = await loadModule();
-  const selectedModel = { model: "gpt-5.2-pro-2025-12-11", params: {} };
-  await expect(
-    module.getNotes({
-      ...buildMeeting(),
-      frozenModels: { notes: selectedModel, meetingSummary: selectedModel },
-      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
-    }),
-  ).resolves.toBe("notes output");
-  expect(chat).toHaveBeenCalledTimes(1);
-  expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
+test.each(["gpt-5.2-pro-2025-12-11", "gpt-4-turbo-2024-04-09"])(
+  "uses one plain notes request for a frozen model outside the chapter model list (%s)",
+  async (model) => {
+    const { module, chat } = await loadModule();
+    const selectedModel = { model, params: {} };
+    await expect(
+      module.getNotes({
+        ...buildMeeting(),
+        frozenModels: { notes: selectedModel, meetingSummary: selectedModel },
+        chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+      }),
+    ).resolves.toBe("notes output");
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
+  },
+);
+
+test("bounds duplicate anchor input while sampling across the whole meeting", async () => {
+  const { module, chat } = await loadModule(
+    '{"notes":"Complete","chapters":[]}',
+  );
+  const chapterCandidates = Array.from({ length: 500 }, (_, index) => ({
+    id: `s${index + 1}`,
+    text: "a".repeat(160),
+    seconds: index,
+  }));
+  await module.getNotes({ ...buildMeeting(), chapterCandidates });
+  const request = chat.mock.calls[0]?.[1] as {
+    messages: { content: string }[];
+  };
+  const anchorPayload = request.messages.at(-1)!.content;
+  const anchors = JSON.parse(anchorPayload.split("\n")[1]) as [
+    string,
+    string,
+  ][];
+  expect(anchors).toHaveLength(120);
+  expect(anchors[0]).toEqual(["s1", "a".repeat(96)]);
+  expect(anchors.at(-1)).toEqual(["s500", "a".repeat(96)]);
 });
 
 test("telemetry failure preserves finalized notes", async () => {

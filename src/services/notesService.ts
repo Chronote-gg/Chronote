@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MODEL_SELECTION_OPTIONS } from "../config/modelChoices";
 import { resolveChapterAnchors } from "./meetingChapters";
 import { startObservation } from "@langfuse/tracing";
 import { isLangfuseTracingEnabled } from "./langfuseClient";
@@ -8,8 +9,16 @@ import { chat, resolveMeetingChatModelId } from "./openaiChatService";
 import { IncompleteOpenAITextResponseError } from "./openaiTextService";
 import { getNotesPrompt } from "./notesPromptService";
 
-const MAX_CHAPTER_CANDIDATES = 300;
-const MAX_CHAPTER_EXCERPT_CHARS = 160;
+const MAX_CHAPTER_CANDIDATES = 120;
+const MAX_CHAPTER_EXCERPT_CHARS = 96;
+
+function supportsChapterOutput(model: string): boolean {
+  // Frozen recordings can carry retired models or deployment-only overrides.
+  const family = model.toLowerCase().replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  return (
+    family !== "gpt-5.2-pro" && MODEL_SELECTION_OPTIONS.notes.includes(family)
+  );
+}
 
 function sampleChapterCandidates(
   candidates: NonNullable<MeetingNotesInput["chapterCandidates"]>,
@@ -71,10 +80,7 @@ function chapterSchema(ids: string[]) {
           required: ["title", "anchorId"],
           properties: {
             title: { type: "string" },
-            anchorId: {
-              type: "string",
-              ...(ids.length <= 500 ? { enum: ids } : {}),
-            },
+            anchorId: { type: "string", enum: ids },
           },
         },
       },
@@ -89,10 +95,9 @@ async function tryNotesWithChapters(
   allowedMentions: Parameters<typeof stripUnknownMentions>[1],
 ): Promise<string | undefined> {
   const candidates = sampleChapterCandidates(meeting.chapterCandidates ?? []);
-  // GPT-5.2 Pro and its dated snapshots do not support Structured Outputs.
   if (
     !candidates.length ||
-    /^gpt-5\.2-pro(?:-|$)/i.test(resolveMeetingChatModelId(meeting))
+    !supportsChapterOutput(resolveMeetingChatModelId(meeting))
   )
     return undefined;
 
@@ -105,11 +110,11 @@ async function tryNotesWithChapters(
           { role: "system", content: CHAPTER_INSTRUCTIONS },
           {
             role: "user",
-            content: `Transcript lines eligible as chapter anchors:\n${JSON.stringify(
-              candidates.map(({ id, text }) => ({
+            content: `Eligible chapter anchors [ID, transcript excerpt]:\n${JSON.stringify(
+              candidates.map(({ id, text }) => [
                 id,
-                text: text.slice(0, MAX_CHAPTER_EXCERPT_CHARS),
-              })),
+                text.slice(0, MAX_CHAPTER_EXCERPT_CHARS),
+              ]),
             )}`,
           },
         ],
@@ -136,6 +141,8 @@ async function tryNotesWithChapters(
     meeting.signal?.throwIfAborted();
     const incomplete =
       error instanceof IncompleteOpenAITextResponseError ? error : undefined;
+    // A fresh structured response starts a new JSON object. If the notes
+    // string was cut off, regenerate with the continuation-capable plain path.
     const notes = incomplete && recoverCompleteNotes(incomplete.partialOutput);
     console.warn(
       notes
