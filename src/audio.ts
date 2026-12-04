@@ -46,7 +46,7 @@ import {
   FRAME_SIZE,
   RECORD_SAMPLE_RATE,
 } from "./constants";
-import { AudioSnippet, SpeakerState } from "./types/audio";
+import type { AudioFileData, AudioSnippet, SpeakerState } from "./types/audio";
 import { MeetingData } from "./types/meeting-data";
 import {
   EndBehaviorType,
@@ -314,6 +314,15 @@ export function updateSnippetsIfNecessary(
   }
 }
 
+function recordSlowNoiseGateOmission(
+  file: AudioFileData,
+  correspondence: TranscriptCorrespondence | undefined,
+  fastFinalizationEnabled: boolean,
+) {
+  if (fastFinalizationEnabled) file.slowTranscript = "";
+  file.terminalOmission = copyCorrespondence(correspondence);
+}
+
 // Start processing a specific user's snippet
 export function startProcessingSnippet(
   meeting: MeetingData,
@@ -457,8 +466,11 @@ export function startProcessingSnippet(
         ),
       );
     } else {
-      if (fastFinalizationEnabled) audioFileData.slowTranscript = "";
-      audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
+      recordSlowNoiseGateOmission(
+        audioFileData,
+        inputCorrespondence,
+        fastFinalizationEnabled,
+      );
     }
   } else {
     audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
