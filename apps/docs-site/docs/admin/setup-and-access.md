@@ -79,6 +79,8 @@ Or enable it for every voice channel:
 /autorecord enable-all text-channel: #meeting-notes
 ```
 
+After a manual recording, select **Set up auto-recording** on the delivered notes when the button is available. Review the voice and notes channels in the private confirmation and select **Enable auto-recording**. You need **Manage Channels** permission for setup. Select **Manage this rule** to open its settings in the portal, where editing requires **Manage Server**.
+
 Auto-record starts when any user joins a configured voice channel. It ends when the channel empties. If the recording produces too little content, it is cancelled automatically instead of generating empty notes.
 
 ### 6. Choose which meeting artifacts viewers can access

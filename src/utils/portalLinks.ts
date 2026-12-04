@@ -1,3 +1,13 @@
+export function buildPortalAutoRecordUrl(options: {
+  baseUrl: string;
+  guildId: string;
+  channelId?: string;
+}) {
+  const { baseUrl, guildId, channelId } = options;
+  const query = channelId ? `?${new URLSearchParams({ channelId })}` : "";
+  return `${baseUrl.replace(/\/$/, "")}/portal/server/${encodeURIComponent(guildId)}/settings${query}`;
+}
+
 export function buildPortalMeetingUrl(options: {
   baseUrl: string;
   guildId: string;

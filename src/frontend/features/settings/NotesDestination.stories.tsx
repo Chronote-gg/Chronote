@@ -16,7 +16,7 @@ import Settings from "../../pages/Settings";
 import type { ConfigEntryInput } from "../../types/configEntry";
 import { useGuildContext } from "../../contexts/GuildContext";
 
-function SelectedServerSettings() {
+function SelectedServerSettings({ linkedRule }: { linkedRule?: boolean }) {
   const { guilds, selectedGuildId, setSelectedGuildId } = useGuildContext();
   useEffect(() => {
     if (
@@ -25,7 +25,7 @@ function SelectedServerSettings() {
     )
       setSelectedGuildId("fictional-server");
   }, [guilds, selectedGuildId, setSelectedGuildId]);
-  return <Settings />;
+  return <Settings ruleChannelId={linkedRule ? "voice" : undefined} />;
 }
 
 const notesEntry: ConfigEntryInput = {
@@ -46,10 +46,12 @@ type PreviewProps = {
     "inherited" | "explicit" | "equal" | "unconfigured" | "unavailable";
   saveState?: "ready" | "saving" | "error";
   recordAll?: boolean;
+  linkedRule?: boolean;
 };
 function previewResponses(
   destination: NonNullable<PreviewProps["destination"]>,
   recordAll: boolean,
+  linkedRule: boolean,
 ): Record<string, unknown> {
   const defaultId = destination === "unconfigured" ? "" : "notes";
   const overrideId =
@@ -110,7 +112,16 @@ function previewResponses(
     "autorecord.list": {
       rules: recordAll
         ? [{ channelId: "ALL", enabled: true, recordAll: true }]
-        : [],
+        : linkedRule
+          ? [
+              {
+                channelId: "voice",
+                textChannelId: "staff",
+                enabled: true,
+                recordAll: false,
+              },
+            ]
+          : [],
     },
     "channelContexts.list": {
       contexts: overrideId
@@ -128,6 +139,7 @@ function NotesDestinationPreview({
   destination = "inherited",
   saveState = "ready",
   recordAll = false,
+  linkedRule = false,
 }: PreviewProps) {
   const { setColorScheme } = useMantineColorScheme();
   useEffect(() => setColorScheme(colorScheme), [colorScheme, setColorScheme]);
@@ -139,7 +151,7 @@ function NotesDestinationPreview({
   });
   const [client] = useState(() => {
     let failed = false;
-    const data = previewResponses(destination, recordAll);
+    const data = previewResponses(destination, recordAll, linkedRule);
     async function fetchPreview(url: RequestInfo | URL) {
       const paths =
         new URL(String(url), window.location.origin).pathname
@@ -167,7 +179,9 @@ function NotesDestinationPreview({
   const [router] = useState(() => {
     localStorage.setItem("mn-selected-guild", "fictional-server");
     return createRouter({
-      routeTree: createRootRoute({ component: SelectedServerSettings }),
+      routeTree: createRootRoute({
+        component: () => <SelectedServerSettings linkedRule={linkedRule} />,
+      }),
       history: createMemoryHistory({ initialEntries: ["/"] }),
     });
   });
@@ -299,5 +313,21 @@ export const SaveError: Story = {
         ),
       ).toBeVisible(),
     );
+  },
+};
+
+export const LinkedAutoRecordRule: Story = {
+  tags: ["linked-autorecord-rule"],
+  args: { linkedRule: true },
+  play: async () => {
+    const dialog = await within(document.body).findByRole("dialog", {
+      name: "Edit channel settings",
+    });
+    await expect(
+      within(dialog).getByRole("switch", { name: "Auto-record this channel" }),
+    ).toBeChecked();
+    await expect(
+      within(dialog).getByRole("combobox", { name: "Notes channel" }),
+    ).toHaveValue("#staff-project-planning-and-follow-up-notes");
   },
 };

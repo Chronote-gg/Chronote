@@ -73,6 +73,7 @@ export const mockAsk = {
 };
 
 export const mockSettings = {
+  overrideChannelId: firstRule?.channelId ?? "",
   overrideChannelName,
   overrideTag,
 };

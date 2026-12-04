@@ -515,6 +515,7 @@ export interface MeetingHistory {
   accessGrants?: MeetingAccessGrant[]; // Explicit personal meeting share grants
   meetingCreatorId?: string; // User ID that started the meeting
   isAutoRecording?: boolean; // Whether this meeting was auto-started
+  guidedDemo?: boolean;
   status?: MeetingStatus; // Live meeting status
   startReason?: MeetingStartReason;
   startTriggeredByUserId?: string;

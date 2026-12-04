@@ -101,7 +101,7 @@ module "recording_mix" {
     LANGFUSE_SECRET_KEY = aws_secretsmanager_secret.langfuse_secret_key.arn
   })
   notes_read_tables = [aws_dynamodb_table.server_context_table.arn, aws_dynamodb_table.channel_context_table.arn, aws_dynamodb_table.dictionary_table.arn,
-  aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn]
+  aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn, aws_dynamodb_table.config_overrides_table.arn]
   notes_write_tables = [aws_dynamodb_table.meeting_user_index_table.arn, aws_dynamodb_table.interaction_receipt_table.arn, aws_dynamodb_table.notion_integration_table.arn]
   depends_on         = [aws_ecr_repository_policy.finish_workers]
 }

@@ -94,6 +94,26 @@ test("notes generation overlaps transcript upload and delivery can precede the r
   expect(await exists(directory)).toBe(false);
 });
 
+test("preserves the guided demo marker through note generation and delivery", async () => {
+  const world = setup({
+    ...processingRow(),
+    startReason: "manual_command",
+    guidedDemo: true,
+  });
+  const deliver = jest.spyOn(meetingDelivery, "deliverMeeting");
+  try {
+    await world.finish(loads(finishInput()));
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        history: expect.objectContaining({ guidedDemo: true }),
+      }),
+    );
+    expect(world.current().guidedDemo).toBe(true);
+  } finally {
+    deliver.mockRestore();
+  }
+});
+
 const respondWith = (status: number) => () => new Response("{}", { status });
 
 test("notes delivery replaces the pending job with the verified audio selection", async () => {
