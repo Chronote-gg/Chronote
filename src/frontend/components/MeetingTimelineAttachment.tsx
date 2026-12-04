@@ -34,8 +34,10 @@ const isDiscordAttachment = (url: URL) =>
 
 export function MeetingTimelineAttachment({
   attachment,
+  inlinePreview,
 }: {
   attachment: ChatAttachment;
+  inlinePreview: boolean;
 }) {
   const [failedUrl, setFailedUrl] = useState<string>();
   const url = availableAttachmentUrl(attachment.url);
@@ -48,6 +50,7 @@ export function MeetingTimelineAttachment({
   }
   const contentType = attachment.contentType?.split(";")[0].toLowerCase();
   const preview =
+    inlinePreview &&
     !attachment.ephemeral &&
     !attachment.name.startsWith("SPOILER_") &&
     isDiscordAttachment(url) &&

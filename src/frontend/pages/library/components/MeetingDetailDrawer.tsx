@@ -1261,6 +1261,7 @@ export default function MeetingDetailDrawer({
                             }}
                           >
                             <MeetingTimeline
+                              inlineAttachmentPreviews
                               events={displayEvents}
                               {...playback.timelineProps}
                               activeFilters={activeFilters}

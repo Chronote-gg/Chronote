@@ -126,6 +126,7 @@ function LiveMeetingContent() {
         <Divider my="sm" />
         <LiveMeetingOutcome status={stream.status} meeting={stream.meeting} />
         <MeetingTimeline
+          inlineAttachmentPreviews
           events={stream.events}
           activeFilters={activeFilters}
           onFiltersChange={setActiveFilters}

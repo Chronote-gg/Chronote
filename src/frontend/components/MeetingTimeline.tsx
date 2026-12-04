@@ -104,7 +104,13 @@ function timelineFilterState(
   return { showAllImplicitly, isFiltered, visibleEvents, filterLabel };
 }
 
-function TimelineEventContent({ event }: { event: MeetingEvent }) {
+function TimelineEventContent({
+  event,
+  inlinePreviews,
+}: {
+  event: MeetingEvent;
+  inlinePreviews: boolean;
+}) {
   return (
     <Stack gap={4}>
       {!event.attachmentOnly && event.text ? (
@@ -118,6 +124,7 @@ function TimelineEventContent({ event }: { event: MeetingEvent }) {
             <MeetingTimelineAttachment
               key={attachment.id}
               attachment={attachment}
+              inlinePreview={inlinePreviews}
             />
           ))}
         </Stack>
@@ -135,6 +142,7 @@ type MeetingTimelineProps = {
   title?: string;
   headerActions?: ReactNode;
   showFilters?: boolean;
+  inlineAttachmentPreviews?: boolean;
   onPlayFrom?: (seconds: number) => void;
   playbackEventIds?: readonly string[];
   viewportRef?: RefObject<HTMLDivElement | null>;
@@ -150,6 +158,7 @@ export default function MeetingTimeline({
   title = "Timeline",
   headerActions,
   showFilters = true,
+  inlineAttachmentPreviews = false,
   onPlayFrom,
   playbackEventIds,
   viewportRef,
@@ -340,7 +349,10 @@ export default function MeetingTimeline({
                           </Text>
                         ) : null}
                       </Group>
-                      <TimelineEventContent event={event} />
+                      <TimelineEventContent
+                        event={event}
+                        inlinePreviews={inlineAttachmentPreviews}
+                      />
                     </Stack>
                     {playFrom ? (
                       <Tooltip

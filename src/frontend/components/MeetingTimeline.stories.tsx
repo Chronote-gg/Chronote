@@ -70,6 +70,7 @@ const meta: Meta<typeof MeetingTimeline> = {
     events,
     activeFilters: [],
     height: 320,
+    inlineAttachmentPreviews: true,
     emptyLabel: "No transcript activity yet.",
   },
 };
@@ -213,5 +214,16 @@ export const TranscriptRowsMobile: Story = {
     await expect(
       canvas.getByText("old.png · Attachment unavailable"),
     ).toBeVisible();
+  },
+};
+
+export const SharedAttachmentsMobile: Story = {
+  tags: ["transcript-rows"],
+  args: { events: [events[2]], inlineAttachmentPreviews: false },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("link", { name: /diagram.png/ }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("img")).not.toBeInTheDocument();
   },
 };

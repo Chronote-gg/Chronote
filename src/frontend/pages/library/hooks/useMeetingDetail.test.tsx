@@ -194,6 +194,28 @@ describe("completed delivery refresh", () => {
     expect(hook.result.current.detailError).toBeNull();
     expect(hook.result.current.meeting?.notes).toBe("Saved canonical notes");
   });
+  test("pending chapter audio refreshes every thirty seconds for at most five minutes", async () => {
+    mockDetail = {
+      ...mockDetail,
+      updateDelivery: undefined,
+      chaptersPendingAudio: true,
+    };
+    renderHook(() => useMeetingDetail(params()));
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+    });
+    expect(mockRefetch).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(25000);
+    });
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 11; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(30000);
+      });
+    }
+    expect(mockRefetch).toHaveBeenCalledTimes(10);
+  });
   test("a pending acknowledgment starts refresh before stale detail catches up", async () => {
     const acknowledgedDelivery = mockDetail.updateDelivery;
     mockDetail = {
