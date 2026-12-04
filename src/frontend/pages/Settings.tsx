@@ -1,5 +1,5 @@
 import { useAuthNavigationBlocker } from "../hooks/useAuthNavigationBlocker";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -17,7 +17,10 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
-import { useGuildContext } from "../contexts/GuildContext";
+import {
+  LinkedAutoRecordRule,
+  useServerSettingsTarget,
+} from "../features/settings/LinkedAutoRecordRule";
 import PageHeader from "../components/PageHeader";
 import FormSelect from "../components/FormSelect";
 import Surface from "../components/Surface";
@@ -78,10 +81,7 @@ export default function Settings({
   serverId?: string;
   ruleChannelId?: string;
 } = {}) {
-  const { selectedGuildId: activeGuildId, loading: guildLoading } =
-    useGuildContext();
-  const selectedGuildId = serverId ?? activeGuildId;
-  const [openedRuleId, setOpenedRuleId] = useState<string>();
+  const { selectedGuildId, guildLoading } = useServerSettingsTarget(serverId);
   const trpcUtils = trpc.useUtils();
   const rulesQuery = trpc.autorecord.list.useQuery(
     { serverId: selectedGuildId ?? "" },
@@ -294,7 +294,6 @@ export default function Settings({
     () => voiceChannels.filter((channel) => !usedChannelIds.has(channel.value)),
     [voiceChannels, usedChannelIds],
   );
-  const channelsRefreshing = channelsQuery.isFetching;
 
   const channelBusy =
     rulesQuery.isLoading ||
@@ -350,51 +349,23 @@ export default function Settings({
     channelModal.open();
   };
 
-  const openEditChannel = useCallback(
-    (override: ChannelOverride) => {
-      setChannelSaveError(null);
-      setEditingChannelId(override.channelId);
-      setChannelVoiceChannelId(override.channelId);
-      setChannelAutoRecord(override.autoRecordEnabled);
-      setChannelTextChannelId(override.textChannelId ?? null);
-      setChannelTags(override.tags?.join(", ") ?? "");
-      setChannelContext(override.context ?? "");
-      setChannelLiveVoiceMode(
-        overrideModeFromBoolean(override.liveVoiceEnabled),
-      );
-      setChannelLiveVoiceCommandsMode(
-        overrideModeFromBoolean(override.liveVoiceCommandsEnabled),
-      );
-      setChannelChatTtsMode(overrideModeFromBoolean(override.chatTtsEnabled));
-      setChannelChatTtsTtsOnlyMode(
-        overrideModeFromBoolean(override.chatTtsTtsOnlyEnabled),
-      );
-      channelModal.open();
-    },
-    [channelModal.open],
-  );
-
-  const linkedRule =
-    ruleChannelId && voiceChannelMap.has(ruleChannelId)
-      ? overrides.find(
-          (override) =>
-            override.channelId === ruleChannelId && override.autoRecordEnabled,
-        )
-      : undefined;
-
-  useEffect(() => {
-    if (
-      settingsInitialLoading ||
-      !linkedRule ||
-      openedRuleId === linkedRule.channelId
-    )
-      return;
-    setOpenedRuleId(linkedRule.channelId);
-    openEditChannel(linkedRule);
-  }, [linkedRule, openEditChannel, openedRuleId, settingsInitialLoading]);
-
-  const closeChannelModal = () => {
-    channelModal.close();
+  const openEditChannel = (override: ChannelOverride) => {
+    setChannelSaveError(null);
+    setEditingChannelId(override.channelId);
+    setChannelVoiceChannelId(override.channelId);
+    setChannelAutoRecord(override.autoRecordEnabled);
+    setChannelTextChannelId(override.textChannelId ?? null);
+    setChannelTags(override.tags?.join(", ") ?? "");
+    setChannelContext(override.context ?? "");
+    setChannelLiveVoiceMode(overrideModeFromBoolean(override.liveVoiceEnabled));
+    setChannelLiveVoiceCommandsMode(
+      overrideModeFromBoolean(override.liveVoiceCommandsEnabled),
+    );
+    setChannelChatTtsMode(overrideModeFromBoolean(override.chatTtsEnabled));
+    setChannelChatTtsTtsOnlyMode(
+      overrideModeFromBoolean(override.chatTtsTtsOnlyEnabled),
+    );
+    channelModal.open();
   };
 
   const selectedVoiceChannel = channelVoiceChannelId
@@ -484,7 +455,7 @@ export default function Settings({
           serverId: selectedGuildId,
         }),
       ]);
-      closeChannelModal();
+      channelModal.close();
     } catch (error) {
       console.error("Failed to save channel settings", error);
       setChannelSaveError("Could not save channel settings. Try again.");
@@ -639,12 +610,12 @@ export default function Settings({
         description="Configure how Chronote records, tags, and summarizes this server."
       />
 
-      {ruleChannelId && !linkedRule && openedRuleId !== ruleChannelId ? (
-        <Alert color="yellow" title="Auto-record rule unavailable">
-          This rule may have been removed, or you may no longer have access to
-          it.
-        </Alert>
-      ) : null}
+      <LinkedAutoRecordRule
+        channelId={ruleChannelId}
+        overrides={overrides}
+        voiceChannelMap={voiceChannelMap}
+        openEditor={openEditChannel}
+      />
 
       <ServerConfigCard
         busy={configBusy || !selectedGuildId}
@@ -772,7 +743,7 @@ export default function Settings({
 
       <ChannelOverridesCard
         busy={channelBusy}
-        refreshing={channelsRefreshing}
+        refreshing={channelsQuery.isFetching}
         recordAllEnabled={recordAllEnabled}
         overrides={overrides}
         availableVoiceChannels={availableVoiceChannels}
@@ -796,7 +767,7 @@ export default function Settings({
 
       <Modal
         opened={channelModalOpen}
-        onClose={closeChannelModal}
+        onClose={channelModal.close}
         title={
           editingChannelId ? "Edit channel settings" : "Add channel settings"
         }
@@ -998,7 +969,7 @@ export default function Settings({
                 variant="subtle"
                 leftSection={<IconRefresh size={16} />}
                 onClick={() => channelsQuery.refetch()}
-                loading={channelsRefreshing}
+                loading={channelsQuery.isFetching}
                 disabled={channelBusy}
                 data-testid="settings-recheck-bot"
               >
@@ -1008,7 +979,7 @@ export default function Settings({
               <span />
             )}
             <Group gap="sm">
-              <Button variant="default" onClick={closeChannelModal}>
+              <Button variant="default" onClick={channelModal.close}>
                 Cancel
               </Button>
               <Button

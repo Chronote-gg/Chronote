@@ -1,5 +1,8 @@
 import { CONFIG_KEYS } from "../config/keys";
-import { getConfigOverridesRepository } from "../repositories/configOverridesRepository";
+import {
+  confirmAutoRecordWritePermission,
+  getConfigOverridesRepository,
+} from "../repositories/configOverridesRepository";
 import { captureEvent } from "./analyticsService";
 import type { AutoRecordSettings } from "../types/db";
 import { nowIso } from "../utils/time";
@@ -167,33 +170,68 @@ type AutoRecordSetup = {
   textChannelId: string;
 };
 
-export async function getAutoRecordSetupAvailability({
+type AutoRecordSetupAvailability =
+  "available" | "channel" | "server" | "conflict";
+
+async function readAutoRecordSetup({
   guildId,
   channelId,
   textChannelId,
-}: AutoRecordSetup): Promise<"available" | "channel" | "server" | "conflict"> {
+}: AutoRecordSetup): Promise<{
+  status: AutoRecordSetupAvailability;
+  hasChannelDestination: boolean;
+}> {
   const scope = { scope: "channel", guildId, channelId } as const;
-  const [enabled, destination, serverEnabled] = await Promise.all([
-    getConfigOverrideForScope(scope, CONFIG_KEYS.autorecord.enabled, true),
-    getConfigOverrideForScope(scope, CONFIG_KEYS.notes.channelId, true),
-    getConfigOverrideForScope(
-      { scope: "server", guildId },
-      CONFIG_KEYS.autorecord.enabled,
-      true,
-    ),
-  ]);
-  if (enabled?.value === true) return "channel";
-  if (serverEnabled?.value === true) return "server";
-  if (enabled || (destination && destination.value !== textChannelId))
-    return "conflict";
-  if (serverEnabled && serverEnabled.value !== false) return "conflict";
-  return "available";
+  const server = { scope: "server", guildId } as const;
+  const [enabled, destination, serverEnabled, serverDestination] =
+    await Promise.all([
+      getConfigOverrideForScope(scope, CONFIG_KEYS.autorecord.enabled, true),
+      getConfigOverrideForScope(scope, CONFIG_KEYS.notes.channelId, true),
+      getConfigOverrideForScope(server, CONFIG_KEYS.autorecord.enabled, true),
+      getConfigOverrideForScope(server, CONFIG_KEYS.notes.channelId, true),
+    ]);
+  const hasChannelDestination = Boolean(destination);
+  if (enabled?.value === true)
+    return { status: "channel", hasChannelDestination };
+  if (serverEnabled?.value === true)
+    return { status: "server", hasChannelDestination };
+  const configuredDestination = destination
+    ? destination.value
+    : serverDestination?.value;
+  const wrongDestination =
+    configuredDestination !== undefined &&
+    (hasChannelDestination || configuredDestination !== "") &&
+    configuredDestination !== textChannelId;
+  const status =
+    enabled ||
+    wrongDestination ||
+    (serverEnabled && serverEnabled.value !== false)
+      ? "conflict"
+      : "available";
+  return { status, hasChannelDestination };
+}
+
+export async function getAutoRecordSetupAvailability(input: AutoRecordSetup) {
+  return (await readAutoRecordSetup(input)).status;
+}
+
+export function confirmAutoRecordSetupCanWrite(
+  guildId: string,
+  signal: AbortSignal,
+) {
+  return confirmAutoRecordWritePermission(
+    buildScopeId({ scope: "server", guildId }),
+    CONFIG_KEYS.autorecord.enabled,
+    signal,
+  );
 }
 
 export async function createChannelAutoRecord(
   input: AutoRecordSetup & { userId: string },
 ): Promise<boolean> {
   const { guildId, channelId, textChannelId, userId } = input;
+  const { status, hasChannelDestination } = await readAutoRecordSetup(input);
+  if (status !== "available") return false;
   const metadata = {
     scopeId: buildScopeId({ scope: "channel", guildId, channelId }),
     updatedAt: nowIso(),
@@ -201,6 +239,7 @@ export async function createChannelAutoRecord(
   };
   const created = await getConfigOverridesRepository().createChannelAutoRecord({
     serverScopeId: buildScopeId({ scope: "server", guildId }),
+    hasChannelDestination,
     enabled: {
       ...metadata,
       configKey: CONFIG_KEYS.autorecord.enabled,

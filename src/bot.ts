@@ -50,10 +50,7 @@ import {
   handleRequestStartMeeting,
   handleAutoStartMeeting,
 } from "./commands/startMeeting";
-import {
-  handleAutoRecordSetupButton,
-  isAutoRecordSetupButton,
-} from "./commands/autoRecordSetup";
+import { meetingNotesButtonHandlers } from "./commands/meetingNotesButtons";
 import { handleAutoRecordCommand } from "./commands/autorecord";
 import { handleContextCommand } from "./commands/context";
 import { resolveVoiceAutoRecord } from "./services/voiceAutoRecordSettings";
@@ -73,13 +70,7 @@ import {
 import { subscribeToUserVoice, unsubscribeToVoiceUponLeaving } from "./audio";
 import { generateAndSendImage } from "./commands/generateImage";
 import {
-  handleNotesCorrectionButton,
   handleNotesCorrectionModal,
-  isNotesCorrectionButton,
-  isNotesCorrectionAccept,
-  isNotesCorrectionReject,
-  handleNotesCorrectionAccept,
-  handleNotesCorrectionReject,
   isNotesCorrectionModal,
 } from "./commands/notesCorrections";
 import {
@@ -389,22 +380,7 @@ const buttonHandlers: Array<{
     matches: isSummaryFeedbackDown,
     handle: handleSummaryFeedbackDown,
   },
-  {
-    matches: isNotesCorrectionAccept,
-    handle: handleNotesCorrectionAccept,
-  },
-  {
-    matches: isNotesCorrectionReject,
-    handle: handleNotesCorrectionReject,
-  },
-  {
-    matches: isNotesCorrectionButton,
-    handle: handleNotesCorrectionButton,
-  },
-  {
-    matches: isAutoRecordSetupButton,
-    handle: handleAutoRecordSetupButton,
-  },
+  ...meetingNotesButtonHandlers,
   {
     matches: isEditTagsButton,
     handle: handleEditTagsButton,

@@ -1,15 +1,146 @@
+import {
+  type DynamoDBClient,
+  type TransactWriteItem,
+  GetItemCommand,
+  TransactWriteItemsCommand,
+} from "@aws-sdk/client-dynamodb";
+import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
+import { completeConditionalCancellation } from "./deploymentControlErrors";
+import { dynamoDbClient, tableName } from "./dynamoClient";
 import type { ConfigOverrideRecord } from "../types/db";
 import {
-  createChannelAutoRecordOverrides,
-  type CreateChannelAutoRecordOverrides,
   deleteConfigOverride,
-  getConfigOverride,
   listConfigOverrides,
   scanConfigOverridesByScopePrefix,
   writeConfigOverride,
 } from "../db";
 import { config } from "../services/configService";
 import { getMockStore } from "./mockStore";
+
+type CreateChannelAutoRecordOverrides = {
+  serverScopeId: string;
+  hasChannelDestination: boolean;
+  enabled: ConfigOverrideRecord;
+  destination: ConfigOverrideRecord;
+};
+
+function serverAutoRecordGuard(
+  TableName: string,
+  scopeId: string,
+  configKey: string,
+): TransactWriteItem {
+  return {
+    ConditionCheck: {
+      TableName,
+      Key: marshall({ scopeId, configKey }),
+      ConditionExpression:
+        "attribute_not_exists(scopeId) OR #value = :disabled",
+      ExpressionAttributeNames: { "#value": "value" },
+      ExpressionAttributeValues: marshall({ ":disabled": false }),
+    },
+  };
+}
+
+export async function confirmAutoRecordWritePermission(
+  scopeId: string,
+  configKey: string,
+  abortSignal: AbortSignal,
+  client = dynamoDbClient,
+  TableName = tableName("ConfigOverridesTable"),
+) {
+  if (config.mock.enabled) return;
+  await client.send(
+    new TransactWriteItemsCommand({
+      TransactItems: [serverAutoRecordGuard(TableName, scopeId, configKey)],
+    }),
+    { abortSignal },
+  );
+}
+
+export async function createChannelAutoRecordOverrides(
+  {
+    serverScopeId,
+    hasChannelDestination,
+    enabled,
+    destination,
+  }: CreateChannelAutoRecordOverrides,
+  client: DynamoDBClient = dynamoDbClient,
+  TableName = tableName("ConfigOverridesTable"),
+): Promise<boolean> {
+  const items: TransactWriteItem[] = [
+    serverAutoRecordGuard(TableName, serverScopeId, enabled.configKey),
+    {
+      Put: {
+        TableName,
+        Item: marshall(enabled),
+        ConditionExpression: "attribute_not_exists(scopeId)",
+      },
+    },
+    {
+      Update: {
+        TableName,
+        Key: marshall({
+          scopeId: destination.scopeId,
+          configKey: destination.configKey,
+        }),
+        ConditionExpression: hasChannelDestination
+          ? "#value = :channel"
+          : "attribute_not_exists(scopeId) OR #value = :channel",
+        UpdateExpression:
+          "SET #value = if_not_exists(#value, :channel), updatedAt = if_not_exists(updatedAt, :at), updatedBy = if_not_exists(updatedBy, :by)",
+        ExpressionAttributeNames: { "#value": "value" },
+        ExpressionAttributeValues: marshall({
+          ":channel": destination.value,
+          ":at": destination.updatedAt,
+          ":by": destination.updatedBy,
+        }),
+      },
+    },
+  ];
+  if (!hasChannelDestination) {
+    items.push({
+      ConditionCheck: {
+        TableName,
+        Key: marshall({
+          scopeId: serverScopeId,
+          configKey: destination.configKey,
+        }),
+        ConditionExpression:
+          "attribute_not_exists(scopeId) OR #value IN (:empty, :channel)",
+        ExpressionAttributeNames: { "#value": "value" },
+        ExpressionAttributeValues: marshall({
+          ":empty": "",
+          ":channel": destination.value,
+        }),
+      },
+    });
+  }
+  try {
+    await client.send(new TransactWriteItemsCommand({ TransactItems: items }));
+    return true;
+  } catch (error) {
+    if (completeConditionalCancellation(error, items.length)) return false;
+    throw error;
+  }
+}
+
+async function getConfigOverride(
+  scopeId: string,
+  configKey: string,
+  consistentRead?: boolean,
+): Promise<ConfigOverrideRecord | undefined> {
+  const params = {
+    TableName: tableName("ConfigOverridesTable"),
+    ConsistentRead: consistentRead,
+    Key: marshall({ scopeId, configKey }),
+  };
+  const command = new GetItemCommand(params);
+  const result = await dynamoDbClient.send(command);
+  if (result.Item) {
+    return unmarshall(result.Item) as ConfigOverrideRecord;
+  }
+  return undefined;
+}
 
 export type ConfigOverridesRepository = {
   get: (
@@ -64,12 +195,28 @@ const mockRepository: ConfigOverridesRepository = {
       record,
     );
   },
-  async createChannelAutoRecord({ serverScopeId, enabled, destination }) {
+  async createChannelAutoRecord({
+    serverScopeId,
+    hasChannelDestination,
+    enabled,
+    destination,
+  }) {
     const records = getMockStore().configOverrides;
     const serverRule = records.get(`${serverScopeId}#${enabled.configKey}`);
     const enabledKey = `${enabled.scopeId}#${enabled.configKey}`;
     const destinationKey = `${destination.scopeId}#${destination.configKey}`;
     const configuredDestination = records.get(destinationKey);
+    const serverDestination = records.get(
+      `${serverScopeId}#${destination.configKey}`,
+    );
+    if (
+      !hasChannelDestination &&
+      serverDestination &&
+      serverDestination.value !== "" &&
+      serverDestination.value !== destination.value
+    )
+      return false;
+    if (hasChannelDestination && !configuredDestination) return false;
     if (
       (serverRule && serverRule.value !== false) ||
       records.has(enabledKey) ||

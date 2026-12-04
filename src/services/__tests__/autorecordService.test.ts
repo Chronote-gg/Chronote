@@ -211,3 +211,30 @@ test("notes shortcut refuses a competing destination and an enabled server rule"
   ).toBeUndefined();
   expect(await route()).toBe("notes");
 });
+
+test("notes shortcut preserves a different inherited destination unless a matching channel override already wins", async () => {
+  const setup = {
+    guildId: params.guildId,
+    channelId: params.channelId,
+    textChannelId: "notes",
+    userId: "admin",
+  };
+  await clearChannelContextSettings(setup.guildId, setup.channelId);
+  await setConfigOverrideForScope(
+    { scope: "server", guildId: setup.guildId },
+    CONFIG_KEYS.notes.channelId,
+    "server-notes",
+    setup.userId,
+  );
+  expect(await getAutoRecordSetupAvailability(setup)).toBe("conflict");
+  expect(await createChannelAutoRecord(setup)).toBe(false);
+  expect(await route()).toBeUndefined();
+  await setConfigOverrideForScope(
+    scope,
+    CONFIG_KEYS.notes.channelId,
+    "notes",
+    setup.userId,
+  );
+  expect(await getAutoRecordSetupAvailability(setup)).toBe("available");
+  expect(await createChannelAutoRecord(setup)).toBe(true);
+});

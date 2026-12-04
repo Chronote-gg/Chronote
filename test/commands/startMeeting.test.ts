@@ -12,6 +12,7 @@ import {
   PermissionsBitField,
   TextChannel,
 } from "discord.js";
+import * as chronoteDemo from "../../src/services/chronoteDemo";
 import { updateMeetingProcessingMessage } from "../../src/embed";
 import { getRollingUsageForGuild } from "../../src/services/meetingUsageService";
 import {
@@ -347,6 +348,28 @@ test("initial recovery history and lease retain the routed text channel", async 
     }),
   );
 });
+test("a manual demo start carries its marker into the durable history", async () => {
+  const demo = jest.spyOn(chronoteDemo, "getChronoteDemo").mockResolvedValue({
+    guildId: guild.id,
+    voiceChannelId: voice.id,
+    outputChannelId: notes.id,
+  });
+  try {
+    await handleRequestStartMeeting(interaction());
+    const { sessionLeaseInput } =
+      jest.requireActual<typeof import("../../src/meetings")>(
+        "../../src/meetings",
+      );
+    const input = sessionLeaseInput({
+      ...jest.mocked(initializeMeeting).mock.calls[0][0],
+      meetingId: "guided-demo",
+    });
+    expect(input).toMatchObject({ history: { guidedDemo: true } });
+  } finally {
+    demo.mockRestore();
+  }
+});
+
 test("rolling limits use the deferred delivery policy before publication", async () => {
   const resolved = await getGuildLimits(guild.id);
   jest.mocked(getGuildLimits).mockResolvedValueOnce({

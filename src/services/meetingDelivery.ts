@@ -13,7 +13,10 @@ import type { DeliveryResult, MeetingDelivery } from "../types/meetingDelivery";
 import type { RecordingRecoveryState } from "../types/meetingLifecycle";
 import { config } from "./configService";
 import { getChronoteDemo } from "./chronoteDemo";
-import { getAutoRecordSetupAvailability } from "./autorecordService";
+import {
+  confirmAutoRecordSetupCanWrite,
+  getAutoRecordSetupAvailability,
+} from "./autorecordService";
 import {
   autoRecordSetupId,
   isAutoRecordSetupMeeting,
@@ -377,6 +380,17 @@ function withDemoNotesMention(
   };
 }
 
+const offerChannel = z.object({ type: z.number(), guild_id: z.string() });
+
+function isOfferChannel(channel: unknown, type: ChannelType, guildId: string) {
+  const parsed = offerChannel.safeParse(channel);
+  return (
+    parsed.success &&
+    parsed.data.type === type &&
+    parsed.data.guild_id === guildId
+  );
+}
+
 async function resolveAutoRecordSetupId(
   history: MeetingHistory,
   textChannelId: string,
@@ -396,14 +410,14 @@ async function resolveAutoRecordSetupId(
     textChannelId,
   });
   if (available !== "available") return;
-  const voice = z
-    .object({ type: z.number(), guild_id: z.string() })
-    .parse(await transport.getChannel(history.channelId, signal));
-  if (
-    voice.type !== ChannelType.GuildVoice ||
-    voice.guild_id !== history.guildId
-  )
-    return;
+  const [voice, text] = await Promise.all([
+    transport.getChannel(history.channelId, signal),
+    transport.getChannel(textChannelId, signal),
+  ]);
+  if (!isOfferChannel(voice, ChannelType.GuildVoice, history.guildId)) return;
+  if (!isOfferChannel(text, ChannelType.GuildText, history.guildId)) return;
+  if (config.runtime.role !== "notes-worker")
+    await confirmAutoRecordSetupCanWrite(history.guildId, signal);
   return autoRecordSetupId("open", history.channelId_timestamp, textChannelId);
 }
 
