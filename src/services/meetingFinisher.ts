@@ -154,6 +154,9 @@ const isStuck = (row: FinisherRow, now: number) =>
   isOpen(row.status) && ageOf(row, now) > LIFECYCLE.stuckAlarmSeconds;
 
 function recordingIsStuck(row: FinisherRow, now: number) {
+  const failedAt = row.recordingJob?.failedAt;
+  if (row.recordingJob?.state === "failed" && failedAt !== undefined)
+    return now - failedAt < LIFECYCLE.abandonSeconds;
   if (
     row.recordingJob?.state !== "pending" ||
     isOpen(row.status) ||
@@ -549,8 +552,23 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     return slot !== undefined;
   }
 
+  function updateRecordingWakeup(
+    row: FinisherRow,
+    job: NonNullable<FinisherRow["recordingJob"]>,
+    next: NonNullable<FinisherRow["recordingJob"]>,
+    signal: AbortSignal,
+  ) {
+    return within(LIFECYCLE.dynamoRequestTimeoutMs, signal, () =>
+      deps.repository.compareAndSetRecordingJob(row, row.meetingId, job, next),
+    );
+  }
+
   function takeRecordingWakeup(row: FinisherRow, now: number): boolean {
-    if (stopping || recordingWakeups.size >= LIFECYCLE.maxConcurrentFinishes)
+    if (
+      stopping ||
+      claimHeld(row, now) ||
+      recordingWakeups.size >= LIFECYCLE.maxConcurrentFinishes
+    )
       return false;
     const job = row.recordingJob;
     if (!job?.rendererVersion || job.state !== "pending") return false;
@@ -564,17 +582,25 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       rowId(row),
       row.meetingId,
       async ({ controller }) => {
-        const reserved = await within(
-          LIFECYCLE.dynamoRequestTimeoutMs,
-          controller.signal,
-          () =>
-            deps.repository.compareAndSetRecordingJob(row, row.meetingId, job, {
-              ...job,
-              wakeAfter: now + delaySeconds,
-              wakeAttempts: Math.min(attempts + 1, 4),
-            }),
+        // A lost reservation or failed invoke should retry at the next scan.
+        const reservation = {
+          ...job,
+          wakeAfter: now + LIFECYCLE.finisherScanMs / MS_PER_SECOND,
+        };
+        const signal = controller.signal;
+        if (!(await updateRecordingWakeup(row, job, reservation, signal)))
+          return;
+        await dispatchRecordingFinish(row, signal);
+        await updateRecordingWakeup(
+          row,
+          reservation,
+          {
+            ...reservation,
+            wakeAfter: now + delaySeconds,
+            wakeAttempts: Math.min(attempts + 1, 4),
+          },
+          signal,
         );
-        if (reserved) await dispatchRecordingFinish(row, controller.signal);
       },
       recordingWakeups,
     );
@@ -759,9 +785,11 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     stopMeetingFinisher,
     runLocalFinish,
     releaseLocalFinishClaims,
-    activeFinishCount: () => running.size,
+    activeFinishCount: () => running.size + recordingWakeups.size,
     isFinishing: (meetingId: string) =>
-      [...running.values()].some((slot) => slot.meetingId === meetingId),
+      [...running.values(), ...recordingWakeups.values()].some(
+        (slot) => slot.meetingId === meetingId,
+      ),
   };
 }
 

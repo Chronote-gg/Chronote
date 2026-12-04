@@ -34,6 +34,9 @@ import { getMockStore } from "./mockStore";
 
 export type { FinishState };
 
+const recordingAlarmSince = () =>
+  Math.floor(Date.now() / 1000) - LIFECYCLE.abandonSeconds;
+
 export type FinisherRow = Pick<
   MeetingHistory,
   | "guildId"
@@ -486,8 +489,9 @@ export function createDynamoMeetingFinishRepository(
   return {
     async *scan(signal) {
       const e = new Expression();
+      const recentRecordingFailure = `${e.path("recordingJob", "failedAt")} >= ${e.value(recordingAlarmSince())}`;
       const pendingRecording = `${e.path("recordingJob", "state")} = ${e.value("pending")}`;
-      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording})`;
+      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording} OR ${recentRecordingFailure})`;
       const projection = FINISHER_ROW_FIELDS.map((field) => e.path(field)).join(
         ", ",
       );
@@ -790,7 +794,8 @@ export function createMockMeetingFinishRepository(
           row.lifecycleVersion === LIFECYCLE_VERSION &&
           (isOpen(row.status) ||
             row.finish !== undefined ||
-            row.recordingJob?.state === "pending")
+            row.recordingJob?.state === "pending" ||
+            (row.recordingJob?.failedAt ?? 0) >= recordingAlarmSince())
         )
           yield projectFinisherRow(row);
       }

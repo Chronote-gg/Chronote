@@ -194,8 +194,7 @@ live captures.
 Replace only the notes pin for a pending notes finish. For an unpublished
 recording, require the audio pointer to be absent and replace the recording
 job's renderer version and the meeting's renderer pin together. Reset the job
-to pending and remove its prior render claim and retry metadata in the same
-update. Keep the job ID and checkpoint intact. Re-read the row, then let the
+to pending and remove its prior render claim and retry metadata, including the failure timestamp, in the same update. Keep the job ID and checkpoint intact. Re-read the row, then let the
 normal scan dispatch the replacement version. Record the old and new versions
 and the outcome in the private incident note.
 

@@ -543,6 +543,7 @@ export interface MeetingHistory {
     rendererVersion?: string;
     renderClaim?: { owner: string; expiresAt: number };
     renderAttempts?: number;
+    failedAt?: number;
     wakeAfter?: number;
     wakeAttempts?: number;
     id: string;

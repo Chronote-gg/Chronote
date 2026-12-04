@@ -101,6 +101,7 @@ async function claimRecordingJob(
       await repo.compareAndSetRecordingJob(key, key.meetingId, job, {
         ...job,
         state: "failed",
+        failedAt: now,
       })
     )
       console.error("Checkpoint recording retries exhausted", {
@@ -163,7 +164,13 @@ async function recordRenderFailure(
     key,
     key.meetingId,
     claimed,
-    { ...retry, failedAttempts, state },
+    {
+      ...retry,
+      failedAttempts,
+      state,
+      ...(renderClaim &&
+        state === "failed" && { failedAt: Math.floor(Date.now() / 1000) }),
+    },
   );
   if (recorded && state === "failed")
     console.error("Checkpoint recording retries exhausted", {
