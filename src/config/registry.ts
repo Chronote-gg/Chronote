@@ -31,6 +31,11 @@ import {
   buildModelSelectionEntries,
 } from "./configEntryBuilders";
 
+const transcriptionToggleScopes = () => ({
+  global: scope(true, true, "superadmin", "toggle"),
+  server: scope(true, false, "admin", "tri-state"),
+});
+
 export const CONFIG_REGISTRY: ConfigEntry[] = [
   transcriptionLanguageConfigEntry,
   {
@@ -100,10 +105,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     group: "Advanced",
     valueType: "boolean",
     defaultValue: true,
-    scopes: {
-      global: scope(true, true, "superadmin", "toggle"),
-      server: scope(true, false, "admin", "tri-state"),
-    },
+    scopes: transcriptionToggleScopes(),
     ui: { type: "toggle" },
   },
   {
@@ -242,15 +244,12 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     key: "transcription.fastFinalization.enabled",
     label: "Fast-only finalization",
     description:
-      "Skip the slow transcription pass when the latest fast transcript covers the full snippet.",
+      "Reuse verified fast text for the full snippet when the slow noise gate allows it.",
     category: "Transcription",
     group: "Advanced",
     valueType: "boolean",
-    defaultValue: false,
-    scopes: {
-      global: scope(true, true, "superadmin", "toggle"),
-      server: scope(true, false, "admin", "tri-state"),
-    },
+    defaultValue: true,
+    scopes: transcriptionToggleScopes(),
     ui: { type: "toggle" },
   },
   {

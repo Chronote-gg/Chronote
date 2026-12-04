@@ -165,41 +165,119 @@ describe("startProcessingSnippet", () => {
     );
   });
 
-  it("skips slow transcription when fast covers the snippet", async () => {
-    const snippet: AudioSnippet = {
-      userId: "user-1",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(10)],
-      audioBytes: 10,
-      fastRevision: 1,
-      fastTranscribed: true,
-      lastFastTranscriptBytes: 10,
-    };
-    const audioFileData: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      source: "voice",
-      processing: true,
-      audioOnlyProcessing: false,
-      fastTranscripts: [
-        {
-          revision: 1,
-          text: "hello there",
-          createdAt: "2025-01-01T00:00:00.000Z",
-        },
-      ],
-    };
-    snippet.audioFileData = audioFileData;
+  it.each([
+    {
+      name: "both gates enabled",
+      fastGate: true,
+      slowGate: true,
+      hasProof: true,
+      expected: "hello there",
+      requests: 0,
+    },
+    {
+      name: "matching disabled gates",
+      fastGate: false,
+      slowGate: false,
+      hasProof: true,
+      expected: "hello there",
+      requests: 0,
+    },
+    {
+      name: "fast-only gate",
+      fastGate: true,
+      slowGate: false,
+      hasProof: true,
+      expected: "hello there",
+      requests: 0,
+    },
+    {
+      name: "slow-only gate admits the full audio",
+      fastGate: false,
+      slowGate: true,
+      hasProof: true,
+      expectsReuseArgument: true,
+      expected: "hello there",
+      requests: 1,
+    },
+    {
+      name: "slow-only gate on quiet audio",
+      fastGate: false,
+      slowGate: true,
+      hasProof: true,
+      quiet: true,
+      expected: "",
+      requests: 0,
+    },
+    {
+      name: "slow-only gate on quiet audio with reuse disabled",
+      fastGate: false,
+      slowGate: true,
+      hasProof: true,
+      quiet: true,
+      reuseEnabled: false,
+      expected: "hello there",
+      requests: 0,
+    },
+    {
+      name: "no speech proof in legacy mode",
+      fastGate: false,
+      slowGate: false,
+      hasProof: false,
+      expected: "slow text",
+      requests: 1,
+    },
+  ])(
+    "finalizes a fast transcript with $name",
+    async ({
+      fastGate,
+      slowGate,
+      hasProof,
+      reuseEnabled,
+      quiet,
+      expectsReuseArgument,
+      expected,
+      requests,
+    }) => {
+      const pcm = Buffer.alloc(60_000, quiet ? 0 : 0x3f);
+      const { snippet, file, meeting, coverage } = fastFixture(pcm);
+      snippet.lastFastTranscriptBytes = coverage.audioBytes;
+      snippet.lastFastSpeechCoverage = hasProof ? coverage : undefined;
+      file.fastTranscripts = [
+        { revision: 1, text: "hello there", createdAt: "2025-01-01T00:00:00Z" },
+      ];
+      file.transcript = "hello there";
+      const { transcription } = meeting.runtimeConfig!;
+      transcription.speechDetectionMode = hasProof ? "enforce" : "off";
+      transcription.fastFinalizationEnabled = reuseEnabled ?? true;
+      transcription.noiseGate.enabled = true;
+      transcription.noiseGate.applyToFast = fastGate;
+      transcription.noiseGate.applyToSlow = slowGate;
+      if (requests)
+        jest.mocked(transcribeSnippet).mockResolvedValueOnce({
+          status: "succeeded",
+          admission: { kind: "not_enforced", reason: "off" },
+          text: expected,
+        });
 
-    const meeting = buildMeeting(snippet, audioFileData);
-
-    startProcessingSnippet(meeting, snippet.userId);
-    await waitForSnippetWork(meeting, audioFileData);
-
-    expect(transcribeSnippet).not.toHaveBeenCalled();
-    expect(audioFileData.transcript).toBe("hello there");
-    expect(meeting.audioData.currentSnippets.has(snippet.userId)).toBe(false);
-  });
+      startProcessingSnippet(meeting, snippet.userId);
+      await waitForSnippetWork(meeting, file);
+      expect(resolveAudioFileText(file)).toBe(expected);
+      expect(file.transcript).toBe(expected);
+      expect(transcribeSnippet).toHaveBeenCalledTimes(requests);
+      if (requests)
+        expect(transcribeSnippet).toHaveBeenCalledWith(
+          meeting,
+          snippet,
+          expect.objectContaining({
+            noiseGateMode: "slow",
+            reuseTranscript: expectsReuseArgument
+              ? { text: "hello there", coverage, origin: undefined }
+              : undefined,
+          }),
+        );
+      expect(meeting.audioData.currentSnippets.has(snippet.userId)).toBe(false);
+    },
+  );
 
   it("records successful slow transcription when fast does not cover the snippet", async () => {
     const snippet: AudioSnippet = {
@@ -643,12 +721,12 @@ describe("startProcessingSnippet", () => {
       jest.useRealTimers();
     }
   });
-  const fastFixture = () => {
+  const fastFixture = (pcm = Buffer.alloc(192000, 1)) => {
     const snippet: AudioSnippet = {
       userId: "u",
       timestamp: Date.parse("2025-01-01T00:00:01Z"),
-      chunks: [Buffer.alloc(192000, 1)],
-      audioBytes: 192000,
+      chunks: [pcm],
+      audioBytes: pcm.length,
     };
     const file: AudioFileData = {
       userId: "u",

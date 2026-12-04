@@ -46,7 +46,7 @@ import {
   FRAME_SIZE,
   RECORD_SAMPLE_RATE,
 } from "./constants";
-import { AudioSnippet, SpeakerState } from "./types/audio";
+import type { AudioFileData, AudioSnippet, SpeakerState } from "./types/audio";
 import { MeetingData } from "./types/meeting-data";
 import {
   EndBehaviorType,
@@ -314,6 +314,19 @@ export function updateSnippetsIfNecessary(
   }
 }
 
+function recordSlowNoiseGateOmission(
+  file: AudioFileData,
+  correspondence: TranscriptCorrespondence | undefined,
+  fastFinalizationEnabled: boolean,
+) {
+  if (fastFinalizationEnabled) {
+    file.slowTranscript = "";
+    file.transcript = "";
+    file.transcriptCorrespondence = undefined;
+  }
+  file.terminalOmission = copyCorrespondence(correspondence);
+}
+
 // Start processing a specific user's snippet
 export function startProcessingSnippet(
   meeting: MeetingData,
@@ -345,10 +358,7 @@ export function startProcessingSnippet(
   const hasAudio = snippet.chunks.length > 0;
   const latestFastTranscript =
     audioFileData.fastTranscripts?.[audioFileData.fastTranscripts.length - 1];
-  const latestFastText =
-    latestFastTranscript && latestFastTranscript.text.trim().length > 0
-      ? latestFastTranscript.text
-      : undefined;
+  const latestFastText = latestFastTranscript?.text;
   const mode =
     meeting.runtimeConfig?.transcription.speechDetectionMode ?? "off";
   const fastCoversSnippet = canReuseFastTranscript(
@@ -459,8 +469,13 @@ export function startProcessingSnippet(
             }),
         ),
       );
-    } else
-      audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
+    } else {
+      recordSlowNoiseGateOmission(
+        audioFileData,
+        inputCorrespondence,
+        fastFinalizationEnabled,
+      );
+    }
   } else {
     audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
     const participant = meeting.participants?.get(snippet.userId);
