@@ -7,14 +7,14 @@ function activePlaybackRows(
   position: number,
 ): string[] {
   const voice = events.filter((event) => event.type === "voice");
-  if (voice.some((event) => event.speechRanges?.length))
-    return voice
-      .filter((event) =>
-        event.speechRanges?.some(
-          ({ start, end }) => start <= position && position < end,
-        ),
-      )
-      .map(({ id }) => id);
+  const verified = voice
+    .filter((event) =>
+      event.speechRanges?.some(
+        ({ start, end }) => start <= position && position < end,
+      ),
+    )
+    .map(({ id }) => id);
+  if (verified.length) return verified;
   let latest: MeetingEvent | undefined;
   let latestOffset = 0;
   for (const event of voice) {
@@ -24,7 +24,7 @@ function activePlaybackRows(
       latestOffset = offset;
     }
   }
-  return latest ? [latest.id] : [];
+  return latest && !latest.speechRanges?.length ? [latest.id] : [];
 }
 
 export function useMeetingPlayback(

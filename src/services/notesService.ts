@@ -5,6 +5,7 @@ import { isLangfuseTracingEnabled } from "./langfuseClient";
 import type { MeetingNotesInput } from "../types/meeting-data";
 import { stripUnknownMentions } from "../utils/mentionSanitizer";
 import { chat } from "./openaiChatService";
+import { IncompleteOpenAITextResponseError } from "./openaiTextService";
 import { getNotesPrompt } from "./notesPromptService";
 
 const MAX_CHAPTER_CANDIDATES = 300;
@@ -104,7 +105,6 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
         },
         {
           ...options,
-          maxOutputTokens: 8192,
           format: {
             kind: "json_schema",
             name: "notes_with_chapters",
@@ -121,10 +121,17 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
         })),
         candidates,
       );
-    } catch {
+    } catch (error) {
       meeting.signal?.throwIfAborted();
       console.warn(
         "Structured notes unavailable; retrying notes without chapters",
+        {
+          errorType: error instanceof Error ? error.name : "unknown",
+          reason:
+            error instanceof IncompleteOpenAITextResponseError
+              ? error.reason
+              : undefined,
+        },
       );
     }
   }

@@ -788,7 +788,7 @@ function recoveredParticipants(
   content: RecoveryContent,
 ) {
   const avatars = new Map(
-    history.participants.map(({ id, avatarUrl }) => [id, avatarUrl]),
+    (history.participants ?? []).map(({ id, avatarUrl }) => [id, avatarUrl]),
   );
   return content.context.participants.map((person) => ({
     ...person,

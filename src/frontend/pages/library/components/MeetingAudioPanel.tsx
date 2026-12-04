@@ -109,14 +109,17 @@ export function MeetingAudioPanel({
                   color="cyan"
                   aria-current={index === activeChapter ? "true" : undefined}
                   rightSection={formatElapsedSeconds(seconds)}
-                  disabled={!duration}
                   styles={{
                     label: { whiteSpace: "normal", textAlign: "left" },
                     root: { minHeight: 36, height: "auto" },
                   }}
                   onClick={() => {
                     const audio = playerRef.current;
-                    if (audio && seconds < audio.duration) {
+                    if (
+                      audio &&
+                      (!Number.isFinite(audio.duration) ||
+                        seconds < audio.duration)
+                    ) {
                       audio.currentTime = seconds;
                       setPosition(seconds);
                     }

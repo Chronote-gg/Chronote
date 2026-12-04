@@ -47,7 +47,7 @@ export const ChaptersMobile: Story = {
     try {
       const chapter = () =>
         canvas.getByRole("button", { name: /Equipment handoff/ });
-      await waitFor(() => expect(chapter()).toBeEnabled());
+      await waitFor(() => expect(audio.readyState).toBeGreaterThan(0));
       await userEvent.click(chapter());
       await waitFor(() => expect(audio.currentTime).toBeCloseTo(1.02));
       await expect(audio.paused).toBe(true);

@@ -27,7 +27,6 @@ type ChatOptions = {
   parentSpanContext?: SpanContext;
   modelParamRole?: ModelParamRole;
   format?: OpenAITextFormat;
-  maxOutputTokens?: number;
 };
 
 export type ChatMeetingInput = Pick<
@@ -77,9 +76,6 @@ export async function chat(
     modelParams,
     modelParamRole,
     ...(options.format ? { format: options.format } : {}),
-    ...(options.maxOutputTokens
-      ? { maxOutputTokens: options.maxOutputTokens }
-      : {}),
     continuation: { maxRequests: MEETING_TEXT_MAX_REQUESTS },
     signal: AbortSignal.any([
       meeting.signal ?? getMeetingProcessingSignal(meeting),

@@ -236,9 +236,9 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).toBeVisible();
   });
 
-  it.each([true, false])(
-    "plays from the transcript with exact speech ranges %s",
-    async (verified) => {
+  it.each(["verified", "legacy", "mixed"])(
+    "plays from the transcript with %s playback metadata",
+    async (timing) => {
       const audioUrl = "/mock-audio.wav";
       useMeetingDetailMock.mockReturnValue({
         ...buildUseMeetingDetailResult({
@@ -252,7 +252,8 @@ describe("MeetingDetailDrawer summary copy", () => {
             speaker: "Jamie",
             text: "First line",
             offsetSeconds: 0,
-            speechRanges: verified ? [{ start: 0, end: 3 }] : undefined,
+            speechRanges:
+              timing !== "legacy" ? [{ start: 0, end: 3 }] : undefined,
           },
           {
             id: "second",
@@ -261,7 +262,8 @@ describe("MeetingDetailDrawer summary copy", () => {
             speaker: "Alex",
             text: "Second line",
             offsetSeconds: 5,
-            speechRanges: verified ? [{ start: 5, end: 6 }] : undefined,
+            speechRanges:
+              timing === "verified" ? [{ start: 5, end: 6 }] : undefined,
           },
         ],
       });
@@ -293,7 +295,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         audio.currentTime = 1.5;
         fireEvent.timeUpdate(audio);
         expect(first?.getAttribute("aria-current")).toBe(
-          verified ? null : "true",
+          timing === "legacy" ? "true" : null,
         );
         expect(second).not.toHaveAttribute("aria-current");
 
