@@ -277,17 +277,11 @@ export async function handleAutoRecordSetupButton(
     await confirmSetup(setup, member, respond, signal);
   } catch (error) {
     if (shutdownSignal?.aborted) throw error;
-    if (timeout.aborted) {
-      await sendInteractionNotice(interaction, {
-        content:
-          "Auto-recording setup timed out. Try again from the meeting notes.",
-        ephemeral: true,
-      });
-      return;
-    }
     console.warn("Could not set up auto-recording from meeting notes", error);
-    await respond(
-      "Could not complete auto-recording setup. Try again from the meeting notes.",
-    );
+    await sendInteractionNotice(interaction, {
+      content:
+        "Could not complete auto-recording setup. Try again from the meeting notes.",
+      ephemeral: true,
+    });
   }
 }
