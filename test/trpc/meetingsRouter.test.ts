@@ -306,14 +306,14 @@ describe("meetings router detail", () => {
   test.each([
     {
       transcriptAccess: true,
-      hidden: false,
+      audioAccess: true,
       expected: [{ title: "Opening", seconds: 1.25 }],
     },
-    { transcriptAccess: true, hidden: true, expected: [] },
-    { transcriptAccess: false, hidden: false, expected: [] },
+    { transcriptAccess: true, audioAccess: false, expected: [] },
+    { transcriptAccess: false, audioAccess: true, expected: [] },
   ])(
-    "serves audio chapter titles only when visible and transcript access is enabled",
-    async ({ transcriptAccess, hidden, expected }) => {
+    "serves verified chapter titles only when both audio and transcript are accessible",
+    async ({ transcriptAccess, audioAccess, expected }) => {
       const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
       mockedGetMeetingHistory.mockResolvedValue({
         guildId: "guild-1",
@@ -333,11 +333,10 @@ describe("meetings router detail", () => {
           transcriptKey: "transcript.json",
           entries: [{ title: "Opening", seconds: 1.25 }],
         },
-        chaptersHidden: hidden,
       });
       mockedResolveMeetingArtifactAccess.mockResolvedValue({
         transcriptAccessEnabled: transcriptAccess,
-        audioAccessEnabled: true,
+        audioAccessEnabled: audioAccess,
       });
       mockedGetSignedObjectUrl.mockResolvedValue(
         "https://example.test/audio.mp3",
@@ -349,8 +348,6 @@ describe("meetings router detail", () => {
       });
       expect(result.meeting).toMatchObject({
         chapters: expected,
-        chaptersAvailable: transcriptAccess,
-        chaptersHidden: hidden,
       });
     },
   );

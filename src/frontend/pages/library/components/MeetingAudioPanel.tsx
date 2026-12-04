@@ -1,13 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import {
-  Button,
-  Divider,
-  Group,
-  Stack,
-  Switch,
-  Text,
-  ThemeIcon,
-} from "@mantine/core";
+import { Button, Divider, Group, Stack, Text, ThemeIcon } from "@mantine/core";
 import type { MeetingChapter } from "../../../../types/meetingChapters";
 import { formatElapsedSeconds } from "../../../../utils/time";
 import { IconMicrophone } from "@tabler/icons-react";
@@ -18,9 +10,6 @@ type MeetingAudioPanelProps = {
   accessEnabled?: boolean;
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
-  chaptersVisible?: boolean;
-  chaptersPending?: boolean;
-  onChaptersVisibilityChange?: (visible: boolean) => void;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
 
@@ -30,9 +19,6 @@ export function MeetingAudioPanel({
   audioRef,
   onPlaybackTimeChange,
   chapters = [],
-  chaptersVisible = true,
-  chaptersPending,
-  onChaptersVisibilityChange,
 }: MeetingAudioPanelProps) {
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
@@ -101,62 +87,46 @@ export function MeetingAudioPanel({
           Audio isn't available for this meeting yet.
         </Text>
       )}
-      {accessEnabled &&
-      audioUrl &&
-      (onChaptersVisibilityChange || playableChapters.length > 0) ? (
+      {accessEnabled && audioUrl && playableChapters.length > 0 ? (
         <Stack gap="xs" mt="md">
-          <Group justify="space-between">
-            <Text component="h3" size="sm" fw={600}>
-              Chapters
-            </Text>
-            {onChaptersVisibilityChange ? (
-              <Switch
-                label="Show chapters"
-                checked={chaptersVisible}
-                disabled={chaptersPending}
-                onChange={(event) =>
-                  onChaptersVisibilityChange(event.currentTarget.checked)
-                }
-              />
-            ) : null}
-          </Group>
-          {chaptersVisible ? (
-            <Stack
-              component="ul"
-              aria-label="Chapters"
-              gap={4}
-              m={0}
-              p={0}
-              style={{ listStyle: "none" }}
-            >
-              {playableChapters.map(({ title, seconds }, index) => (
-                <li key={seconds}>
-                  <Button
-                    fullWidth
-                    justify="space-between"
-                    variant={index === activeChapter ? "light" : "subtle"}
-                    color="cyan"
-                    aria-current={index === activeChapter ? "true" : undefined}
-                    rightSection={formatElapsedSeconds(seconds)}
-                    disabled={!duration}
-                    styles={{
-                      label: { whiteSpace: "normal", textAlign: "left" },
-                      root: { minHeight: 36, height: "auto" },
-                    }}
-                    onClick={() => {
-                      const audio = playerRef.current;
-                      if (audio && seconds < audio.duration) {
-                        audio.currentTime = seconds;
-                        setPosition(seconds);
-                      }
-                    }}
-                  >
-                    {title}
-                  </Button>
-                </li>
-              ))}
-            </Stack>
-          ) : null}
+          <Text component="h3" size="sm" fw={600}>
+            Chapters
+          </Text>
+          <Stack
+            component="ul"
+            aria-label="Chapters"
+            gap={4}
+            m={0}
+            p={0}
+            style={{ listStyle: "none" }}
+          >
+            {playableChapters.map(({ title, seconds }, index) => (
+              <li key={seconds}>
+                <Button
+                  fullWidth
+                  justify="space-between"
+                  variant={index === activeChapter ? "light" : "subtle"}
+                  color="cyan"
+                  aria-current={index === activeChapter ? "true" : undefined}
+                  rightSection={formatElapsedSeconds(seconds)}
+                  disabled={!duration}
+                  styles={{
+                    label: { whiteSpace: "normal", textAlign: "left" },
+                    root: { minHeight: 36, height: "auto" },
+                  }}
+                  onClick={() => {
+                    const audio = playerRef.current;
+                    if (audio && seconds < audio.duration) {
+                      audio.currentTime = seconds;
+                      setPosition(seconds);
+                    }
+                  }}
+                >
+                  {title}
+                </Button>
+              </li>
+            ))}
+          </Stack>
         </Stack>
       ) : null}
     </Surface>

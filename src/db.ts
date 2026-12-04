@@ -2881,35 +2881,6 @@ export async function updateMeetingTags(
   await dynamoDbClient.send(command);
 }
 
-export async function setMeetingChaptersHidden(params: {
-  guildId: string;
-  channelId_timestamp: string;
-  meetingId: string;
-  hidden: boolean;
-}): Promise<boolean> {
-  try {
-    await dynamoDbClient.send(
-      new UpdateItemCommand({
-        TableName: tableName("MeetingHistoryTable"),
-        Key: marshall({
-          guildId: params.guildId,
-          channelId_timestamp: params.channelId_timestamp,
-        }),
-        UpdateExpression: "SET chaptersHidden = :hidden",
-        ConditionExpression: "meetingId = :meetingId",
-        ExpressionAttributeValues: marshall({
-          ":hidden": params.hidden,
-          ":meetingId": params.meetingId,
-        }),
-      }),
-    );
-    return true;
-  } catch (error) {
-    if (isConditionalCheckFailed(error)) return false;
-    throw error;
-  }
-}
-
 export async function updateMeetingAccessGrants(params: {
   guildId: string;
   channelId_timestamp: string;

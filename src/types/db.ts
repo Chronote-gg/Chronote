@@ -539,7 +539,6 @@ export interface MeetingHistory {
   suggestionsHistory?: SuggestionHistoryEntry[]; // Chronological list of suggestions applied
   notesHistory?: NotesHistoryEntry[]; // Versions of notes as they change
   chapters?: import("./meetingChapters").MeetingChapters;
-  chaptersHidden?: boolean;
   recordingJob?: {
     id: string;
     omittedAudio: number[];

@@ -210,9 +210,6 @@ jest.mock("../../../services/trpc", () => ({
       },
     },
     meetings: {
-      setChaptersVisible: {
-        useMutation: () => ({ mutateAsync: jest.fn(), isPending: false }),
-      },
       setArchived: {
         useMutation: () => ({
           mutateAsync: jest.fn().mockResolvedValue(undefined),
