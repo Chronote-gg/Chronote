@@ -16,9 +16,11 @@ export function hasMaterialAudioLoss(
 }
 
 export function captureLossDiagnostics(
-  audio: Pick<AudioData, "captureIncomplete" | "daveLossUpperBoundMs">,
+  audio:
+    Pick<AudioData, "captureIncomplete" | "daveLossUpperBoundMs"> | undefined,
 ): MeetingHistory["audioLoss"] {
-  if (!audio.captureIncomplete && !audio.daveLossUpperBoundMs) return undefined;
+  if (!audio?.captureIncomplete && !audio?.daveLossUpperBoundMs)
+    return undefined;
   return {
     ...(audio.captureIncomplete ? { unmeasuredCaptureLoss: true } : {}),
     ...(audio.daveLossUpperBoundMs
