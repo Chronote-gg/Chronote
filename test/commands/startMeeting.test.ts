@@ -331,44 +331,42 @@ test("a live lease rejects admission before publication", async () => {
   );
 });
 
-test("initial recovery history and lease retain the routed text channel", async () => {
-  await handleRequestStartMeeting(interaction());
-  const { sessionLeaseInput } =
-    jest.requireActual<typeof import("../../src/meetings")>(
-      "../../src/meetings",
-    );
-  const input = sessionLeaseInput({
-    ...jest.mocked(initializeMeeting).mock.calls[0][0],
-    meetingId: "meeting-1",
-  });
-  expect(input).toEqual(
-    expect.objectContaining({
-      textChannelId: notes.id,
-      history: expect.objectContaining({ textChannelId: notes.id }),
-    }),
-  );
-});
-test("a manual demo start carries its marker into the durable history", async () => {
-  const demo = jest.spyOn(chronoteDemo, "getChronoteDemo").mockResolvedValue({
-    guildId: guild.id,
-    voiceChannelId: voice.id,
-    outputChannelId: notes.id,
-  });
-  try {
-    await handleRequestStartMeeting(interaction());
-    const { sessionLeaseInput } =
-      jest.requireActual<typeof import("../../src/meetings")>(
-        "../../src/meetings",
+test.each([false, true])(
+  "initial recovery history preserves the notes route and demo marker (guided: %s)",
+  async (guidedDemo) => {
+    const demo = jest
+      .spyOn(chronoteDemo, "getChronoteDemo")
+      .mockResolvedValue(
+        guidedDemo
+          ? {
+              guildId: guild.id,
+              voiceChannelId: voice.id,
+              outputChannelId: notes.id,
+            }
+          : undefined,
       );
-    const input = sessionLeaseInput({
-      ...jest.mocked(initializeMeeting).mock.calls[0][0],
-      meetingId: "guided-demo",
-    });
-    expect(input).toMatchObject({ history: { guidedDemo: true } });
-  } finally {
-    demo.mockRestore();
-  }
-});
+    try {
+      await handleRequestStartMeeting(interaction());
+      const { sessionLeaseInput } =
+        jest.requireActual<typeof import("../../src/meetings")>(
+          "../../src/meetings",
+        );
+      const input = sessionLeaseInput({
+        ...jest.mocked(initializeMeeting).mock.calls[0][0],
+        meetingId: "meeting-1",
+      });
+      expect(input).toMatchObject({
+        textChannelId: notes.id,
+        history: {
+          textChannelId: notes.id,
+          guidedDemo: guidedDemo || undefined,
+        },
+      });
+    } finally {
+      demo.mockRestore();
+    }
+  },
+);
 
 test("rolling limits use the deferred delivery policy before publication", async () => {
   const resolved = await getGuildLimits(guild.id);

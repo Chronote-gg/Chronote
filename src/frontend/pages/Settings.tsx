@@ -80,7 +80,7 @@ export default function Settings({
 }: {
   serverId?: string;
   ruleChannelId?: string;
-} = {}) {
+}) {
   const { selectedGuildId, guildLoading } = useServerSettingsTarget(serverId);
   const trpcUtils = trpc.useUtils();
   const rulesQuery = trpc.autorecord.list.useQuery(

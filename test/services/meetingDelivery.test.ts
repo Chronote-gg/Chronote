@@ -830,31 +830,41 @@ describe("meeting delivery", () => {
   });
 });
 
+async function deliverRunWithSetup({
+  availability = "available",
+  guidedDemo = false,
+  notesChannelType = 0,
+}: {
+  availability?: Awaited<ReturnType<typeof getAutoRecordSetupAvailability>>;
+  guidedDemo?: boolean;
+  notesChannelType?: number;
+} = {}) {
+  jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
+  jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue(availability);
+  const discord = fakeDiscord();
+  const row = history({ startReason: "manual_command", guidedDemo });
+  const { save } = savingRow(row);
+  const outcome = await deliverMeeting({
+    history: row,
+    save,
+    signal: signal(),
+    path: "live",
+    transport: {
+      ...discord.transport,
+      getChannel: async (id) => ({
+        type: id === VOICE_CHANNEL_ID ? 2 : notesChannelType,
+        guild_id: GUILD_ID,
+      }),
+    },
+  });
+  expect(outcome.kind).toBe("delivered");
+  return discord.requests.filter((request) => request.method === "POST");
+}
+
 it.each(["available", "channel", "server", "conflict"] as const)(
   "offers setup only on the last notes message when availability is %s",
   async (availability) => {
-    jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
-    jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue(availability);
-    const discord = fakeDiscord();
-    const row = history({ startReason: "manual_command" });
-    const save = savingRow(row);
-    const outcome = await deliverMeeting({
-      history: row,
-      save: save.save,
-      signal: signal(),
-      path: "live",
-      transport: {
-        ...discord.transport,
-        getChannel: async (id) => ({
-          type: id === VOICE_CHANNEL_ID ? 2 : 0,
-          guild_id: GUILD_ID,
-        }),
-      },
-    });
-    expect(outcome.kind).toBe("delivered");
-    const notes = discord.requests.filter(
-      (request) => request.method === "POST",
-    );
+    const notes = await deliverRunWithSetup({ availability });
     expect(notes.length).toBeGreaterThan(1);
     for (const post of notes.slice(0, -1))
       expect(JSON.stringify(post.body)).not.toContain("Set up auto-recording");
@@ -869,63 +879,20 @@ it.each(["available", "channel", "server", "conflict"] as const)(
   },
 );
 
-it.each([
-  { guidedDemo: true, notesChannelType: 0 },
-  { guidedDemo: false, notesChannelType: 5 },
-])(
+it.each([{ guidedDemo: true }, { notesChannelType: 5 }])(
   "omits setup for demo notes or a non-text notes channel (%j)",
-  async ({ guidedDemo, notesChannelType }) => {
-    jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
-    jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue("available");
-    const discord = fakeDiscord();
-    const row = history({ startReason: "manual_command", guidedDemo });
-    const { save } = savingRow(row);
-    expect(
-      await deliverMeeting({
-        history: row,
-        save,
-        signal: signal(),
-        path: "live",
-        transport: {
-          ...discord.transport,
-          getChannel: async (id) => ({
-            type: id === VOICE_CHANNEL_ID ? 2 : notesChannelType,
-            guild_id: GUILD_ID,
-          }),
-        },
-      }),
-    ).toMatchObject({ kind: "delivered" });
-    expect(JSON.stringify(discord.requests)).not.toContain(
+  async (input) => {
+    expect(JSON.stringify(await deliverRunWithSetup(input))).not.toContain(
       "Set up auto-recording",
     );
   },
 );
 
 it("delivers notes without an offer when the bot cannot create a rule yet", async () => {
-  jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
-  jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue("available");
   jest
     .mocked(confirmAutoRecordSetupCanWrite)
     .mockRejectedValueOnce(new Error("Access denied"));
-  const discord = fakeDiscord();
-  const row = history({ startReason: "manual_command" });
-  const { save } = savingRow(row);
-  expect(
-    await deliverMeeting({
-      history: row,
-      save,
-      signal: signal(),
-      path: "live",
-      transport: {
-        ...discord.transport,
-        getChannel: async (id) => ({
-          type: id === VOICE_CHANNEL_ID ? 2 : 0,
-          guild_id: GUILD_ID,
-        }),
-      },
-    }),
-  ).toMatchObject({ kind: "delivered" });
-  expect(JSON.stringify(discord.requests)).not.toContain(
+  expect(JSON.stringify(await deliverRunWithSetup())).not.toContain(
     "Set up auto-recording",
   );
 });
