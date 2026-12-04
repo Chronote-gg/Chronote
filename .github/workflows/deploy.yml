@@ -86,6 +86,7 @@ jobs:
     concurrency:
       group: backend-rollout-production
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
@@ -122,13 +123,13 @@ jobs:
   deploybackend:
     name: Deploy Backend
     # Wait-drain and rollout share this one job and one lock, so no other run
-    # can roll out between this run's drain wait and its rollout. GitHub keeps
-    # at most one pending job per group and cancels the older pending one, so
-    # when several runs queue the newest commit is the one that deploys.
+    # can roll out between this run's drain wait and its rollout. Queue rollback
+    # and deploy jobs together so one pending job cannot displace the other.
     # The drain wait alone can take 280 minutes.
     concurrency:
       group: backend-rollout-production
       cancel-in-progress: false
+      queue: max
     timeout-minutes: 360
     # Publish privacy/What's New notices before expanded capture goes live.
     needs: [ci, deploy-docs]
@@ -347,6 +348,17 @@ jobs:
 
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
+
+      - name: Confirm this queued release still matches master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer master commit superseded this release before backend promotion."
+            exit 1
+          fi
 
       - name: Confirm time remains to roll out and roll back
         env:

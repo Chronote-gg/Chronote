@@ -9,7 +9,7 @@ const ecrManifestTypes = new Set([
   "application/vnd.oci.image.manifest.v1+json",
 ]);
 
-function aws(args) {
+function aws(args, timeout) {
   try {
     return execFileSync(
       "aws",
@@ -17,7 +17,7 @@ function aws(args) {
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: 35000,
+        timeout,
       },
     );
   } catch (error) {
@@ -121,10 +121,14 @@ function ready(worker) {
   );
 }
 
-async function waitForWorker(read, name, pause) {
+async function waitForWorker(read, name, pause, expectedRevision) {
   for (let attempt = 0; attempt < 96; attempt++) {
     const worker = read(name);
-    if (ready(worker)) return worker;
+    if (
+      ready(worker) &&
+      (!expectedRevision || worker.revision === expectedRevision)
+    )
+      return worker;
     if (
       worker.state === "Failed" ||
       (worker.state === "Inactive" && worker.reason !== "Idle")
@@ -217,29 +221,48 @@ function recordPreviousImages(current, image, summaryFile) {
   );
 }
 
+function limitRelease(commands) {
+  const now = commands.now ?? Date.now;
+  const deadline = now() + 23 * 60 * 1000;
+  const remainingMs = () => {
+    const remaining = deadline - now();
+    if (remaining <= 0)
+      throw new Error("Finish worker release exceeded 23 minutes");
+    return remaining;
+  };
+  return {
+    run: (args) => commands.aws(args, Math.min(35000, remainingMs())),
+    pause: (delay) => commands.sleep(Math.min(delay, remainingMs())),
+  };
+}
+
+async function promoteWorker(worker, image, { read, run, pause }) {
+  const { revision } = JSON.parse(run(updateArgs(worker, image)));
+  if (typeof revision !== "string" || !revision || revision === worker.revision)
+    throw new Error("Lambda " + worker.name + " did not return a new revision");
+  assertImage(await waitForWorker(read, worker.name, pause, revision), image);
+}
+
 async function deployFinishWorkers(env, commands = { aws, sleep }) {
   const release = releaseInputs(env);
-  const image = resolveImage(commands.aws, release);
+  const { run, pause } = limitRelease(commands);
+  const image = resolveImage(run, release);
   const names = [
     release.prefix + "-recording-mix",
     release.prefix + "-notes-finish",
   ];
-  const read = (name) => readWorker(commands.aws, name, release.repoUri);
+  const read = (name) => readWorker(run, name, release.repoUri);
   const current = await Promise.all(
-    names.map((name) =>
-      prepareWorker(read, commands.aws, name, commands.sleep),
-    ),
+    names.map((name) => prepareWorker(read, run, name, pause)),
   );
   recordPreviousImages(current, image, env.GITHUB_STEP_SUMMARY);
   const updates = current.filter(
     (worker) => worker.image !== image || worker.update !== "Successful",
   );
   for (const worker of updates)
-    commands.aws([...updateArgs(worker, image), "--dry-run"]);
-  for (const worker of updates) {
-    commands.aws(updateArgs(worker, image));
-    assertImage(await waitForWorker(read, worker.name, commands.sleep), image);
-  }
+    run([...updateArgs(worker, image), "--dry-run"]);
+  for (const worker of updates)
+    await promoteWorker(worker, image, { read, run, pause });
   for (const name of names) assertImage(read(name), image);
   console.log("Verified both finish workers on " + image);
 }

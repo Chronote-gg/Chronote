@@ -1,5 +1,5 @@
 variable "FINISH_WORKER_IMAGE_DIGEST" {
-  description = "Reviewed linux/amd64 image for creating or replacing finish workers. Release jobs update existing functions. Empty disables the finish workers."
+  description = "Reviewed linux/amd64 image used when Terraform creates a finish worker. Release jobs update existing functions. Empty disables the finish workers."
   type        = string
   default     = ""
   validation {

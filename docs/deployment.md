@@ -123,8 +123,10 @@ The deploy role may call `StopTask` only when `TFVAR_ENABLE_DEPLOY_RETIRE=true` 
 #### Asynchronous meeting finish
 
 Set `TFVAR_FINISH_WORKER_IMAGE_DIGEST` to a reviewed Linux AMD64 finish-worker
-image in the environment's application ECR repository when creating or
-replacing the worker functions. Production uses the `default` workspace.
+image in the environment's application ECR repository for initial creation.
+Production uses the `default` workspace. Changing that input leaves existing
+functions on their deployed images. Use a release or the worker rollback below
+to change their code in place. Keep the input set while the workers are enabled.
 Apply the reviewed infrastructure plan and verify that the recording stream
 mapping is enabled. That apply grants the environment's backend deploy role
 access to promote and wake just those two functions and sets `FINISH_WORKER_DEPLOY_PREFIX`.
@@ -134,17 +136,31 @@ With that variable present, the normal backend job builds and checks the
 `finish-<commit>` tag. It reuses that image on a retry. The job checks both
 functions before changing either, updates by digest, and waits for both
 functions to report the requested image before it rolls out ECS. The
-worker release records each previous digest in the Actions job summary. Terraform keeps owning the function
-configuration, roles and event mapping.
+worker release records each previous digest in the Actions job summary.
+Terraform owns the function configuration, roles and event mapping.
 
 If Lambda promotion fails partway, ECS keeps its existing revision. Retry the
 same release to finish the pair.
+
 For a worker-only Production rollback, dispatch the usual deploy workflow on
 master with `finish_worker_rollback_digest` set to the known-good ECR digest.
-That job uses the backend release lock, checks Terraform is idle, and restores
-both images without running the ECS rollout or replacing the event mapping.
-If ECS rolls back, leave the updated readers
-in place so they can finish work a candidate writer already durably saved.
+That job stays queued behind any active backend deployment and checks that
+Terraform is idle. It restores both images in place and leaves the event mapping
+and ECS service intact. If the active job is still at `Wait for older tasks to
+drain` and has not started forced retirement, cancel that deployment run to
+release the queue for an urgent worker rollback. Let an active cutover or its
+rollback finish before intervening.
+
+For a Sandbox worker rollback, first stop other Sandbox releases and Terraform
+applies from running concurrently. With authorized Sandbox credentials, run
+`node scripts/deployment/deploy-finish-workers.cjs` with
+`FINISH_WORKER_ROLLBACK_DIGEST` set to the known-good finish image digest,
+`FINISH_WORKER_DEPLOY_PREFIX=meeting-notes-sandbox`, the Sandbox ECR registry
+and repository in `FINISH_WORKER_ECR_REGISTRY` and `ECR_REPOSITORY`, and
+`GITHUB_SHA` set to the checked-out commit.
+
+If ECS rolls back, leave the updated readers in place so they can finish work
+a candidate writer already durably saved.
 Reader changes must support checkpoints from the old and new bot versions.
 
 The recorder seals the checkpoint, writes the recording job, and sends the

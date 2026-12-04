@@ -25,6 +25,7 @@ function fixture({
   failDryRun,
   failUpdate,
   staleRead,
+  wrongDigest,
   imageTags = ["finish-" + env.GITHUB_SHA],
 } = {}) {
   const calls = [];
@@ -32,6 +33,8 @@ function fixture({
     [renderer, notes].map((name) => [name, uri + "@sha256:" + "c".repeat(64)]),
   );
   const states = new Map();
+  const revisions = new Map();
+  const stale = new Map();
   const commands = {
     sleep: jest.fn(async () => {
       await Promise.resolve();
@@ -48,17 +51,21 @@ function fixture({
         });
       }
       const name = args[args.indexOf("--function-name") + 1];
-      if (args[1] === "get-function")
+      if (args[1] === "get-function") {
+        const previous = stale.get(name);
+        stale.delete(name);
         return JSON.stringify({
           name,
           package: "Image",
           architecture: "x86_64",
-          revision: name + "-revision",
+          revision: revisions.get(name) ?? name + "-revision",
           state: "Active",
           update: "Successful",
           image: images.get(name),
           ...states.get(name),
+          ...previous,
         });
+      }
       if (args[1] === "invoke") states.set(name, { state: "Pending" });
       if (args[1] === "update-function-code") {
         assert.ok(args.includes(name + "-revision"));
@@ -67,8 +74,16 @@ function fixture({
           return;
         }
         if (failUpdate === name) throw new Error("update failed");
-        if (staleRead !== name)
+        if (staleRead === name)
+          stale.set(name, {
+            revision: name + "-revision",
+            image: images.get(name),
+          });
+        const revision = name + "-updated";
+        revisions.set(name, revision);
+        if (wrongDigest !== name)
           images.set(name, args[args.indexOf("--image-uri") + 1]);
+        return JSON.stringify({ revision });
       }
     },
   };
@@ -146,9 +161,9 @@ test("a partial promotion or wrong digest remains a failed release", async () =>
   );
   assert.equal(partial.images.get(renderer), desired);
   assert.notEqual(partial.images.get(notes), desired);
-  const stale = fixture({ staleRead: notes });
+  const wrongImage = fixture({ wrongDigest: notes });
   await assert.rejects(
-    deployFinishWorkers(env, stale.commands),
+    deployFinishWorkers(env, wrongImage.commands),
     /did not activate/,
   );
 });
@@ -193,4 +208,30 @@ test("worker rollback digests are recorded even when promotion fails partway", a
     rmSync(join(dir, "summary.md"), { force: true });
     rmdirSync(dir);
   }
+});
+
+test("a stale ready response cannot verify an update until the new revision appears", async () => {
+  const { commands, images } = fixture({ staleRead: notes });
+  await deployFinishWorkers(env, commands);
+  assert.deepEqual([...images.values()], [desired, desired]);
+  assert.equal(commands.sleep.mock.calls.length, 1);
+  assert.equal(commands.sleep.mock.calls[0][0], 5000);
+});
+
+test("the release deadline caps CLI timeouts and prevents new writes", async () => {
+  const { calls, commands } = fixture();
+  const aws = commands.aws;
+  let elapsed = 0;
+  commands.now = () => elapsed;
+  commands.aws = (args, timeout) => {
+    assert.equal(timeout, 35000);
+    elapsed += 23 * 60 * 1000;
+    return aws(args);
+  };
+  await assert.rejects(
+    deployFinishWorkers(env, commands),
+    /exceeded 23 minutes/,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(writes(calls).length, 0);
 });

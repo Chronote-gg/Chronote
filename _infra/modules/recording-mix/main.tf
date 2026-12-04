@@ -57,7 +57,7 @@ resource "aws_lambda_function" "renderer" {
   #checkov:skip=CKV_AWS_116 reason: The stream mapping sends exhausted deliveries to its failure queue.
   #checkov:skip=CKV_AWS_117 reason: Regional S3 and DynamoDB access is scoped by the execution role.
   #checkov:skip=CKV_AWS_173 reason: Environment contains storage identifiers and local runtime settings.
-  #checkov:skip=CKV_AWS_272 reason: The private reviewed Terraform bundle pins the ECR image digest.
+  #checkov:skip=CKV_AWS_272 reason: Lambda code signing supports ZIP packages. Release jobs pin the container to an immutable ECR digest.
   package_type = "Image"
   image_uri    = var.image_uri
   image_config { command = ["dist/apps/finishWorkers/main.audio"] }

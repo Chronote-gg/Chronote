@@ -14,7 +14,11 @@ type Job = {
   steps?: { if?: string; name?: string; run?: string }[];
   needs?: string | string[];
   environment?: string;
-  concurrency?: { group: string; "cancel-in-progress": boolean | string };
+  concurrency?: {
+    group: string;
+    "cancel-in-progress": boolean | string;
+    queue?: string;
+  };
 };
 type Workflow = { concurrency?: unknown; jobs: Record<string, Job> };
 
@@ -98,6 +102,7 @@ test("worker-only rollback serializes with backend rollout and requires producti
   expect(rollback.concurrency).toEqual(
     deployment.jobs.deploybackend.concurrency,
   );
+  expect(rollback.concurrency?.queue).toBe("max");
   expect(rollback.environment).toBe("production");
   expect(rollback.needs).toBeUndefined();
   expect(rollback.if).toContain("inputs.finish_worker_rollback_digest");
