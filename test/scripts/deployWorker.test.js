@@ -497,9 +497,9 @@ describe("rollback", () => {
   /** The service is on the failed revision 8; rollout was on revision 7. */
   function rollbackHarness({
     failed = taskDefinition(8, NEW_IMAGE),
+    previous = taskDefinition(7, PREVIOUS_IMAGE),
     ...overrides
   } = {}) {
-    const previous = taskDefinition(7, PREVIOUS_IMAGE);
     const h = harness({
       latestRevision: 8,
       definitions: {
@@ -579,14 +579,7 @@ describe("rollback", () => {
       name: "FINISH_WORKER_VERSIONS",
       value: "31,17",
     });
-    const h = rollbackHarness({
-      failed,
-      definitions: {
-        [FAMILY]: failed,
-        [failed.taskDefinitionArn]: failed,
-        [previous.taskDefinitionArn]: previous,
-      },
-    });
+    const h = rollbackHarness({ failed, previous });
     await expect(rollBack(h)).rejects.toThrow(/rolled back.*revision 9/i);
     const [register] = h.named("ecs.register-task-definition");
     expect(register.params.containerDefinitions[0].environment).toContainEqual({
@@ -600,15 +593,7 @@ describe("rollback", () => {
       name: "FINISH_WORKER_VERSIONS",
       value: "not-a-version",
     });
-    const failed = taskDefinition(8, NEW_IMAGE);
-    const h = rollbackHarness({
-      failed,
-      definitions: {
-        [FAMILY]: failed,
-        [failed.taskDefinitionArn]: failed,
-        [previous.taskDefinitionArn]: previous,
-      },
-    });
+    const h = rollbackHarness({ previous });
     await expect(rollBack(h)).rejects.toThrow(/invalid finish worker pair/);
     expectNothingChanged(h);
   });
