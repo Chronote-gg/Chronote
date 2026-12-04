@@ -444,3 +444,36 @@ describe("bounded calls release their abort listeners", () => {
     }
   });
 });
+
+test("the replacement task recovers old and new renderer versions after notes are complete", async () => {
+  const first = row("outgoing", {
+    status: "complete",
+    recordingJob: {
+      id: "old",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "17",
+    },
+  });
+  const second = row("serving", {
+    status: "complete",
+    recordingJob: {
+      id: "new",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "18",
+    },
+  });
+  const world = setup([first, second]);
+  const wake = jest
+    .spyOn(dispatch, "dispatchRecordingFinish")
+    .mockResolvedValue(undefined);
+  await world.scan();
+  await world.scan();
+  expect(
+    wake.mock.calls.map(([history]) => history.recordingJob?.rendererVersion),
+  ).toEqual(["17", "18"]);
+  expect(world.current(first).recordingJob?.wakeAttempts).toBe(1);
+  expect(world.current(second).recordingJob?.wakeAttempts).toBe(1);
+  expect(world.deps.finish).not.toHaveBeenCalled();
+});

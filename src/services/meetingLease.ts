@@ -18,6 +18,7 @@ import type {
 import { MEETING_END_REASONS, MEETING_STATUS } from "../types/meetingLifecycle";
 import { getActiveMeetingLease, requestActiveMeetingEnd } from "../db";
 import { leaseCapEpochSeconds, LIFECYCLE } from "./lifecycleTiming";
+import { config } from "./configService";
 import { getRuntimeInstanceId } from "./runtimeInstanceService";
 
 const MS_PER_SECOND = 1000;
@@ -145,6 +146,9 @@ function initialHistory(
     ownerInstanceId,
     executionVersion: 1,
     lifecycleVersion: 2,
+    ...(config.storage.finishWorkerVersions && {
+      finishWorkerVersions: config.storage.finishWorkerVersions,
+    }),
     canonicalWriter: {
       kind: "recording",
       ownerInstanceId,

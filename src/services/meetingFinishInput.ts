@@ -247,7 +247,11 @@ export async function loadNormalFinishInput(
     // Capture-only workers use the checkpoint loader. A rolling legacy caller
     // can still hand off its committed final checkpoint without starting an encoder.
     if (meeting.finalAudioCheckpoint)
-      input.recordingJob = makeRecordingJob(meeting.finalAudioCheckpoint, []);
+      input.recordingJob = makeRecordingJob(
+        meeting.finalAudioCheckpoint,
+        [],
+        config.storage.finishWorkerVersions?.renderer,
+      );
     input.recordingPath = undefined;
     return input;
   }
@@ -538,7 +542,13 @@ async function renderRecoveredRecording(
     const omitted = content.manifest.artifacts
       .filter((item) => item.kind === "audio")
       .flatMap((item, index) => (missing.has(item.object.key) ? [index] : []));
-    return { recordingJob: makeRecordingJob(history.checkpoint, omitted) };
+    return {
+      recordingJob: makeRecordingJob(
+        history.checkpoint,
+        omitted,
+        history.finishWorkerVersions?.renderer,
+      ),
+    };
   }
   const directory = await fs.mkdtemp(
     path.join(await ensureTempBaseDir(), `recovery-mix-${history.meetingId}-`),

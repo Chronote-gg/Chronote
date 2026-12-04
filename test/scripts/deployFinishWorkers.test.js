@@ -262,3 +262,62 @@ test("an inactive worker with a configuration fault stops the release before any
   );
   assert.equal(writes(calls).length, 0);
 });
+
+test("publishes and verifies the renderer and notes versions before handing their pair to ECS", async () => {
+  const { commands, calls, images } = fixture();
+  const run = commands.aws;
+  const dir = mkdtempSync(join(tmpdir(), "chronote-finish-versions-"));
+  const file = join(dir, "env");
+  const versions = new Map([
+    [renderer, "17"],
+    [notes, "31"],
+  ]);
+  const published = new Set();
+  commands.aws = (args) => {
+    const name = args[3];
+    if (args[1] === "list-versions-by-function") {
+      calls.push(args);
+      return JSON.stringify(
+        published.has(name)
+          ? [
+              {
+                version: versions.get(name),
+                description: "Chronote release " + name + "-updated",
+              },
+            ]
+          : [],
+      );
+    }
+    if (args[1] === "publish-version") {
+      calls.push(args);
+      assert.equal(images.get(name), desired);
+      assert.ok(args.includes(name + "-updated"));
+      published.add(name);
+      return JSON.stringify({ version: versions.get(name) });
+    }
+    if (args[1] === "get-function" && args.includes("--qualifier"))
+      assert.equal(args[args.indexOf("--qualifier") + 1], versions.get(name));
+    return run(args);
+  };
+  try {
+    const publishEnv = {
+      ...env,
+      GITHUB_ENV: file,
+      ENABLE_FINISH_WORKER_VERSIONS: "true",
+    };
+    await deployFinishWorkers(publishEnv, commands);
+    assert.equal(readFileSync(file, "utf8"), "FINISH_WORKER_VERSIONS=31,17\n");
+    await deployFinishWorkers(publishEnv, commands);
+    assert.equal(
+      calls.filter((args) => args[1] === "publish-version").length,
+      2,
+    );
+    assert.equal(
+      calls.filter((args) => args.includes("--qualifier")).length,
+      4,
+    );
+  } finally {
+    rmSync(file, { force: true });
+    rmdirSync(dir);
+  }
+});

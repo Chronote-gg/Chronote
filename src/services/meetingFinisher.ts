@@ -1,7 +1,10 @@
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { closeFailedInitializationOutput } from "./audioPersistenceService";
 import { config } from "./configService";
-import { dispatchNotesFinish } from "./dispatchNotesFinish";
+import {
+  dispatchNotesFinish,
+  dispatchRecordingFinish,
+} from "./dispatchNotesFinish";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "discord.js";
@@ -362,7 +365,13 @@ export function abandonedCaptureEnd(
 export type MeetingFinisherDeps = {
   repository: Pick<
     MeetingFinishRepository,
-    "scan" | "claim" | "adopt" | "abandon" | "read" | "releaseUnclaimed"
+    | "scan"
+    | "claim"
+    | "adopt"
+    | "abandon"
+    | "read"
+    | "releaseUnclaimed"
+    | "compareAndSetRecordingJob"
   >;
   readLease(
     guildId: string,
@@ -527,7 +536,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       const claim = await claimWithin(row, action, slot.controller.signal);
       if (claim && shouldWakeNotes(claim.history)) {
         await deps.repository.releaseUnclaimed(claim);
-        await dispatchNotesFinish(row, slot.controller.signal);
+        await dispatchNotesFinish(claim.history, slot.controller.signal);
         return;
       }
       if (claim)
@@ -536,6 +545,38 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
         );
     });
     return slot !== undefined;
+  }
+
+  async function recoverRecording(
+    row: FinisherRow,
+    now: number,
+    signal: AbortSignal,
+  ) {
+    const job = row.recordingJob;
+    if (!job?.rendererVersion || job.state !== "pending") return false;
+    if (Math.max(job.wakeAfter ?? 0, job.renderClaim?.expiresAt ?? 0) > now)
+      return false;
+    const attempts = job.wakeAttempts ?? 0;
+    const exhausted = attempts >= 6;
+    const reserved = await deps.repository.compareAndSetRecordingJob(
+      row,
+      row.meetingId,
+      job,
+      exhausted
+        ? { ...job, state: "failed" }
+        : { ...job, wakeAfter: now + 5 * 60, wakeAttempts: attempts + 1 },
+    );
+    if (!reserved) return false;
+    if (exhausted) {
+      console.error(MEETING_STUCK_LOG, {
+        ...logContext(row),
+        phase: "recording-wakeup-exhausted",
+      });
+      emitMetric(LIFECYCLE_METRICS.meetingStuck, { Phase: "recording" });
+      return false;
+    }
+    await dispatchRecordingFinish(row, signal);
+    return true;
   }
 
   /** Whether the row was taken for an attempt. */
@@ -551,7 +592,17 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       : undefined;
     signal.throwIfAborted();
     const action = classifyFinisherRow(row, lease, now);
-    if (action === "skip") return false;
+    const recordingTaken = await recoverRecording(row, now, signal).catch(
+      (error: unknown) => {
+        signal.throwIfAborted();
+        console.warn("Checkpoint recording wake-up will be retried", {
+          ...logContext(row),
+          error,
+        });
+        return false;
+      },
+    );
+    if (action === "skip") return recordingTaken;
     if (action === "abandon") {
       if (await deps.repository.abandon(row, now)) {
         console.error(MEETING_ABANDONED_LOG, logContext(row));
@@ -559,7 +610,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       }
       return false;
     }
-    return take(row, action);
+    return take(row, action) || recordingTaken;
   }
 
   async function scanRows(signal: AbortSignal) {

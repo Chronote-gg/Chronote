@@ -369,15 +369,29 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return applicationContainer(await taskDefinition(svc.taskDefinition)).image;
   }
 
-  function registrationInput(definition, image) {
+  const workerVersionsEnv = "FINISH_WORKER_VERSIONS";
+
+  function workerVersions(definition) {
+    return applicationContainer(definition).environment.find(
+      ({ name }) => name === workerVersionsEnv,
+    )?.value;
+  }
+
+  function registrationInput(definition, image, versions) {
     const input = structuredClone(definition);
     for (const field of READ_ONLY_TASK_FIELDS) delete input[field];
     for (const container of input.containerDefinitions)
       if (container.environment)
         container.environment = container.environment.filter(
-          (entry) => entry.name !== CANDIDATE_ENV,
+          (entry) => ![CANDIDATE_ENV, workerVersionsEnv].includes(entry.name),
         );
-    applicationContainer(input).image = image;
+    const application = applicationContainer(input);
+    application.image = image;
+    if (versions)
+      application.environment.push({
+        name: workerVersionsEnv,
+        value: versions,
+      });
     return input;
   }
 
@@ -404,7 +418,10 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
    * template the family name resolves to the latest ACTIVE revision, which is
    * how a Terraform-registered environment change reaches the service.
    */
-  async function deployImage(image, { template, rolloutState = {} } = {}) {
+  async function deployImage(
+    image,
+    { template, rolloutState = {}, versions } = {},
+  ) {
     const family = required("ECS_TASK_FAMILY");
     const svc = await service();
     const previousImage = await servingImage(svc);
@@ -414,7 +431,7 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       await aws(
         "ecs",
         "register-task-definition",
-        registrationInput(base, image),
+        registrationInput(base, image, versions),
       )
     ).taskDefinition;
     // Printed first so a run that fails from here on still knows what to roll back to.
@@ -449,7 +466,16 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       throw new Error("--image must pin a sha256 digest");
     // Read before the update: a marker written later, while the new worker
     // comes up, must not let rollback pick the old runtime's image.
+    const versions = env.FINISH_WORKER_VERSIONS;
+    if (
+      env.ENABLE_FINISH_WORKER_VERSIONS === "true" &&
+      !/^[1-9]\d*,[1-9]\d*$/.test(versions ?? "")
+    )
+      throw new Error(
+        "Backend rollout is missing the published finish worker pair",
+      );
     return deployImage(image, {
+      versions,
       rolloutState: { cutover: await cutoverState() },
     });
   }
@@ -525,10 +551,14 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
         "Cutover marker present: the service never moved off the previous revision; nothing rolled back, failing the run",
       );
     const failed = await taskDefinition(failedArn);
-    assertImageOnlyChange(failed, await taskDefinition(previousTaskDefinition));
+    const previous = await taskDefinition(previousTaskDefinition);
+    assertImageOnlyChange(failed, previous);
     // Registered from the revision just compared, so a revision Terraform
     // registered since then cannot slip in uncompared.
-    const { revision } = await deployImage(image, { template: failed });
+    const { revision } = await deployImage(image, {
+      template: failed,
+      versions: workerVersions(previous),
+    });
     throw new Error(
       `Cutover marker present: rolled back to the previous image as revision ${revision}; failing the run`,
     );
