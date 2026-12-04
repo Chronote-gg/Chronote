@@ -305,6 +305,17 @@ const buildChatEvents = (
   }
 };
 
+function historyAvatars(history: MeetingHistory, chatEntries?: ChatEntry[]) {
+  return new Map(
+    [
+      ...(chatEntries?.map((entry) => entry.user) ?? []),
+      ...(history.participants ?? []),
+    ]
+      .filter(({ avatarUrl }) => avatarUrl)
+      .map(({ id, avatarUrl }) => [id, avatarUrl]),
+  );
+}
+
 export function buildMeetingTimelineEventsFromHistory(options: {
   history: MeetingHistory;
   transcriptPayload?: TranscriptPayload;
@@ -313,14 +324,7 @@ export function buildMeetingTimelineEventsFromHistory(options: {
   const { history, transcriptPayload, chatEntries } = options;
   const meetingStartMs = toTimestampMsSafe(history.timestamp);
   const events: EventWithSeconds[] = [];
-  const avatars = new Map(
-    [
-      ...(chatEntries?.map((entry) => entry.user) ?? []),
-      ...(history.participants ?? []),
-    ]
-      .filter(({ avatarUrl }) => avatarUrl)
-      .map(({ id, avatarUrl }) => [id, avatarUrl]),
-  );
+  const avatars = historyAvatars(history, chatEntries);
 
   const transcriptSegments = transcriptPayload?.segments ?? [];
   if (!transcriptSegments.length && !transcriptPayload?.text?.trim())
