@@ -167,7 +167,15 @@ describe("startProcessingSnippet", () => {
 
   it.each([
     {
-      name: "matching gates",
+      name: "both gates enabled",
+      fastGate: true,
+      slowGate: true,
+      hasProof: true,
+      expected: "hello there",
+      requests: 0,
+    },
+    {
+      name: "matching disabled gates",
       fastGate: false,
       slowGate: false,
       hasProof: true,
@@ -191,6 +199,15 @@ describe("startProcessingSnippet", () => {
       requests: 0,
     },
     {
+      name: "slow-only gate on quiet audio with reuse disabled",
+      fastGate: false,
+      slowGate: true,
+      hasProof: true,
+      reuseEnabled: false,
+      expected: "",
+      requests: 0,
+    },
+    {
       name: "no speech proof in legacy mode",
       fastGate: false,
       slowGate: false,
@@ -200,53 +217,38 @@ describe("startProcessingSnippet", () => {
     },
   ])(
     "finalizes a fast transcript with $name",
-    async ({ fastGate, slowGate, hasProof, expected, requests }) => {
-      const pcm = Buffer.alloc(60_000);
-      const snippet: AudioSnippet = {
-        userId: "user-1",
-        timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-        chunks: [pcm],
-        audioBytes: pcm.length,
-        fastRevision: 1,
-        fastTranscribed: true,
-        lastFastTranscriptBytes: pcm.length,
-        lastFastSpeechCoverage: hasProof
-          ? createSpeechCoverage(pcm, DEFAULT_SPEECH_POLICY.policyFingerprint)
-          : undefined,
-      };
-      const audioFileData: AudioFileData = {
-        userId: snippet.userId,
-        timestamp: snippet.timestamp,
-        source: "voice",
-        processing: true,
-        audioOnlyProcessing: false,
-        fastTranscripts: [
-          {
-            revision: 1,
-            text: "hello there",
-            createdAt: "2025-01-01T00:00:00.000Z",
-          },
-        ],
-      };
-      snippet.audioFileData = audioFileData;
-
-      const meeting = buildMeeting(snippet, audioFileData);
+    async ({
+      fastGate,
+      slowGate,
+      hasProof,
+      reuseEnabled,
+      expected,
+      requests,
+    }) => {
+      const pcm = Buffer.alloc(60_000, slowGate && !fastGate ? 0 : 0x3f);
+      const { snippet, file, meeting, coverage } = fastFixture(pcm);
+      snippet.lastFastTranscriptBytes = coverage.audioBytes;
+      snippet.lastFastSpeechCoverage = hasProof ? coverage : undefined;
+      file.fastTranscripts = [
+        { revision: 1, text: "hello there", createdAt: "2025-01-01T00:00:00Z" },
+      ];
       const { transcription } = meeting.runtimeConfig!;
       transcription.speechDetectionMode = hasProof ? "enforce" : "off";
+      transcription.fastFinalizationEnabled = reuseEnabled ?? true;
       transcription.noiseGate.enabled = true;
       transcription.noiseGate.applyToFast = fastGate;
       transcription.noiseGate.applyToSlow = slowGate;
-      jest.mocked(transcribeSnippet).mockResolvedValue({
-        status: "succeeded",
-        admission: { kind: "not_enforced", reason: "off" },
-        text: "slow text",
-      });
+      if (requests)
+        jest.mocked(transcribeSnippet).mockResolvedValueOnce({
+          status: "succeeded",
+          admission: { kind: "not_enforced", reason: "off" },
+          text: "slow text",
+        });
 
       startProcessingSnippet(meeting, snippet.userId);
-      await waitForSnippetWork(meeting, audioFileData);
-
+      await waitForSnippetWork(meeting, file);
+      expect(resolveAudioFileText(file)).toBe(expected);
       expect(transcribeSnippet).toHaveBeenCalledTimes(requests);
-      expect(resolveAudioFileText(audioFileData)).toBe(expected);
       expect(meeting.audioData.currentSnippets.has(snippet.userId)).toBe(false);
     },
   );
@@ -693,12 +695,12 @@ describe("startProcessingSnippet", () => {
       jest.useRealTimers();
     }
   });
-  const fastFixture = () => {
+  const fastFixture = (pcm = Buffer.alloc(192000, 1)) => {
     const snippet: AudioSnippet = {
       userId: "u",
       timestamp: Date.parse("2025-01-01T00:00:01Z"),
-      chunks: [Buffer.alloc(192000, 1)],
-      audioBytes: 192000,
+      chunks: [pcm],
+      audioBytes: pcm.length,
     };
     const file: AudioFileData = {
       userId: "u",
