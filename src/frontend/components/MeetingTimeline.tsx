@@ -79,6 +79,53 @@ function playbackAction(
     : undefined;
 }
 
+function timelineFilterState(
+  events: MeetingEvent[],
+  activeFilters: MeetingEventType[],
+  showFilters: boolean,
+) {
+  const showAllImplicitly = activeFilters.length === 0;
+  const isFiltered =
+    showFilters &&
+    !showAllImplicitly &&
+    activeFilters.length < MEETING_TIMELINE_FILTERS.length;
+  const visibleEvents = isFiltered
+    ? events.filter((event) => activeFilters.includes(event.type))
+    : events;
+  const selectedLabel = MEETING_TIMELINE_FILTERS.find(
+    ({ value }) => activeFilters.length === 1 && value === activeFilters[0],
+  )?.label;
+  const filterLabel = isFiltered
+    ? selectedLabel
+      ? `Filters · ${selectedLabel}`
+      : `Filters (${activeFilters.length}/${MEETING_TIMELINE_FILTERS.length})`
+    : "Filters";
+
+  return { showAllImplicitly, isFiltered, visibleEvents, filterLabel };
+}
+
+function TimelineEventContent({ event }: { event: MeetingEvent }) {
+  return (
+    <Stack gap={4}>
+      {!event.attachmentOnly && event.text ? (
+        <Text size="sm" c="dimmed">
+          {event.text}
+        </Text>
+      ) : null}
+      {event.attachments && event.attachments.length > 0 ? (
+        <Stack gap="xs" align="flex-start">
+          {event.attachments.map((attachment) => (
+            <MeetingTimelineAttachment
+              key={attachment.id}
+              attachment={attachment}
+            />
+          ))}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
 type MeetingTimelineProps = {
   events: MeetingEvent[];
   activeFilters: MeetingEventType[];
@@ -112,23 +159,8 @@ export default function MeetingTimeline({
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
   const isFillHeight = height === "100%";
-  const showAllImplicitly = activeFilters.length === 0;
-  const isFiltered =
-    showFilters &&
-    !showAllImplicitly &&
-    activeFilters.length < MEETING_TIMELINE_FILTERS.length;
-  const visibleEvents = isFiltered
-    ? events.filter((event) => activeFilters.includes(event.type))
-    : events;
-  const selectedLabel = MEETING_TIMELINE_FILTERS.find(
-    ({ value }) => activeFilters.length === 1 && value === activeFilters[0],
-  )?.label;
-  const filterLabel = isFiltered
-    ? selectedLabel
-      ? `Filters · ${selectedLabel}`
-      : `Filters (${activeFilters.length}/${MEETING_TIMELINE_FILTERS.length})`
-    : "Filters";
-
+  const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } =
+    timelineFilterState(events, activeFilters, showFilters);
   const scrollAreaProps = isFillHeight
     ? { style: { flex: 1, minHeight: 0 } }
     : { h: height };
@@ -308,23 +340,7 @@ export default function MeetingTimeline({
                           </Text>
                         ) : null}
                       </Group>
-                      <Stack gap={4}>
-                        {!event.attachmentOnly && event.text ? (
-                          <Text size="sm" c="dimmed">
-                            {event.text}
-                          </Text>
-                        ) : null}
-                        {event.attachments && event.attachments.length > 0 ? (
-                          <Stack gap="xs" align="flex-start">
-                            {event.attachments.map((attachment) => (
-                              <MeetingTimelineAttachment
-                                key={attachment.id}
-                                attachment={attachment}
-                              />
-                            ))}
-                          </Stack>
-                        ) : null}
-                      </Stack>
+                      <TimelineEventContent event={event} />
                     </Stack>
                     {playFrom ? (
                       <Tooltip

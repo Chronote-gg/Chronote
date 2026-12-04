@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
 import { recoveryMeetingDetailHistory } from "./recoveryMeetingDetail.fixture";
+import { registerMeetingChaptersDetailTests } from "./meetingChaptersDetail.tests";
 import { registerMeetingUpdateDeliveryDetailTests } from "./meetingUpdateDeliveryDetail.tests";
 jest.mock("../../src/services/meetingUpdateService", () => ({
   updateMeeting: jest.fn(),
@@ -26,8 +27,7 @@ jest.mock("../../src/services/discordMessageService", () => ({
   fetchDiscordMessage: jest.fn(),
   updateDiscordMessageEmbeds: jest.fn(),
 }));
-import type { MeetingHistory } from "../../src/types/db";
-import type { FeedbackRecord } from "../../src/types/db";
+import type { MeetingHistory, FeedbackRecord } from "../../src/types/db";
 import type { MeetingEvent } from "../../src/types/meetingTimeline";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { appRouter } from "../../src/trpc/router";
@@ -66,7 +66,6 @@ import {
   listBotGuildsCached,
   listGuildChannelsCached,
 } from "../../src/services/discordCacheService";
-
 jest.mock("../../src/services/guildAccessService", () => ({
   ensureManageGuildWithUserToken: jest.fn(),
   ensureUserInGuild: jest.fn(),
@@ -180,6 +179,7 @@ describe("meetings router detail", () => {
     });
   });
 
+  registerMeetingChaptersDetailTests();
   registerMeetingUpdateDeliveryDetailTests((row) => {
     mockedGetMeetingHistory.mockResolvedValue(row);
   });
@@ -302,55 +302,6 @@ describe("meetings router detail", () => {
     expect(mockedGetSignedObjectUrl).not.toHaveBeenCalled();
     expect(mockedBuildTimeline).not.toHaveBeenCalled();
   });
-
-  test.each([
-    {
-      transcriptAccess: true,
-      audioAccess: true,
-      expected: [{ title: "Opening", seconds: 1.25 }],
-    },
-    { transcriptAccess: true, audioAccess: false, expected: [] },
-    { transcriptAccess: false, audioAccess: true, expected: [] },
-  ])(
-    "serves verified chapter titles only when both audio and transcript are accessible",
-    async ({ transcriptAccess, audioAccess, expected }) => {
-      const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-      mockedGetMeetingHistory.mockResolvedValue({
-        guildId: "guild-1",
-        channelId_timestamp: meetingId,
-        meetingId: "meeting-1",
-        channelId: "channel-1",
-        timestamp: "2025-01-01T00:00:00.000Z",
-        participants: [],
-        duration: 60,
-        transcribeMeeting: true,
-        generateNotes: true,
-        transcriptS3Key: "transcript.json",
-        audioS3Key: "audio.mp3",
-        recordingJob: { id: "job-1", state: "done", omittedAudio: [] },
-        chapters: {
-          audioKey: "audio.mp3",
-          transcriptKey: "transcript.json",
-          entries: [{ title: "Opening", seconds: 1.25 }],
-        },
-      });
-      mockedResolveMeetingArtifactAccess.mockResolvedValue({
-        transcriptAccessEnabled: transcriptAccess,
-        audioAccessEnabled: audioAccess,
-      });
-      mockedGetSignedObjectUrl.mockResolvedValue(
-        "https://example.test/audio.mp3",
-      );
-
-      const result = await buildCaller().meetings.detail({
-        serverId: "guild-1",
-        meetingId,
-      });
-      expect(result.meeting).toMatchObject({
-        chapters: expected,
-      });
-    },
-  );
 
   test("throws NOT_FOUND when meeting history is missing", async () => {
     mockedGetMeetingHistory.mockResolvedValue(undefined);

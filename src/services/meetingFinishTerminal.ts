@@ -130,6 +130,24 @@ export function failedProcessing(
     : outcome;
 }
 
+function chaptersForTerminalPatch(row: MeetingHistory, input: FinishInput) {
+  const chapterEntries = input.notesInput.generatedChapters;
+  const recordingJob = input.recordingJob;
+  return !input.cancel &&
+    chapterEntries?.length &&
+    row.transcriptS3Key &&
+    input.chapterTranscriptKey === row.transcriptS3Key &&
+    row.checkpoint &&
+    recordingJob &&
+    recordingJob.id === row.recordingJob?.id
+    ? {
+        audioKey: checkpointRecordingKey(row.checkpoint, recordingJob.id),
+        transcriptKey: row.transcriptS3Key,
+        entries: chapterEntries,
+      }
+    : undefined;
+}
+
 /** What the terminal save writes over `row`, the latest acknowledged row. */
 export function terminalPatch(
   row: MeetingHistory,
@@ -138,26 +156,10 @@ export function terminalPatch(
   now: number,
 ): Partial<MeetingHistory> & { status: MeetingStatus } {
   const notes = input.notesInput;
-  const chapterEntries = notes.generatedChapters;
-  const recordingJob = input.recordingJob;
-  const chapters =
-    !input.cancel &&
-    chapterEntries?.length &&
-    row.transcriptS3Key &&
-    input.chapterTranscriptKey === row.transcriptS3Key &&
-    row.checkpoint &&
-    recordingJob &&
-    recordingJob.id === row.recordingJob?.id
-      ? {
-          audioKey: checkpointRecordingKey(row.checkpoint, recordingJob.id),
-          transcriptKey: row.transcriptS3Key,
-          entries: chapterEntries,
-        }
-      : undefined;
   return {
     status: terminalStatus(row, input),
     notes: input.cancel ? undefined : notes.notesText,
-    chapters,
+    chapters: chaptersForTerminalPatch(row, input),
     meetingName: notes.meetingName,
     summarySentence: notes.summarySentence,
     summaryLabel: notes.summaryLabel,

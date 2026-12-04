@@ -783,6 +783,21 @@ function closeInput(content: RecoveryContent, history: MeetingHistory) {
     : {};
 }
 
+function prepareChapters(
+  history: MeetingHistory,
+  transcript: RecoveredTranscript,
+  notesInput: MeetingNotesInput,
+  recordingJob: FinishInput["recordingJob"],
+  eligible: boolean,
+) {
+  if (!eligible || !recordingJob || !transcript.segments) return undefined;
+  notesInput.chapterCandidates = chapterCandidates(
+    transcript.segments,
+    history.checkpoint?.capture.captureStartedAt,
+  );
+  return history.transcriptS3Key ?? transcript.upload?.key;
+}
+
 export async function loadRecoveryFinishInput(
   history: MeetingHistory,
   signal: AbortSignal,
@@ -824,18 +839,19 @@ export async function loadRecoveryFinishInput(
   const recording = hasAudio
     ? await renderRecoveredRecording(history, content, reader, signal)
     : {};
-  if (!cancel && !interrupted && recording.recordingJob && transcript.segments)
-    notesInput.chapterCandidates = chapterCandidates(
-      transcript.segments,
-      history.checkpoint.capture.captureStartedAt,
-    );
   const capture = unprovenCompleteCapture(history, interrupted);
   return {
     source: "recovery",
     notesInput,
     transcript: transcript.text,
     ...(transcript.upload ? { transcriptUpload: transcript.upload } : {}),
-    chapterTranscriptKey: history.transcriptS3Key ?? transcript.upload?.key,
+    chapterTranscriptKey: prepareChapters(
+      history,
+      transcript,
+      notesInput,
+      recording.recordingJob,
+      !cancel && !interrupted,
+    ),
     processing,
     ...closeInput(content, history),
     participants: content.context.participants,

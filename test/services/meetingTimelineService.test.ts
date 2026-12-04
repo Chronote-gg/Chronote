@@ -1,6 +1,7 @@
 import { expect, test } from "@jest/globals";
 import type { ChatEntry } from "../../src/types/chat";
 import type { MeetingHistory } from "../../src/types/db";
+import type { MeetingEvent } from "../../src/types/meetingTimeline";
 import type { MeetingData } from "../../src/types/meeting-data";
 import type { Participant } from "../../src/types/participants";
 import type { TranscriptPayload } from "../../src/types/transcript";
@@ -12,6 +13,21 @@ import {
   buildLiveMeetingTimelineEvents,
   buildMeetingTimelineEventsFromHistory,
 } from "../../src/services/meetingTimelineService";
+
+function expectSpokenChatAndSummary(events: MeetingEvent[]) {
+  expect(
+    events.some((event) => event.type === "tts" && event.messageId === "m1"),
+  ).toBe(true);
+  expect(
+    events.some((event) => event.type === "chat" && event.messageId === "m1"),
+  ).toBe(false);
+  expect(
+    events.some((event) => event.type === "chat" && event.messageId === "m2"),
+  ).toBe(true);
+  expect(
+    events.some((event) => event.text.includes("Meeting summary posted")),
+  ).toBe(true);
+}
 
 const buildHistory = (
   overrides: Partial<MeetingHistory> = {},
@@ -112,18 +128,7 @@ test("buildMeetingTimelineEventsFromHistory merges transcript, chat, notes, and 
   expect(events.find(({ type }) => type === "chat")?.avatarUrl).toBe(
     participants[0].avatarUrl,
   );
-  expect(
-    events.some((event) => event.type === "tts" && event.messageId === "m1"),
-  ).toBe(true);
-  expect(
-    events.some((event) => event.type === "chat" && event.messageId === "m1"),
-  ).toBe(false);
-  expect(
-    events.some((event) => event.type === "chat" && event.messageId === "m2"),
-  ).toBe(true);
-  expect(
-    events.some((event) => event.text.includes("Meeting summary posted")),
-  ).toBe(true);
+  expectSpokenChatAndSummary(events);
   expect(
     events.some((event) => event.text.includes("Meeting ended by Blake")),
   ).toBe(true);
@@ -222,18 +227,7 @@ test("buildLiveMeetingTimelineEvents dedupes chat TTS and includes end events", 
 
   const events = buildLiveMeetingTimelineEvents(meeting);
 
-  expect(
-    events.some((event) => event.type === "tts" && event.messageId === "m1"),
-  ).toBe(true);
-  expect(
-    events.some((event) => event.type === "chat" && event.messageId === "m1"),
-  ).toBe(false);
-  expect(
-    events.some((event) => event.type === "chat" && event.messageId === "m2"),
-  ).toBe(true);
-  expect(
-    events.some((event) => event.text.includes("Meeting summary posted")),
-  ).toBe(true);
+  expectSpokenChatAndSummary(events);
   expect(
     events.some((event) => event.text.includes("Meeting ended by Alex")),
   ).toBe(true);

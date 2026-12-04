@@ -40,14 +40,22 @@ export const ChaptersMobile: Story = {
   },
   play: async ({ canvas, canvasElement, userEvent }) => {
     const audio = canvasElement.querySelector("audio")!;
-    const chapter = () =>
-      canvas.getByRole("button", { name: /Equipment handoff/ });
-    await waitFor(() => expect(chapter()).toBeEnabled());
-    await userEvent.click(chapter());
-    await waitFor(() => expect(audio.currentTime).toBeCloseTo(1.02));
-    await expect(audio.paused).toBe(true);
-    await expect(chapter()).toHaveAttribute("aria-current", "true");
-    await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
+    // CI's static HTTP server does not support media range requests.
+    const audioFile = await (await fetch(audio.currentSrc || audio.src)).blob();
+    const audioUrl = URL.createObjectURL(audioFile);
+    audio.src = audioUrl;
+    try {
+      const chapter = () =>
+        canvas.getByRole("button", { name: /Equipment handoff/ });
+      await waitFor(() => expect(chapter()).toBeEnabled());
+      await userEvent.click(chapter());
+      await waitFor(() => expect(audio.currentTime).toBeCloseTo(1.02));
+      await expect(audio.paused).toBe(true);
+      await expect(chapter()).toHaveAttribute("aria-current", "true");
+      await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
+    } finally {
+      URL.revokeObjectURL(audioUrl);
+    }
   },
 };
 

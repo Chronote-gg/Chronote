@@ -200,6 +200,17 @@ function resolveAuthorizedDetail(
   return queriedDetail?.id === selectedMeetingId ? queriedDetail : null;
 }
 
+function latestDelivery(
+  detail: MeetingDetailInput | null,
+  acknowledgment?: MeetingUpdatePublicDelivery,
+) {
+  return acknowledgment &&
+    (!detail?.updateDelivery ||
+      detail.updateDelivery.desiredRevision < acknowledgment.desiredRevision)
+    ? acknowledgment
+    : detail?.updateDelivery;
+}
+
 export const useMeetingDetail = (
   params: UseMeetingDetailParams,
 ): UseMeetingDetailResult => {
@@ -218,13 +229,7 @@ export const useMeetingDetail = (
     detailQuery.error?.data?.code,
     params.selectedMeetingId,
   );
-  const acknowledgment = params.acknowledgedDelivery;
-  const delivery =
-    acknowledgment &&
-    (!detail?.updateDelivery ||
-      detail.updateDelivery.desiredRevision < acknowledgment.desiredRevision)
-      ? acknowledgment
-      : detail?.updateDelivery;
+  const delivery = latestDelivery(detail, params.acknowledgedDelivery);
   const pollable =
     delivery?.pollable === true || detail?.chaptersPendingAudio === true;
   const desiredRevision = delivery?.desiredRevision;
