@@ -166,15 +166,18 @@ Reader changes must support checkpoints from the old and new bot versions.
 
 #### Version-pinned finish workers
 
-Enable `ENABLE_FINISH_WORKER_VERSIONS` through a reviewed environment plan.
-The next rollout verifies and publishes both Lambda versions before registering
+First deploy the version-aware backend with pinning disabled so that ECS has
+a rollback target that can dispatch saved versions. Then enable `ENABLE_FINISH_WORKER_VERSIONS`
+through a reviewed environment plan. The next rollout verifies and publishes both Lambda versions before registering
 the ECS task with their version numbers. New meetings save that pair with the
 capture. ECS invokes both workers asynchronously and the finisher scan
 uses the saved versions if a wake-up is lost, even after notes are delivered.
 
 The existing stream mapping serves legacy recording jobs during the transition.
 Versioned jobs use direct invocation. Keep the older Lambda versions and their
-ECR images while any running task or queued job can use them. Roll back the ECS
+ECR images while any running task or queued job can use them. The repository
+lifecycle policy retains tagged releases, including the immutable finish-worker
+tags. Roll back the ECS
 release to restore the earlier pair for new meetings. Existing jobs keep their
 original versions through retry.
 

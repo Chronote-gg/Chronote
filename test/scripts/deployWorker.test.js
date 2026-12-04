@@ -327,6 +327,17 @@ describe("rollout", () => {
         FINISH_WORKER_VERSIONS: "31,17",
       },
     });
+    await expect(h.deploy.rollout({ image: NEW_IMAGE })).rejects.toThrow(
+      /version-aware ECS code with pinning disabled/,
+    );
+    expect(h.named("ecs.register-task-definition")).toHaveLength(0);
+
+    const bridge = taskDefinition(7, PREVIOUS_IMAGE);
+    bridge.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_PINNING_CAPABLE",
+      value: "true",
+    });
+    h.state.definitions[bridge.taskDefinitionArn] = bridge;
     await h.deploy.rollout({ image: NEW_IMAGE });
     const [register] = h.named("ecs.register-task-definition");
     expect(register.params.containerDefinitions[0].environment).toContainEqual({
@@ -345,6 +356,7 @@ describe("rollout", () => {
     expect(register.params.containerDefinitions[0].environment).toEqual([
       { name: "DDB_TABLE_PREFIX", value: "example-test-" },
       { name: "KEEP", value: "1" },
+      { name: "FINISH_WORKER_PINNING_CAPABLE", value: "true" },
     ]);
   });
   test("rollout prints the previous image before updating the service", async () => {
@@ -579,6 +591,18 @@ describe("rollback", () => {
       name: "FINISH_WORKER_VERSIONS",
       value: "31,17",
     });
+    const incompatible = rollbackHarness({ failed, previous });
+    await expect(rollBack(incompatible)).rejects.toThrow(
+      /rollback target cannot recover pinned finish jobs/,
+    );
+    expectNothingChanged(incompatible);
+
+    for (const definition of [failed, previous]) {
+      definition.containerDefinitions[0].environment.push({
+        name: "FINISH_WORKER_PINNING_CAPABLE",
+        value: "true",
+      });
+    }
     const h = rollbackHarness({ failed, previous });
     await expect(rollBack(h)).rejects.toThrow(/rolled back.*revision 9/i);
     const [register] = h.named("ecs.register-task-definition");

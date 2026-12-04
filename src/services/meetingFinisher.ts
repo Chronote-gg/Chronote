@@ -564,15 +564,15 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       rowId(row),
       row.meetingId,
       async ({ controller }) => {
-        const reserved = await deps.repository.compareAndSetRecordingJob(
-          row,
-          row.meetingId,
-          job,
-          {
-            ...job,
-            wakeAfter: now + delaySeconds,
-            wakeAttempts: Math.min(attempts + 1, 4),
-          },
+        const reserved = await within(
+          LIFECYCLE.dynamoRequestTimeoutMs,
+          controller.signal,
+          () =>
+            deps.repository.compareAndSetRecordingJob(row, row.meetingId, job, {
+              ...job,
+              wakeAfter: now + delaySeconds,
+              wakeAttempts: Math.min(attempts + 1, 4),
+            }),
         );
         if (reserved) await dispatchRecordingFinish(row, controller.signal);
       },

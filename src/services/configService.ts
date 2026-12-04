@@ -575,6 +575,11 @@ export const config = new ConfigService();
 function parseFinishWorkerVersions(value: string | undefined) {
   if (!value) return undefined;
   const match = /^([1-9]\d*),([1-9]\d*)$/.exec(value);
-  if (!match) throw new Error("Invalid FINISH_WORKER_VERSIONS");
+  if (!match) {
+    console.error(
+      "Invalid FINISH_WORKER_VERSIONS; new meetings will use the legacy finish path",
+    );
+    return undefined;
+  }
   return { notes: match[1], renderer: match[2] };
 }

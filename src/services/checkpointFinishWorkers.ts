@@ -202,10 +202,9 @@ async function renderRecordingJob(
       signal,
     );
     if (!output) throw new Error("Recording did not render");
-    const renderId = job.renderClaim
-      ? jobId + "-" + job.renderClaim.owner
-      : jobId;
-    const objectKey = `${checkpoint.artifactFolder}renders/${renderId}.mp3`;
+    // The render claim lasts longer than the Lambda instance and prevents
+    // concurrent writes. Reuse the durable key if a prior upload was uncommitted.
+    const objectKey = `${checkpoint.artifactFolder}renders/${jobId}.mp3`;
     const stored = await uploadVerifiedObjectToS3(
       objectKey,
       await fs.readFile(output),

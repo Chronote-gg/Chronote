@@ -107,7 +107,8 @@ function needsImageRepair(worker) {
 }
 
 function hasExpectedImage(worker, repoUri) {
-  if (!worker.image) return needsImageRepair(worker);
+  if (!worker.image)
+    return worker.state === "Pending" || needsImageRepair(worker);
   return (
     worker.image.startsWith(repoUri + "@") &&
     digestPattern.test(worker.image.slice(repoUri.length + 1))

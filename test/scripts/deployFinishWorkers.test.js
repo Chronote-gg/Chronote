@@ -118,7 +118,11 @@ test("preflights both healthy workers before updating the pinned image", async (
 test("an idle worker is woken and a pending update is allowed to finish", async () => {
   const { calls, commands, states } = fixture();
   states.set(notes, { state: "Inactive", reason: "Idle" });
-  states.set(renderer, { update: "InProgress" });
+  states.set(renderer, {
+    state: "Pending",
+    update: "InProgress",
+    image: undefined,
+  });
   await deployFinishWorkers(env, commands);
   const invocations = calls.filter((call) => call[1] === "invoke");
   assert.deepEqual(

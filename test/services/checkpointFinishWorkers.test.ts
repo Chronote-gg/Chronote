@@ -130,4 +130,7 @@ test("the stream and a different revision skip a versioned job, and duplicate di
   await Promise.all([audio(payload, context), audio(payload, context)]);
   expect(upload).toHaveBeenCalledTimes(1);
   expect(row.recordingJob.state).toBe("done");
+  expect(
+    row.audioS3Key?.endsWith("/renders/" + row.recordingJob.id + ".mp3"),
+  ).toBe(true);
 });

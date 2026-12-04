@@ -365,33 +365,39 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return matches[0];
   }
 
-  async function servingImage(svc) {
-    return applicationContainer(await taskDefinition(svc.taskDefinition)).image;
-  }
-
   const workerVersionsEnv = "FINISH_WORKER_VERSIONS";
+  const pinningCapableEnv = "FINISH_WORKER_PINNING_CAPABLE";
+
+  function supportsPinnedJobs(definition) {
+    return applicationContainer(definition).environment?.some(
+      ({ name, value }) => name === pinningCapableEnv && value === "true",
+    );
+  }
 
   function workerVersions(definition) {
-    const versions = applicationContainer(definition).environment?.find(
+    return applicationContainer(definition).environment?.find(
       ({ name }) => name === workerVersionsEnv,
     )?.value;
-    if (versions !== undefined && !/^[1-9]\d*,[1-9]\d*$/.test(versions))
-      throw new Error(
-        "Previous ECS task definition has an invalid finish worker pair",
-      );
-    return versions;
   }
 
-  function registrationInput(definition, image, versions) {
+  function registrationInput(definition, image, versions, pinningCapable) {
     const input = structuredClone(definition);
     for (const field of READ_ONLY_TASK_FIELDS) delete input[field];
     for (const container of input.containerDefinitions)
       if (container.environment)
         container.environment = container.environment.filter(
-          (entry) => ![CANDIDATE_ENV, workerVersionsEnv].includes(entry.name),
+          (entry) =>
+            ![CANDIDATE_ENV, workerVersionsEnv, pinningCapableEnv].includes(
+              entry.name,
+            ),
         );
     const application = applicationContainer(input);
     application.image = image;
+    if (pinningCapable)
+      (application.environment ??= []).push({
+        name: pinningCapableEnv,
+        value: "true",
+      });
     if (versions)
       (application.environment ??= []).push({
         name: workerVersionsEnv,
@@ -425,18 +431,23 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
    */
   async function deployImage(
     image,
-    { template, rolloutState = {}, versions } = {},
+    { template, rolloutState = {}, versions, pinningCapable = true } = {},
   ) {
     const family = required("ECS_TASK_FAMILY");
     const svc = await service();
-    const previousImage = await servingImage(svc);
+    const previous = await taskDefinition(svc.taskDefinition);
+    if (versions && !supportsPinnedJobs(previous))
+      throw new Error(
+        "Deploy the version-aware ECS code with pinning disabled before enabling pinned releases",
+      );
+    const previousImage = applicationContainer(previous).image;
     const base = template ?? (await taskDefinition(family));
     if (base.family !== family) throw new Error("Task family mismatch");
     const registered = (
       await aws(
         "ecs",
         "register-task-definition",
-        registrationInput(base, image, versions),
+        registrationInput(base, image, versions, pinningCapable),
       )
     ).taskDefinition;
     // Printed first so a run that fails from here on still knows what to roll back to.
@@ -520,7 +531,8 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       sortedByName(registrationInput(failed, "")),
       sortedByName(registrationInput(previous, "")),
     );
-    if (!sameImage && sameDefinition) return;
+    const samePins = workerVersions(failed) === workerVersions(previous);
+    if (sameDefinition && (!sameImage || !samePins)) return;
     if (sameImage && sameDefinition)
       throw new Error(
         `Cutover marker present: revision ${failed.revision} runs the same image and configuration as revision ${previous.revision}, so there is nothing to roll back to. Nothing was rolled back. The failure needs a forward repair: fix the cause and deploy again; failing the run`,
@@ -559,11 +571,19 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     const failed = await taskDefinition(failedArn);
     const previous = await taskDefinition(previousTaskDefinition);
     assertImageOnlyChange(failed, previous);
+    const versions = workerVersions(previous);
+    if (versions !== undefined && !/^[1-9]\d*,[1-9]\d*$/.test(versions))
+      throw new Error(
+        "Previous ECS task definition has an invalid finish worker pair",
+      );
+    if (workerVersions(failed) && !supportsPinnedJobs(previous))
+      throw new Error("The rollback target cannot recover pinned finish jobs");
     // Registered from the revision just compared, so a revision Terraform
     // registered since then cannot slip in uncompared.
     const { revision } = await deployImage(image, {
       template: failed,
-      versions: workerVersions(previous),
+      versions,
+      pinningCapable: supportsPinnedJobs(previous),
     });
     throw new Error(
       `Cutover marker present: rolled back to the previous image as revision ${revision}; failing the run`,
