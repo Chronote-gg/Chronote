@@ -137,6 +137,7 @@ export interface MeetingInitOptions {
   meetingContext?: string;
   initialInteraction?: ButtonInteraction;
   isAutoRecording?: boolean;
+  guidedDemo?: boolean;
   startReason?: MeetingStartReason;
   startTriggeredByUserId?: string;
   autoRecordRule?: AutoRecordRule;
@@ -414,6 +415,7 @@ export function sessionLeaseInput(
           generateNotes: options.generateNotes,
           meetingCreatorId: options.creator.id,
           isAutoRecording: options.isAutoRecording ?? false,
+          guidedDemo: options.guidedDemo,
           context: options.meetingContext,
           tags: options.tags,
           startReason: options.startReason,

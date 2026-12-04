@@ -1592,12 +1592,79 @@ export async function writeConfigOverride(
   await dynamoDbClient.send(command);
 }
 
+export type CreateChannelAutoRecordOverrides = {
+  serverScopeId: string;
+  enabled: ConfigOverrideRecord;
+  destination: ConfigOverrideRecord;
+};
+
+export async function createChannelAutoRecordOverrides({
+  serverScopeId,
+  enabled,
+  destination,
+}: CreateChannelAutoRecordOverrides): Promise<boolean> {
+  const TableName = tableName("ConfigOverridesTable");
+  try {
+    await dynamoDbClient.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            ConditionCheck: {
+              TableName,
+              Key: marshall({
+                scopeId: serverScopeId,
+                configKey: enabled.configKey,
+              }),
+              ConditionExpression:
+                "attribute_not_exists(scopeId) OR #value = :disabled",
+              ExpressionAttributeNames: { "#value": "value" },
+              ExpressionAttributeValues: marshall({ ":disabled": false }),
+            },
+          },
+          {
+            Put: {
+              TableName,
+              Item: marshall(enabled),
+              ConditionExpression: "attribute_not_exists(scopeId)",
+            },
+          },
+          {
+            Update: {
+              TableName,
+              Key: marshall({
+                scopeId: destination.scopeId,
+                configKey: destination.configKey,
+              }),
+              ConditionExpression:
+                "attribute_not_exists(scopeId) OR #value = :channel",
+              UpdateExpression:
+                "SET #value = if_not_exists(#value, :channel), updatedAt = if_not_exists(updatedAt, :at), updatedBy = if_not_exists(updatedBy, :by)",
+              ExpressionAttributeNames: { "#value": "value" },
+              ExpressionAttributeValues: marshall({
+                ":channel": destination.value,
+                ":at": destination.updatedAt,
+                ":by": destination.updatedBy,
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (completeConditionalCancellation(error, 3)) return false;
+    throw error;
+  }
+}
+
 export async function getConfigOverride(
   scopeId: string,
   configKey: string,
+  consistentRead?: boolean,
 ): Promise<ConfigOverrideRecord | undefined> {
   const params = {
     TableName: tableName("ConfigOverridesTable"),
+    ConsistentRead: consistentRead,
     Key: marshall({ scopeId, configKey }),
   };
   const command = new GetItemCommand(params);

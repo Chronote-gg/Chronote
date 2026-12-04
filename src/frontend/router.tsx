@@ -8,6 +8,8 @@ import {
   Route,
   Router,
   useRouterState,
+  useParams,
+  useSearch,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -343,10 +345,23 @@ const portalBillingRoute = new Route({
   }).parse,
 });
 
+function PortalSettings() {
+  const { serverId } = useParams({ from: "/portal/server/$serverId" });
+  const { channelId } = useSearch({
+    from: "/portal/server/$serverId/settings",
+  });
+  return (
+    <Settings key={serverId} serverId={serverId} ruleChannelId={channelId} />
+  );
+}
+
 const portalSettingsRoute = new Route({
   getParentRoute: () => portalServerRoute,
   path: "settings",
-  component: Settings,
+  component: PortalSettings,
+  validateSearch: z.object({
+    channelId: optionalStringParam,
+  }).parse,
 });
 
 function PortalAdminConfigRedirect() {

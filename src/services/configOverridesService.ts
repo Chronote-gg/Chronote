@@ -68,9 +68,10 @@ export function buildScopePrefix(scope: "channel" | "user", guildId: string) {
 export async function getConfigOverrideForScope(
   context: ConfigOverrideScopeContext,
   configKey: string,
+  consistentRead?: boolean,
 ): Promise<ConfigOverrideRecord | undefined> {
   const scopeId = buildScopeId(context);
-  return getConfigOverridesRepository().get(scopeId, configKey);
+  return getConfigOverridesRepository().get(scopeId, configKey, consistentRead);
 }
 
 export async function setConfigOverrideForScope(

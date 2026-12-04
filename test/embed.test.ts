@@ -42,10 +42,9 @@ type EmbedLike = { toJSON?: () => EmbedPayload; data?: EmbedPayload };
 type ButtonRow = { toJSON: () => { components: { label: string }[] } };
 
 const render = (value: unknown, upgrade?: SummaryUpgradeOffer) =>
-  buildMeetingResultMessages(
-    presentationFromMeeting(value as MeetingData),
+  buildMeetingResultMessages(presentationFromMeeting(value as MeetingData), {
     upgrade,
-  );
+  });
 const rows = (payload: MeetingMessagePayload) =>
   payload.components as unknown as ButtonRow[];
 const embedJson = (payload: MeetingMessagePayload) =>

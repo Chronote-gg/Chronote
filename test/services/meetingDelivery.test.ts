@@ -39,6 +39,11 @@ import {
 import { getChronoteDemo } from "../../src/services/chronoteDemo";
 jest.mock("../../src/services/chronoteDemo");
 
+import { getAutoRecordSetupAvailability } from "../../src/services/autorecordService";
+jest.mock("../../src/services/autorecordService", () => ({
+  getAutoRecordSetupAvailability: jest.fn(),
+}));
+
 import { claimSummaryUpgrade } from "../../src/services/summaryUpgradeService";
 import { DiscordMessageHttpError } from "../../src/services/discordMessageEditor";
 import {
@@ -208,7 +213,7 @@ describe("meeting delivery", () => {
   it("render from row equals render from live meeting for the same content", async () => {
     const rendered = buildMeetingResultMessages(
       presentationFromMeeting(liveMeeting() as unknown as MeetingData),
-      UPGRADE,
+      { upgrade: UPGRADE },
     );
     const live = {
       summary: liveRest(rendered.summary),
@@ -819,3 +824,39 @@ describe("meeting delivery", () => {
     });
   });
 });
+
+it.each(["available", "channel", "server", "conflict"] as const)(
+  "offers setup only on the last notes message when availability is %s",
+  async (availability) => {
+    jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
+    jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue(availability);
+    const discord = fakeDiscord();
+    const row = history({ startReason: "manual_command" });
+    const save = savingRow(row);
+    const outcome = await deliverMeeting({
+      history: row,
+      save: save.save,
+      signal: signal(),
+      path: "live",
+      transport: {
+        ...discord.transport,
+        getChannel: async () => ({ type: 2, guild_id: GUILD_ID }),
+      },
+    });
+    expect(outcome.kind).toBe("delivered");
+    const notes = discord.requests.filter(
+      (request) => request.method === "POST",
+    );
+    expect(notes.length).toBeGreaterThan(1);
+    for (const post of notes.slice(0, -1))
+      expect(JSON.stringify(post.body)).not.toContain("Set up auto-recording");
+    if (availability === "available")
+      expect(JSON.stringify(notes.at(-1)?.body)).toContain(
+        "Set up auto-recording",
+      );
+    else
+      expect(JSON.stringify(notes.at(-1)?.body)).not.toContain(
+        "Set up auto-recording",
+      );
+  },
+);

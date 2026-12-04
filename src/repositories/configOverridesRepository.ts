@@ -1,5 +1,7 @@
 import type { ConfigOverrideRecord } from "../types/db";
 import {
+  createChannelAutoRecordOverrides,
+  type CreateChannelAutoRecordOverrides,
   deleteConfigOverride,
   getConfigOverride,
   listConfigOverrides,
@@ -13,6 +15,7 @@ export type ConfigOverridesRepository = {
   get: (
     scopeId: string,
     configKey: string,
+    consistentRead?: boolean,
   ) => Promise<ConfigOverrideRecord | undefined>;
   listByScope: (
     scopeId: string,
@@ -20,6 +23,9 @@ export type ConfigOverridesRepository = {
   ) => Promise<ConfigOverrideRecord[]>;
   listByScopePrefix: (scopePrefix: string) => Promise<ConfigOverrideRecord[]>;
   write: (record: ConfigOverrideRecord) => Promise<void>;
+  createChannelAutoRecord: (
+    input: CreateChannelAutoRecordOverrides,
+  ) => Promise<boolean>;
   remove: (scopeId: string, configKey: string) => Promise<void>;
 };
 
@@ -28,6 +34,7 @@ const realRepository: ConfigOverridesRepository = {
   listByScope: listConfigOverrides,
   listByScopePrefix: scanConfigOverridesByScopePrefix,
   write: writeConfigOverride,
+  createChannelAutoRecord: createChannelAutoRecordOverrides,
   remove: deleteConfigOverride,
 };
 
@@ -56,6 +63,23 @@ const mockRepository: ConfigOverridesRepository = {
       `${record.scopeId}#${record.configKey}`,
       record,
     );
+  },
+  async createChannelAutoRecord({ serverScopeId, enabled, destination }) {
+    const records = getMockStore().configOverrides;
+    const serverRule = records.get(`${serverScopeId}#${enabled.configKey}`);
+    const enabledKey = `${enabled.scopeId}#${enabled.configKey}`;
+    const destinationKey = `${destination.scopeId}#${destination.configKey}`;
+    const configuredDestination = records.get(destinationKey);
+    if (
+      (serverRule && serverRule.value !== false) ||
+      records.has(enabledKey) ||
+      (configuredDestination &&
+        configuredDestination.value !== destination.value)
+    )
+      return false;
+    records.set(enabledKey, enabled);
+    if (!configuredDestination) records.set(destinationKey, destination);
+    return true;
   },
   async remove(scopeId, configKey) {
     getMockStore().configOverrides.delete(`${scopeId}#${configKey}`);

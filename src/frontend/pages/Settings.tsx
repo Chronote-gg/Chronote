@@ -1,5 +1,5 @@
 import { useAuthNavigationBlocker } from "../hooks/useAuthNavigationBlocker";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -71,8 +71,17 @@ const SettingsLoadingState = () => (
   </Stack>
 );
 
-export default function Settings() {
-  const { selectedGuildId, loading: guildLoading } = useGuildContext();
+export default function Settings({
+  serverId,
+  ruleChannelId,
+}: {
+  serverId?: string;
+  ruleChannelId?: string;
+} = {}) {
+  const { selectedGuildId: activeGuildId, loading: guildLoading } =
+    useGuildContext();
+  const selectedGuildId = serverId ?? activeGuildId;
+  const [openedRuleId, setOpenedRuleId] = useState<string>();
   const trpcUtils = trpc.useUtils();
   const rulesQuery = trpc.autorecord.list.useQuery(
     { serverId: selectedGuildId ?? "" },
@@ -341,24 +350,48 @@ export default function Settings() {
     channelModal.open();
   };
 
-  const openEditChannel = (override: ChannelOverride) => {
-    setChannelSaveError(null);
-    setEditingChannelId(override.channelId);
-    setChannelVoiceChannelId(override.channelId);
-    setChannelAutoRecord(override.autoRecordEnabled);
-    setChannelTextChannelId(override.textChannelId ?? null);
-    setChannelTags(override.tags?.join(", ") ?? "");
-    setChannelContext(override.context ?? "");
-    setChannelLiveVoiceMode(overrideModeFromBoolean(override.liveVoiceEnabled));
-    setChannelLiveVoiceCommandsMode(
-      overrideModeFromBoolean(override.liveVoiceCommandsEnabled),
-    );
-    setChannelChatTtsMode(overrideModeFromBoolean(override.chatTtsEnabled));
-    setChannelChatTtsTtsOnlyMode(
-      overrideModeFromBoolean(override.chatTtsTtsOnlyEnabled),
-    );
-    channelModal.open();
-  };
+  const openEditChannel = useCallback(
+    (override: ChannelOverride) => {
+      setChannelSaveError(null);
+      setEditingChannelId(override.channelId);
+      setChannelVoiceChannelId(override.channelId);
+      setChannelAutoRecord(override.autoRecordEnabled);
+      setChannelTextChannelId(override.textChannelId ?? null);
+      setChannelTags(override.tags?.join(", ") ?? "");
+      setChannelContext(override.context ?? "");
+      setChannelLiveVoiceMode(
+        overrideModeFromBoolean(override.liveVoiceEnabled),
+      );
+      setChannelLiveVoiceCommandsMode(
+        overrideModeFromBoolean(override.liveVoiceCommandsEnabled),
+      );
+      setChannelChatTtsMode(overrideModeFromBoolean(override.chatTtsEnabled));
+      setChannelChatTtsTtsOnlyMode(
+        overrideModeFromBoolean(override.chatTtsTtsOnlyEnabled),
+      );
+      channelModal.open();
+    },
+    [channelModal.open],
+  );
+
+  const linkedRule =
+    ruleChannelId && voiceChannelMap.has(ruleChannelId)
+      ? overrides.find(
+          (override) =>
+            override.channelId === ruleChannelId && override.autoRecordEnabled,
+        )
+      : undefined;
+
+  useEffect(() => {
+    if (
+      settingsInitialLoading ||
+      !linkedRule ||
+      openedRuleId === linkedRule.channelId
+    )
+      return;
+    setOpenedRuleId(linkedRule.channelId);
+    openEditChannel(linkedRule);
+  }, [linkedRule, openEditChannel, openedRuleId, settingsInitialLoading]);
 
   const closeChannelModal = () => {
     channelModal.close();
@@ -605,6 +638,13 @@ export default function Settings() {
         title="Server settings"
         description="Configure how Chronote records, tags, and summarizes this server."
       />
+
+      {ruleChannelId && !linkedRule && openedRuleId !== ruleChannelId ? (
+        <Alert color="yellow" title="Auto-record rule unavailable">
+          This rule may have been removed, or you may no longer have access to
+          it.
+        </Alert>
+      ) : null}
 
       <ServerConfigCard
         busy={configBusy || !selectedGuildId}

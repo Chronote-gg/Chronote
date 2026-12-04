@@ -50,6 +50,10 @@ import {
   handleRequestStartMeeting,
   handleAutoStartMeeting,
 } from "./commands/startMeeting";
+import {
+  handleAutoRecordSetupButton,
+  isAutoRecordSetupButton,
+} from "./commands/autoRecordSetup";
 import { handleAutoRecordCommand } from "./commands/autorecord";
 import { handleContextCommand } from "./commands/context";
 import { resolveVoiceAutoRecord } from "./services/voiceAutoRecordSettings";
@@ -396,6 +400,10 @@ const buttonHandlers: Array<{
   {
     matches: isNotesCorrectionButton,
     handle: handleNotesCorrectionButton,
+  },
+  {
+    matches: isAutoRecordSetupButton,
+    handle: handleAutoRecordSetupButton,
   },
   {
     matches: isEditTagsButton,
