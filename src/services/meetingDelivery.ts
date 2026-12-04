@@ -471,10 +471,11 @@ export async function deliverMeeting(input: {
   const setupId = waitForAbortable(offerSignal, () =>
     resolveAutoRecordSetupId(history, channelId, transport, offerSignal),
   ).catch((error: unknown) => {
-    if (signal.aborted) return;
-    console.warn("Auto-recording setup offer unavailable", {
-      errorName: error instanceof Error ? error.name : "UnknownError",
-    });
+    if (!signal.aborted)
+      console.warn("Auto-recording setup offer unavailable", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+    return undefined;
   });
   const { summary, notes } = renderMeetingDelivery(history, input.extras);
   // One channel read serves both the summary fallback and the notes resume.
