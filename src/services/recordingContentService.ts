@@ -198,19 +198,25 @@ function settings(meeting: MeetingData): SavedRecordingSettings {
     },
   });
 }
-function snapshotDynamic(
-  meeting: MeetingData,
-  frozen: Frozen,
-): GenerationContextCheckpoint {
-  const participants = Array.from(meeting.participants.values(), (p) => ({
+function participantSnapshot(p: import("../types/participants").Participant) {
+  return {
     id: p.id,
     username: p.username,
     displayName: p.displayName,
     serverNickname: p.serverNickname,
-    avatarUrl: p.avatarUrl,
     tag: p.tag,
     roleIds: p.roleIds,
-  }));
+  };
+}
+
+function snapshotDynamic(
+  meeting: MeetingData,
+  frozen: Frozen,
+): GenerationContextCheckpoint {
+  const participants = Array.from(
+    meeting.participants.values(),
+    participantSnapshot,
+  );
   const roles = meeting.guild.roles
     .valueOf()
     .filter((role) => isMentionableRole(role, meeting.guildId))
@@ -227,7 +233,11 @@ function snapshotDynamic(
     ...(config.storage.notesFinishFunction && meeting.finishing
       ? {
           closeInput: {
-            chatEntries: meeting.chatLog,
+            // Participant metadata on the history row can evolve independently of the strict checkpoint format.
+            chatEntries: meeting.chatLog.map((entry) => ({
+              ...entry,
+              user: participantSnapshot(entry.user),
+            })),
             noticeMessageIds: meeting.messagesToDelete ?? [],
             limitNoticeAlreadySent: Boolean(
               meeting.recordingLimitNotice?.message ||

@@ -236,75 +236,82 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).toBeVisible();
   });
 
-  it("plays only from the explicit transcript control and follows playback cues", async () => {
-    const audioUrl = "/mock-audio.wav";
-    useMeetingDetailMock.mockReturnValue({
-      ...buildUseMeetingDetailResult({
-        meeting: buildMeeting({ audioUrl, audioStartOffsetSeconds: 2 }),
-      }),
-      displayEvents: [
-        {
-          id: "first",
-          type: "voice",
-          time: "0:00",
-          speaker: "Jamie",
-          text: "First line",
-          offsetSeconds: 0,
-          speechRanges: [{ start: 0, end: 3 }],
-        },
-        {
-          id: "second",
-          type: "voice",
-          time: "0:05",
-          speaker: "Alex",
-          text: "Second line",
-          offsetSeconds: 5,
-          speechRanges: [{ start: 5, end: 6 }],
-        },
-      ],
-    });
-    const play = jest
-      .spyOn(HTMLMediaElement.prototype, "play")
-      .mockResolvedValue();
-    try {
-      renderDrawer();
-      fireEvent.click(
-        screen.getAllByRole("button", { name: "Open fullscreen" })[0],
-      );
-      const audio = document.querySelector("audio")!;
-      fireEvent.click(screen.getByText("First line"));
-      expect(play).not.toHaveBeenCalled();
+  it.each([true, false])(
+    "plays from the transcript with exact speech ranges %s",
+    async (verified) => {
+      const audioUrl = "/mock-audio.wav";
+      useMeetingDetailMock.mockReturnValue({
+        ...buildUseMeetingDetailResult({
+          meeting: buildMeeting({ audioUrl, audioStartOffsetSeconds: 2 }),
+        }),
+        displayEvents: [
+          {
+            id: "first",
+            type: "voice",
+            time: "0:00",
+            speaker: "Jamie",
+            text: "First line",
+            offsetSeconds: 0,
+            speechRanges: verified ? [{ start: 0, end: 3 }] : undefined,
+          },
+          {
+            id: "second",
+            type: "voice",
+            time: "0:05",
+            speaker: "Alex",
+            text: "Second line",
+            offsetSeconds: 5,
+            speechRanges: verified ? [{ start: 5, end: 6 }] : undefined,
+          },
+        ],
+      });
+      const play = jest
+        .spyOn(HTMLMediaElement.prototype, "play")
+        .mockResolvedValue();
+      try {
+        renderDrawer();
+        fireEvent.click(
+          screen.getAllByRole("button", { name: "Open fullscreen" })[0],
+        );
+        const audio = document.querySelector("audio")!;
+        fireEvent.click(screen.getByText("First line"));
+        expect(play).not.toHaveBeenCalled();
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "Play from here, Jamie at 0:00" }),
-      );
-      expect(play).toHaveBeenCalledTimes(1);
-      expect(audio.currentTime).toBe(0);
-      fireEvent.playing(audio);
-      const first = screen.getByText("First line").closest("[data-event-id]");
-      const second = screen.getByText("Second line").closest("[data-event-id]");
-      expect(first).toHaveAttribute("aria-current", "true");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Play from here, Jamie at 0:00" }),
+        );
+        expect(play).toHaveBeenCalledTimes(1);
+        expect(audio.currentTime).toBe(0);
+        fireEvent.playing(audio);
+        const first = screen.getByText("First line").closest("[data-event-id]");
+        const second = screen
+          .getByText("Second line")
+          .closest("[data-event-id]");
+        expect(first).toHaveAttribute("aria-current", "true");
 
-      jest.spyOn(audio, "paused", "get").mockReturnValue(false);
-      audio.currentTime = 1.5;
-      fireEvent.timeUpdate(audio);
-      expect(first).not.toHaveAttribute("aria-current");
-      expect(second).not.toHaveAttribute("aria-current");
+        jest.spyOn(audio, "paused", "get").mockReturnValue(false);
+        audio.currentTime = 1.5;
+        fireEvent.timeUpdate(audio);
+        expect(first?.getAttribute("aria-current")).toBe(
+          verified ? null : "true",
+        );
+        expect(second).not.toHaveAttribute("aria-current");
 
-      fireEvent.click(
-        screen.getByRole("button", { name: "Play from here, Alex at 0:05" }),
-      );
-      expect(play).toHaveBeenCalledTimes(2);
-      expect(audio.currentTime).toBe(3);
-      fireEvent.timeUpdate(audio);
-      expect(first).not.toHaveAttribute("aria-current");
-      expect(second).toHaveAttribute("aria-current", "true");
-      fireEvent.pause(audio);
-      expect(second).not.toHaveAttribute("aria-current");
-    } finally {
-      play.mockRestore();
-    }
-  });
+        fireEvent.click(
+          screen.getByRole("button", { name: "Play from here, Alex at 0:05" }),
+        );
+        expect(play).toHaveBeenCalledTimes(2);
+        expect(audio.currentTime).toBe(3);
+        fireEvent.timeUpdate(audio);
+        expect(first).not.toHaveAttribute("aria-current");
+        expect(second).toHaveAttribute("aria-current", "true");
+        fireEvent.pause(audio);
+        expect(second).not.toHaveAttribute("aria-current");
+      } finally {
+        play.mockRestore();
+      }
+    },
+  );
 
   it("shows server access notices instead of transcript and audio", () => {
     useMeetingDetailMock.mockReturnValue(

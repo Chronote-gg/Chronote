@@ -144,7 +144,7 @@ test("notes and verified chapter offsets come back from one structured notes cal
     JSON.stringify({
       notes: "Complete notes.",
       chapters: [
-        { title: "New topic", anchorId: "s2" },
+        { title: "New topic <@299999999999999999>", anchorId: "s2" },
         { title: "Invented", anchorId: "s9" },
       ],
     }),

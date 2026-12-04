@@ -7,6 +7,24 @@ import { stripUnknownMentions } from "../utils/mentionSanitizer";
 import { chat } from "./openaiChatService";
 import { getNotesPrompt } from "./notesPromptService";
 
+const MAX_CHAPTER_CANDIDATES = 300;
+const MAX_CHAPTER_EXCERPT_CHARS = 160;
+
+function sampleChapterCandidates(
+  candidates: NonNullable<MeetingNotesInput["chapterCandidates"]>,
+) {
+  if (candidates.length <= MAX_CHAPTER_CANDIDATES) return candidates;
+  return Array.from(
+    { length: MAX_CHAPTER_CANDIDATES },
+    (_, index) =>
+      candidates[
+        Math.floor(
+          (index * (candidates.length - 1)) / (MAX_CHAPTER_CANDIDATES - 1),
+        )
+      ],
+  );
+}
+
 const CHAPTER_INSTRUCTIONS = [
   "Return a JSON object with notes and chapters. Write the same Markdown notes requested above inside notes.",
   "First write complete standalone notes with the same scope and level of detail as a notes-only request.",
@@ -59,9 +77,13 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
     parentSpanContext: meeting.langfuseParentSpanContext,
     modelParamRole: "notes" as const,
   };
-  const candidates = meeting.chapterCandidates;
+  const allowedMentions = {
+    userIds: Array.from(meeting.participants.keys()),
+    roleIds: promptVisibleRoleIds,
+  };
+  const candidates = sampleChapterCandidates(meeting.chapterCandidates ?? []);
   let notes = "";
-  if (candidates?.length) {
+  if (candidates.length) {
     try {
       const result = await chat(
         meeting,
@@ -72,13 +94,17 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
             {
               role: "user",
               content: `Transcript lines eligible as chapter anchors:\n${JSON.stringify(
-                candidates.map(({ id, text }) => ({ id, text })),
+                candidates.map(({ id, text }) => ({
+                  id,
+                  text: text.slice(0, MAX_CHAPTER_EXCERPT_CHARS),
+                })),
               )}`,
             },
           ],
         },
         {
           ...options,
+          maxOutputTokens: 8192,
           format: {
             kind: "json_schema",
             name: "notes_with_chapters",
@@ -89,7 +115,10 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
       const parsed = notesWithChapters.parse(JSON.parse(result));
       notes = parsed.notes;
       meeting.generatedChapters = resolveChapterAnchors(
-        parsed.chapters,
+        parsed.chapters.map((chapter) => ({
+          ...chapter,
+          title: stripUnknownMentions(chapter.title, allowedMentions),
+        })),
         candidates,
       );
     } catch {
@@ -104,10 +133,7 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
   // The prompt forbids inventing mention ids, but notes are persisted and
   // posted verbatim, so the rosters are enforced rather than assumed. Both
   // lists are the ones the prompt was built from, captured before the call.
-  const sanitizedNotes = stripUnknownMentions(notes, {
-    userIds: Array.from(meeting.participants.keys()),
-    roleIds: promptVisibleRoleIds,
-  });
+  const sanitizedNotes = stripUnknownMentions(notes, allowedMentions);
   try {
     if (isLangfuseTracingEnabled() && sanitizedNotes.trim())
       startObservation(

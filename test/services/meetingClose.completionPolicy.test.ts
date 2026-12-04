@@ -85,6 +85,12 @@ test("a dismissed short auto-recording writes the cancel decision with the captu
 test("a manual recording writes the proceed decision with the capture end", async () => {
   const meeting = autoRecording(meetingFor());
   meeting.isAutoRecording = false;
+  const speaker = {
+    id: "speaker",
+    username: "speaker",
+    avatarUrl: "https://cdn.discordapp.com/avatars/speaker/photo.png",
+  };
+  meeting.participants = new Map([[speaker.id, speaker]]);
   const t = setup([meeting], {
     stopCapture: (stopped) => stopCompletionClock(stopped),
   });
@@ -93,6 +99,7 @@ test("a manual recording writes the proceed decision with the capture end", asyn
 
   const [input] = t.recorded();
   expect(input.patch.completionPolicy?.decision).toBe("proceed");
+  expect(input.patch.participants).toEqual([speaker]);
   expect(input.patch.cancellationReason).toBeUndefined();
 });
 

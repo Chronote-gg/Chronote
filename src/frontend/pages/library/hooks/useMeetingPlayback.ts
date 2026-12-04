@@ -2,6 +2,31 @@ import { useEffect, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import type { MeetingEvent } from "../../../../types/meetingTimeline";
 
+function activePlaybackRows(
+  events: MeetingEvent[],
+  position: number,
+): string[] {
+  const voice = events.filter((event) => event.type === "voice");
+  if (voice.some((event) => event.speechRanges?.length))
+    return voice
+      .filter((event) =>
+        event.speechRanges?.some(
+          ({ start, end }) => start <= position && position < end,
+        ),
+      )
+      .map(({ id }) => id);
+  let latest: MeetingEvent | undefined;
+  let latestOffset = 0;
+  for (const event of voice) {
+    const offset = event.offsetSeconds;
+    if (offset !== undefined && offset >= latestOffset && offset <= position) {
+      latest = event;
+      latestOffset = offset;
+    }
+  }
+  return latest ? [latest.id] : [];
+}
+
 export function useMeetingPlayback(
   displayEvents: MeetingEvent[],
   fullScreen: boolean,
@@ -24,16 +49,10 @@ export function useMeetingPlayback(
   }, [fullScreen, selectedMeetingId, audioUrl]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
-    const position = seconds === null ? -1 : seconds + recordingStart;
-    const active = displayEvents
-      .filter(
-        (event) =>
-          event.type === "voice" &&
-          event.speechRanges?.some(
-            ({ start, end }) => start <= position && position < end,
-          ),
-      )
-      .map(({ id }) => id);
+    const active =
+      seconds === null
+        ? []
+        : activePlaybackRows(displayEvents, seconds + recordingStart);
     setPlaybackEventIds((previous) =>
       previous.length === active.length &&
       previous.every((id, index) => id === active[index])

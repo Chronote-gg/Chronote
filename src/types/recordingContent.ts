@@ -17,7 +17,6 @@ const participant = z
     username: text,
     displayName: text.optional(),
     serverNickname: text.optional(),
-    avatarUrl: text.optional(),
     tag: text.optional(),
     roleIds: z.array(text).optional(),
   })

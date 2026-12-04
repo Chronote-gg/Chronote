@@ -377,7 +377,7 @@ async function emptyRecording(
     transcript: "",
     processing,
     ...closeInput(content, history),
-    participants: content.context.participants,
+    participants: recoveredParticipants(history, content),
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
     ...(cancel ? { cancel } : {}),
@@ -783,6 +783,19 @@ function closeInput(content: RecoveryContent, history: MeetingHistory) {
     : {};
 }
 
+function recoveredParticipants(
+  history: MeetingHistory,
+  content: RecoveryContent,
+) {
+  const avatars = new Map(
+    history.participants.map(({ id, avatarUrl }) => [id, avatarUrl]),
+  );
+  return content.context.participants.map((person) => ({
+    ...person,
+    avatarUrl: avatars.get(person.id),
+  }));
+}
+
 function prepareChapters(
   history: MeetingHistory,
   transcript: RecoveredTranscript,
@@ -854,7 +867,7 @@ export async function loadRecoveryFinishInput(
     ),
     processing,
     ...closeInput(content, history),
-    participants: content.context.participants,
+    participants: recoveredParticipants(history, content),
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
     audioLoss: content.audioLoss,

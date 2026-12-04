@@ -87,37 +87,56 @@ test("recovery does not bridge a gap or mix speakers across artifacts", async ()
   ).toEqual([76800, 76800, 76800]);
 });
 
-test("saved transcript playback ranges preserve silence inside a single row", async () => {
-  const f = await recoveryFixture("Saved speech.", {
-    artifacts: [
-      pcmArtifact("user:123", 0, Buffer.alloc(153600), [
-        { startOffsetMs: 500, durationMs: 400 },
-        { startOffsetMs: 1400, durationMs: 400 },
-      ]),
-    ],
-    transcript: (saved) => {
-      saved.entries[0].correspondence = {
-        kind: "pcm",
-        spans: [
-          { sourceId: "user:123", sequence: 0, startByte: 0, endByte: 153600 },
-        ],
-      };
-    },
-  });
-  const signal = new AbortController().signal;
-  const content = await readRecoveryContent(f.claim.history, f.reader, signal);
-  const { segments } = await recoverTranscript(
-    content,
-    f.reader,
-    signal,
-    (run) => run(),
-  );
-  const start = Date.parse(content.manifest.capture.captureStartedAt!);
-  expect(segments[0]?.speechRangesMs).toEqual([
-    { start: start + 500, end: start + 900 },
-    { start: start + 1400, end: start + 1800 },
-  ]);
-});
+test.each([false, true])(
+  "saved transcript ranges preserve silence with acknowledged text %s",
+  async (acknowledged) => {
+    const f = await recoveryFixture("Saved speech.", {
+      artifacts: [
+        pcmArtifact("user:123", 0, Buffer.alloc(153600), [
+          { startOffsetMs: 500, durationMs: 400 },
+          { startOffsetMs: 1400, durationMs: 400 },
+        ]),
+      ],
+      transcript: (saved) => {
+        const correspondence = {
+          kind: "pcm" as const,
+          spans: [
+            {
+              sourceId: "user:123",
+              sequence: 0,
+              startByte: 0,
+              endByte: 153600,
+            },
+          ],
+        };
+        saved.entries[0].correspondence = correspondence;
+        if (acknowledged)
+          saved.processing = {
+            cleanup: "acknowledged",
+            finalText: "Saved speech.",
+            correspondence,
+          };
+      },
+    });
+    const signal = new AbortController().signal;
+    const content = await readRecoveryContent(
+      f.claim.history,
+      f.reader,
+      signal,
+    );
+    const { segments } = await recoverTranscript(
+      content,
+      f.reader,
+      signal,
+      (run) => run(),
+    );
+    const start = Date.parse(content.manifest.capture.captureStartedAt!);
+    expect(segments[0]?.speechRangesMs).toEqual([
+      { start: start + 500, end: start + 900 },
+      { start: start + 1400, end: start + 1800 },
+    ]);
+  },
+);
 
 test("recovery keeps cross-artifact batches within the existing 30 second limit", async () => {
   await recover(

@@ -55,6 +55,7 @@ describe("meetingSharePayloadService", () => {
         time: "0:01",
         speaker: "User",
         text: "Hello",
+        avatarUrl: "https://cdn.discordapp.com/avatars/123/profile.png",
       },
       {
         id: "chat:123:456",
@@ -67,6 +68,7 @@ describe("meetingSharePayloadService", () => {
     ]);
 
     expect(sanitized[0]?.id).toBe("evt:0000:voice");
+    expect(sanitized[0]).not.toHaveProperty("avatarUrl");
     expect(sanitized[1]?.id).toBe("evt:0001:chat");
     expect((sanitized[1] as { messageId?: string }).messageId).toBeUndefined();
   });
