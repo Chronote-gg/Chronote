@@ -100,7 +100,7 @@ module "recording_mix" {
   depends_on         = [aws_ecr_repository_policy.finish_workers]
 }
 
-# Both release workflows can promote and wake just these two functions.
+# Both release workflows can read their image and promote just these two functions.
 resource "aws_iam_role_policy" "finish_worker_release" {
   count = local.finish_workers_enabled ? 1 : 0
   name  = "${local.name_prefix}-finish-worker-release"
@@ -111,6 +111,10 @@ resource "aws_iam_role_policy" "finish_worker_release" {
       Effect   = "Allow"
       Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode"]
       Resource = module.recording_mix[0].function_arns
+      }, {
+      Effect   = "Allow"
+      Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+      Resource = aws_ecr_repository.app_ecr_repo.arn
     }]
   })
 }

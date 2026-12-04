@@ -592,13 +592,17 @@ run "finish_worker_release_is_scoped" {
     values          = { arn = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix" }
   }
   assert {
-    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 1 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
+    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 2 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
       "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode",
       ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Resource) == toset([
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish",
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix",
     ])
     error_message = "The worker release restriction must allow code updates on exactly the two Production functions."
+  }
+  assert {
+    condition     = toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[1].Action) == toset(["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]) && jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[1].Resource == aws_ecr_repository.app_ecr_repo.arn
+    error_message = "The worker release can read image manifests and layers only from the application repository."
   }
   assert {
     condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
