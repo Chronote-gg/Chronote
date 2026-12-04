@@ -4,6 +4,7 @@ import type { MeetingData, MeetingNotesInput } from "../types/meeting-data";
 import { buildOpenAISafetyIdentifier } from "./openaiClient";
 import {
   generateOpenAIText,
+  type OpenAITextFormat,
   MEETING_TEXT_MAX_REQUESTS,
 } from "./openaiTextService";
 import { getModelChoice } from "./modelFactory";
@@ -25,6 +26,7 @@ type ChatOptions = {
   langfusePrompt?: LangfusePromptMeta;
   parentSpanContext?: SpanContext;
   modelParamRole?: ModelParamRole;
+  format?: OpenAITextFormat;
 };
 
 export type ChatMeetingInput = Pick<
@@ -38,15 +40,22 @@ export type ChatMeetingInput = Pick<
     signal?: AbortSignal;
     frozenModels?: MeetingNotesInput["frozenModels"];
   };
+export function resolveMeetingChatModelId(
+  meeting: ChatMeetingInput,
+  options: Pick<ChatOptions, "frozenModel" | "model"> = {},
+) {
+  return (
+    options.frozenModel?.model ??
+    meeting.frozenModels?.notes.model ??
+    options.model ??
+    getModelChoice("notes", getMeetingModelOverrides(meeting)).model
+  );
+}
 function resolveMeetingChatModel(
   meeting: ChatMeetingInput,
   options: ChatOptions,
 ) {
-  const model =
-    options.frozenModel?.model ??
-    meeting.frozenModels?.notes.model ??
-    options.model ??
-    getModelChoice("notes", getMeetingModelOverrides(meeting)).model;
+  const model = resolveMeetingChatModelId(meeting, options);
   const modelParamRole = options.modelParamRole ?? "notes";
   const modelParams =
     options.frozenModel?.params ??
@@ -73,6 +82,7 @@ export async function chat(
     input: body.messages,
     modelParams,
     modelParamRole,
+    ...(options.format ? { format: options.format } : {}),
     continuation: { maxRequests: MEETING_TEXT_MAX_REQUESTS },
     signal: AbortSignal.any([
       meeting.signal ?? getMeetingProcessingSignal(meeting),

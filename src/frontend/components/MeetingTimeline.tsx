@@ -6,12 +6,14 @@ import type {
 } from "react";
 import {
   ActionIcon,
-  Anchor,
   Avatar,
+  Badge,
   Box,
   Button,
   Center,
+  Checkbox,
   Group,
+  Popover,
   ScrollArea,
   Stack,
   Text,
@@ -33,18 +35,19 @@ import type {
   MeetingEvent,
   MeetingEventType,
 } from "../../types/meetingTimeline";
-import { formatBytes } from "../../utils/formatBytes";
 import { uiSpacing } from "../uiTokens";
+import { MeetingTimelineAttachment } from "./MeetingTimelineAttachment";
+import classes from "./MeetingTimeline.module.css";
 
-export const MEETING_TIMELINE_FILTERS: Array<{
+const MEETING_TIMELINE_FILTERS: Array<{
   value: MeetingEventType;
   label: string;
 }> = [
   { value: "voice", label: "Voice" },
   { value: "chat", label: "Chat" },
   { value: "tts", label: "Spoken chat" },
-  { value: "presence", label: "Joins/Leaves" },
-  { value: "bot", label: "Bot" },
+  { value: "presence", label: "Joins and leaves" },
+  { value: "bot", label: "Chronote events" },
 ];
 
 const EVENT_META: Record<
@@ -76,17 +79,72 @@ function playbackAction(
     : undefined;
 }
 
+function timelineFilterState(
+  events: MeetingEvent[],
+  activeFilters: MeetingEventType[],
+  showFilters: boolean,
+) {
+  const showAllImplicitly = activeFilters.length === 0;
+  const isFiltered =
+    showFilters &&
+    !showAllImplicitly &&
+    activeFilters.length < MEETING_TIMELINE_FILTERS.length;
+  const visibleEvents = isFiltered
+    ? events.filter((event) => activeFilters.includes(event.type))
+    : events;
+  const selectedLabel = MEETING_TIMELINE_FILTERS.find(
+    ({ value }) => activeFilters.length === 1 && value === activeFilters[0],
+  )?.label;
+  const filterLabel = isFiltered
+    ? selectedLabel
+      ? `Filters · ${selectedLabel}`
+      : `Filters (${activeFilters.length}/${MEETING_TIMELINE_FILTERS.length})`
+    : "Filters";
+
+  return { showAllImplicitly, isFiltered, visibleEvents, filterLabel };
+}
+
+function TimelineEventContent({
+  event,
+  inlinePreviews,
+}: {
+  event: MeetingEvent;
+  inlinePreviews: boolean;
+}) {
+  return (
+    <Stack gap={4}>
+      {!event.attachmentOnly && event.text ? (
+        <Text size="sm" c="dimmed">
+          {event.text}
+        </Text>
+      ) : null}
+      {event.attachments && event.attachments.length > 0 ? (
+        <Stack gap="xs" align="flex-start">
+          {event.attachments.map((attachment) => (
+            <MeetingTimelineAttachment
+              key={attachment.id}
+              attachment={attachment}
+              inlinePreview={inlinePreviews}
+            />
+          ))}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
 type MeetingTimelineProps = {
   events: MeetingEvent[];
   activeFilters: MeetingEventType[];
-  onToggleFilter?: (filter: MeetingEventType) => void;
+  onFiltersChange?: (filters: MeetingEventType[]) => void;
   height: number | string;
   emptyLabel: string;
   title?: string;
   headerActions?: ReactNode;
   showFilters?: boolean;
+  inlineAttachmentPreviews?: boolean;
   onPlayFrom?: (seconds: number) => void;
-  playbackEventId?: string | null;
+  playbackEventIds?: readonly string[];
   viewportRef?: RefObject<HTMLDivElement | null>;
   viewportProps?: HTMLAttributes<HTMLDivElement>;
 };
@@ -94,14 +152,15 @@ type MeetingTimelineProps = {
 export default function MeetingTimeline({
   events,
   activeFilters,
-  onToggleFilter,
+  onFiltersChange,
   height,
   emptyLabel,
   title = "Timeline",
   headerActions,
   showFilters = true,
+  inlineAttachmentPreviews = false,
   onPlayFrom,
-  playbackEventId,
+  playbackEventIds,
   viewportRef,
   viewportProps,
 }: MeetingTimelineProps) {
@@ -109,11 +168,8 @@ export default function MeetingTimeline({
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
   const isFillHeight = height === "100%";
-  const toggleFilter = onToggleFilter ?? (() => {});
-  const visibleEvents = showFilters
-    ? events.filter((event) => activeFilters.includes(event.type))
-    : events;
-
+  const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } =
+    timelineFilterState(events, activeFilters, showFilters);
   const scrollAreaProps = isFillHeight
     ? { style: { flex: 1, minHeight: 0 } }
     : { h: height };
@@ -126,30 +182,85 @@ export default function MeetingTimeline({
       }
     >
       <Group justify="space-between" align="center" wrap="wrap">
-        <Group gap="sm">
-          <ThemeIcon variant="light" color="brand">
-            <IconFilter size={16} />
-          </ThemeIcon>
-          <Text fw={600}>{title}</Text>
-        </Group>
+        <Text fw={600}>{title}</Text>
         <Group gap="xs" align="center" wrap="wrap">
           {headerActions}
-          {showFilters
-            ? MEETING_TIMELINE_FILTERS.map((filter) => {
-                const isActive = activeFilters.includes(filter.value);
-                return (
+          {showFilters && onFiltersChange ? (
+            <Popover
+              position="bottom-end"
+              width={240}
+              shadow="md"
+              trapFocus
+              returnFocus
+            >
+              <Popover.Target>
+                <Button
+                  size="sm"
+                  mih={44}
+                  variant={isFiltered ? "light" : "default"}
+                  leftSection={<IconFilter size={16} aria-hidden="true" />}
+                >
+                  {filterLabel}
+                </Button>
+              </Popover.Target>
+              <Popover.Dropdown
+                p="xs"
+                maw="calc(100vw - 24px)"
+                data-mantine-stop-propagation="true"
+              >
+                <Group justify="space-between" gap="xs" pl="xs">
+                  <Text size="sm" fw={600}>
+                    Event types
+                  </Text>
                   <Button
-                    key={filter.value}
-                    size="xs"
-                    variant={isActive ? "light" : "subtle"}
-                    color={isActive ? "cyan" : "gray"}
-                    onClick={() => toggleFilter(filter.value)}
+                    size="compact-sm"
+                    mih={44}
+                    variant="subtle"
+                    onClick={() => onFiltersChange([])}
+                    data-mantine-stop-propagation="true"
                   >
-                    {filter.label}
+                    Show all
                   </Button>
-                );
-              })
-            : null}
+                </Group>
+                {MEETING_TIMELINE_FILTERS.map(({ value, label }, index) => (
+                  <Checkbox
+                    key={value}
+                    label={label}
+                    checked={activeFilters.includes(value)}
+                    onChange={(event) =>
+                      onFiltersChange(
+                        event.currentTarget.checked
+                          ? [...activeFilters, value]
+                          : activeFilters.filter((filter) => filter !== value),
+                      )
+                    }
+                    data-autofocus={index === 0 || undefined}
+                    data-mantine-stop-propagation="true"
+                    styles={{
+                      body: {
+                        alignItems: "center",
+                        paddingInlineStart: "var(--mantine-spacing-xs)",
+                      },
+                      labelWrapper: { flex: 1 },
+                      label: {
+                        display: "flex",
+                        alignItems: "center",
+                        minHeight: 44,
+                        cursor: "pointer",
+                      },
+                      icon: showAllImplicitly
+                        ? {
+                            opacity: 0.5,
+                            transform: "none",
+                            color: "var(--mantine-color-text)",
+                          }
+                        : undefined,
+                    }}
+                  />
+                ))}
+              </Popover.Dropdown>
+            </Popover>
+          ) : null}
         </Group>
       </Group>
       <ScrollArea
@@ -169,7 +280,9 @@ export default function MeetingTimeline({
         {visibleEvents.length === 0 ? (
           <Center py="xl">
             <Text size="sm" c="dimmed">
-              {emptyLabel}
+              {isFiltered && events.length > 0
+                ? "No events match these filters."
+                : emptyLabel}
             </Text>
           </Center>
         ) : (
@@ -181,10 +294,11 @@ export default function MeetingTimeline({
               const Icon = meta.icon;
               const showMetaLabel = Boolean(event.speaker);
               const playFrom = playbackAction(event, onPlayFrom);
-              const isPlaying = event.id === playbackEventId;
+              const isPlaying = playbackEventIds?.includes(event.id);
               return (
                 <Box
                   key={event.id}
+                  className={classes.row}
                   id={anchorId}
                   data-event-id={event.id}
                   aria-current={isPlaying || undefined}
@@ -198,16 +312,14 @@ export default function MeetingTimeline({
                   }}
                 >
                   <Group gap="sm" align="flex-start" wrap="nowrap">
-                    {playFrom && event.speaker ? (
+                    {event.type !== "bot" && event.speaker ? (
                       <Avatar
+                        className={classes.avatar}
                         name={event.speaker}
+                        src={event.avatarUrl}
+                        alt=""
                         size={32}
                         color="initials"
-                        style={{
-                          boxShadow: isPlaying
-                            ? "0 0 0 2px var(--mantine-color-green-5)"
-                            : undefined,
-                        }}
                       />
                     ) : (
                       <ThemeIcon variant="light" color={meta.color} size={32}>
@@ -222,42 +334,25 @@ export default function MeetingTimeline({
                         <Text size="xs" c="dimmed">
                           {event.time}
                         </Text>
-                        {showMetaLabel ? (
+                        {event.type === "chat" ? (
+                          <Badge
+                            color="cyan"
+                            size="sm"
+                            variant="light"
+                            tt="none"
+                          >
+                            Chat
+                          </Badge>
+                        ) : showMetaLabel ? (
                           <Text size="xs" c="dimmed">
                             • {meta.label}
                           </Text>
                         ) : null}
                       </Group>
-                      <Stack gap={4}>
-                        <Text size="sm" c="dimmed">
-                          {event.text}
-                        </Text>
-                        {event.attachments && event.attachments.length > 0 ? (
-                          <Stack gap={2}>
-                            {event.attachments.map((attachment) => (
-                              <Group
-                                key={attachment.id}
-                                gap="xs"
-                                align="baseline"
-                                wrap="wrap"
-                              >
-                                <Anchor
-                                  href={attachment.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  size="sm"
-                                  style={{ wordBreak: "break-word" }}
-                                >
-                                  {attachment.name}
-                                </Anchor>
-                                <Text size="xs" c="dimmed">
-                                  {formatBytes(attachment.size)}
-                                </Text>
-                              </Group>
-                            ))}
-                          </Stack>
-                        ) : null}
-                      </Stack>
+                      <TimelineEventContent
+                        event={event}
+                        inlinePreviews={inlineAttachmentPreviews}
+                      />
                     </Stack>
                     {playFrom ? (
                       <Tooltip
@@ -265,6 +360,7 @@ export default function MeetingTimeline({
                         events={{ hover: true, focus: true, touch: false }}
                       >
                         <ActionIcon
+                          className={classes.play}
                           variant="subtle"
                           color="brand"
                           size={44}

@@ -209,6 +209,10 @@ export type MeetingNotesInput = Pick<
     import("./recordingContent").SavedRecordingSettings["models"],
     "notes" | "meetingSummary"
   >;
+  chapterCandidates?: ReturnType<
+    typeof import("../services/meetingChapters").chapterCandidates
+  >;
+  generatedChapters?: import("./meetingChapters").MeetingChapter[];
   captureNotice?: string;
   recovered?: true;
 };

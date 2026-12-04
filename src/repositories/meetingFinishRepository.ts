@@ -74,7 +74,8 @@ type CaptureEndPatch = Pick<
   | "recordingJob"
   | "completionPolicy"
   | "cancellationReason"
->;
+> &
+  Partial<Pick<MeetingHistory, "participants">>;
 type DerivedCaptureEnd = Pick<
   MeetingHistory,
   "capture" | "endReason" | "duration"

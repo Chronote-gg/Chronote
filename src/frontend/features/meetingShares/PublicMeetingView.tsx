@@ -17,9 +17,7 @@ import AuthBanner from "../../components/AuthBanner";
 import SiteFooter from "../../components/SiteFooter";
 import SiteHeader from "../../components/SiteHeader";
 import Surface from "../../components/Surface";
-import MeetingTimeline, {
-  MEETING_TIMELINE_FILTERS,
-} from "../../components/MeetingTimeline";
+import MeetingTimeline from "../../components/MeetingTimeline";
 import MarkdownBody from "../../components/MarkdownBody";
 import { useVisualMode } from "../../hooks/useVisualMode";
 import { useSharePageMeta } from "../../hooks/useSharePageMeta";
@@ -112,14 +110,6 @@ const formatDuration = (seconds: number) => {
   return `${minutes}m`;
 };
 
-const toggleMeetingEventFilter = (
-  current: MeetingEventType[],
-  value: MeetingEventType,
-) =>
-  current.includes(value)
-    ? current.filter((filter) => filter !== value)
-    : [...current, value];
-
 function PublicMeetingBody({
   meeting,
   share,
@@ -127,13 +117,11 @@ function PublicMeetingBody({
   hasError,
   needsAuthHint,
 }: PublicMeetingViewProps) {
-  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>(
-    MEETING_TIMELINE_FILTERS.map((filter) => filter.value),
-  );
+  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
 
   useEffect(() => {
     // Always show all filters on load.
-    setActiveFilters(MEETING_TIMELINE_FILTERS.map((filter) => filter.value));
+    setActiveFilters([]);
   }, [meeting?.title]);
 
   if (isLoading) {
@@ -180,11 +168,7 @@ function PublicMeetingBody({
             <MeetingTimeline
               events={meeting.events}
               activeFilters={activeFilters}
-              onToggleFilter={(value) =>
-                setActiveFilters((current) =>
-                  toggleMeetingEventFilter(current, value),
-                )
-              }
+              onFiltersChange={setActiveFilters}
               height={520}
               title="Timeline"
               emptyLabel="Transcript is empty."

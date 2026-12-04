@@ -10,6 +10,7 @@ import type { MeetingProcessingOutcome } from "../types/meetingProcessing";
 import { TRANSCRIPTION_FAILED } from "../utils/meetingProcessing";
 import { trimNotesForHistory } from "../utils/notesHistory";
 import { LIFECYCLE } from "./lifecycleTiming";
+import { checkpointRecordingKey } from "./recordingJob";
 import type { FinishInput } from "./meetingFinishInput";
 
 export const MS_PER_SECOND = 1000;
@@ -129,6 +130,24 @@ export function failedProcessing(
     : outcome;
 }
 
+function chaptersForTerminalPatch(row: MeetingHistory, input: FinishInput) {
+  const chapterEntries = input.notesInput.generatedChapters;
+  const recordingJob = input.recordingJob;
+  return !input.cancel &&
+    chapterEntries?.length &&
+    row.transcriptS3Key &&
+    input.chapterTranscriptKey === row.transcriptS3Key &&
+    row.checkpoint &&
+    recordingJob &&
+    recordingJob.id === row.recordingJob?.id
+    ? {
+        audioKey: checkpointRecordingKey(row.checkpoint, recordingJob.id),
+        transcriptKey: row.transcriptS3Key,
+        entries: chapterEntries,
+      }
+    : undefined;
+}
+
 /** What the terminal save writes over `row`, the latest acknowledged row. */
 export function terminalPatch(
   row: MeetingHistory,
@@ -140,6 +159,7 @@ export function terminalPatch(
   return {
     status: terminalStatus(row, input),
     notes: input.cancel ? undefined : notes.notesText,
+    chapters: chaptersForTerminalPatch(row, input),
     meetingName: notes.meetingName,
     summarySentence: notes.summarySentence,
     summaryLabel: notes.summaryLabel,

@@ -26,9 +26,7 @@ import {
   IconUsers,
   IconSparkles,
 } from "@tabler/icons-react";
-import MeetingTimeline, {
-  MEETING_TIMELINE_FILTERS,
-} from "../../../components/MeetingTimeline";
+import MeetingTimeline from "../../../components/MeetingTimeline";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
@@ -160,9 +158,7 @@ export default function MeetingDetailDrawer({
   const fullScreenFromSearch = search.fullScreen === true;
   const trpcUtils = trpc.useUtils();
 
-  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>(
-    MEETING_TIMELINE_FILTERS.map((filter) => filter.value),
-  );
+  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
   const [fullScreen, setFullScreen] = useState(false);
   const [endMeetingModalOpen, setEndMeetingModalOpen] = useState(false);
   const [endMeetingLoading, setEndMeetingLoading] = useState(false);
@@ -908,9 +904,13 @@ export default function MeetingDetailDrawer({
     selectedMeetingId,
     meeting,
   );
+  const canManageMeetingMetadata =
+    canManageSelectedGuild || detail?.personalShareManageable === true;
   const audioSection = meeting ? (
     <MeetingAudioPanel
+      key={meeting.id}
       audioUrl={meeting.audioUrl}
+      chapters={meeting.chapters}
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />
@@ -939,8 +939,6 @@ export default function MeetingDetailDrawer({
       Boolean(notionExportStatus.lastError));
   const canRetryNotionAutomation =
     canManageSelectedGuild || personalShareManageable;
-  const canManageMeetingMetadata =
-    canManageSelectedGuild || detail?.personalShareManageable === true;
   const notionActionLabel = !notionConfigured
     ? "Notion unavailable"
     : notionExportStatusLoading
@@ -1263,18 +1261,11 @@ export default function MeetingDetailDrawer({
                             }}
                           >
                             <MeetingTimeline
+                              inlineAttachmentPreviews
                               events={displayEvents}
                               {...playback.timelineProps}
                               activeFilters={activeFilters}
-                              onToggleFilter={(value) =>
-                                setActiveFilters((current) =>
-                                  current.includes(value)
-                                    ? current.filter(
-                                        (filter) => filter !== value,
-                                      )
-                                    : [...current, value],
-                                )
-                              }
+                              onFiltersChange={setActiveFilters}
                               height="100%"
                               title="Transcript"
                               emptyLabel={timelineEmptyLabel}

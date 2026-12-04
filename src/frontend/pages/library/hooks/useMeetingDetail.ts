@@ -12,6 +12,7 @@ import {
 } from "../../../utils/meetingLibrary";
 
 const UPDATE_DELIVERY_REFRESH_MS = 5000;
+const PENDING_AUDIO_REFRESH_MS = 30_000;
 const MAX_UPDATE_DELIVERY_REFRESH_READS = 60;
 
 type UseMeetingDetailParams = {
@@ -200,6 +201,22 @@ function resolveAuthorizedDetail(
   return queriedDetail?.id === selectedMeetingId ? queriedDetail : null;
 }
 
+function latestDelivery(
+  detail: MeetingDetailInput | null,
+  acknowledgment?: MeetingUpdatePublicDelivery,
+) {
+  return acknowledgment &&
+    (!detail?.updateDelivery ||
+      detail.updateDelivery.desiredRevision < acknowledgment.desiredRevision)
+    ? acknowledgment
+    : detail?.updateDelivery;
+}
+
+function refreshDelay(deliveryPending?: boolean, audioPending?: boolean) {
+  if (deliveryPending) return UPDATE_DELIVERY_REFRESH_MS;
+  return audioPending ? PENDING_AUDIO_REFRESH_MS : null;
+}
+
 export const useMeetingDetail = (
   params: UseMeetingDetailParams,
 ): UseMeetingDetailResult => {
@@ -218,14 +235,11 @@ export const useMeetingDetail = (
     detailQuery.error?.data?.code,
     params.selectedMeetingId,
   );
-  const acknowledgment = params.acknowledgedDelivery;
-  const delivery =
-    acknowledgment &&
-    (!detail?.updateDelivery ||
-      detail.updateDelivery.desiredRevision < acknowledgment.desiredRevision)
-      ? acknowledgment
-      : detail?.updateDelivery;
-  const pollable = delivery?.pollable === true;
+  const delivery = latestDelivery(detail, params.acknowledgedDelivery);
+  const refreshMs = refreshDelay(
+    delivery?.pollable,
+    detail?.chaptersPendingAudio,
+  );
   const desiredRevision = delivery?.desiredRevision;
   const refetch = detailQuery.refetch;
   useEffect(() => {
@@ -233,12 +247,14 @@ export const useMeetingDetail = (
       !params.opened ||
       !params.selectedGuildId ||
       !params.selectedMeetingId ||
-      !pollable
+      !refreshMs
     )
       return;
     let active = true;
     // Each fresh pending episode gets a bounded budget, including a later save.
-    let remaining = MAX_UPDATE_DELIVERY_REFRESH_READS;
+    let remaining =
+      (MAX_UPDATE_DELIVERY_REFRESH_READS * UPDATE_DELIVERY_REFRESH_MS) /
+      refreshMs;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
       if (!active || remaining-- <= 0) return;
@@ -248,9 +264,9 @@ export const useMeetingDetail = (
         // Query errors retain canonical content; a later bounded read can recover.
       }
       if (active && remaining > 0)
-        timer = setTimeout(() => void refresh(), UPDATE_DELIVERY_REFRESH_MS);
+        timer = setTimeout(() => void refresh(), refreshMs);
     };
-    timer = setTimeout(() => void refresh(), UPDATE_DELIVERY_REFRESH_MS);
+    timer = setTimeout(() => void refresh(), refreshMs);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -259,7 +275,7 @@ export const useMeetingDetail = (
     params.opened,
     params.selectedGuildId,
     params.selectedMeetingId,
-    pollable,
+    refreshMs,
     desiredRevision,
     refetch,
   ]);

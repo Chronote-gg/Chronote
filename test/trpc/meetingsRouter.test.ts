@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
 import { recoveryMeetingDetailHistory } from "./recoveryMeetingDetail.fixture";
+import { registerMeetingChaptersDetailTests } from "./meetingChaptersDetail.tests";
 import { registerMeetingUpdateDeliveryDetailTests } from "./meetingUpdateDeliveryDetail.tests";
 jest.mock("../../src/services/meetingUpdateService", () => ({
   updateMeeting: jest.fn(),
@@ -26,8 +27,7 @@ jest.mock("../../src/services/discordMessageService", () => ({
   fetchDiscordMessage: jest.fn(),
   updateDiscordMessageEmbeds: jest.fn(),
 }));
-import type { MeetingHistory } from "../../src/types/db";
-import type { FeedbackRecord } from "../../src/types/db";
+import type { MeetingHistory, FeedbackRecord } from "../../src/types/db";
 import type { MeetingEvent } from "../../src/types/meetingTimeline";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { appRouter } from "../../src/trpc/router";
@@ -66,7 +66,6 @@ import {
   listBotGuildsCached,
   listGuildChannelsCached,
 } from "../../src/services/discordCacheService";
-
 jest.mock("../../src/services/guildAccessService", () => ({
   ensureManageGuildWithUserToken: jest.fn(),
   ensureUserInGuild: jest.fn(),
@@ -180,6 +179,7 @@ describe("meetings router detail", () => {
     });
   });
 
+  registerMeetingChaptersDetailTests();
   registerMeetingUpdateDeliveryDetailTests((row) => {
     mockedGetMeetingHistory.mockResolvedValue(row);
   });

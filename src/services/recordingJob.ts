@@ -15,3 +15,10 @@ export function makeRecordingJob(
     state: "pending" as const,
   };
 }
+
+export function checkpointRecordingKey(
+  checkpoint: RecordingCheckpoint,
+  jobId: string,
+) {
+  return `${checkpoint.artifactFolder}renders/${jobId}.mp3`;
+}

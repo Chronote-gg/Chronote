@@ -1,12 +1,15 @@
-import type { Ref } from "react";
-import { Divider, Group, Stack, Text, ThemeIcon } from "@mantine/core";
+import { useRef, useState, type RefObject } from "react";
+import { Button, Divider, Group, Stack, Text, ThemeIcon } from "@mantine/core";
+import type { MeetingChapter } from "../../../../types/meetingChapters";
+import { formatElapsedSeconds } from "../../../../utils/time";
 import { IconMicrophone } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 
 type MeetingAudioPanelProps = {
   audioUrl?: string | null;
   accessEnabled?: boolean;
-  audioRef?: Ref<HTMLAudioElement>;
+  audioRef?: RefObject<HTMLAudioElement | null>;
+  chapters?: MeetingChapter[];
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
 
@@ -15,7 +18,18 @@ export function MeetingAudioPanel({
   accessEnabled = true,
   audioRef,
   onPlaybackTimeChange,
+  chapters = [],
 }: MeetingAudioPanelProps) {
+  const localAudioRef = useRef<HTMLAudioElement>(null);
+  const playerRef = audioRef ?? localAudioRef;
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const playableChapters = chapters.filter(
+    ({ seconds }) => !duration || seconds < duration,
+  );
+  const activeChapter = playableChapters.findLastIndex(
+    ({ seconds }) => seconds <= position,
+  );
   return (
     <Surface p="md" tone="soft">
       <Group gap="sm" align="center" wrap="wrap">
@@ -36,7 +50,11 @@ export function MeetingAudioPanel({
         </Text>
       ) : audioUrl ? (
         <audio
-          ref={audioRef}
+          ref={playerRef}
+          onDurationChange={(event) => {
+            const length = event.currentTarget.duration;
+            setDuration(Number.isFinite(length) ? length : 0);
+          }}
           controls
           preload="metadata"
           onPlaying={(event) =>
@@ -44,13 +62,22 @@ export function MeetingAudioPanel({
           }
           onTimeUpdate={(event) => {
             const audio = event.currentTarget;
+            if (chapters.length) setPosition(audio.currentTime);
             onPlaybackTimeChange?.(
-              audio.paused || audio.ended ? null : audio.currentTime,
+              audio.paused || audio.ended || audio.seeking
+                ? null
+                : audio.currentTime,
             );
           }}
           onPause={() => onPlaybackTimeChange?.(null)}
+          onSeeking={() => onPlaybackTimeChange?.(null)}
+          onWaiting={() => onPlaybackTimeChange?.(null)}
           onEnded={() => onPlaybackTimeChange?.(null)}
-          onEmptied={() => onPlaybackTimeChange?.(null)}
+          onEmptied={() => {
+            setDuration(0);
+            setPosition(0);
+            onPlaybackTimeChange?.(null);
+          }}
           onError={() => onPlaybackTimeChange?.(null)}
           style={{ width: "100%" }}
           src={audioUrl}
@@ -60,6 +87,51 @@ export function MeetingAudioPanel({
           Audio isn't available for this meeting yet.
         </Text>
       )}
+      {accessEnabled && audioUrl && playableChapters.length > 0 ? (
+        <Stack gap="xs" mt="md">
+          <Text component="h3" size="sm" fw={600}>
+            Chapters
+          </Text>
+          <Stack
+            component="ul"
+            aria-label="Chapters"
+            gap={4}
+            m={0}
+            p={0}
+            style={{ listStyle: "none" }}
+          >
+            {playableChapters.map(({ title, seconds }, index) => (
+              <li key={seconds}>
+                <Button
+                  fullWidth
+                  justify="space-between"
+                  variant={index === activeChapter ? "light" : "subtle"}
+                  color="cyan"
+                  aria-current={index === activeChapter ? "true" : undefined}
+                  rightSection={formatElapsedSeconds(seconds)}
+                  styles={{
+                    label: { whiteSpace: "normal", textAlign: "left" },
+                    root: { minHeight: 36, height: "auto" },
+                  }}
+                  onClick={() => {
+                    const audio = playerRef.current;
+                    if (
+                      audio &&
+                      (!Number.isFinite(audio.duration) ||
+                        seconds < audio.duration)
+                    ) {
+                      audio.currentTime = seconds;
+                      setPosition(seconds);
+                    }
+                  }}
+                >
+                  {title}
+                </Button>
+              </li>
+            ))}
+          </Stack>
+        </Stack>
+      ) : null}
     </Surface>
   );
 }

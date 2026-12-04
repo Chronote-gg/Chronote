@@ -46,6 +46,12 @@ If a recording is interrupted, Chronote finishes it automatically from the conve
 
 See [Interrupted recordings](/core-concepts/meeting-lifecycle/#interrupted-recordings) for the statuses and saved-coverage limits.
 
+## Review the transcript and recording
+
+Open the saved meeting in **Meetings**. Use **Filters** in the transcript to show just voice, chat, spoken chat, joins and leaves, or Chronote events. Select **Show all** to clear the filters. Recorded voice lines can jump to their place in the audio, and supported chat images appear inline for signed-in meeting viewers when the attachment is still available. On public share pages, open the attachment link to view the file.
+
+In **Audio**, select a chapter to jump to a topic. Chapters appear automatically for supported recordings with reliable timing. A short meeting or a recording without clear topic changes may show only the player.
+
 ## Changing saved notes
 
 Edit or import notes, approve a correction, or rename a meeting using the usual permissions. Chronote saves the meeting record and updates its existing Discord posts automatically. The portal distinguishes saved changes, a pending Discord update, verified delivery, and updates needing attention or held publication. Your saved notes remain available while Discord catches up.

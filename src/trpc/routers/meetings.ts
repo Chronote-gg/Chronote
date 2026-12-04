@@ -1,3 +1,4 @@
+import { projectMeetingAudio } from "../../services/meetingAudioProjection";
 import { saveMeetingArchive } from "./meetingArchiveAction";
 import { approvedCorrectionMutation } from "../../services/approvedMeetingCorrection";
 import { meetingBrowseFiltersSchema } from "../../services/meetingBrowseCursor";
@@ -40,18 +41,12 @@ import {
   normalizeMeetingName,
   resolveUniqueMeetingName,
 } from "../../services/meetingNameService";
-import {
-  buildMeetingTimelineEventsFromHistory,
-  checkpointRecordingStartOffset,
-} from "../../services/meetingTimelineService";
+import { buildMeetingTimelineEventsFromHistory } from "../../services/meetingTimelineService";
 import {
   createNotesCorrectionTokenStore,
   type NotesCorrectionTokenRecord,
 } from "../../services/notesCorrectionTokenStore";
-import {
-  fetchJsonFromS3,
-  getSignedObjectUrl,
-} from "../../services/storageService";
+import { fetchJsonFromS3 } from "../../services/storageService";
 import { getMeetingSummaryFeedback } from "../../services/summaryFeedbackService";
 import { DICTIONARY_TEACHING_TOKEN_TTL_MS } from "../../types/dictionaryTeaching";
 import { formatHunkDiff } from "../../utils/diff";
@@ -712,11 +707,11 @@ const detail = authedProcedure
         )
       : [];
 
-    const audioUrl =
-      artifactAccess.audioAccessEnabled && history.audioS3Key
-        ? await getSignedObjectUrl(history.audioS3Key)
-        : undefined;
-
+    const audio = await projectMeetingAudio(
+      history,
+      artifactAccess,
+      resolveMentions.toText,
+    );
     const summaryFeedback = ctx.user
       ? await getMeetingSummaryFeedback({
           channelIdTimestamp: history.channelId_timestamp,
@@ -754,11 +749,7 @@ const detail = authedProcedure
         notesMessageId: history.notesMessageIds?.[0],
         transcript,
         transcriptAccessEnabled: artifactAccess.transcriptAccessEnabled,
-        audioUrl,
-        audioStartOffsetSeconds: audioUrl
-          ? checkpointRecordingStartOffset(history)
-          : 0,
-        audioAccessEnabled: artifactAccess.audioAccessEnabled,
+        ...audio,
         archivedAt: history.archivedAt,
         archivedByUserId: history.archivedByUserId,
         summaryFeedback: summaryFeedback?.rating,

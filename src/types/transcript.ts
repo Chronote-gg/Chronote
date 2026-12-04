@@ -8,6 +8,7 @@ export type TranscriptSegment = {
   serverNickname?: string;
   tag?: string;
   startedAt: string;
+  speechRangesMs?: Array<{ start: number; end: number }>;
   text?: string;
   source?: TranscriptSegmentSource;
   messageId?: string;

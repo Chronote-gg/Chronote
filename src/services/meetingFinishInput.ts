@@ -1,3 +1,4 @@
+import { chapterCandidates } from "./meetingChapters";
 import { captionChatImages } from "./imageCaptionService";
 import { formatChatLogForPrompt } from "./notesPromptService";
 import { makeRecordingJob } from "./recordingJob";
@@ -77,6 +78,7 @@ export type FinishInput = {
   transcript: string;
   /** Absent when the transcript key is already recorded. */
   transcriptUpload?: { key: string; body: Buffer };
+  chapterTranscriptKey?: string;
   processing: MeetingProcessingOutcome;
   participants: Participant[];
   hasSavedAudio: boolean;
@@ -379,7 +381,7 @@ async function emptyRecording(
     transcript: "",
     processing,
     ...closeInput(content, history),
-    participants: content.context.participants,
+    participants: recoveredParticipants(history, content),
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
     ...(cancel ? { cancel } : {}),
@@ -437,6 +439,7 @@ function unprovenCompleteCapture(
 
 type RecoveredTranscript = {
   text: string;
+  segments?: TranscriptSegment[];
   upload?: FinishInput["transcriptUpload"];
   /**
    * The segments' own text joined as the live path joins per-file text, with
@@ -460,7 +463,10 @@ async function storedTranscript(
   return {
     text: stored.text,
     ...(stored.segments
-      ? { spokenText: joinSegmentText(stored.segments) }
+      ? {
+          segments: stored.segments,
+          spokenText: joinSegmentText(stored.segments),
+        }
       : {}),
   };
 }
@@ -516,6 +522,7 @@ async function recoveredTranscript(
   return {
     text,
     spokenText,
+    segments,
     upload: {
       key: `${content.manifest.artifactFolder}transcript.json`,
       body,
@@ -786,6 +793,34 @@ function closeInput(content: RecoveryContent, history: MeetingHistory) {
     : {};
 }
 
+function recoveredParticipants(
+  history: MeetingHistory,
+  content: RecoveryContent,
+) {
+  const avatars = new Map(
+    (history.participants ?? []).map(({ id, avatarUrl }) => [id, avatarUrl]),
+  );
+  return content.context.participants.map((person) => ({
+    ...person,
+    avatarUrl: avatars.get(person.id),
+  }));
+}
+
+function prepareChapters(
+  history: MeetingHistory,
+  transcript: RecoveredTranscript,
+  notesInput: MeetingNotesInput,
+  recordingJob: FinishInput["recordingJob"],
+  eligible: boolean,
+) {
+  if (!eligible || !recordingJob || !transcript.segments) return undefined;
+  notesInput.chapterCandidates = chapterCandidates(
+    transcript.segments,
+    history.checkpoint?.capture.captureStartedAt,
+  );
+  return history.transcriptS3Key ?? transcript.upload?.key;
+}
+
 export async function loadRecoveryFinishInput(
   history: MeetingHistory,
   signal: AbortSignal,
@@ -833,9 +868,16 @@ export async function loadRecoveryFinishInput(
     notesInput,
     transcript: transcript.text,
     ...(transcript.upload ? { transcriptUpload: transcript.upload } : {}),
+    chapterTranscriptKey: prepareChapters(
+      history,
+      transcript,
+      notesInput,
+      recording.recordingJob,
+      !cancel && !interrupted,
+    ),
     processing,
     ...closeInput(content, history),
-    participants: content.context.participants,
+    participants: recoveredParticipants(history, content),
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
     audioLoss: content.audioLoss,

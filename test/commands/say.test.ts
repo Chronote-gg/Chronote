@@ -73,6 +73,7 @@ const makeMember = (voiceChannelId: string): GuildMember =>
     },
     guild: { id: "guild-1" },
     roles: { cache: [{ id: "role-1" }] },
+    displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png",
   }) as unknown as GuildMember;
 
 const makeInteraction = (

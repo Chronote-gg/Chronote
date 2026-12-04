@@ -10,7 +10,7 @@ import { createRecordingCheckpointService } from "./recordingCheckpointService";
 import { renderCheckpointRecording } from "./recoveryTranscriptionProcessing";
 import { uploadVerifiedObjectToS3 } from "./storageService";
 import type { FinishWakeup } from "./dispatchNotesFinish";
-import { makeRecordingJob } from "./recordingJob";
+import { checkpointRecordingKey, makeRecordingJob } from "./recordingJob";
 
 export async function finishCheckpointNotes(
   key: FinishWakeup,
@@ -211,7 +211,7 @@ async function renderRecordingJob(
     if (!output) throw new Error("Recording did not render");
     // The render claim lasts longer than the Lambda instance and prevents
     // concurrent writes. Reuse the durable key if a prior upload was uncommitted.
-    const objectKey = `${checkpoint.artifactFolder}renders/${jobId}.mp3`;
+    const objectKey = checkpointRecordingKey(checkpoint, jobId);
     const stored = await uploadVerifiedObjectToS3(
       objectKey,
       await fs.readFile(output),

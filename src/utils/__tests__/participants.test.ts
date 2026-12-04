@@ -151,6 +151,7 @@ describe("fromMember", () => {
         tag: "user-a",
       },
       nickname: "Nick",
+      displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png",
       guild: { id: GUILD_ID },
       // Ascending position, matching that Discord's role cache is not ordered
       // by position, so the cap has to sort before slicing.

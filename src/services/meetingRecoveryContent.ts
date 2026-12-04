@@ -625,6 +625,42 @@ function validateTranscriptDispositions(
   }
   return { represented, dispositions, aggregate };
 }
+function speechRangesFor(content: RecoveryContent) {
+  const captureStart = Date.parse(
+    content.manifest.capture.captureStartedAt ?? "",
+  );
+  const tracks = new Map(
+    content.verified
+      .filter((item) => item.kind === "audio")
+      .map((audio) => [`${audio.sourceId}/${audio.sequence}`, audio]),
+  );
+  return (correspondence: AudioFileData["transcriptCorrespondence"]) => {
+    if (correspondence?.kind !== "pcm" || !Number.isFinite(captureStart))
+      return [];
+    return correspondence.spans.flatMap((span) => {
+      const track = tracks.get(`${span.sourceId}/${span.sequence}`);
+      if (
+        track?.coverage.kind !== "known" ||
+        track.format.sampleRate !== 48_000 ||
+        track.format.channels !== 2
+      )
+        return [];
+      try {
+        return audioGroups(track, track.object.byteLength, [span]).flatMap(
+          ({ slices }) =>
+            slices.map(({ startFrame, frames }) => ({
+              start: captureStart + startFrame / 48,
+              end: captureStart + (startFrame + frames) / 48,
+            })),
+        );
+      } catch (error) {
+        if (error instanceof InvalidRecoveryContent) return [];
+        throw error;
+      }
+    });
+  };
+}
+
 export async function recoverTranscript(
   content: RecoveryContent,
   reader: RecoveryReader,
@@ -638,10 +674,6 @@ export async function recoverTranscript(
     content,
     entries,
   );
-  const savedSegments = entries.map((entry) => ({
-    ...entry,
-    startedAt: new Date(entry.timestamp).toISOString(),
-  }));
   if (acknowledgedText !== undefined) {
     if (
       content.processing?.supplementalEntries ||
@@ -651,7 +683,16 @@ export async function recoverTranscript(
       throw new TranscriptOverlapUnknown(
         "Acknowledged transcript overlap with uncovered input is unknown",
       );
-    return { text: acknowledgedText, segments: savedSegments };
+    const resolveRanges = speechRangesFor(content);
+    const segments = entries.map((entry) => {
+      const speechRangesMs = resolveRanges(entry.correspondence);
+      return {
+        ...entry,
+        startedAt: new Date(entry.timestamp).toISOString(),
+        ...(speechRangesMs.length ? { speechRangesMs } : {}),
+      };
+    });
+    return { text: acknowledgedText, segments };
   }
   const { text, segments } = await composeRecoveredTranscript(
     content,
@@ -765,18 +806,21 @@ async function composeOwnedRecoveredTranscript(
   // again is "nothing to retry" rather than a recovered transcript.
   const retranscribedRanges = files.length - savedCount;
   const text = await processRecoveryTranscript(content, files, signal);
+  const resolveRanges = speechRangesFor(content);
   // Cleanup can alter aggregate text, but cannot invent a more precise
   // speaker/time alignment for a segment.
   const segments = files.map((file): TranscriptSegment => {
     const participant = content.context.participants.find(
       (p) => p.id === file.userId,
     );
+    const speechRangesMs = resolveRanges(file.transcriptCorrespondence);
     return {
       userId: file.userId,
       username: participant?.username,
       displayName: participant?.displayName,
       serverNickname: participant?.serverNickname,
       startedAt: new Date(file.timestamp).toISOString(),
+      ...(speechRangesMs?.length ? { speechRangesMs } : {}),
       text: resolveAudioFileText(file),
       source: file.source,
     };

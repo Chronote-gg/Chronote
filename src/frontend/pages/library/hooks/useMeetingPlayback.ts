@@ -2,6 +2,31 @@ import { useEffect, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import type { MeetingEvent } from "../../../../types/meetingTimeline";
 
+function activePlaybackRows(
+  events: MeetingEvent[],
+  position: number,
+): string[] {
+  const voice = events.filter((event) => event.type === "voice");
+  const verified = voice
+    .filter((event) =>
+      event.speechRanges?.some(
+        ({ start, end }) => start <= position && position < end,
+      ),
+    )
+    .map(({ id }) => id);
+  if (verified.length) return verified;
+  let latest: MeetingEvent | undefined;
+  let latestOffset = 0;
+  for (const event of voice) {
+    const offset = event.offsetSeconds;
+    if (offset !== undefined && offset >= latestOffset && offset <= position) {
+      latest = event;
+      latestOffset = offset;
+    }
+  }
+  return latest && !latest.speechRanges?.length ? [latest.id] : [];
+}
+
 export function useMeetingPlayback(
   displayEvents: MeetingEvent[],
   fullScreen: boolean,
@@ -18,30 +43,22 @@ export function useMeetingPlayback(
   const audioUrl = meeting?.audioUrl;
   const recordingStart = meeting?.audioStartOffsetSeconds ?? 0;
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [playbackEventId, setPlaybackEventId] = useState<string | null>(null);
+  const [playbackEventIds, setPlaybackEventIds] = useState<string[]>([]);
   useEffect(() => {
-    setPlaybackEventId(null);
+    setPlaybackEventIds([]);
   }, [fullScreen, selectedMeetingId, audioUrl]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
-    let eventId = null;
-    let latestOffset = -1;
-    if (seconds !== null) {
-      for (const event of displayEvents) {
-        const offset = event.offsetSeconds;
-        if (
-          event.type === "voice" &&
-          offset !== undefined &&
-          offset >= latestOffset &&
-          offset >= 0 &&
-          offset <= seconds + recordingStart
-        ) {
-          eventId = event.id;
-          latestOffset = offset;
-        }
-      }
-    }
-    setPlaybackEventId(eventId);
+    const active =
+      seconds === null
+        ? []
+        : activePlaybackRows(displayEvents, seconds + recordingStart);
+    setPlaybackEventIds((previous) =>
+      previous.length === active.length &&
+      previous.every((id, index) => id === active[index])
+        ? previous
+        : active,
+    );
   };
 
   const playRecordingFrom = async (seconds: number) => {
@@ -63,7 +80,7 @@ export function useMeetingPlayback(
       onPlaybackTimeChange: fullScreen ? updatePlaybackEvent : undefined,
     },
     timelineProps: {
-      playbackEventId,
+      playbackEventIds,
       onPlayFrom:
         meeting?.audioAccessEnabled && audioUrl ? playRecordingFrom : undefined,
     },

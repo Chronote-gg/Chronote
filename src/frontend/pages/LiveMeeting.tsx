@@ -15,9 +15,7 @@ import { LiveMeetingOutcome } from "../components/LiveMeetingOutcome";
 import { useParams } from "@tanstack/react-router";
 import PageHeader from "../components/PageHeader";
 import Surface from "../components/Surface";
-import MeetingTimeline, {
-  MEETING_TIMELINE_FILTERS,
-} from "../components/MeetingTimeline";
+import MeetingTimeline from "../components/MeetingTimeline";
 import { useAuth } from "../contexts/AuthContext";
 import { useLiveMeetingStream } from "../hooks/useLiveMeetingStream";
 import { formatDateTimeLabel } from "../utils/meetingLibrary";
@@ -72,9 +70,7 @@ function LiveMeetingContent() {
   });
   const { state: authState, protectedQueriesReady } = useAuth();
   const [autoScroll, setAutoScroll] = useState(true);
-  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>(
-    MEETING_TIMELINE_FILTERS.map((filter) => filter.value),
-  );
+  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stream = useLiveMeetingStream({
     guildId: params.guildId,
@@ -130,15 +126,10 @@ function LiveMeetingContent() {
         <Divider my="sm" />
         <LiveMeetingOutcome status={stream.status} meeting={stream.meeting} />
         <MeetingTimeline
+          inlineAttachmentPreviews
           events={stream.events}
           activeFilters={activeFilters}
-          onToggleFilter={(value) =>
-            setActiveFilters((current) =>
-              current.includes(value)
-                ? current.filter((filter) => filter !== value)
-                : [...current, value],
-            )
-          }
+          onFiltersChange={setActiveFilters}
           height={520}
           title="Live transcript"
           emptyLabel={resolveTimelineEmptyLabel(stream.status)}

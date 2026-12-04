@@ -332,6 +332,9 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     return {
       ...(recordingJob ? { recordingJob } : {}),
       capture: meeting.recordingCaptureState,
+      ...(meeting.participants
+        ? { participants: Array.from(meeting.participants.values()) }
+        : {}),
       audioLoss: captureLossDiagnostics(meeting.audioData),
       endReason: meeting.endReason,
       endTriggeredByUserId: meeting.endTriggeredByUserId,

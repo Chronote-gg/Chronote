@@ -67,6 +67,7 @@ export const sanitizeMeetingEventsForShare = (events: MeetingEvent[]) =>
     // Shared meeting pages should not leak those.
     const rest = { ...event };
     delete rest.messageId;
+    delete rest.avatarUrl;
     return {
       ...rest,
       id: `evt:${String(index).padStart(4, "0")}:${event.type}`,

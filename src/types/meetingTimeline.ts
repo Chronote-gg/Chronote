@@ -7,8 +7,11 @@ export type MeetingEvent = {
   type: MeetingEventType;
   time: string;
   speaker?: string;
+  avatarUrl?: string;
   text: string;
   messageId?: string;
   attachments?: ChatAttachment[];
+  attachmentOnly?: boolean;
   offsetSeconds?: number;
+  speechRanges?: Array<{ start: number; end: number }>;
 };

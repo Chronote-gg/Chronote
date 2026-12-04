@@ -1,6 +1,9 @@
 import { completedTextResponse } from "../../src/testSupport/openaiResponse";
 import { describe, expect, test, jest } from "@jest/globals";
-import type { MeetingData } from "../../src/types/meeting-data";
+import type {
+  MeetingData,
+  MeetingNotesInput,
+} from "../../src/types/meeting-data";
 
 const USER_ID = "200000000000000001";
 const ROLE_ID = "300000000000000001";
@@ -29,7 +32,10 @@ const loadModule = async (notesOutput = "notes output", realChat = false) => {
   jest.doMock("../../src/services/openaiChatService", () =>
     realChat
       ? jest.requireActual("../../src/services/openaiChatService")
-      : { chat },
+      : {
+          ...jest.requireActual<object>("../../src/services/openaiChatService"),
+          chat,
+        },
   );
   const end = jest.fn();
   const startObservation = jest.fn(() => ({ end }));
@@ -134,6 +140,166 @@ test("final notes telemetry emits one sanitized artifact after continuation", as
     { asType: "span", parentSpanContext: parent },
   );
   expect(end).toHaveBeenCalledTimes(2);
+});
+
+test("notes and verified chapter offsets come back from one structured notes call", async () => {
+  const { module, chat } = await loadModule(
+    JSON.stringify({
+      notes: "Complete notes.",
+      chapters: [
+        { title: "New topic <@299999999999999999>", anchorId: "s2" },
+        { title: "Invented", anchorId: "s9" },
+      ],
+    }),
+  );
+  const meeting: MeetingNotesInput = {
+    ...buildMeeting(),
+    chapterCandidates: [
+      { id: "s2", text: "A different topic begins", seconds: 36.125 },
+    ],
+  };
+
+  expect(await module.getNotes(meeting)).toBe("Complete notes.");
+  expect(meeting.generatedChapters).toEqual([
+    { title: "New topic", seconds: 36.125 },
+  ]);
+  expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat).toHaveBeenCalledWith(
+    meeting,
+    {
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "system",
+          content: expect.stringContaining(
+            "Finalize the notes field. Then select optional chapters.",
+          ),
+        }),
+      ]),
+    },
+    expect.objectContaining({
+      format: expect.objectContaining({ kind: "json_schema" }),
+    }),
+  );
+});
+
+test("notes still complete when the structured response cannot be used", async () => {
+  const { module, chat } = await loadModule("fallback notes");
+  chat.mockResolvedValueOnce("bad JSON");
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const meeting: MeetingNotesInput = {
+      ...buildMeeting(),
+      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+    };
+    expect(await module.getNotes(meeting)).toBe("fallback notes");
+    expect(meeting.generatedChapters).toBeUndefined();
+    expect(chat).toHaveBeenCalledTimes(2);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test.each([
+  [
+    '{"notes":"Complete \\"quoted\\" notes.","chapters":[{"title":"',
+    "max_output_tokens",
+    'Complete "quoted" notes.',
+    1,
+  ],
+  ['{"notes":"An unfinished note', "max_output_tokens", "fallback notes", 2],
+  ['{"notes":"Filtered","chapters":[', "content_filter", "fallback notes", 2],
+] as const)(
+  "handles incomplete structured output %s (%s)",
+  async (partialOutput, reason, expectedNotes, calls) => {
+    const create = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: "incomplete",
+        incomplete_details: { reason },
+        output_text: partialOutput,
+        output: [],
+      })
+      .mockResolvedValueOnce(completedTextResponse("fallback notes"));
+    jest.doMock("../../src/services/openaiClient", () => ({
+      createOpenAIClient: () => ({ responses: { create } }),
+      buildOpenAISafetyIdentifier: () => "synthetic",
+    }));
+    const { module } = await loadModule("", true);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const meeting: MeetingNotesInput = {
+        ...buildMeeting(),
+        chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+      };
+      expect(await module.getNotes(meeting)).toBe(expectedNotes);
+      expect(meeting.generatedChapters).toBeUndefined();
+      expect(create).toHaveBeenCalledTimes(calls);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+test.each(["gpt-5.2-pro-2025-12-11", "gpt-4-turbo-2024-04-09"])(
+  "uses one plain notes request for a frozen model outside the chapter model list (%s)",
+  async (model) => {
+    const { module, chat } = await loadModule();
+    const selectedModel = { model, params: {} };
+    await expect(
+      module.getNotes({
+        ...buildMeeting(),
+        frozenModels: { notes: selectedModel, meetingSummary: selectedModel },
+        chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+      }),
+    ).resolves.toBe("notes output");
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
+  },
+);
+
+test("bounds duplicate anchor input while sampling across the whole meeting", async () => {
+  const { module, chat } = await loadModule(
+    '{"notes":"Complete","chapters":[]}',
+  );
+  const chapterCandidates = Array.from({ length: 500 }, (_, index) => ({
+    id: `s${index + 1}`,
+    text: "a".repeat(160),
+    seconds: index,
+  }));
+  await module.getNotes({ ...buildMeeting(), chapterCandidates });
+  const request = chat.mock.calls[0]?.[1] as {
+    messages: { content: string }[];
+  };
+  const anchorPayload = request.messages.at(-1)!.content;
+  const anchors = JSON.parse(anchorPayload.split("\n")[1]) as [
+    string,
+    string,
+  ][];
+  expect(anchors).toHaveLength(120);
+  expect(anchors[0]).toEqual(["s1", "a".repeat(96)]);
+  expect(anchors.at(-1)).toEqual(["s500", "a".repeat(96)]);
+});
+
+test("uses plain notes for the explicit long-story prompt", async () => {
+  const { module, chat, getNotesPrompt } = await loadModule();
+  const { config } = await import("../../src/services/configService");
+  getNotesPrompt.mockResolvedValue({
+    messages: [{ role: "system", content: "long-story prompt" }],
+    langfusePrompt: {
+      name: config.langfuse.notesLongStoryPromptName,
+      version: 1,
+      isFallback: true,
+    },
+    promptVisibleRoleIds: [],
+  });
+  await expect(
+    module.getNotes({
+      ...buildMeeting(),
+      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+    }),
+  ).resolves.toBe("notes output");
+  expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
 });
 
 test("telemetry failure preserves finalized notes", async () => {
