@@ -50,7 +50,7 @@ runs:
         cache-from: |
           type=gha,scope=chronote-application,timeout=2m
           type=gha,scope=chronote-finish-worker,timeout=2m
-        cache-to: type=gha,scope=chronote-finish-worker,timeout=2m,ignore-error=true
+        cache-to: type=gha,scope=chronote-finish-worker,mode=max,timeout=2m,ignore-error=true
     - if: steps.image.outputs.needs_build == 'true'
       shell: bash
       env:

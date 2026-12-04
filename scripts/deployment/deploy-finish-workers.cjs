@@ -1,4 +1,5 @@
 const { execFileSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
 const { devNull } = require("node:os");
 const { setTimeout: sleep } = require("node:timers/promises");
 
@@ -193,6 +194,29 @@ function assertImage(worker, image) {
     );
 }
 
+function recordPreviousImages(current, image, summaryFile) {
+  for (const worker of current)
+    console.log(worker.name + ": " + worker.image + " -> " + image);
+  if (!summaryFile) return;
+  appendFileSync(
+    summaryFile,
+    [
+      "### Finish worker images before this release",
+      "",
+      "| Function | Previous image digest |",
+      "| --- | --- |",
+      ...current.map(
+        (worker) =>
+          "| " + worker.name + " | " + worker.image.split("@")[1] + " |",
+      ),
+      "",
+      "Requested digest: " + image.split("@")[1],
+      "",
+      "",
+    ].join("\n"),
+  );
+}
+
 async function deployFinishWorkers(env, commands = { aws, sleep }) {
   const release = releaseInputs(env);
   const image = resolveImage(commands.aws, release);
@@ -206,8 +230,7 @@ async function deployFinishWorkers(env, commands = { aws, sleep }) {
       prepareWorker(read, commands.aws, name, commands.sleep),
     ),
   );
-  for (const worker of current)
-    console.log(worker.name + ": " + worker.image + " -> " + image);
+  recordPreviousImages(current, image, env.GITHUB_STEP_SUMMARY);
   const updates = current.filter(
     (worker) => worker.image !== image || worker.update !== "Successful",
   );

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, jest, test } from "@jest/globals";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deployFinishWorkers } from "../../scripts/deployment/deploy-finish-workers.cjs";
 
 beforeEach(() => jest.spyOn(console, "log").mockImplementation(() => {}));
@@ -170,4 +173,24 @@ test("rollback refuses an application image before touching either worker", asyn
     /must have an immutable finish-worker tag/,
   );
   assert.equal(calls.length, 1);
+});
+
+test("worker rollback digests are recorded even when promotion fails partway", async () => {
+  const { commands } = fixture({ failUpdate: notes });
+  const dir = mkdtempSync(join(tmpdir(), "chronote-finish-release-"));
+  try {
+    const file = join(dir, "summary.md");
+    await assert.rejects(
+      deployFinishWorkers({ ...env, GITHUB_STEP_SUMMARY: file }, commands),
+      /update failed/,
+    );
+    const summary = readFileSync(file, "utf8");
+    const previous = "sha256:" + "c".repeat(64);
+    assert.ok(summary.includes("| " + renderer + " | " + previous + " |"));
+    assert.ok(summary.includes("| " + notes + " | " + previous + " |"));
+    assert.ok(summary.includes("Requested digest: " + digest));
+  } finally {
+    rmSync(join(dir, "summary.md"), { force: true });
+    rmdirSync(dir);
+  }
 });

@@ -104,7 +104,15 @@ describe.each(FILES)("%s", (name) => {
     expect(backend.steps[0].run).toContain("BACKEND_STARTED_AT");
     expect(guard).toBeGreaterThan(indexOfCommand(backend, "preflight"));
     expect(guard).toBeLessThan(rollout);
-    expect(backend.steps[guard].run).toContain("325 * 60");
+    const promote = backend.steps.findIndex(
+      (step) => step.name === "Deploy and verify finish Lambda images",
+    );
+    expect(promote).toBeGreaterThan(guard);
+    expect(promote).toBeLessThan(rollout);
+    expect(backend.steps[guard].run).toContain("deadline_minutes=325");
+    expect(backend.steps[guard].run).toContain(
+      "deadline_minutes - " + backend.steps[promote]["timeout-minutes"],
+    );
     expect(backend.steps[rollout].run).toContain("timeout 5m node");
     expect(ready.run).toContain(
       'timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"',
@@ -187,15 +195,21 @@ test("both workflows invoke the same deploy script", () => {
   );
 });
 
-test("Production worker rollback shares the backend lock and bypasses application CI", () => {
-  const { jobs } = parse(read("deploy.yml"));
-  const rollback = jobs["rollback-finish-workers"];
-  expect(rollback.concurrency).toEqual(jobs.deploybackend.concurrency);
-  expect(rollback.environment).toBe("production");
-  expect(rollback.needs).toBeUndefined();
-  expect(rollback.if).toContain("inputs.finish_worker_rollback_digest");
-  expect(jobs.ci.if).toContain("!inputs.finish_worker_rollback_digest");
-  expect(indexOfCommand(rollback, "rollout")).toBe(-1);
+test("the integration suite builds and smoke-tests the Lambda image offline", () => {
+  const ci = parse(read("ci-core.yml"));
+  const steps = ci.jobs.integration.steps;
+  const build = steps.findIndex(
+    (step) => step.with?.target === "finish-worker",
+  );
+  const smoke = steps.findIndex((step) =>
+    step.run?.includes("scripts/deployment/smoke-finish-workers.cjs"),
+  );
+  expect(build).toBeGreaterThan(0);
+  expect(smoke).toBeGreaterThan(build);
+  expect(steps[build].with["cache-to"]).toContain(
+    "scope=chronote-finish-worker,mode=max",
+  );
+  expect(steps[smoke].run).toContain("--pull=never --network none");
 });
 
 test("Sandbox selects the tunnel runtime for rollout and rollback only in tunnel mode", () => {

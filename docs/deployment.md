@@ -134,7 +134,7 @@ With that variable present, the normal backend job builds and checks the
 `finish-<commit>` tag. It reuses that image on a retry. The job checks both
 functions before changing either, updates by digest, and waits for both
 functions to report the requested image before it rolls out ECS. The
-worker release logs each previous digest. Terraform keeps owning the function
+worker release records each previous digest in the Actions job summary. Terraform keeps owning the function
 configuration, roles and event mapping.
 
 If Lambda promotion fails partway, ECS keeps its existing revision. Retry the
