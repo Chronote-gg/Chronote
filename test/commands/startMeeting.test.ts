@@ -334,17 +334,15 @@ test("a live lease rejects admission before publication", async () => {
 test.each([false, true])(
   "initial recovery history preserves the notes route and demo marker (guided: %s)",
   async (guidedDemo) => {
-    const demo = jest
-      .spyOn(chronoteDemo, "getChronoteDemo")
-      .mockResolvedValue(
-        guidedDemo
-          ? {
-              guildId: guild.id,
-              voiceChannelId: voice.id,
-              outputChannelId: notes.id,
-            }
-          : undefined,
-      );
+    const demo = jest.spyOn(chronoteDemo, "getChronoteDemo").mockResolvedValue(
+      guidedDemo
+        ? {
+            guildId: guild.id,
+            voiceChannelId: voice.id,
+            outputChannelId: notes.id,
+          }
+        : undefined,
+    );
     try {
       await handleRequestStartMeeting(interaction());
       const { sessionLeaseInput } =
