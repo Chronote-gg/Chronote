@@ -228,7 +228,7 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+        run: yarn playwright install --with-deps chromium
 
       - name: Run Playwright tests (mock mode)
         run: yarn test:e2e
