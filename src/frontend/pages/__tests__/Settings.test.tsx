@@ -197,6 +197,47 @@ describe("Settings page", () => {
     );
   });
 
+  it("opens a linked rule when settings are already cached at mount", async () => {
+    trpcMock.config.server.useQuery.mockReturnValue(buildQueryResult());
+    trpcMock.autorecord.list.useQuery.mockReturnValue(
+      buildQueryResult({
+        data: {
+          rules: [
+            {
+              channelId: "voice",
+              textChannelId: "notes",
+              enabled: true,
+              recordAll: false,
+            },
+          ],
+        },
+      }),
+    );
+    trpcMock.servers.channels.useQuery.mockReturnValue(
+      buildQueryResult({
+        data: {
+          voiceChannels: [{ id: "voice", name: "Standup", botAccess: true }],
+          textChannels: [
+            { id: "notes", name: "standup-notes", botAccess: true },
+          ],
+        },
+      }),
+    );
+
+    render(
+      <MantineProvider>
+        <Settings serverId="server-1" ruleChannelId="voice" />
+      </MantineProvider>,
+    );
+
+    expect(
+      await screen.findByRole("dialog", { name: "Edit channel settings" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("switch", { name: "Auto-record this channel" }),
+    ).toBeChecked();
+  });
+
   it("shows a unified loading state during the initial fetch", () => {
     render(
       <MantineProvider>

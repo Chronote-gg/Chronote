@@ -1,5 +1,5 @@
 import { useAuthNavigationBlocker } from "../hooks/useAuthNavigationBlocker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -183,7 +183,7 @@ export default function Settings({
     setChannelChatTtsTtsOnlyMode("inherit");
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     resetChannelDraft();
     channelModal.close();
   }, [selectedGuildId]);
