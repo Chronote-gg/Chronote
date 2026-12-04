@@ -191,10 +191,20 @@ describe("startProcessingSnippet", () => {
       requests: 0,
     },
     {
+      name: "slow-only gate admits the full audio",
+      fastGate: false,
+      slowGate: true,
+      hasProof: true,
+      expectsReuseArgument: true,
+      expected: "hello there",
+      requests: 1,
+    },
+    {
       name: "slow-only gate on quiet audio",
       fastGate: false,
       slowGate: true,
       hasProof: true,
+      quiet: true,
       expected: "",
       requests: 0,
     },
@@ -203,8 +213,9 @@ describe("startProcessingSnippet", () => {
       fastGate: false,
       slowGate: true,
       hasProof: true,
+      quiet: true,
       reuseEnabled: false,
-      expected: "",
+      expected: "hello there",
       requests: 0,
     },
     {
@@ -222,10 +233,12 @@ describe("startProcessingSnippet", () => {
       slowGate,
       hasProof,
       reuseEnabled,
+      quiet,
+      expectsReuseArgument,
       expected,
       requests,
     }) => {
-      const pcm = Buffer.alloc(60_000, slowGate && !fastGate ? 0 : 0x3f);
+      const pcm = Buffer.alloc(60_000, quiet ? 0 : 0x3f);
       const { snippet, file, meeting, coverage } = fastFixture(pcm);
       snippet.lastFastTranscriptBytes = coverage.audioBytes;
       snippet.lastFastSpeechCoverage = hasProof ? coverage : undefined;
@@ -242,13 +255,24 @@ describe("startProcessingSnippet", () => {
         jest.mocked(transcribeSnippet).mockResolvedValueOnce({
           status: "succeeded",
           admission: { kind: "not_enforced", reason: "off" },
-          text: "slow text",
+          text: expected,
         });
 
       startProcessingSnippet(meeting, snippet.userId);
       await waitForSnippetWork(meeting, file);
       expect(resolveAudioFileText(file)).toBe(expected);
       expect(transcribeSnippet).toHaveBeenCalledTimes(requests);
+      if (requests)
+        expect(transcribeSnippet).toHaveBeenCalledWith(
+          meeting,
+          snippet,
+          expect.objectContaining({
+            noiseGateMode: "slow",
+            reuseTranscript: expectsReuseArgument
+              ? { text: "hello there", coverage, origin: undefined }
+              : undefined,
+          }),
+        );
       expect(meeting.audioData.currentSnippets.has(snippet.userId)).toBe(false);
     },
   );

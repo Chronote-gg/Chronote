@@ -345,10 +345,7 @@ export function startProcessingSnippet(
   const hasAudio = snippet.chunks.length > 0;
   const latestFastTranscript =
     audioFileData.fastTranscripts?.[audioFileData.fastTranscripts.length - 1];
-  const latestFastText =
-    latestFastTranscript && latestFastTranscript.text.trim().length > 0
-      ? latestFastTranscript.text
-      : undefined;
+  const latestFastText = latestFastTranscript?.text;
   const mode =
     meeting.runtimeConfig?.transcription.speechDetectionMode ?? "off";
   const fastCoversSnippet = canReuseFastTranscript(
@@ -460,7 +457,7 @@ export function startProcessingSnippet(
         ),
       );
     } else {
-      audioFileData.slowTranscript = "";
+      if (fastFinalizationEnabled) audioFileData.slowTranscript = "";
       audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
     }
   } else {
