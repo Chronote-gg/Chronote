@@ -82,6 +82,74 @@ function chapterSchema(ids: string[]) {
   };
 }
 
+async function tryNotesWithChapters(
+  meeting: MeetingNotesInput,
+  messages: Parameters<typeof chat>[1]["messages"],
+  options: NonNullable<Parameters<typeof chat>[2]>,
+  allowedMentions: Parameters<typeof stripUnknownMentions>[1],
+): Promise<string | undefined> {
+  const candidates = sampleChapterCandidates(meeting.chapterCandidates ?? []);
+  // GPT-5.2 Pro and its dated snapshots do not support Structured Outputs.
+  if (
+    !candidates.length ||
+    /^gpt-5\.2-pro(?:-|$)/i.test(resolveMeetingChatModelId(meeting))
+  )
+    return undefined;
+
+  try {
+    const result = await chat(
+      meeting,
+      {
+        messages: [
+          ...messages,
+          { role: "system", content: CHAPTER_INSTRUCTIONS },
+          {
+            role: "user",
+            content: `Transcript lines eligible as chapter anchors:\n${JSON.stringify(
+              candidates.map(({ id, text }) => ({
+                id,
+                text: text.slice(0, MAX_CHAPTER_EXCERPT_CHARS),
+              })),
+            )}`,
+          },
+        ],
+      },
+      {
+        ...options,
+        format: {
+          kind: "json_schema",
+          name: "notes_with_chapters",
+          schema: chapterSchema(candidates.map(({ id }) => id)),
+        },
+      },
+    );
+    const parsed = notesWithChapters.parse(JSON.parse(result));
+    meeting.generatedChapters = resolveChapterAnchors(
+      parsed.chapters.map((chapter) => ({
+        ...chapter,
+        title: stripUnknownMentions(chapter.title, allowedMentions),
+      })),
+      candidates,
+    );
+    return parsed.notes;
+  } catch (error) {
+    meeting.signal?.throwIfAborted();
+    const incomplete =
+      error instanceof IncompleteOpenAITextResponseError ? error : undefined;
+    const notes = incomplete && recoverCompleteNotes(incomplete.partialOutput);
+    console.warn(
+      notes
+        ? "Chapter output incomplete; using completed notes"
+        : "Structured notes unavailable; retrying notes without chapters",
+      {
+        errorType: error instanceof Error ? error.name : "unknown",
+        reason: incomplete?.reason,
+      },
+    );
+    return notes || undefined;
+  }
+}
+
 export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
   const { messages, langfusePrompt, promptVisibleRoleIds } =
     await getNotesPrompt(meeting);
@@ -97,68 +165,9 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
     userIds: Array.from(meeting.participants.keys()),
     roleIds: promptVisibleRoleIds,
   };
-  const candidates = sampleChapterCandidates(meeting.chapterCandidates ?? []);
-  let notes = "";
-  // GPT-5.2 Pro and its dated snapshots do not support Structured Outputs.
-  if (
-    candidates.length &&
-    !/^gpt-5\.2-pro(?:-|$)/i.test(resolveMeetingChatModelId(meeting))
-  ) {
-    try {
-      const result = await chat(
-        meeting,
-        {
-          messages: [
-            ...messages,
-            { role: "system", content: CHAPTER_INSTRUCTIONS },
-            {
-              role: "user",
-              content: `Transcript lines eligible as chapter anchors:\n${JSON.stringify(
-                candidates.map(({ id, text }) => ({
-                  id,
-                  text: text.slice(0, MAX_CHAPTER_EXCERPT_CHARS),
-                })),
-              )}`,
-            },
-          ],
-        },
-        {
-          ...options,
-          format: {
-            kind: "json_schema",
-            name: "notes_with_chapters",
-            schema: chapterSchema(candidates.map(({ id }) => id)),
-          },
-        },
-      );
-      const parsed = notesWithChapters.parse(JSON.parse(result));
-      notes = parsed.notes;
-      meeting.generatedChapters = resolveChapterAnchors(
-        parsed.chapters.map((chapter) => ({
-          ...chapter,
-          title: stripUnknownMentions(chapter.title, allowedMentions),
-        })),
-        candidates,
-      );
-    } catch (error) {
-      meeting.signal?.throwIfAborted();
-      if (error instanceof IncompleteOpenAITextResponseError)
-        notes = recoverCompleteNotes(error.partialOutput);
-      console.warn(
-        notes
-          ? "Chapter output incomplete; using completed notes"
-          : "Structured notes unavailable; retrying notes without chapters",
-        {
-          errorType: error instanceof Error ? error.name : "unknown",
-          reason:
-            error instanceof IncompleteOpenAITextResponseError
-              ? error.reason
-              : undefined,
-        },
-      );
-    }
-  }
-  if (!notes.trim()) notes = await chat(meeting, { messages }, options);
+  const notes =
+    (await tryNotesWithChapters(meeting, messages, options, allowedMentions)) ??
+    (await chat(meeting, { messages }, options));
 
   // The prompt forbids inventing mention ids, but notes are persisted and
   // posted verbatim, so the rosters are enforced rather than assumed. Both
