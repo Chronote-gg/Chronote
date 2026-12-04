@@ -538,6 +538,8 @@ export interface MeetingHistory {
   transcriptS3Key?: string; // S3 object key where transcript JSON is stored
   suggestionsHistory?: SuggestionHistoryEntry[]; // Chronological list of suggestions applied
   notesHistory?: NotesHistoryEntry[]; // Versions of notes as they change
+  chapters?: import("./meetingChapters").MeetingChapters;
+  chaptersHidden?: boolean;
   recordingJob?: {
     id: string;
     omittedAudio: number[];

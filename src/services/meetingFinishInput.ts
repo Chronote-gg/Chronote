@@ -1,3 +1,4 @@
+import { chapterCandidates } from "./meetingChapters";
 import { captionChatImages } from "./imageCaptionService";
 import { formatChatLogForPrompt } from "./notesPromptService";
 import { makeRecordingJob } from "./recordingJob";
@@ -77,6 +78,7 @@ export type FinishInput = {
   transcript: string;
   /** Absent when the transcript key is already recorded. */
   transcriptUpload?: { key: string; body: Buffer };
+  chapterTranscriptKey?: string;
   processing: MeetingProcessingOutcome;
   participants: Participant[];
   hasSavedAudio: boolean;
@@ -433,6 +435,7 @@ function unprovenCompleteCapture(
 
 type RecoveredTranscript = {
   text: string;
+  segments?: TranscriptSegment[];
   upload?: FinishInput["transcriptUpload"];
   /**
    * The segments' own text joined as the live path joins per-file text, with
@@ -456,7 +459,10 @@ async function storedTranscript(
   return {
     text: stored.text,
     ...(stored.segments
-      ? { spokenText: joinSegmentText(stored.segments) }
+      ? {
+          segments: stored.segments,
+          spokenText: joinSegmentText(stored.segments),
+        }
       : {}),
   };
 }
@@ -512,6 +518,7 @@ async function recoveredTranscript(
   return {
     text,
     spokenText,
+    segments,
     upload: {
       key: `${content.manifest.artifactFolder}transcript.json`,
       body,
@@ -817,12 +824,18 @@ export async function loadRecoveryFinishInput(
   const recording = hasAudio
     ? await renderRecoveredRecording(history, content, reader, signal)
     : {};
+  if (!cancel && !interrupted && recording.recordingJob && transcript.segments)
+    notesInput.chapterCandidates = chapterCandidates(
+      transcript.segments,
+      history.checkpoint.capture.captureStartedAt,
+    );
   const capture = unprovenCompleteCapture(history, interrupted);
   return {
     source: "recovery",
     notesInput,
     transcript: transcript.text,
     ...(transcript.upload ? { transcriptUpload: transcript.upload } : {}),
+    chapterTranscriptKey: history.transcriptS3Key ?? transcript.upload?.key,
     processing,
     ...closeInput(content, history),
     participants: content.context.participants,

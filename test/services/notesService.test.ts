@@ -1,6 +1,9 @@
 import { completedTextResponse } from "../../src/testSupport/openaiResponse";
 import { describe, expect, test, jest } from "@jest/globals";
-import type { MeetingData } from "../../src/types/meeting-data";
+import type {
+  MeetingData,
+  MeetingNotesInput,
+} from "../../src/types/meeting-data";
 
 const USER_ID = "200000000000000001";
 const ROLE_ID = "300000000000000001";
@@ -134,6 +137,63 @@ test("final notes telemetry emits one sanitized artifact after continuation", as
     { asType: "span", parentSpanContext: parent },
   );
   expect(end).toHaveBeenCalledTimes(2);
+});
+
+test("notes and verified chapter offsets come back from one structured notes call", async () => {
+  const { module, chat } = await loadModule(
+    JSON.stringify({
+      notes: "Complete notes.",
+      chapters: [
+        { title: "New topic", anchorId: "s2" },
+        { title: "Invented", anchorId: "s9" },
+      ],
+    }),
+  );
+  const meeting: MeetingNotesInput = {
+    ...buildMeeting(),
+    chapterCandidates: [
+      { id: "s2", text: "A different topic begins", seconds: 36.125 },
+    ],
+  };
+
+  expect(await module.getNotes(meeting)).toBe("Complete notes.");
+  expect(meeting.generatedChapters).toEqual([
+    { title: "New topic", seconds: 36.125 },
+  ]);
+  expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat).toHaveBeenCalledWith(
+    meeting,
+    {
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "system",
+          content: expect.stringContaining(
+            "Finalize the notes field. Then select optional chapters.",
+          ),
+        }),
+      ]),
+    },
+    expect.objectContaining({
+      format: expect.objectContaining({ kind: "json_schema" }),
+    }),
+  );
+});
+
+test("notes still complete when the structured response cannot be used", async () => {
+  const { module, chat } = await loadModule("fallback notes");
+  chat.mockResolvedValueOnce("bad JSON");
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const meeting: MeetingNotesInput = {
+      ...buildMeeting(),
+      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+    };
+    expect(await module.getNotes(meeting)).toBe("fallback notes");
+    expect(meeting.generatedChapters).toBeUndefined();
+    expect(chat).toHaveBeenCalledTimes(2);
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 test("telemetry failure preserves finalized notes", async () => {

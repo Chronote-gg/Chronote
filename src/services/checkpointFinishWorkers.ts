@@ -10,7 +10,7 @@ import { createRecordingCheckpointService } from "./recordingCheckpointService";
 import { renderCheckpointRecording } from "./recoveryTranscriptionProcessing";
 import { uploadVerifiedObjectToS3 } from "./storageService";
 import type { FinishWakeup } from "./dispatchNotesFinish";
-import { makeRecordingJob } from "./recordingJob";
+import { checkpointRecordingKey, makeRecordingJob } from "./recordingJob";
 
 export async function finishCheckpointNotes(
   key: FinishWakeup,
@@ -122,7 +122,7 @@ async function renderRecordingJob(
       signal,
     );
     if (!output) throw new Error("Recording did not render");
-    const objectKey = `${checkpoint.artifactFolder}renders/${jobId}.mp3`;
+    const objectKey = checkpointRecordingKey(checkpoint, jobId);
     const stored = await uploadVerifiedObjectToS3(
       objectKey,
       await fs.readFile(output),

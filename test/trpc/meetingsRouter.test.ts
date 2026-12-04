@@ -303,6 +303,58 @@ describe("meetings router detail", () => {
     expect(mockedBuildTimeline).not.toHaveBeenCalled();
   });
 
+  test.each([
+    {
+      transcriptAccess: true,
+      hidden: false,
+      expected: [{ title: "Opening", seconds: 1.25 }],
+    },
+    { transcriptAccess: true, hidden: true, expected: [] },
+    { transcriptAccess: false, hidden: false, expected: [] },
+  ])(
+    "serves audio chapter titles only when visible and transcript access is enabled",
+    async ({ transcriptAccess, hidden, expected }) => {
+      const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
+      mockedGetMeetingHistory.mockResolvedValue({
+        guildId: "guild-1",
+        channelId_timestamp: meetingId,
+        meetingId: "meeting-1",
+        channelId: "channel-1",
+        timestamp: "2025-01-01T00:00:00.000Z",
+        participants: [],
+        duration: 60,
+        transcribeMeeting: true,
+        generateNotes: true,
+        transcriptS3Key: "transcript.json",
+        audioS3Key: "audio.mp3",
+        recordingJob: { id: "job-1", state: "done", omittedAudio: [] },
+        chapters: {
+          audioKey: "audio.mp3",
+          transcriptKey: "transcript.json",
+          entries: [{ title: "Opening", seconds: 1.25 }],
+        },
+        chaptersHidden: hidden,
+      });
+      mockedResolveMeetingArtifactAccess.mockResolvedValue({
+        transcriptAccessEnabled: transcriptAccess,
+        audioAccessEnabled: true,
+      });
+      mockedGetSignedObjectUrl.mockResolvedValue(
+        "https://example.test/audio.mp3",
+      );
+
+      const result = await buildCaller().meetings.detail({
+        serverId: "guild-1",
+        meetingId,
+      });
+      expect(result.meeting).toMatchObject({
+        chapters: expected,
+        chaptersAvailable: transcriptAccess,
+        chaptersHidden: hidden,
+      });
+    },
+  );
+
   test("throws NOT_FOUND when meeting history is missing", async () => {
     mockedGetMeetingHistory.mockResolvedValue(undefined);
 

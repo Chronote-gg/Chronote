@@ -4,6 +4,7 @@ import {
   resolveCaptureStatus,
   type MeetingCapturePresentation,
 } from "../../utils/meetingCaptureNotice";
+import type { MeetingChapter } from "../../types/meetingChapters";
 import type { MeetingEvent } from "../../types/meetingTimeline";
 import type { MeetingStatus } from "../../types/meetingLifecycle";
 import type { MeetingProcessingOutcome } from "../../types/meetingProcessing";
@@ -31,6 +32,9 @@ export type MeetingDetails = MeetingCapturePresentation & {
   audioUrl?: string | null;
   audioAccessEnabled: boolean;
   audioStartOffsetSeconds?: number;
+  chapters?: MeetingChapter[];
+  chaptersAvailable?: boolean;
+  chaptersHidden?: boolean;
   transcriptAccessEnabled: boolean;
   archivedAt?: string | null;
   attendees: string[];
@@ -60,6 +64,7 @@ export type MeetingDetailInput = MeetingCapturePresentation & {
   ownershipScope?: "guild" | "personal";
   ownerUserId?: string | null;
   personalShareManageable?: boolean;
+  chaptersPendingAudio?: boolean;
   meetingName?: string | null;
   summarySentence?: string | null;
   summaryLabel?: string | null;
@@ -67,6 +72,9 @@ export type MeetingDetailInput = MeetingCapturePresentation & {
   audioUrl?: string | null;
   audioAccessEnabled?: boolean;
   audioStartOffsetSeconds?: number;
+  chapters?: MeetingChapter[];
+  chaptersAvailable?: boolean;
+  chaptersHidden?: boolean;
   archivedAt?: string | null;
   attendees?: string[];
   events?: MeetingEvent[];
@@ -328,6 +336,9 @@ export const buildMeetingDetails = (
     audioUrl: detail.audioUrl ?? null,
     audioAccessEnabled: detail.audioAccessEnabled !== false,
     audioStartOffsetSeconds: detail.audioStartOffsetSeconds,
+    chapters: detail.chapters,
+    chaptersAvailable: detail.chaptersAvailable,
+    chaptersHidden: detail.chaptersHidden,
     transcriptAccessEnabled: detail.transcriptAccessEnabled !== false,
     archivedAt: detail.archivedAt ?? null,
     attendees: resolveAttendees(detail.attendees),

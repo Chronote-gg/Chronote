@@ -1,3 +1,5 @@
+import { setMeetingChaptersHidden } from "../../db";
+import { verifiedMeetingChapters } from "../../services/meetingChapters";
 import { saveMeetingArchive } from "./meetingArchiveAction";
 import { approvedCorrectionMutation } from "../../services/approvedMeetingCorrection";
 import { meetingBrowseFiltersSchema } from "../../services/meetingBrowseCursor";
@@ -717,6 +719,11 @@ const detail = authedProcedure
         ? await getSignedObjectUrl(history.audioS3Key)
         : undefined;
 
+    const chapters =
+      audioUrl && artifactAccess.transcriptAccessEnabled
+        ? verifiedMeetingChapters(history)
+        : [];
+
     const summaryFeedback = ctx.user
       ? await getMeetingSummaryFeedback({
           channelIdTimestamp: history.channelId_timestamp,
@@ -759,6 +766,20 @@ const detail = authedProcedure
           ? checkpointRecordingStartOffset(history)
           : 0,
         audioAccessEnabled: artifactAccess.audioAccessEnabled,
+        chaptersAvailable: chapters.length > 0,
+        chaptersPendingAudio: Boolean(
+          artifactAccess.audioAccessEnabled &&
+          artifactAccess.transcriptAccessEnabled &&
+          history.chapters &&
+          history.recordingJob?.state === "pending",
+        ),
+        chaptersHidden: history.chaptersHidden === true,
+        chapters: history.chaptersHidden
+          ? []
+          : chapters.map((chapter) => ({
+              ...chapter,
+              title: resolveMentions.toText(chapter.title),
+            })),
         archivedAt: history.archivedAt,
         archivedByUserId: history.archivedByUserId,
         summaryFeedback: summaryFeedback?.rating,
@@ -1007,6 +1028,42 @@ const setArchived = authedProcedure
       archived: input.archived,
       archivedByUserId: ctx.user.id,
     });
+  });
+
+const setChaptersVisible = authedProcedure
+  .input(
+    z.object({
+      serverId: z.string(),
+      meetingId: z.string(),
+      visible: z.boolean(),
+    }),
+  )
+  .mutation(async ({ ctx, input }) => {
+    const history = await getMeetingHistoryService(
+      input.serverId,
+      input.meetingId,
+    );
+    if (!history)
+      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+    await ensurePortalUserCanManageMeetingMetadata({
+      accessToken: ctx.user.accessToken,
+      guildId: input.serverId,
+      meeting: history,
+      session: ctx.req.session,
+      userId: ctx.user.id,
+    });
+    const saved = await setMeetingChaptersHidden({
+      guildId: input.serverId,
+      channelId_timestamp: input.meetingId,
+      meetingId: history.meetingId,
+      hidden: !input.visible,
+    });
+    if (!saved)
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "Meeting changed. Refresh and try again.",
+      });
+    return { visible: input.visible };
   });
 
 const rename = authedProcedure
@@ -1467,6 +1524,7 @@ export const meetingsRouter = router({
   personalShareState,
   setPersonalShareGrants,
   setArchived,
+  setChaptersVisible,
   rename,
   suggestNotesCorrection,
   applyNotesCorrection,

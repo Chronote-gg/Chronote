@@ -241,6 +241,7 @@ export default function MeetingDetailDrawer({
   });
 
   const archiveMutation = trpc.meetings.setArchived.useMutation();
+  const chaptersMutation = trpc.meetings.setChaptersVisible.useMutation();
   const renameMutation = trpc.meetings.rename.useMutation();
   const feedbackMutation = trpc.feedback.submitSummary.useMutation();
   const suggestNotesCorrectionMutation =
@@ -904,9 +905,39 @@ export default function MeetingDetailDrawer({
     selectedMeetingId,
     meeting,
   );
+  const canManageMeetingMetadata =
+    canManageSelectedGuild || detail?.personalShareManageable === true;
+  const toggleChapters = async (visible: boolean) => {
+    if (!meeting || !selectedGuildId) return;
+    try {
+      await chaptersMutation.mutateAsync({
+        meetingId: meeting.id,
+        serverId: selectedGuildId,
+        visible,
+      });
+      await trpcUtils.meetings.detail.invalidate({
+        serverId: selectedGuildId,
+        meetingId: meeting.id,
+      });
+    } catch {
+      notifications.show({
+        color: "red",
+        message: "Couldn't update chapter visibility.",
+      });
+    }
+  };
   const audioSection = meeting ? (
     <MeetingAudioPanel
+      key={meeting.id}
       audioUrl={meeting.audioUrl}
+      chapters={meeting.chapters}
+      chaptersVisible={!meeting.chaptersHidden}
+      chaptersPending={chaptersMutation.isPending}
+      onChaptersVisibilityChange={
+        canManageMeetingMetadata && meeting.chaptersAvailable
+          ? toggleChapters
+          : undefined
+      }
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />
@@ -935,8 +966,6 @@ export default function MeetingDetailDrawer({
       Boolean(notionExportStatus.lastError));
   const canRetryNotionAutomation =
     canManageSelectedGuild || personalShareManageable;
-  const canManageMeetingMetadata =
-    canManageSelectedGuild || detail?.personalShareManageable === true;
   const notionActionLabel = !notionConfigured
     ? "Notion unavailable"
     : notionExportStatusLoading

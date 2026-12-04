@@ -4,6 +4,7 @@ import type { MeetingData, MeetingNotesInput } from "../types/meeting-data";
 import { buildOpenAISafetyIdentifier } from "./openaiClient";
 import {
   generateOpenAIText,
+  type OpenAITextFormat,
   MEETING_TEXT_MAX_REQUESTS,
 } from "./openaiTextService";
 import { getModelChoice } from "./modelFactory";
@@ -25,6 +26,7 @@ type ChatOptions = {
   langfusePrompt?: LangfusePromptMeta;
   parentSpanContext?: SpanContext;
   modelParamRole?: ModelParamRole;
+  format?: OpenAITextFormat;
 };
 
 export type ChatMeetingInput = Pick<
@@ -73,6 +75,7 @@ export async function chat(
     input: body.messages,
     modelParams,
     modelParamRole,
+    ...(options.format ? { format: options.format } : {}),
     continuation: { maxRequests: MEETING_TEXT_MAX_REQUESTS },
     signal: AbortSignal.any([
       meeting.signal ?? getMeetingProcessingSignal(meeting),

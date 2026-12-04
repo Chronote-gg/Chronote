@@ -225,7 +225,8 @@ export const useMeetingDetail = (
       detail.updateDelivery.desiredRevision < acknowledgment.desiredRevision)
       ? acknowledgment
       : detail?.updateDelivery;
-  const pollable = delivery?.pollable === true;
+  const pollable =
+    delivery?.pollable === true || detail?.chaptersPendingAudio === true;
   const desiredRevision = delivery?.desiredRevision;
   const refetch = detailQuery.refetch;
   useEffect(() => {
