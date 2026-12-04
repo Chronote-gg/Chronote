@@ -40,15 +40,22 @@ export type ChatMeetingInput = Pick<
     signal?: AbortSignal;
     frozenModels?: MeetingNotesInput["frozenModels"];
   };
+export function resolveMeetingChatModelId(
+  meeting: ChatMeetingInput,
+  options: Pick<ChatOptions, "frozenModel" | "model"> = {},
+) {
+  return (
+    options.frozenModel?.model ??
+    meeting.frozenModels?.notes.model ??
+    options.model ??
+    getModelChoice("notes", getMeetingModelOverrides(meeting)).model
+  );
+}
 function resolveMeetingChatModel(
   meeting: ChatMeetingInput,
   options: ChatOptions,
 ) {
-  const model =
-    options.frozenModel?.model ??
-    meeting.frozenModels?.notes.model ??
-    options.model ??
-    getModelChoice("notes", getMeetingModelOverrides(meeting)).model;
+  const model = resolveMeetingChatModelId(meeting, options);
   const modelParamRole = options.modelParamRole ?? "notes";
   const modelParams =
     options.frozenModel?.params ??

@@ -176,7 +176,7 @@ export function fromMember(member: GuildMember): Participant {
     username: member.user.username,
     displayName: member.user.globalName ?? undefined,
     serverNickname: member.nickname ?? undefined,
-    avatarUrl: member.displayAvatarURL?.({ size: 64 }),
+    avatarUrl: member.displayAvatarURL({ size: 64 }),
     tag: member.user.tag,
     roleIds: roleIds.length > 0 ? roleIds : undefined,
   };
@@ -187,7 +187,7 @@ export function fromUser(user: User): Participant {
     id: user.id,
     username: user.username,
     displayName: user.globalName ?? undefined,
-    avatarUrl: user.displayAvatarURL?.({ size: 64 }),
+    avatarUrl: user.displayAvatarURL({ size: 64 }),
     tag: user.tag,
   };
 }

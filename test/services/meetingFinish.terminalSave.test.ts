@@ -6,11 +6,20 @@ jest.mock("../../src/services/meetingSummaryService");
 jest.mock("../../src/services/meetingNameService");
 
 import type { MeetingHistory } from "../../src/types/db";
+import { terminalPatch } from "../../src/services/meetingFinishTerminal";
 import {
+  checkpointRecordingKey,
+  makeRecordingJob,
+} from "../../src/services/recordingJob";
+import {
+  CHECKPOINT,
   GENERATED_NOTE,
   GENERATED_SUMMARY,
+  START_SECONDS,
+  TRANSCRIPT_KEY,
   finishInput,
   loads,
+  notesInput,
   processingRow,
   setup,
   startMessage,
@@ -172,5 +181,37 @@ test.each(["normal", "recovery"] as const)(
       tags: ["alpha"],
     });
     expect(world.current().contentRevision).toBeUndefined();
+  },
+);
+
+test.each(["matching", "changed job", "changed transcript"] as const)(
+  "binds saved chapters to the acknowledged recording and transcript (%s)",
+  (state) => {
+    const recordingJob = makeRecordingJob(CHECKPOINT, []);
+    const entries = [{ title: "Opening", seconds: 2 }];
+    const row = recordingRow({
+      checkpoint: CHECKPOINT,
+      recordingJob:
+        state === "changed job"
+          ? makeRecordingJob(CHECKPOINT, [1])
+          : recordingJob,
+      transcriptS3Key:
+        state === "changed transcript" ? "replacement.json" : TRANSCRIPT_KEY,
+    });
+    const input = finishInput({
+      recordingJob,
+      chapterTranscriptKey: TRANSCRIPT_KEY,
+      notesInput: notesInput({ generatedChapters: entries }),
+    });
+
+    expect(terminalPatch(row, input, OTHER, START_SECONDS).chapters).toEqual(
+      state === "matching"
+        ? {
+            audioKey: checkpointRecordingKey(CHECKPOINT, recordingJob.id),
+            transcriptKey: TRANSCRIPT_KEY,
+            entries,
+          }
+        : undefined,
+    );
   },
 );

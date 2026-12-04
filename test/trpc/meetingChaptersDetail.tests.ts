@@ -18,9 +18,10 @@ export function registerMeetingChaptersDetailTests() {
     },
     { transcriptAccess: true, audioAccess: false, expected: [] },
     { transcriptAccess: false, audioAccess: true, expected: [] },
+    { transcriptAccess: true, audioAccess: true, pending: true, expected: [] },
   ])(
-    "serves verified chapter titles only when both audio and transcript are accessible",
-    async ({ transcriptAccess, audioAccess, expected }) => {
+    "projects chapters and pending audio with access and render state $transcriptAccess/$audioAccess/$pending",
+    async ({ transcriptAccess, audioAccess, pending, expected }) => {
       const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
       mockedGetMeetingHistory.mockResolvedValue({
         guildId: "guild-1",
@@ -33,8 +34,12 @@ export function registerMeetingChaptersDetailTests() {
         transcribeMeeting: true,
         generateNotes: true,
         transcriptS3Key: "transcript.json",
-        audioS3Key: "audio.mp3",
-        recordingJob: { id: "job-1", state: "done", omittedAudio: [] },
+        audioS3Key: pending ? undefined : "audio.mp3",
+        recordingJob: {
+          id: "job-1",
+          state: pending ? "pending" : "done",
+          omittedAudio: [],
+        },
         chapters: {
           audioKey: "audio.mp3",
           transcriptKey: "transcript.json",
@@ -55,6 +60,7 @@ export function registerMeetingChaptersDetailTests() {
       });
       expect(result.meeting).toMatchObject({
         chapters: expected,
+        chaptersPendingAudio: Boolean(pending),
       });
     },
   );

@@ -4,7 +4,7 @@ import { startObservation } from "@langfuse/tracing";
 import { isLangfuseTracingEnabled } from "./langfuseClient";
 import type { MeetingNotesInput } from "../types/meeting-data";
 import { stripUnknownMentions } from "../utils/mentionSanitizer";
-import { chat } from "./openaiChatService";
+import { chat, resolveMeetingChatModelId } from "./openaiChatService";
 import { IncompleteOpenAITextResponseError } from "./openaiTextService";
 import { getNotesPrompt } from "./notesPromptService";
 
@@ -40,6 +40,21 @@ const notesWithChapters = z.object({
   notes: z.string().refine((text) => text.trim().length > 0),
   chapters: z.array(z.object({ title: z.string(), anchorId: z.string() })),
 });
+
+function recoverCompleteNotes(partialOutput: string): string {
+  // Strict output follows schema key order. Reaching the chapters value
+  // confirms that the notes JSON string was fully written.
+  const notesPrefix =
+    /^\s*\{\s*"notes"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"chapters"\s*:/.exec(
+      partialOutput,
+    );
+  if (!notesPrefix) return "";
+  try {
+    return notesWithChapters.shape.notes.parse(JSON.parse(notesPrefix[1]));
+  } catch {
+    return "";
+  }
+}
 
 function chapterSchema(ids: string[]) {
   return {
@@ -84,7 +99,11 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
   };
   const candidates = sampleChapterCandidates(meeting.chapterCandidates ?? []);
   let notes = "";
-  if (candidates.length) {
+  // GPT-5.2 Pro and its dated snapshots do not support Structured Outputs.
+  if (
+    candidates.length &&
+    !/^gpt-5\.2-pro(?:-|$)/i.test(resolveMeetingChatModelId(meeting))
+  ) {
     try {
       const result = await chat(
         meeting,
@@ -123,8 +142,12 @@ export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
       );
     } catch (error) {
       meeting.signal?.throwIfAborted();
+      if (error instanceof IncompleteOpenAITextResponseError)
+        notes = recoverCompleteNotes(error.partialOutput);
       console.warn(
-        "Structured notes unavailable; retrying notes without chapters",
+        notes
+          ? "Chapter output incomplete; using completed notes"
+          : "Structured notes unavailable; retrying notes without chapters",
         {
           errorType: error instanceof Error ? error.name : "unknown",
           reason:

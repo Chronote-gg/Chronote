@@ -32,7 +32,10 @@ const loadModule = async (notesOutput = "notes output", realChat = false) => {
   jest.doMock("../../src/services/openaiChatService", () =>
     realChat
       ? jest.requireActual("../../src/services/openaiChatService")
-      : { chat },
+      : {
+          ...jest.requireActual<object>("../../src/services/openaiChatService"),
+          chat,
+        },
   );
   const end = jest.fn();
   const startObservation = jest.fn(() => ({ end }));
@@ -194,6 +197,61 @@ test("notes still complete when the structured response cannot be used", async (
   } finally {
     warn.mockRestore();
   }
+});
+
+test.each([
+  [
+    '{"notes":"Complete \\"quoted\\" notes.","chapters":[{"title":"',
+    "max_output_tokens",
+    'Complete "quoted" notes.',
+    1,
+  ],
+  ['{"notes":"An unfinished note', "max_output_tokens", "fallback notes", 2],
+  ['{"notes":"Filtered","chapters":[', "content_filter", "fallback notes", 2],
+] as const)(
+  "handles incomplete structured output %s (%s)",
+  async (partialOutput, reason, expectedNotes, calls) => {
+    const create = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: "incomplete",
+        incomplete_details: { reason },
+        output_text: partialOutput,
+        output: [],
+      })
+      .mockResolvedValueOnce(completedTextResponse("fallback notes"));
+    jest.doMock("../../src/services/openaiClient", () => ({
+      createOpenAIClient: () => ({ responses: { create } }),
+      buildOpenAISafetyIdentifier: () => "synthetic",
+    }));
+    const { module } = await loadModule("", true);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const meeting: MeetingNotesInput = {
+        ...buildMeeting(),
+        chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+      };
+      expect(await module.getNotes(meeting)).toBe(expectedNotes);
+      expect(meeting.generatedChapters).toBeUndefined();
+      expect(create).toHaveBeenCalledTimes(calls);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+test("uses one plain notes request for a frozen model without structured output", async () => {
+  const { module, chat } = await loadModule();
+  const selectedModel = { model: "gpt-5.2-pro-2025-12-11", params: {} };
+  await expect(
+    module.getNotes({
+      ...buildMeeting(),
+      frozenModels: { notes: selectedModel, meetingSummary: selectedModel },
+      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+    }),
+  ).resolves.toBe("notes output");
+  expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
 });
 
 test("telemetry failure preserves finalized notes", async () => {

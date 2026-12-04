@@ -80,11 +80,19 @@ function assertResponseOutput(response: Response, previousText: string): void {
 }
 
 export class IncompleteOpenAITextResponseError extends Error {
+  #partialOutput: string;
+
   constructor(
     readonly reason: NonNullable<Response["incomplete_details"]>["reason"],
+    partialOutput = "",
   ) {
     super("OpenAI Responses generation incomplete or failed.");
     this.name = "IncompleteOpenAITextResponseError";
+    this.#partialOutput = partialOutput;
+  }
+
+  get partialOutput(): string {
+    return this.#partialOutput;
   }
 }
 
@@ -136,6 +144,11 @@ async function generateResponsesText(request: TextRequest): Promise<string> {
     if (!canContinue(response, request.format)) {
       throw new IncompleteOpenAITextResponseError(
         response.incomplete_details?.reason,
+        response.status === "incomplete" &&
+          response.incomplete_details?.reason === "max_output_tokens" &&
+          request.format.kind === "json_schema"
+          ? text
+          : undefined,
       );
     }
     output += text;
