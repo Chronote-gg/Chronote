@@ -78,7 +78,9 @@ function fixture({
           stale.set(name, {
             revision: name + "-revision",
             image: images.get(name),
+            ...states.get(name),
           });
+        states.delete(name);
         const revision = name + "-updated";
         revisions.set(name, revision);
         if (wrongDigest !== name)
@@ -233,5 +235,30 @@ test("the release deadline caps CLI timeouts and prevents new writes", async () 
     /exceeded 23 minutes/,
   );
   assert.equal(calls.length, 1);
+  assert.equal(writes(calls).length, 0);
+});
+
+test.each(["ImageDeleted", "ImageAccessDenied", "InvalidImage"])(
+  "repairs an inactive worker with %s through a verified image update",
+  async (reason) => {
+    const { calls, commands, images, states } = fixture({ staleRead: notes });
+    states.set(notes, { state: "Inactive", reason, update: "Failed" });
+    images.delete(notes);
+    await deployFinishWorkers(env, commands);
+    assert.equal(images.get(notes), desired);
+    assert.ok(
+      calls.some((call) => call.includes("--dry-run") && call.includes(notes)),
+    );
+    assert.ok(!calls.some((call) => call[1] === "invoke"));
+  },
+);
+
+test("an inactive worker with a configuration fault stops the release before any writes", async () => {
+  const { calls, commands, states } = fixture();
+  states.set(notes, { state: "Inactive", reason: "InvalidConfiguration" });
+  await assert.rejects(
+    deployFinishWorkers(env, commands),
+    /cannot become ready/,
+  );
   assert.equal(writes(calls).length, 0);
 });

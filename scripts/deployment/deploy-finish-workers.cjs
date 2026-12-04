@@ -91,6 +91,23 @@ function resolveImage(run, { repository, repoUri, selector }) {
   return repoUri + "@" + artifact.imageDigest;
 }
 
+function needsImageRepair(worker) {
+  return (
+    worker.state === "Inactive" &&
+    ["ImageDeleted", "ImageAccessDenied", "InvalidImage"].includes(
+      worker.reason,
+    )
+  );
+}
+
+function hasExpectedImage(worker, repoUri) {
+  if (!worker.image) return needsImageRepair(worker);
+  return (
+    worker.image.startsWith(repoUri + "@") &&
+    digestPattern.test(worker.image.slice(repoUri.length + 1))
+  );
+}
+
 function readWorker(run, name, repoUri) {
   const snapshot = JSON.parse(
     run([
@@ -107,8 +124,7 @@ function readWorker(run, name, repoUri) {
     snapshot.package !== "Image" ||
     snapshot.architecture !== "x86_64" ||
     !snapshot.revision ||
-    !snapshot.image?.startsWith(repoUri + "@") ||
-    !digestPattern.test(snapshot.image.slice(repoUri.length + 1))
+    !hasExpectedImage(snapshot, repoUri)
   )
     throw new Error("Unexpected Lambda configuration for " + name);
   return snapshot;
@@ -124,18 +140,17 @@ function ready(worker) {
 async function waitForWorker(read, name, pause, expectedRevision) {
   for (let attempt = 0; attempt < 96; attempt++) {
     const worker = read(name);
-    if (
-      ready(worker) &&
-      (!expectedRevision || worker.revision === expectedRevision)
-    )
-      return worker;
-    if (
-      worker.state === "Failed" ||
-      (worker.state === "Inactive" && worker.reason !== "Idle")
-    )
-      throw new Error(
-        "Lambda cannot become ready: " + name + " (" + worker.state + ")",
-      );
+    if (!expectedRevision || worker.revision === expectedRevision) {
+      if (ready(worker) || (!expectedRevision && needsImageRepair(worker)))
+        return worker;
+      if (
+        worker.state === "Failed" ||
+        (worker.state === "Inactive" && worker.reason !== "Idle")
+      )
+        throw new Error(
+          "Lambda cannot become ready: " + name + " (" + worker.state + ")",
+        );
+    }
     await pause(5000);
   }
   throw new Error(
@@ -145,7 +160,7 @@ async function waitForWorker(read, name, pause, expectedRevision) {
 
 async function prepareWorker(read, run, name, pause) {
   const current = read(name);
-  if (ready(current)) return current;
+  if (ready(current) || needsImageRepair(current)) return current;
   if (current.state === "Inactive" && current.reason === "Idle") {
     // A non-Discord guild key never claims a customer meeting.
     const payload = name.endsWith("-recording-mix")
@@ -200,7 +215,9 @@ function assertImage(worker, image) {
 
 function recordPreviousImages(current, image, summaryFile) {
   for (const worker of current)
-    console.log(worker.name + ": " + worker.image + " -> " + image);
+    console.log(
+      worker.name + ": " + (worker.image ?? "unavailable") + " -> " + image,
+    );
   if (!summaryFile) return;
   appendFileSync(
     summaryFile,
@@ -211,7 +228,11 @@ function recordPreviousImages(current, image, summaryFile) {
       "| --- | --- |",
       ...current.map(
         (worker) =>
-          "| " + worker.name + " | " + worker.image.split("@")[1] + " |",
+          "| " +
+          worker.name +
+          " | " +
+          (worker.image?.split("@")[1] ?? "Unavailable") +
+          " |",
       ),
       "",
       "Requested digest: " + image.split("@")[1],
@@ -257,7 +278,10 @@ async function deployFinishWorkers(env, commands = { aws, sleep }) {
   );
   recordPreviousImages(current, image, env.GITHUB_STEP_SUMMARY);
   const updates = current.filter(
-    (worker) => worker.image !== image || worker.update !== "Successful",
+    (worker) =>
+      worker.image !== image ||
+      worker.state !== "Active" ||
+      worker.update !== "Successful",
   );
   for (const worker of updates)
     run([...updateArgs(worker, image), "--dry-run"]);
