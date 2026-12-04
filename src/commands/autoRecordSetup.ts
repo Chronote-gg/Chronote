@@ -17,7 +17,10 @@ import {
 } from "../services/autorecordService";
 import { getChronoteDemo } from "../services/chronoteDemo";
 import { config } from "../services/configService";
-import { deferInteractionUpdate } from "../services/interactionResponseService";
+import {
+  deferInteractionUpdate,
+  sendInteractionNotice,
+} from "../services/interactionResponseService";
 import { getMeetingHistoryService } from "../services/meetingHistoryService";
 import {
   autoRecordSetupId,
@@ -273,7 +276,15 @@ export async function handleAutoRecordSetupButton(
     }
     await confirmSetup(setup, member, respond, signal);
   } catch (error) {
-    if (signal.aborted) return;
+    if (shutdownSignal?.aborted) throw error;
+    if (timeout.aborted) {
+      await sendInteractionNotice(interaction, {
+        content:
+          "Auto-recording setup timed out. Try again from the meeting notes.",
+        ephemeral: true,
+      });
+      return;
+    }
     console.warn("Could not set up auto-recording from meeting notes", error);
     await respond(
       "Could not complete auto-recording setup. Try again from the meeting notes.",

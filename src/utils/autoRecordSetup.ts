@@ -1,3 +1,4 @@
+import { GUIDED_DEMO_CONTEXT } from "../services/chronoteDemo";
 import type { MeetingHistory } from "../types/db";
 import { MEETING_START_REASONS } from "../types/meetingLifecycle";
 
@@ -28,6 +29,7 @@ export function isAutoRecordSetupMeeting(history: MeetingHistory) {
     history.startReason === MEETING_START_REASONS.MANUAL_COMMAND &&
     !history.isAutoRecording &&
     !history.guidedDemo &&
+    history.context !== GUIDED_DEMO_CONTEXT &&
     !history.archivedAt &&
     history.generateNotes &&
     Boolean(history.notes?.trim()) &&

@@ -22,6 +22,7 @@ jest.mock("../../src/services/meetingHistoryService", () => ({
   getMeetingHistoryService: jest.fn(),
 }));
 jest.mock("../../src/services/chronoteDemo", () => ({
+  ...jest.requireActual("../../src/services/chronoteDemo"),
   getChronoteDemo: jest.fn(),
 }));
 jest.mock("../../src/services/autorecordService", () => ({
@@ -78,6 +79,7 @@ function button(action: AutoRecordSetupAction, manage = true) {
         })),
       },
     },
+    deferred: true,
     deferReply: jest.fn(),
     deferUpdate: jest.fn(),
     editReply: jest.fn(),
@@ -163,6 +165,33 @@ test("shutdown releases a setup interaction waiting for a Discord member", async
   const pending = run(shutdown.signal);
   await requested.promise;
   shutdown.abort();
-  await expect(pending).resolves.toBeUndefined();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(createChannelAutoRecord).not.toHaveBeenCalled();
+});
+
+test("a setup timeout replaces the private thinking reply with retry advice", async () => {
+  const timeout = new AbortController();
+  const timeoutSignal = jest
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValueOnce(timeout.signal);
+  const requested = Promise.withResolvers<void>();
+  const { interaction, run } = button("open");
+  interaction.guild.members.fetch.mockImplementationOnce(() => {
+    requested.resolve();
+    return new Promise(() => {});
+  });
+
+  try {
+    const pending = run();
+    await requested.promise;
+    timeout.abort();
+    await pending;
+    expect(interaction.editReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.stringContaining("Try again from the meeting notes."),
+      }),
+    );
+  } finally {
+    timeoutSignal.mockRestore();
+  }
 });
