@@ -80,3 +80,22 @@ it("serves chapters only after the bound audio is published alongside the same t
     verifiedMeetingChapters({ ...history, recordingJob: undefined }),
   ).toEqual([]);
 });
+
+it("caps chapters across the full recording and removes clipped mention tokens", () => {
+  const candidates = Array.from({ length: 60 }, (_, seconds) => ({
+    id: `s${seconds}`,
+    text: "Topic begins",
+    seconds,
+  }));
+  const label = "a".repeat(96);
+  const chapters = resolveChapterAnchors(
+    candidates.map(({ id }) => ({
+      title: `${label} <@&300000000000000001>`,
+      anchorId: id,
+    })),
+    candidates,
+  );
+  expect(chapters).toHaveLength(30);
+  expect(chapters[0]).toEqual({ title: label, seconds: 0 });
+  expect(chapters.at(-1)).toEqual({ title: label, seconds: 59 });
+});

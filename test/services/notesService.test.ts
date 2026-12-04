@@ -280,6 +280,28 @@ test("bounds duplicate anchor input while sampling across the whole meeting", as
   expect(anchors.at(-1)).toEqual(["s500", "a".repeat(96)]);
 });
 
+test("uses plain notes for the explicit long-story prompt", async () => {
+  const { module, chat, getNotesPrompt } = await loadModule();
+  const { config } = await import("../../src/services/configService");
+  getNotesPrompt.mockResolvedValue({
+    messages: [{ role: "system", content: "long-story prompt" }],
+    langfusePrompt: {
+      name: config.langfuse.notesLongStoryPromptName,
+      version: 1,
+      isFallback: true,
+    },
+    promptVisibleRoleIds: [],
+  });
+  await expect(
+    module.getNotes({
+      ...buildMeeting(),
+      chapterCandidates: [{ id: "s1", text: "Opening", seconds: 0 }],
+    }),
+  ).resolves.toBe("notes output");
+  expect(chat).toHaveBeenCalledTimes(1);
+  expect(chat.mock.calls[0]?.[2]).not.toHaveProperty("format");
+});
+
 test("telemetry failure preserves finalized notes", async () => {
   const { module, startObservation } = await loadModule();
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
