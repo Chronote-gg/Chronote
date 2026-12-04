@@ -1,5 +1,5 @@
 import { useAuthNavigationBlocker } from "../hooks/useAuthNavigationBlocker";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -17,7 +17,10 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { IconAlertTriangle, IconRefresh } from "@tabler/icons-react";
-import { useGuildContext } from "../contexts/GuildContext";
+import {
+  LinkedAutoRecordRule,
+  useServerSettingsTarget,
+} from "../features/settings/LinkedAutoRecordRule";
 import PageHeader from "../components/PageHeader";
 import FormSelect from "../components/FormSelect";
 import Surface from "../components/Surface";
@@ -71,8 +74,14 @@ const SettingsLoadingState = () => (
   </Stack>
 );
 
-export default function Settings() {
-  const { selectedGuildId, loading: guildLoading } = useGuildContext();
+export default function Settings({
+  serverId,
+  ruleChannelId,
+}: {
+  serverId?: string;
+  ruleChannelId?: string;
+}) {
+  const { selectedGuildId, guildLoading } = useServerSettingsTarget(serverId);
   const trpcUtils = trpc.useUtils();
   const rulesQuery = trpc.autorecord.list.useQuery(
     { serverId: selectedGuildId ?? "" },
@@ -174,7 +183,7 @@ export default function Settings() {
     setChannelChatTtsTtsOnlyMode("inherit");
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     resetChannelDraft();
     channelModal.close();
   }, [selectedGuildId]);
@@ -285,7 +294,6 @@ export default function Settings() {
     () => voiceChannels.filter((channel) => !usedChannelIds.has(channel.value)),
     [voiceChannels, usedChannelIds],
   );
-  const channelsRefreshing = channelsQuery.isFetching;
 
   const channelBusy =
     rulesQuery.isLoading ||
@@ -358,10 +366,6 @@ export default function Settings() {
       overrideModeFromBoolean(override.chatTtsTtsOnlyEnabled),
     );
     channelModal.open();
-  };
-
-  const closeChannelModal = () => {
-    channelModal.close();
   };
 
   const selectedVoiceChannel = channelVoiceChannelId
@@ -451,7 +455,7 @@ export default function Settings() {
           serverId: selectedGuildId,
         }),
       ]);
-      closeChannelModal();
+      channelModal.close();
     } catch (error) {
       console.error("Failed to save channel settings", error);
       setChannelSaveError("Could not save channel settings. Try again.");
@@ -606,6 +610,13 @@ export default function Settings() {
         description="Configure how Chronote records, tags, and summarizes this server."
       />
 
+      <LinkedAutoRecordRule
+        channelId={ruleChannelId}
+        overrides={overrides}
+        voiceChannelMap={voiceChannelMap}
+        openEditor={openEditChannel}
+      />
+
       <ServerConfigCard
         busy={configBusy || !selectedGuildId}
         registry={configQuery.data?.registry ?? []}
@@ -732,7 +743,7 @@ export default function Settings() {
 
       <ChannelOverridesCard
         busy={channelBusy}
-        refreshing={channelsRefreshing}
+        refreshing={channelsQuery.isFetching}
         recordAllEnabled={recordAllEnabled}
         overrides={overrides}
         availableVoiceChannels={availableVoiceChannels}
@@ -756,7 +767,7 @@ export default function Settings() {
 
       <Modal
         opened={channelModalOpen}
-        onClose={closeChannelModal}
+        onClose={channelModal.close}
         title={
           editingChannelId ? "Edit channel settings" : "Add channel settings"
         }
@@ -958,7 +969,7 @@ export default function Settings() {
                 variant="subtle"
                 leftSection={<IconRefresh size={16} />}
                 onClick={() => channelsQuery.refetch()}
-                loading={channelsRefreshing}
+                loading={channelsQuery.isFetching}
                 disabled={channelBusy}
                 data-testid="settings-recheck-bot"
               >
@@ -968,7 +979,7 @@ export default function Settings() {
               <span />
             )}
             <Group gap="sm">
-              <Button variant="default" onClick={closeChannelModal}>
+              <Button variant="default" onClick={channelModal.close}>
                 Cancel
               </Button>
               <Button

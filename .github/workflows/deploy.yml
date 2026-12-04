@@ -125,6 +125,7 @@ jobs:
       - name: Restore and verify both Lambda images
         env:
           FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
           FINISH_WORKER_ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
           FINISH_WORKER_ROLLBACK_DIGEST: ${{ inputs.finish_worker_rollback_digest }}
@@ -390,6 +391,7 @@ jobs:
         timeout-minutes: 25
         env:
           FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
           FINISH_WORKER_ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
         run: node scripts/deployment/deploy-finish-workers.cjs
@@ -398,6 +400,8 @@ jobs:
       # the outputs are captured even when the rollout itself fails.
       - name: Roll out candidate revision
         id: rollout
+        env:
+          ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
         run: |
           set -uo pipefail
           output="$RUNNER_TEMP/rollout.jsonl"

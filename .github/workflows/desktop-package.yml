@@ -33,8 +33,7 @@ on:
 permissions:
   contents: read
 
-# Both jobs here are Windows, which bills at twice the Linux rate, and a full
-# Tauri bundle is the most expensive thing this repository builds. Without a
+# A full Windows Tauri bundle is one of the slowest jobs. Without a
 # concurrency group a superseded push left the previous bundle running to
 # completion.
 concurrency:
@@ -53,7 +52,7 @@ jobs:
     # Drafts skip the bundle. Marking a PR ready fires ready_for_review, which
     # runs this job against the PR head, so nothing reaches review untested.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-2025
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -129,7 +128,7 @@ jobs:
   packaged-smoke:
     name: Native Desktop Smoke
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-2025
     steps:
       - name: Checkout
         uses: actions/checkout@v7

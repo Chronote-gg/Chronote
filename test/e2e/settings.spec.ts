@@ -74,6 +74,31 @@ test("settings page shows overrides and updates tags (mock)", async ({
   await expect(refresh).toBeVisible();
 });
 
+test("auto-record rule link opens the configured editor for the server in the URL", async ({
+  page,
+}) => {
+  const settingsPath = `/portal/server/${mockGuilds.ddm.id}/settings`;
+  await page.goto(`/portal/server/${mockGuilds.chronote.id}/settings`);
+  await expect(
+    page.getByRole("heading", { name: "Server settings" }),
+  ).toBeVisible();
+  await page.goto(
+    `${settingsPath}?channelId=${mockSettings.overrideChannelId}`,
+  );
+  const editor = page.getByRole("dialog", { name: "Edit channel settings" });
+  await expect(editor).toBeVisible();
+  await expect(
+    editor.getByText(mockSettings.overrideChannelName, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    editor.getByRole("switch", { name: "Auto-record this channel" }),
+  ).toBeChecked();
+
+  await page.goto(`${settingsPath}?channelId=removed-voice`);
+  await expect(page.getByText("Auto-record rule unavailable")).toBeVisible();
+  await expect(editor).toBeHidden();
+});
+
 test.describe("notes routing", () => {
   test.describe.configure({ mode: "serial" });
   test.beforeEach(async ({ page, settingsPage }) => {

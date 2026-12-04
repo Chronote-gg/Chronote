@@ -8,6 +8,12 @@ variable "FINISH_WORKER_IMAGE_DIGEST" {
   }
 }
 
+variable "ENABLE_FINISH_WORKER_VERSIONS" {
+  description = "Publish a pair of finish-worker versions and pin new ECS releases to it."
+  type        = bool
+  default     = false
+}
+
 locals {
   finish_worker_workspace = (terraform.workspace == "sandbox" && var.environment == "sandbox") || (terraform.workspace == "default" && var.environment == "prod")
   finish_workers_enabled  = local.finish_worker_workspace && var.FINISH_WORKER_IMAGE_DIGEST != ""
@@ -95,7 +101,7 @@ module "recording_mix" {
     LANGFUSE_SECRET_KEY = aws_secretsmanager_secret.langfuse_secret_key.arn
   })
   notes_read_tables = [aws_dynamodb_table.server_context_table.arn, aws_dynamodb_table.channel_context_table.arn, aws_dynamodb_table.dictionary_table.arn,
-  aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn]
+  aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn, aws_dynamodb_table.config_overrides_table.arn]
   notes_write_tables = [aws_dynamodb_table.meeting_user_index_table.arn, aws_dynamodb_table.interaction_receipt_table.arn, aws_dynamodb_table.notion_integration_table.arn]
   depends_on         = [aws_ecr_repository_policy.finish_workers]
 }
@@ -115,6 +121,14 @@ resource "aws_iam_role_policy" "finish_worker_release" {
       Effect   = "Allow"
       Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
       Resource = aws_ecr_repository.app_ecr_repo.arn
+      }, {
+      Effect   = "Allow"
+      Action   = ["lambda:PublishVersion", "lambda:ListVersionsByFunction"]
+      Resource = module.recording_mix[0].function_arns
+      }, {
+      Effect   = "Allow"
+      Action   = ["lambda:GetFunction", "lambda:InvokeFunction"]
+      Resource = [for arn in module.recording_mix[0].function_arns : "${arn}:*"]
     }]
   })
 }
@@ -130,4 +144,13 @@ resource "github_actions_environment_variable" "finish_worker_release" {
     github_repository_environment.production_deploy,
     github_repository_environment.repo_env,
   ]
+}
+
+resource "github_actions_environment_variable" "finish_worker_versions" {
+  for_each      = var.ENABLE_FINISH_WORKER_VERSIONS ? github_actions_environment_variable.finish_worker_release : {}
+  repository    = each.value.repository
+  environment   = each.value.environment
+  variable_name = "ENABLE_FINISH_WORKER_VERSIONS"
+  value         = "true"
+  depends_on    = [module.recording_mix]
 }

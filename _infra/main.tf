@@ -1582,6 +1582,12 @@ resource "aws_iam_policy" "dynamodb_access_policy" {
     Version = "2012-10-17",
     Statement = [
       {
+        Sid      = "GuardChannelAutoRecordCreation"
+        Effect   = "Allow"
+        Action   = ["dynamodb:ConditionCheckItem"]
+        Resource = [aws_dynamodb_table.config_overrides_table.arn]
+      },
+      {
         Sid    = "DescribeSubscriptionReadiness"
         Effect = "Allow"
         Action = [

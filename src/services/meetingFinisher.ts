@@ -1,7 +1,10 @@
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { closeFailedInitializationOutput } from "./audioPersistenceService";
 import { config } from "./configService";
-import { dispatchNotesFinish } from "./dispatchNotesFinish";
+import {
+  dispatchNotesFinish,
+  dispatchRecordingFinish,
+} from "./dispatchNotesFinish";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "discord.js";
@@ -151,6 +154,9 @@ const isStuck = (row: FinisherRow, now: number) =>
   isOpen(row.status) && ageOf(row, now) > LIFECYCLE.stuckAlarmSeconds;
 
 function recordingIsStuck(row: FinisherRow, now: number) {
+  const failedAt = row.recordingJob?.failedAt;
+  if (row.recordingJob?.state === "failed" && failedAt !== undefined)
+    return now - failedAt < LIFECYCLE.abandonSeconds;
   if (
     row.recordingJob?.state !== "pending" ||
     isOpen(row.status) ||
@@ -362,7 +368,13 @@ export function abandonedCaptureEnd(
 export type MeetingFinisherDeps = {
   repository: Pick<
     MeetingFinishRepository,
-    "scan" | "claim" | "adopt" | "abandon" | "read" | "releaseUnclaimed"
+    | "scan"
+    | "claim"
+    | "adopt"
+    | "abandon"
+    | "read"
+    | "releaseUnclaimed"
+    | "compareAndSetRecordingJob"
   >;
   readLease(
     guildId: string,
@@ -401,6 +413,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
   // failing. An attempt abandoned after its abort frees the row; a later claim
   // carries a new owner, which fences the abandoned work's writes.
   const running = new Map<string, Running>();
+  const recordingWakeups = new Map<string, Running>();
   let scanning: Promise<void> | undefined;
   let stopTimer: (() => void) | undefined;
   let loopController: AbortController | undefined;
@@ -414,20 +427,21 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     id: string,
     meetingId: string,
     work: (slot: Running) => Promise<void>,
+    slots = running,
   ): Running | undefined {
-    if (running.has(id)) return undefined;
+    if (slots.has(id)) return undefined;
     const slot: Running = {
       meetingId,
       controller: new AbortController(),
       done: Promise.resolve(),
     };
-    running.set(id, slot);
+    slots.set(id, slot);
     slot.done = work(slot)
       .catch((error: unknown) =>
         console.warn("Meeting finish failed", { row: id, error }),
       )
       .finally(() => {
-        if (running.get(id) === slot) running.delete(id);
+        if (slots.get(id) === slot) slots.delete(id);
       });
     return slot;
   }
@@ -527,7 +541,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       const claim = await claimWithin(row, action, slot.controller.signal);
       if (claim && shouldWakeNotes(claim.history)) {
         await deps.repository.releaseUnclaimed(claim);
-        await dispatchNotesFinish(row, slot.controller.signal);
+        await dispatchNotesFinish(claim.history, slot.controller.signal);
         return;
       }
       if (claim)
@@ -535,6 +549,61 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
           deps.loadRecovery(claim.history, signal),
         );
     });
+    return slot !== undefined;
+  }
+
+  function updateRecordingWakeup(
+    row: FinisherRow,
+    job: NonNullable<FinisherRow["recordingJob"]>,
+    next: NonNullable<FinisherRow["recordingJob"]>,
+    signal: AbortSignal,
+  ) {
+    return within(LIFECYCLE.dynamoRequestTimeoutMs, signal, () =>
+      deps.repository.compareAndSetRecordingJob(row, row.meetingId, job, next),
+    );
+  }
+
+  function takeRecordingWakeup(row: FinisherRow, now: number): boolean {
+    if (
+      stopping ||
+      claimHeld(row, now) ||
+      recordingWakeups.size >= LIFECYCLE.maxConcurrentFinishes
+    )
+      return false;
+    const job = row.recordingJob;
+    if (!job?.rendererVersion || job.state !== "pending") return false;
+    if (Math.max(job.wakeAfter ?? 0, job.renderClaim?.expiresAt ?? 0) > now)
+      return false;
+    // A queued invocation can wait without taking a render claim. Only a
+    // renderer can exhaust render attempts, while the scanner backs off.
+    const attempts = Math.min(job.wakeAttempts ?? 0, 4);
+    const delaySeconds = Math.min(300 * 2 ** attempts, 3_600);
+    const slot = track(
+      rowId(row),
+      row.meetingId,
+      async ({ controller }) => {
+        // A lost reservation or failed invoke should retry at the next scan.
+        const reservation = {
+          ...job,
+          wakeAfter: now + LIFECYCLE.finisherScanMs / MS_PER_SECOND,
+        };
+        const signal = controller.signal;
+        if (!(await updateRecordingWakeup(row, job, reservation, signal)))
+          return;
+        await dispatchRecordingFinish(row, signal);
+        await updateRecordingWakeup(
+          row,
+          reservation,
+          {
+            ...reservation,
+            wakeAfter: now + delaySeconds,
+            wakeAttempts: Math.min(attempts + 1, 4),
+          },
+          signal,
+        );
+      },
+      recordingWakeups,
+    );
     return slot !== undefined;
   }
 
@@ -551,7 +620,8 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       : undefined;
     signal.throwIfAborted();
     const action = classifyFinisherRow(row, lease, now);
-    if (action === "skip") return false;
+    const recordingTaken = takeRecordingWakeup(row, now);
+    if (action === "skip") return recordingTaken;
     if (action === "abandon") {
       if (await deps.repository.abandon(row, now)) {
         console.error(MEETING_ABANDONED_LOG, logContext(row));
@@ -559,7 +629,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
       }
       return false;
     }
-    return take(row, action);
+    return take(row, action) || recordingTaken;
   }
 
   async function scanRows(signal: AbortSignal) {
@@ -698,7 +768,7 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
    */
   async function releaseLocalFinishClaims() {
     stopping = true;
-    const slots = [...running.values()];
+    const slots = [...running.values(), ...recordingWakeups.values()];
     for (const slot of slots) slot.controller.abort();
     await Promise.race([
       Promise.all(slots.map((slot) => slot.done)),
@@ -715,9 +785,11 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     stopMeetingFinisher,
     runLocalFinish,
     releaseLocalFinishClaims,
-    activeFinishCount: () => running.size,
+    activeFinishCount: () => running.size + recordingWakeups.size,
     isFinishing: (meetingId: string) =>
-      [...running.values()].some((slot) => slot.meetingId === meetingId),
+      [...running.values(), ...recordingWakeups.values()].some(
+        (slot) => slot.meetingId === meetingId,
+      ),
   };
 }
 

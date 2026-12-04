@@ -263,6 +263,9 @@ class ConfigService {
 
   // Storage Configuration
   readonly storage = {
+    finishWorkerVersions: parseFinishWorkerVersions(
+      process.env.FINISH_WORKER_VERSIONS,
+    ),
     recordingMixFunction: process.env.RECORDING_MIX_FUNCTION || "",
     notesFinishFunction: process.env.NOTES_FINISH_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
@@ -568,3 +571,15 @@ class ConfigService {
 
 // Export a singleton instance
 export const config = new ConfigService();
+
+function parseFinishWorkerVersions(value: string | undefined) {
+  if (!value) return undefined;
+  const match = /^([1-9]\d*),([1-9]\d*)$/.exec(value);
+  if (!match) {
+    console.error(
+      "Invalid FINISH_WORKER_VERSIONS; new meetings will use the legacy finish path",
+    );
+    return undefined;
+  }
+  return { notes: match[1], renderer: match[2] };
+}

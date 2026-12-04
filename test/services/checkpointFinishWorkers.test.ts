@@ -94,3 +94,43 @@ test("concurrent notes notifications take one claim without waiting for the audi
   expect(finish).toHaveBeenCalledTimes(1);
   expect(row.recordingJob?.state).toBe("pending");
 });
+
+test("only the saved notes version can start finalization", async () => {
+  const { row, key } = await setup();
+  row.finishWorkerVersions = { notes: "11", renderer: "17" };
+  const run = jest
+    .spyOn(finisher, "finishMeeting")
+    .mockResolvedValue(undefined);
+  const env = jest.replaceProperty(process, "env", {
+    ...process.env,
+    AWS_LAMBDA_FUNCTION_VERSION: "12",
+  });
+  await notes(key, context);
+  expect(run).not.toHaveBeenCalled();
+  env.replaceValue({ ...process.env, AWS_LAMBDA_FUNCTION_VERSION: "11" });
+  await notes(key, context);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test("the stream and a different revision skip a versioned job, and duplicate direct invocations render once", async () => {
+  const { row, event, key } = await setup();
+  row.recordingJob = { ...row.recordingJob!, rendererVersion: "11" };
+  const payload = { ...key, jobId: row.recordingJob.id };
+  const upload = jest.spyOn(storage, "uploadVerifiedObjectToS3");
+  const env = jest.replaceProperty(process, "env", {
+    ...process.env,
+    AWS_LAMBDA_FUNCTION_VERSION: "12",
+  });
+  await audio(event, context);
+  await audio(payload, context);
+  expect(upload).not.toHaveBeenCalled();
+  expect(row.recordingJob.state).toBe("pending");
+
+  env.replaceValue({ ...process.env, AWS_LAMBDA_FUNCTION_VERSION: "11" });
+  await Promise.all([audio(payload, context), audio(payload, context)]);
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(row.recordingJob.state).toBe("done");
+  expect(
+    row.audioS3Key?.endsWith("/renders/" + row.recordingJob.id + ".mp3"),
+  ).toBe(true);
+});

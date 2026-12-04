@@ -1,3 +1,5 @@
+import { ChannelType } from "discord-api-types/v10";
+import { ButtonBuilder, ButtonStyle } from "discord.js";
 import { z } from "zod";
 import {
   buildMeetingResultMessages,
@@ -12,6 +14,15 @@ import type { DeliveryResult, MeetingDelivery } from "../types/meetingDelivery";
 import type { RecordingRecoveryState } from "../types/meetingLifecycle";
 import { config } from "./configService";
 import { getChronoteDemo } from "./chronoteDemo";
+import { waitForAbortable } from "../utils/waitForAbortable";
+import {
+  confirmAutoRecordSetupCanWrite,
+  getAutoRecordSetupAvailability,
+} from "./autorecordService";
+import {
+  autoRecordSetupId,
+  isAutoRecordSetupMeeting,
+} from "../utils/autoRecordSetup";
 import {
   createDiscordMessageTransport,
   DiscordMessageHttpError,
@@ -36,7 +47,8 @@ export type DeliveryOutcome =
 export type DeliveryTransport = Pick<
   ReturnType<typeof createDiscordMessageTransport>,
   "getBotIdentity" | "updateMessage" | "createMessage" | "listMessages"
->;
+> &
+  Partial<Pick<ReturnType<typeof createDiscordMessageTransport>, "getChannel">>;
 
 type DeliveryPatch = Pick<
   MeetingHistory,
@@ -258,7 +270,7 @@ function unrecordedNotes(
   ).map((message) => message.id);
 }
 
-/** The button custom ids on a message; only the summary carries any, and they name the meeting. */
+/** The custom ids used to distinguish summary controls from notes controls. */
 function customIds(message: { components?: Record<string, unknown>[] }) {
   const rows = actionRowsSchema.safeParse(message.components ?? []);
   return rows.success
@@ -271,7 +283,7 @@ function customIds(message: { components?: Record<string, unknown>[] }) {
 /**
  * A fallback summary posted by an attempt that never saved its id: the chunks'
  * timestamp marker plus one of the summary's own button ids, which notes chunks
- * (link buttons only) never carry.
+ * never carry.
  */
 function unrecordedSummary(
   readback: ChannelReadback,
@@ -370,6 +382,72 @@ function withDemoNotesMention(
   };
 }
 
+const offerChannel = z.object({ type: z.number(), guild_id: z.string() });
+
+function isOfferChannel(channel: unknown, type: ChannelType, guildId: string) {
+  const parsed = offerChannel.safeParse(channel);
+  return (
+    parsed.success &&
+    parsed.data.type === type &&
+    parsed.data.guild_id === guildId
+  );
+}
+
+async function resolveAutoRecordSetupId(
+  history: MeetingHistory,
+  textChannelId: string,
+  transport: DeliveryTransport,
+  signal: AbortSignal,
+) {
+  if (!isAutoRecordSetupMeeting(history) || !transport.getChannel) return;
+  const demo = await getChronoteDemo();
+  if (
+    demo?.guildId === history.guildId &&
+    demo.voiceChannelId === history.channelId
+  )
+    return;
+  const available = await getAutoRecordSetupAvailability(
+    {
+      guildId: history.guildId,
+      channelId: history.channelId,
+      textChannelId,
+    },
+    signal,
+  );
+  if (available !== "available") return;
+  const [voice, text] = await Promise.all([
+    transport.getChannel(history.channelId, signal),
+    transport.getChannel(textChannelId, signal),
+  ]);
+  if (!isOfferChannel(voice, ChannelType.GuildVoice, history.guildId)) return;
+  if (!isOfferChannel(text, ChannelType.GuildText, history.guildId)) return;
+  if (config.runtime.role !== "notes-worker")
+    await confirmAutoRecordSetupCanWrite(history.guildId, signal);
+  return autoRecordSetupId("open", history.channelId_timestamp, textChannelId);
+}
+
+async function withAutoRecordOffer(
+  chunk: RestMessage,
+  remaining: number,
+  setupId: Promise<string | undefined>,
+): Promise<RestMessage> {
+  if (remaining !== 1) return chunk;
+  const id = await setupId;
+  const [row, ...otherRows] = chunk.components ?? [];
+  if (!id || !Array.isArray(row?.components)) return chunk;
+  const button = new ButtonBuilder()
+    .setCustomId(id)
+    .setLabel("Set up auto-recording")
+    .setStyle(ButtonStyle.Secondary);
+  return {
+    ...chunk,
+    components: [
+      { ...row, components: [...row.components, button.toJSON()] },
+      ...otherRows,
+    ],
+  };
+}
+
 export async function deliverMeeting(input: {
   history: MeetingHistory;
   save(patch: DeliveryPatch): Promise<MeetingHistory | undefined>;
@@ -389,6 +467,16 @@ export async function deliverMeeting(input: {
     signal.throwIfAborted();
     if (!(await input.save(patch))) throw new DeliveryClaimLost();
   };
+  const offerSignal = AbortSignal.any([signal, AbortSignal.timeout(750)]);
+  const setupId = waitForAbortable(offerSignal, () =>
+    resolveAutoRecordSetupId(history, channelId, transport, offerSignal),
+  ).catch((error: unknown) => {
+    if (!signal.aborted)
+      console.warn("Auto-recording setup offer unavailable", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+    return undefined;
+  });
   const { summary, notes } = renderMeetingDelivery(history, input.extras);
   // One channel read serves both the summary fallback and the notes resume.
   let channelRead: Promise<ChannelReadback> | undefined;
@@ -433,9 +521,14 @@ export async function deliverMeeting(input: {
       }
     }
     for (const chunk of notes.slice(notesMessageIds.length)) {
+      const note = await withAutoRecordOffer(
+        chunk,
+        notes.length - notesMessageIds.length,
+        setupId,
+      );
       signal.throwIfAborted();
       const payload = withDemoNotesMention(
-        chunk,
+        note,
         demoStarter,
         notesMessageIds.length === 0,
       );

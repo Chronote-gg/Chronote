@@ -9,7 +9,7 @@ import {
   FINISH_TEXT_CHANNEL_ID,
   FINISH_VOICE_CHANNEL_ID,
 } from "./harness/finisher";
-import { spokenPcm } from "./harness/scenario";
+import { hasSavedSpeech, spokenPcm } from "./harness/scenario";
 import {
   createWorld,
   SCENARIO_LIFECYCLE_OVERRIDES,
@@ -18,7 +18,6 @@ import {
 } from "./harness/world";
 
 const POLL_MS = 50;
-const SNIPPET_TRANSCRIPTIONS = 2;
 const WAIT_MS = 30_000;
 
 async function until<T>(
@@ -205,23 +204,13 @@ test("SIGTERM during a capture saves it as interrupted and another worker finish
   await eligible("scenario-worker-a");
   await eligible("scenario-worker-b");
   const recording = await startRecording(first);
-  const savedBefore = recording.checkpoint?.revision ?? 0;
   await first.speak(FINISH_GUILD_ID, FINISH_SPEAKER.id, spokenPcm());
-  // The speech must be transcribed and checkpointed for another worker to recover it.
-  // A low-confidence snippet is transcribed twice (prompted and unprompted), so wait for both.
-  await until(
-    async () =>
-      world.openai.calls.filter((call) => call.kind === "transcription")
-        .length >= SNIPPET_TRANSCRIPTIONS
-        ? true
-        : undefined,
-    "speech transcribed",
-  );
+  // Recovery needs a checkpointed transcript of the speech.
   await rowWith(
     (row) =>
       row.meetingId === recording.meetingId &&
-      (row.checkpoint?.revision ?? 0) > savedBefore,
-    "transcription checkpointed",
+      hasSavedSpeech(world, row, FINISH_SPEAKER.id),
+    "speech transcription checkpointed",
   );
 
   await first.sigterm();

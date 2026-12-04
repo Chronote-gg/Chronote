@@ -81,7 +81,7 @@ export function worker(instanceId, fields) {
   });
 }
 
-export function harness(overrides = {}) {
+export function harness({ env: releaseEnv = env, ...overrides } = {}) {
   let clock = START_MS;
   const calls = [];
   const logs = [];
@@ -175,7 +175,7 @@ export function harness(overrides = {}) {
       if (!handler) throw new Error(`unexpected ${service}.${operation}`);
       return handler(params, state);
     },
-    env,
+    env: releaseEnv,
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;

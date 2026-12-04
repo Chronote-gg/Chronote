@@ -41,6 +41,7 @@ function releaseInputs(env) {
     ECR_REPOSITORY: repository,
     GITHUB_SHA: sha,
     FINISH_WORKER_ROLLBACK_DIGEST: rollback,
+    ENABLE_FINISH_WORKER_VERSIONS: versioning,
   } = env;
   if (
     !/^[a-z][a-z0-9-]{0,44}$/.test(prefix ?? "") ||
@@ -50,8 +51,13 @@ function releaseInputs(env) {
     (rollback && !digestPattern.test(rollback))
   )
     throw new Error("Invalid finish worker release inputs");
+  if (rollback && versioning === "true")
+    throw new Error(
+      "Roll back the ECS release to restore its pinned worker pair",
+    );
   return {
     prefix,
+    publishVersions: versioning === "true",
     repository,
     repoUri: registry + "/" + repository,
     selector: rollback ? "imageDigest=" + rollback : "imageTag=finish-" + sha,
@@ -101,20 +107,22 @@ function needsImageRepair(worker) {
 }
 
 function hasExpectedImage(worker, repoUri) {
-  if (!worker.image) return needsImageRepair(worker);
+  if (!worker.image)
+    return worker.state === "Pending" || needsImageRepair(worker);
   return (
     worker.image.startsWith(repoUri + "@") &&
     digestPattern.test(worker.image.slice(repoUri.length + 1))
   );
 }
 
-function readWorker(run, name, repoUri) {
+function readWorker(run, name, repoUri, version) {
   const snapshot = JSON.parse(
     run([
       "lambda",
       "get-function",
       "--function-name",
       name,
+      ...(version ? ["--qualifier", version] : []),
       "--query",
       "{name:Configuration.FunctionName,state:Configuration.State,reason:Configuration.StateReasonCode,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,image:Code.ResolvedImageUri}",
     ]),
@@ -158,8 +166,9 @@ async function waitForWorker(read, name, pause, expectedRevision) {
   );
 }
 
-async function prepareWorker(read, run, name, pause) {
-  const current = read(name);
+async function prepareWorker(read, run, name, pause, version) {
+  const readTarget = () => read(name, version);
+  const current = readTarget();
   if (ready(current) || needsImageRepair(current)) return current;
   if (current.state === "Inactive" && current.reason === "Idle") {
     // A non-Discord guild key never claims a customer meeting.
@@ -175,6 +184,7 @@ async function prepareWorker(read, run, name, pause) {
       "invoke",
       "--function-name",
       name,
+      ...(version ? ["--qualifier", version] : []),
       "--cli-binary-format",
       "raw-in-base64-out",
       "--payload",
@@ -184,7 +194,7 @@ async function prepareWorker(read, run, name, pause) {
       devNull,
     ]);
   }
-  return waitForWorker(read, name, pause);
+  return waitForWorker(readTarget, name, pause);
 }
 
 function updateArgs(worker, image) {
@@ -264,6 +274,48 @@ async function promoteWorker(worker, image, { read, run, pause }) {
   assertImage(await waitForWorker(read, worker.name, pause, revision), image);
 }
 
+function previouslyPublishedVersion(run, worker) {
+  const versions = JSON.parse(
+    run([
+      "lambda",
+      "list-versions-by-function",
+      "--function-name",
+      worker.name,
+      "--query",
+      "Versions[?Version!='$LATEST'].{version:Version,description:Description}",
+    ]),
+  );
+  const description = "Chronote release " + worker.revision;
+  return versions.findLast((version) => version.description === description)
+    ?.version;
+}
+
+async function publishWorkerVersion(worker, image, { read, run, pause }) {
+  const version =
+    previouslyPublishedVersion(run, worker) ??
+    JSON.parse(
+      run([
+        "lambda",
+        "publish-version",
+        "--function-name",
+        worker.name,
+        "--revision-id",
+        worker.revision,
+        "--description",
+        "Chronote release " + worker.revision,
+        "--query",
+        "{version:Version}",
+      ]),
+    ).version;
+  if (!/^[1-9]\d*$/.test(version ?? ""))
+    throw new Error(
+      "Lambda did not return a published version for " + worker.name,
+    );
+  const qualified = await prepareWorker(read, run, worker.name, pause, version);
+  assertImage(qualified, image);
+  return version;
+}
+
 async function deployFinishWorkers(env, commands = { aws, sleep }) {
   const release = releaseInputs(env);
   const { run, pause } = limitRelease(commands);
@@ -272,7 +324,8 @@ async function deployFinishWorkers(env, commands = { aws, sleep }) {
     release.prefix + "-recording-mix",
     release.prefix + "-notes-finish",
   ];
-  const read = (name) => readWorker(run, name, release.repoUri);
+  const read = (name, version) =>
+    readWorker(run, name, release.repoUri, version);
   const current = await Promise.all(
     names.map((name) => prepareWorker(read, run, name, pause)),
   );
@@ -287,7 +340,23 @@ async function deployFinishWorkers(env, commands = { aws, sleep }) {
     run([...updateArgs(worker, image), "--dry-run"]);
   for (const worker of updates)
     await promoteWorker(worker, image, { read, run, pause });
-  for (const name of names) assertImage(read(name), image);
+  const verified = names.map((name) => read(name));
+  for (const worker of verified) assertImage(worker, image);
+  if (release.publishVersions) {
+    if (!env.GITHUB_ENV) throw new Error("Missing release environment output");
+    const [renderer, notes] = await Promise.all(
+      verified.map((worker) =>
+        publishWorkerVersion(worker, image, { read, run, pause }),
+      ),
+    );
+    appendFileSync(
+      env.GITHUB_ENV,
+      "FINISH_WORKER_VERSIONS=" + notes + "," + renderer + "\n",
+    );
+    console.log(
+      "Verified worker versions notes=" + notes + " renderer=" + renderer,
+    );
+  }
   console.log("Verified both finish workers on " + image);
 }
 

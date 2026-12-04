@@ -21,7 +21,7 @@ import {
   initializeMeeting,
 } from "../meetings";
 import { randomUUID } from "node:crypto";
-import { guidedDemoContext } from "../services/chronoteDemo";
+import { getChronoteDemo, guidedDemoContext } from "../services/chronoteDemo";
 import {
   buildAutoRecordPermissionChannelMessage,
   buildAutoRecordPermissionDmMessage,
@@ -396,7 +396,10 @@ export async function startManualMeetingFromChannels({
     liveVoiceTtsVoice,
   } = await resolveMeetingVoiceSettings(guildId, voiceChannel.id, limits);
 
-  const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
+  const [artifactAccess, demo] = await Promise.all([
+    resolveServerMeetingArtifactAccess(guildId),
+    getChronoteDemo().catch(() => undefined),
+  ]);
   const meetingId = randomUUID();
   startSignal?.throwIfAborted();
   const meeting = await initializeMeeting({
@@ -411,6 +414,10 @@ export async function startManualMeetingFromChannels({
     meetingContext,
     initialInteraction: undefined,
     isAutoRecording: false,
+    guidedDemo:
+      demo?.guildId === guildId && demo.voiceChannelId === voiceChannel.id
+        ? true
+        : undefined,
     startReason,
     startTriggeredByUserId,
     tags,

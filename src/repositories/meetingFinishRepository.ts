@@ -34,6 +34,9 @@ import { getMockStore } from "./mockStore";
 
 export type { FinishState };
 
+const recordingAlarmSince = () =>
+  Math.floor(Date.now() / 1000) - LIFECYCLE.abandonSeconds;
+
 export type FinisherRow = Pick<
   MeetingHistory,
   | "guildId"
@@ -46,6 +49,7 @@ export type FinisherRow = Pick<
   | "finish"
   | "ownerInstanceId"
   | "recordingJob"
+  | "finishWorkerVersions"
   | "checkpoint"
   | "transcriptS3Key"
 >;
@@ -115,8 +119,9 @@ export type MeetingFinishRepository = {
     meetingId: string,
     jobId: string,
     audioKey?: string,
+    claimOwner?: string,
   ): Promise<void>;
-  recordRecordingFailure(
+  compareAndSetRecordingJob(
     key: HistoryKey,
     meetingId: string,
     previous: NonNullable<MeetingHistory["recordingJob"]>,
@@ -192,6 +197,7 @@ const FINISHER_ROW_FIELDS = [
   "finish",
   "ownerInstanceId",
   "recordingJob",
+  "finishWorkerVersions",
   "checkpoint",
   "transcriptS3Key",
 ] as const satisfies readonly (keyof FinisherRow)[];
@@ -484,8 +490,9 @@ export function createDynamoMeetingFinishRepository(
   return {
     async *scan(signal) {
       const e = new Expression();
+      const recentRecordingFailure = `${e.path("recordingJob", "failedAt")} >= ${e.value(recordingAlarmSince())}`;
       const pendingRecording = `${e.path("recordingJob", "state")} = ${e.value("pending")}`;
-      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording})`;
+      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording} OR ${recentRecordingFailure})`;
       const projection = FINISHER_ROW_FIELDS.map((field) => e.path(field)).join(
         ", ",
       );
@@ -581,12 +588,16 @@ export function createDynamoMeetingFinishRepository(
     },
 
     read,
-    async publishRecording(key, meetingId, jobId, audioKey) {
+    async publishRecording(key, meetingId, jobId, audioKey, claimOwner) {
       const e = new Expression();
       const state = e.path("recordingJob", "state");
       const assignment = state + " = " + e.value(audioKey ? "done" : "empty");
+      const owner = e.path("recordingJob", "renderClaim", "owner");
+      const claimCondition = claimOwner
+        ? owner + " = " + e.value(claimOwner)
+        : "attribute_not_exists(" + owner + ")";
       await update(key, e, {
-        ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob", "id")} = ${e.value(jobId)} AND ${state} = ${e.value("pending")} AND attribute_not_exists(${e.path("audioS3Key")})`,
+        ConditionExpression: `${e.path("meetingId")} = ${e.value(meetingId)} AND ${e.path("recordingJob", "id")} = ${e.value(jobId)} AND ${state} = ${e.value("pending")} AND ${claimCondition} AND attribute_not_exists(${e.path("audioS3Key")})`,
         UpdateExpression:
           "SET " +
           assignment +
@@ -594,7 +605,7 @@ export function createDynamoMeetingFinishRepository(
       });
     },
 
-    async recordRecordingFailure(key, meetingId, previous, next) {
+    async compareAndSetRecordingJob(key, meetingId, previous, next) {
       const e = new Expression();
       return Boolean(
         await update(key, e, {
@@ -784,7 +795,8 @@ export function createMockMeetingFinishRepository(
           row.lifecycleVersion === LIFECYCLE_VERSION &&
           (isOpen(row.status) ||
             row.finish !== undefined ||
-            row.recordingJob?.state === "pending")
+            row.recordingJob?.state === "pending" ||
+            (row.recordingJob?.failedAt ?? 0) >= recordingAlarmSince())
         )
           yield projectFinisherRow(row);
       }
@@ -843,19 +855,20 @@ export function createMockMeetingFinishRepository(
       );
     },
 
-    async publishRecording(key, meetingId, jobId, audioKey) {
+    async publishRecording(key, meetingId, jobId, audioKey, claimOwner) {
       const row = find(key);
       if (
         row?.meetingId !== meetingId ||
         row.audioS3Key ||
         row.recordingJob?.id !== jobId ||
-        row.recordingJob.state !== "pending"
+        row.recordingJob.state !== "pending" ||
+        row.recordingJob.renderClaim?.owner !== claimOwner
       )
         return;
       row.recordingJob.state = audioKey ? "done" : "empty";
       if (audioKey) row.audioS3Key = audioKey;
     },
-    async recordRecordingFailure(key, meetingId, previous, next) {
+    async compareAndSetRecordingJob(key, meetingId, previous, next) {
       const row = find(key);
       if (
         row?.meetingId !== meetingId ||

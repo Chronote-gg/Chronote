@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { mockGuilds, mockSettings } from "./mockData";
 
 async function sessionFixture(
   page: Page,
@@ -109,6 +110,28 @@ test("landing-to-portal navigation recovers an expired session without a manual 
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page.getByTestId("library-meeting-row").first()).toBeVisible();
   expect(session.navigations).toHaveLength(1);
+});
+
+test("auto-record rule link reopens the rule after signing in", async ({
+  page,
+}) => {
+  const session = await sessionFixture(page);
+  session.expire();
+  await page.goto(
+    `/portal/server/${mockGuilds.ddm.id}/settings?channelId=${mockSettings.overrideChannelId}`,
+  );
+  const editor = page.getByRole("dialog", { name: "Edit channel settings" });
+  await expect(editor).toBeVisible();
+  await expect(
+    editor.getByRole("switch", { name: "Auto-record this channel" }),
+  ).toBeChecked();
+  expect(session.navigations).toHaveLength(1);
+  const destination = new URL(
+    session.navigations[0].searchParams.get("redirect")!,
+  );
+  expect(destination.searchParams.get("channelId")).toBe(
+    mockSettings.overrideChannelId,
+  );
 });
 
 test("a callback without a usable cookie stops after one automatic attempt, including reload", async ({

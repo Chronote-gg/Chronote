@@ -11,6 +11,8 @@ import {
   setChannelContext,
 } from "../channelContextService";
 import {
+  createChannelAutoRecord,
+  getAutoRecordSetupAvailability,
   saveAutoRecordSetting,
   removeAutoRecordSetting,
   getAutoRecordSettingByChannel,
@@ -148,4 +150,91 @@ test("reset_only_clears_notes_override and preserves context, tags, live voice a
   expect(
     await getAutoRecordSettingByChannel("routing-guild", "voice"),
   ).toMatchObject({ enabled: true, tags: ["recap"] });
+});
+
+test("notes shortcut creates one rule and retains the matching destination and tags", async () => {
+  const setup = {
+    guildId: params.guildId,
+    channelId: params.channelId,
+    textChannelId: "notes",
+    userId: "other-admin",
+  };
+  await setConfigOverrideForScope(
+    scope,
+    CONFIG_KEYS.notes.tags,
+    "recap",
+    "admin",
+  );
+  const destination = await getConfigOverrideForScope(
+    scope,
+    CONFIG_KEYS.notes.channelId,
+  );
+  expect(
+    await Promise.all([
+      createChannelAutoRecord(setup),
+      createChannelAutoRecord(setup),
+    ]),
+  ).toEqual([true, false]);
+  expect(
+    await getAutoRecordSettingByChannel(setup.guildId, setup.channelId),
+  ).toMatchObject({
+    enabled: true,
+    textChannelId: "notes",
+    tags: ["recap"],
+  });
+  expect(
+    await getConfigOverrideForScope(scope, CONFIG_KEYS.notes.channelId),
+  ).toEqual(destination);
+  expect(
+    await getAutoRecordSetupAvailability({
+      ...setup,
+      textChannelId: "elsewhere",
+    }),
+  ).toBe("channel");
+});
+
+test("notes shortcut refuses a competing destination and an enabled server rule", async () => {
+  const setup = {
+    guildId: params.guildId,
+    channelId: params.channelId,
+    textChannelId: "elsewhere",
+    userId: "admin",
+  };
+  expect(await getAutoRecordSetupAvailability(setup)).toBe("conflict");
+  expect(await createChannelAutoRecord(setup)).toBe(false);
+  await saveAutoRecordSetting({ ...params, channelId: "ALL", recordAll: true });
+  const matchingSetup = { ...setup, textChannelId: "notes" };
+  expect(await getAutoRecordSetupAvailability(matchingSetup)).toBe("server");
+  expect(await createChannelAutoRecord(matchingSetup)).toBe(false);
+  expect(
+    await getAutoRecordSettingByChannel(setup.guildId, setup.channelId),
+  ).toBeUndefined();
+  expect(await route()).toBe("notes");
+});
+
+test("notes shortcut preserves a different inherited destination unless a matching channel override already wins", async () => {
+  const setup = {
+    guildId: params.guildId,
+    channelId: params.channelId,
+    textChannelId: "notes",
+    userId: "admin",
+  };
+  await clearChannelContextSettings(setup.guildId, setup.channelId);
+  await setConfigOverrideForScope(
+    { scope: "server", guildId: setup.guildId },
+    CONFIG_KEYS.notes.channelId,
+    "server-notes",
+    setup.userId,
+  );
+  expect(await getAutoRecordSetupAvailability(setup)).toBe("conflict");
+  expect(await createChannelAutoRecord(setup)).toBe(false);
+  expect(await route()).toBeUndefined();
+  await setConfigOverrideForScope(
+    scope,
+    CONFIG_KEYS.notes.channelId,
+    "notes",
+    setup.userId,
+  );
+  expect(await getAutoRecordSetupAvailability(setup)).toBe("available");
+  expect(await createChannelAutoRecord(setup)).toBe(true);
 });

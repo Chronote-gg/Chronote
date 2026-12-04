@@ -515,6 +515,7 @@ export interface MeetingHistory {
   accessGrants?: MeetingAccessGrant[]; // Explicit personal meeting share grants
   meetingCreatorId?: string; // User ID that started the meeting
   isAutoRecording?: boolean; // Whether this meeting was auto-started
+  guidedDemo?: boolean;
   status?: MeetingStatus; // Live meeting status
   startReason?: MeetingStartReason;
   startTriggeredByUserId?: string;
@@ -539,7 +540,14 @@ export interface MeetingHistory {
   suggestionsHistory?: SuggestionHistoryEntry[]; // Chronological list of suggestions applied
   notesHistory?: NotesHistoryEntry[]; // Versions of notes as they change
   chapters?: import("./meetingChapters").MeetingChapters;
+  finishWorkerVersions?: { notes: string; renderer: string };
   recordingJob?: {
+    rendererVersion?: string;
+    renderClaim?: { owner: string; expiresAt: number };
+    renderAttempts?: number;
+    failedAt?: number;
+    wakeAfter?: number;
+    wakeAttempts?: number;
     id: string;
     omittedAudio: number[];
     state: "pending" | "done" | "empty" | "failed";

@@ -1592,22 +1592,6 @@ export async function writeConfigOverride(
   await dynamoDbClient.send(command);
 }
 
-export async function getConfigOverride(
-  scopeId: string,
-  configKey: string,
-): Promise<ConfigOverrideRecord | undefined> {
-  const params = {
-    TableName: tableName("ConfigOverridesTable"),
-    Key: marshall({ scopeId, configKey }),
-  };
-  const command = new GetItemCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Item) {
-    return unmarshall(result.Item) as ConfigOverrideRecord;
-  }
-  return undefined;
-}
-
 export async function deleteConfigOverride(
   scopeId: string,
   configKey: string,
