@@ -292,6 +292,15 @@ jobs:
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
 
+      - name: Deploy and verify finish Lambda images
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          FINISH_WORKER_ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: node scripts/deployment/deploy-finish-workers.cjs
+
       - name: Confirm time remains to roll out and roll back
         run: |
           if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then

@@ -90,6 +90,8 @@ resource "aws_lambda_function" "notes" {
     })
   }
   lifecycle {
+    # The release job advances the code after Terraform creates the function.
+    ignore_changes = [image_uri]
     precondition {
       condition = !contains(keys(var.notes_secrets), "STRIPE_SECRET_KEY") || alltrue([
         for name in ["STRIPE_SUCCESS_URL", "STRIPE_CANCEL_URL"] : trimspace(lookup(var.notes_env, name, "")) != ""

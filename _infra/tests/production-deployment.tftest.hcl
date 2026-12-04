@@ -565,3 +565,45 @@ run "alarm_delivery_check_is_production_only" {
     error_message = "Only production gets the alarm delivery check role."
   }
 }
+
+run "finish_worker_release_is_code_only" {
+  command = plan
+  plan_options {
+    target = [
+      aws_iam_role_policy.finish_worker_release,
+      github_actions_environment_variable.finish_worker_release,
+    ]
+  }
+  variables {
+    environment                = "prod"
+    github_environment         = "production"
+    FINISH_WORKER_IMAGE_DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    STRIPE_SUCCESS_URL         = "https://example.test/success"
+    STRIPE_CANCEL_URL          = "https://example.test/cancel"
+  }
+  override_resource {
+    target          = module.recording_mix[0].aws_lambda_function.notes
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish" }
+  }
+  override_resource {
+    target          = module.recording_mix[0].aws_lambda_function.renderer
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix" }
+  }
+  assert {
+    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 1 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
+      "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode",
+      ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Resource) == toset([
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish",
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix",
+    ])
+    error_message = "The worker release restriction must allow code updates on exactly the two Production functions."
+  }
+  assert {
+    condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
+      for gate in values(github_actions_environment_variable.finish_worker_release) : gate.value == "meeting-notes-prod" && gate.variable_name == "FINISH_WORKER_DEPLOY_PREFIX"
+    ])
+    error_message = "Both authorized Production deploy environments must receive the worker release gate."
+  }
+}

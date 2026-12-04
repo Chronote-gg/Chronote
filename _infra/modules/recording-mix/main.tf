@@ -72,6 +72,10 @@ resource "aws_lambda_function" "renderer" {
   environment {
     variables = { TRANSCRIPTS_BUCKET = var.bucket_name, TRANSCRIPTS_PREFIX = var.prefix, RUNTIME_ROLE = "recording-worker", DDB_TABLE_PREFIX = var.table_prefix, MEETING_TEMP_DIR = "/tmp/meetings" }
   }
+  lifecycle {
+    # The release job advances the code after Terraform creates the function.
+    ignore_changes = [image_uri]
+  }
   depends_on = [aws_iam_role_policy.renderer]
 }
 
@@ -84,3 +88,4 @@ resource "aws_iam_role_policy" "invoke" {
 }
 
 output "function_name" { value = aws_lambda_function.renderer.function_name }
+output "function_arns" { value = [aws_lambda_function.notes.arn, aws_lambda_function.renderer.arn] }

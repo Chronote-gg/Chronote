@@ -51,6 +51,18 @@ describe.each(FILES)("%s", (name) => {
     );
   });
 
+  test("ECS promotion follows the gated deployment of both finish workers", () => {
+    const workers = backend.steps.findIndex(
+      (step) =>
+        step.run === "node scripts/deployment/deploy-finish-workers.cjs",
+    );
+    expect(workers).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+    expect(workers).toBeLessThan(indexOfCommand(backend, "rollout"));
+    expect(backend.steps[workers].if).toContain(
+      "vars.FINISH_WORKER_DEPLOY_PREFIX",
+    );
+  });
+
   test("the backend waits for a running Apply of its environment before anything else", () => {
     const environment = name === "deploy.yml" ? "production" : "sandbox";
     const wait = runs(backend).findIndex((run) =>
@@ -158,12 +170,15 @@ describe.each(FILES)("%s", (name) => {
 test("both workflows invoke the same deploy script", () => {
   for (const name of FILES) expect(read(name)).toContain(DEPLOY_SCRIPT);
   const scripts = FILES.map((name) =>
-    [...read(name).matchAll(/node (scripts\/deployment\/deploy[^ ]*)/g)].map(
-      (match) => match[1],
-    ),
+    [
+      ...read(name).matchAll(/node (scripts\/deployment\/deploy[^\s]*\.cjs)/g),
+    ].map((match) => match[1]),
   );
   expect(new Set(scripts.flat())).toEqual(
-    new Set(["scripts/deployment/deploy.cjs"]),
+    new Set([
+      "scripts/deployment/deploy.cjs",
+      "scripts/deployment/deploy-finish-workers.cjs",
+    ]),
   );
 });
 

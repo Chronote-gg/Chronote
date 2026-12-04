@@ -122,10 +122,25 @@ The deploy role may call `StopTask` only when `TFVAR_ENABLE_DEPLOY_RETIRE=true` 
 
 #### Asynchronous meeting finish
 
-Set `TFVAR_FINISH_WORKER_IMAGE_DIGEST` to the reviewed Linux AMD64 finish-worker
-image digest in the environment's application ECR repository. Production uses
-the `default` Terraform workspace. Apply the reviewed plan and verify the
-recording stream mapping is enabled before rolling out the new task definition.
+Set `TFVAR_FINISH_WORKER_IMAGE_DIGEST` to a reviewed Linux AMD64 finish-worker
+image in the environment's application ECR repository when creating or
+replacing the worker functions. Production uses the `default` workspace.
+Apply the reviewed infrastructure plan and verify that the recording stream
+mapping is enabled. That apply grants the environment's backend deploy role
+code-only access to both functions and sets `FINISH_WORKER_DEPLOY_PREFIX`.
+
+With that variable present, the normal backend job builds and checks the
+`finish-worker` target from its own commit and publishes the immutable
+`finish-<commit>` tag. It reuses that image on a retry. The job checks both
+functions before changing either, updates by digest, and waits for both
+functions to report the requested image before it rolls out ECS. The
+worker release logs each previous digest. Terraform keeps owning the function
+configuration, roles and event mapping.
+
+If Lambda promotion fails partway, ECS keeps its existing revision. Retry the
+same release to finish the pair. If ECS rolls back, leave the updated readers
+in place so they can finish work a candidate writer already durably saved.
+Reader changes must support checkpoints from the old and new bot versions.
 
 The recorder seals the checkpoint, writes the recording job, and sends the
 asynchronous notes invocation before releasing its lease and task protection.
