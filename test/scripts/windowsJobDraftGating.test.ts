@@ -3,17 +3,12 @@ import { expect, test } from "@jest/globals";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
-// Windows runners bill at twice the Linux rate and were 80% of the October 2026
-// Blacksmith spend, so the Windows jobs skip while a pull request is a draft.
-// That saving is only safe because marking the PR ready runs them again. Drop
-// ready_for_review from either trigger list and the jobs stop running on
-// mark-ready forever, silently, with every gate still green. These assertions
-// exist so that deletion fails here instead of in the invoice.
+// Windows jobs skip draft PRs to avoid redundant builds.
+// Keep ready_for_review so the jobs run when the PR is marked ready.
 
 const workflow = (path: string) =>
   parse(readFileSync(`.github/workflows/${path}`, "utf8"));
 
-const WINDOWS_RUNNER = "blacksmith-4vcpu-windows-2025";
 const REQUIRED_TYPES = [
   "opened",
   "synchronize",
@@ -41,18 +36,16 @@ test("desktop-package.yml treats converting back to draft as a cancellation", ()
   );
 });
 
-test("every Windows job in desktop-package.yml is gated on the PR not being a draft", () => {
+test("every packaging job runs on Windows and skips draft PRs", () => {
   const jobs = Object.entries(
     workflow("desktop-package.yml").jobs as Record<
       string,
       { "runs-on": string; if?: string }
     >,
   );
-  const windowsJobs = jobs.filter(
-    ([, job]) => job["runs-on"] === WINDOWS_RUNNER,
-  );
-  expect(windowsJobs.length).toBeGreaterThan(0);
-  for (const [name, job] of windowsJobs) {
+  expect(jobs.length).toBeGreaterThan(0);
+  for (const [name, job] of jobs) {
+    expect(job["runs-on"]).toBe("windows-2025");
     expect(`${name}: ${job.if ?? ""}`).toContain(
       "github.event.pull_request.draft == false",
     );
