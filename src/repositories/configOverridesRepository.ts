@@ -66,6 +66,7 @@ export async function createChannelAutoRecordOverrides(
   }: CreateChannelAutoRecordOverrides,
   client: DynamoDBClient = dynamoDbClient,
   TableName = tableName("ConfigOverridesTable"),
+  abortSignal?: AbortSignal,
 ): Promise<boolean> {
   const items: TransactWriteItem[] = [
     serverAutoRecordGuard(TableName, serverScopeId, enabled.configKey),
@@ -85,7 +86,7 @@ export async function createChannelAutoRecordOverrides(
         }),
         ConditionExpression: hasChannelDestination
           ? "#value = :channel"
-          : "attribute_not_exists(scopeId) OR #value = :channel",
+          : "attribute_not_exists(scopeId)",
         UpdateExpression:
           "SET #value = if_not_exists(#value, :channel), updatedAt = if_not_exists(updatedAt, :at), updatedBy = if_not_exists(updatedBy, :by)",
         ExpressionAttributeNames: { "#value": "value" },
@@ -116,7 +117,9 @@ export async function createChannelAutoRecordOverrides(
     });
   }
   try {
-    await client.send(new TransactWriteItemsCommand({ TransactItems: items }));
+    await client.send(new TransactWriteItemsCommand({ TransactItems: items }), {
+      abortSignal,
+    });
     return true;
   } catch (error) {
     if (completeConditionalCancellation(error, items.length)) return false;
@@ -128,6 +131,7 @@ async function getConfigOverride(
   scopeId: string,
   configKey: string,
   consistentRead?: boolean,
+  abortSignal?: AbortSignal,
 ): Promise<ConfigOverrideRecord | undefined> {
   const params = {
     TableName: tableName("ConfigOverridesTable"),
@@ -135,7 +139,7 @@ async function getConfigOverride(
     Key: marshall({ scopeId, configKey }),
   };
   const command = new GetItemCommand(params);
-  const result = await dynamoDbClient.send(command);
+  const result = await dynamoDbClient.send(command, { abortSignal });
   if (result.Item) {
     return unmarshall(result.Item) as ConfigOverrideRecord;
   }
@@ -147,6 +151,7 @@ export type ConfigOverridesRepository = {
     scopeId: string,
     configKey: string,
     consistentRead?: boolean,
+    abortSignal?: AbortSignal,
   ) => Promise<ConfigOverrideRecord | undefined>;
   listByScope: (
     scopeId: string,
@@ -156,6 +161,7 @@ export type ConfigOverridesRepository = {
   write: (record: ConfigOverrideRecord) => Promise<void>;
   createChannelAutoRecord: (
     input: CreateChannelAutoRecordOverrides,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   remove: (scopeId: string, configKey: string) => Promise<void>;
 };
@@ -165,7 +171,8 @@ const realRepository: ConfigOverridesRepository = {
   listByScope: listConfigOverrides,
   listByScopePrefix: scanConfigOverridesByScopePrefix,
   write: writeConfigOverride,
-  createChannelAutoRecord: createChannelAutoRecordOverrides,
+  createChannelAutoRecord: (input, signal) =>
+    createChannelAutoRecordOverrides(input, undefined, undefined, signal),
   remove: deleteConfigOverride,
 };
 
@@ -216,12 +223,13 @@ const mockRepository: ConfigOverridesRepository = {
       serverDestination.value !== destination.value
     )
       return false;
-    if (hasChannelDestination && !configuredDestination) return false;
+    const wrongChannelDestination = hasChannelDestination
+      ? configuredDestination?.value !== destination.value
+      : Boolean(configuredDestination);
     if (
       (serverRule && serverRule.value !== false) ||
       records.has(enabledKey) ||
-      (configuredDestination &&
-        configuredDestination.value !== destination.value)
+      wrongChannelDestination
     )
       return false;
     records.set(enabledKey, enabled);

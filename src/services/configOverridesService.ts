@@ -69,9 +69,15 @@ export async function getConfigOverrideForScope(
   context: ConfigOverrideScopeContext,
   configKey: string,
   consistentRead?: boolean,
+  signal?: AbortSignal,
 ): Promise<ConfigOverrideRecord | undefined> {
   const scopeId = buildScopeId(context);
-  return getConfigOverridesRepository().get(scopeId, configKey, consistentRead);
+  return getConfigOverridesRepository().get(
+    scopeId,
+    configKey,
+    consistentRead,
+    signal,
+  );
 }
 
 export async function setConfigOverrideForScope(

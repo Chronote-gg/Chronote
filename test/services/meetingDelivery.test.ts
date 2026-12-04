@@ -218,7 +218,7 @@ describe("meeting delivery", () => {
   it("render from row equals render from live meeting for the same content", async () => {
     const rendered = buildMeetingResultMessages(
       presentationFromMeeting(liveMeeting() as unknown as MeetingData),
-      { upgrade: UPGRADE },
+      UPGRADE,
     );
     const live = {
       summary: liveRest(rendered.summary),
@@ -834,14 +834,15 @@ async function deliverRunWithSetup({
   availability = "available",
   guidedDemo = false,
   notesChannelType = 0,
+  discord = fakeDiscord(),
 }: {
   availability?: Awaited<ReturnType<typeof getAutoRecordSetupAvailability>>;
   guidedDemo?: boolean;
   notesChannelType?: number;
+  discord?: ReturnType<typeof fakeDiscord>;
 } = {}) {
   jest.mocked(getChronoteDemo).mockResolvedValue(undefined);
   jest.mocked(getAutoRecordSetupAvailability).mockResolvedValue(availability);
-  const discord = fakeDiscord();
   const row = history({ startReason: "manual_command", guidedDemo });
   const { save } = savingRow(row);
   const outcome = await deliverMeeting({
@@ -895,4 +896,25 @@ it("delivers notes without an offer when the bot cannot create a rule yet", asyn
   expect(JSON.stringify(await deliverRunWithSetup())).not.toContain(
     "Set up auto-recording",
   );
+});
+
+it("publishes the first notes chunk while the setup offer is pending", async () => {
+  const discord = fakeDiscord();
+  const firstNotes = Promise.withResolvers<void>();
+  const eligibility = Promise.withResolvers<"available">();
+  discord.state.fail = (request) => {
+    if (request.method === "POST") firstNotes.resolve();
+    return undefined;
+  };
+  jest
+    .mocked(getAutoRecordSetupAvailability)
+    .mockImplementationOnce(() => eligibility.promise);
+  const delivery = deliverRunWithSetup({ discord });
+  try {
+    await firstNotes.promise;
+  } finally {
+    eligibility.resolve("available");
+  }
+  const notes = await delivery;
+  expect(JSON.stringify(notes.at(-1)?.body)).toContain("Set up auto-recording");
 });

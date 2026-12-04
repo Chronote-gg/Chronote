@@ -173,11 +173,10 @@ type AutoRecordSetup = {
 type AutoRecordSetupAvailability =
   "available" | "channel" | "server" | "conflict";
 
-async function readAutoRecordSetup({
-  guildId,
-  channelId,
-  textChannelId,
-}: AutoRecordSetup): Promise<{
+async function readAutoRecordSetup(
+  { guildId, channelId, textChannelId }: AutoRecordSetup,
+  signal?: AbortSignal,
+): Promise<{
   status: AutoRecordSetupAvailability;
   hasChannelDestination: boolean;
 }> {
@@ -185,10 +184,30 @@ async function readAutoRecordSetup({
   const server = { scope: "server", guildId } as const;
   const [enabled, destination, serverEnabled, serverDestination] =
     await Promise.all([
-      getConfigOverrideForScope(scope, CONFIG_KEYS.autorecord.enabled, true),
-      getConfigOverrideForScope(scope, CONFIG_KEYS.notes.channelId, true),
-      getConfigOverrideForScope(server, CONFIG_KEYS.autorecord.enabled, true),
-      getConfigOverrideForScope(server, CONFIG_KEYS.notes.channelId, true),
+      getConfigOverrideForScope(
+        scope,
+        CONFIG_KEYS.autorecord.enabled,
+        true,
+        signal,
+      ),
+      getConfigOverrideForScope(
+        scope,
+        CONFIG_KEYS.notes.channelId,
+        true,
+        signal,
+      ),
+      getConfigOverrideForScope(
+        server,
+        CONFIG_KEYS.autorecord.enabled,
+        true,
+        signal,
+      ),
+      getConfigOverrideForScope(
+        server,
+        CONFIG_KEYS.notes.channelId,
+        true,
+        signal,
+      ),
     ]);
   const hasChannelDestination = Boolean(destination);
   if (enabled?.value === true)
@@ -211,8 +230,11 @@ async function readAutoRecordSetup({
   return { status, hasChannelDestination };
 }
 
-export async function getAutoRecordSetupAvailability(input: AutoRecordSetup) {
-  return (await readAutoRecordSetup(input)).status;
+export async function getAutoRecordSetupAvailability(
+  input: AutoRecordSetup,
+  signal?: AbortSignal,
+) {
+  return (await readAutoRecordSetup(input, signal)).status;
 }
 
 export function confirmAutoRecordSetupCanWrite(
@@ -228,39 +250,48 @@ export function confirmAutoRecordSetupCanWrite(
 
 export async function createChannelAutoRecord(
   input: AutoRecordSetup & { userId: string },
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const { guildId, channelId, textChannelId, userId } = input;
-  const { status, hasChannelDestination } = await readAutoRecordSetup(input);
+  const { status, hasChannelDestination } = await readAutoRecordSetup(
+    input,
+    signal,
+  );
   if (status !== "available") return false;
   const metadata = {
     scopeId: buildScopeId({ scope: "channel", guildId, channelId }),
     updatedAt: nowIso(),
     updatedBy: userId,
   };
-  const created = await getConfigOverridesRepository().createChannelAutoRecord({
-    serverScopeId: buildScopeId({ scope: "server", guildId }),
-    hasChannelDestination,
-    enabled: {
-      ...metadata,
-      configKey: CONFIG_KEYS.autorecord.enabled,
-      value: true,
-    },
-    destination: {
-      ...metadata,
-      configKey: CONFIG_KEYS.notes.channelId,
-      value: textChannelId,
-    },
-  });
-  if (created) {
-    captureEvent("setting_changed", {
-      userId,
-      guildId,
-      properties: {
-        key: CONFIG_KEYS.autorecord.enabled,
-        scope: "channel",
-        action: "set",
+  signal?.throwIfAborted();
+  const created = await getConfigOverridesRepository().createChannelAutoRecord(
+    {
+      serverScopeId: buildScopeId({ scope: "server", guildId }),
+      hasChannelDestination,
+      enabled: {
+        ...metadata,
+        configKey: CONFIG_KEYS.autorecord.enabled,
+        value: true,
       },
-    });
+      destination: {
+        ...metadata,
+        configKey: CONFIG_KEYS.notes.channelId,
+        value: textChannelId,
+      },
+    },
+    signal,
+  );
+  if (created) {
+    const keys = [
+      CONFIG_KEYS.autorecord.enabled,
+      ...(!hasChannelDestination ? [CONFIG_KEYS.notes.channelId] : []),
+    ];
+    for (const key of keys)
+      captureEvent("setting_changed", {
+        userId,
+        guildId,
+        properties: { key, scope: "channel", action: "set" },
+      });
   }
   return created;
 }

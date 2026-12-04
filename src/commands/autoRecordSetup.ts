@@ -26,6 +26,7 @@ import {
 } from "../utils/autoRecordSetup";
 import { checkBotPermissions } from "../utils/permissions";
 import { buildPortalAutoRecordUrl } from "../utils/portalLinks";
+import { waitForAbortable } from "../utils/waitForAbortable";
 
 export const isAutoRecordSetupButton = (id: string) =>
   parseAutoRecordSetupId(id) !== undefined;
@@ -136,9 +137,13 @@ async function loadSetupChannels(
   return { voice, text, botMember };
 }
 
-async function respondIfUnavailable(setup: Setup, respond: Respond) {
+async function respondIfUnavailable(
+  setup: Setup,
+  respond: Respond,
+  signal: AbortSignal,
+) {
   const { guildId, channelId } = setup;
-  const status = await getAutoRecordSetupAvailability(setup);
+  const status = await getAutoRecordSetupAvailability(setup, signal);
   if (status === "available") return false;
   const active = status === "channel" || status === "server";
   await respond(
@@ -163,7 +168,7 @@ function previewSetup(setup: Setup, historyKey: string, respond: Respond) {
       .setStyle(ButtonStyle.Secondary),
   );
   return respond(
-    `Chronote will automatically record future meetings in <#${channelId}> and post notes in <#${textChannelId}>.`,
+    `Chronote will automatically record future meetings in <#${channelId}> and set <#${textChannelId}> as the default notes channel for that voice channel.`,
     [buttons],
   );
 }
@@ -172,9 +177,10 @@ async function confirmSetup(
   setup: Setup,
   member: GuildMember,
   respond: Respond,
+  signal: AbortSignal,
 ) {
   const { guildId, channelId, textChannelId } = setup;
-  if (await createChannelAutoRecord({ ...setup, userId: member.id })) {
+  if (await createChannelAutoRecord({ ...setup, userId: member.id }, signal)) {
     const portalHelp = member.permissions.has(
       PermissionsBitField.Flags.ManageGuild,
     )
@@ -184,7 +190,7 @@ async function confirmSetup(
       `Auto-recording is enabled for <#${channelId}>. Notes will go to <#${textChannelId}>.${portalHelp}`,
       [manageRule(guildId, channelId)],
     );
-  } else if (!(await respondIfUnavailable(setup, respond))) {
+  } else if (!(await respondIfUnavailable(setup, respond, signal))) {
     await respond("Channel settings changed. Review them in the portal.", [
       manageRule(guildId),
     ]);
@@ -193,21 +199,30 @@ async function confirmSetup(
 
 export async function handleAutoRecordSetupButton(
   interaction: ButtonInteraction,
+  shutdownSignal?: AbortSignal,
 ) {
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = shutdownSignal
+    ? AbortSignal.any([shutdownSignal, timeout])
+    : timeout;
   const parsed = parseAutoRecordSetupId(interaction.customId);
   const guild = interaction.guild;
   if (
     !parsed ||
     !guild ||
-    !(await acknowledgeSetup(interaction, parsed.action))
+    !(await waitForAbortable(signal, () =>
+      acknowledgeSetup(interaction, parsed.action),
+    ))
   )
     return;
   const respond: Respond = (content, components = []) =>
-    interaction.editReply({
-      content,
-      components,
-      allowedMentions: { parse: [] },
-    });
+    waitForAbortable(signal, () =>
+      interaction.editReply({
+        content,
+        components,
+        allowedMentions: { parse: [] },
+      }),
+    );
 
   if (parsed.action === "cancel") {
     await respond("Auto-recording setup cancelled.");
@@ -215,26 +230,24 @@ export async function handleAutoRecordSetupButton(
   }
 
   try {
-    const member = await guild.members.fetch({
-      user: interaction.user.id,
-      force: true,
-    });
+    const member = await waitForAbortable(signal, () =>
+      guild.members.fetch({ user: interaction.user.id, force: true }),
+    );
     if (!member.permissions.has(PermissionsBitField.Flags.ManageChannels)) {
       await respond(
         "You need the Manage Channels permission to set up auto-recording.",
       );
       return;
     }
-    const history = await loadSourceMeeting(interaction, guild, parsed);
+    const history = await waitForAbortable(signal, () =>
+      loadSourceMeeting(interaction, guild, parsed),
+    );
     if (!history) {
       await respond(unavailable);
       return;
     }
-    const channels = await loadSetupChannels(
-      guild,
-      member,
-      history.channelId,
-      parsed.textChannelId,
+    const channels = await waitForAbortable(signal, () =>
+      loadSetupChannels(guild, member, history.channelId, parsed.textChannelId),
     );
     if (!channels) {
       await respond(unavailable);
@@ -246,7 +259,7 @@ export async function handleAutoRecordSetupButton(
       channelId: voice.id,
       textChannelId: text.id,
     };
-    if (await respondIfUnavailable(setup, respond)) return;
+    if (await respondIfUnavailable(setup, respond, signal)) return;
     const permissions = checkBotPermissions(voice, text, botMember);
     if (!permissions.success) {
       await respond(
@@ -258,8 +271,9 @@ export async function handleAutoRecordSetupButton(
       await previewSetup(setup, parsed.historyKey, respond);
       return;
     }
-    await confirmSetup(setup, member, respond);
+    await confirmSetup(setup, member, respond, signal);
   } catch (error) {
+    if (signal.aborted) return;
     console.warn("Could not set up auto-recording from meeting notes", error);
     await respond(
       "Could not complete auto-recording setup. Try again from the meeting notes.",

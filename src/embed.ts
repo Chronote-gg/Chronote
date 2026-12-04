@@ -43,11 +43,6 @@ export type MeetingMessagePayload = {
   components?: ActionRowBuilder<ButtonBuilder>[];
 };
 
-export type MeetingResultOptions = {
-  upgrade?: SummaryUpgradeOffer;
-  autoRecordSetupId?: string;
-};
-
 export type SummaryUpgradeOffer = { url: string; recordedSeconds: number };
 
 /** Plain data every meeting embed renders from, whether the source is live or saved. */
@@ -425,7 +420,7 @@ export async function updateMeetingProcessingMessage(
 /** The summary and notes messages for a finished meeting; the one renderer for every delivery path. */
 export function buildMeetingResultMessages(
   meeting: MeetingPresentation,
-  { upgrade, autoRecordSetupId }: MeetingResultOptions = {},
+  upgrade?: SummaryUpgradeOffer,
 ): { summary: MeetingMessagePayload; notes: MeetingMessagePayload[] } {
   const portalUrl = buildMeetingPortalUrl(meeting);
   const notesUpgradeUrl = upgrade ? new URL(upgrade.url) : undefined;
@@ -441,18 +436,6 @@ export function buildMeetingResultMessages(
   const noteEmbeds = buildNotesEmbeds(meeting);
   if (upgradeField) noteEmbeds.at(-1)?.addFields(upgradeField);
   const batches = batchMeetingNotesEmbeds(noteEmbeds);
-  const notesRow = buildResultRow(
-    meeting,
-    portalUrl,
-    notesUpgradeUrl?.toString(),
-  );
-  if (autoRecordSetupId)
-    notesRow.addComponents(
-      new ButtonBuilder()
-        .setCustomId(autoRecordSetupId)
-        .setLabel("Set up auto-recording")
-        .setStyle(ButtonStyle.Secondary),
-    );
   return {
     summary: {
       embeds: [summaryEmbed],
@@ -460,7 +443,10 @@ export function buildMeetingResultMessages(
     },
     notes: batches.map((embeds, index) => ({
       embeds,
-      components: index === batches.length - 1 ? [notesRow] : [],
+      components:
+        index === batches.length - 1
+          ? [buildResultRow(meeting, portalUrl, notesUpgradeUrl?.toString())]
+          : [],
     })),
   };
 }

@@ -84,8 +84,11 @@ function button(action: AutoRecordSetupAction, manage = true) {
   };
   return {
     interaction,
-    run: () =>
-      handleAutoRecordSetupButton(interaction as unknown as ButtonInteraction),
+    run: (signal?: AbortSignal) =>
+      handleAutoRecordSetupButton(
+        interaction as unknown as ButtonInteraction,
+        signal,
+      ),
   };
 }
 
@@ -131,12 +134,15 @@ test("confirmation checks authorization again and links to the created rule", as
   const { interaction, run } = button("enable");
   await run();
   expect(interaction.deferUpdate).toHaveBeenCalled();
-  expect(createChannelAutoRecord).toHaveBeenCalledWith({
-    guildId,
-    channelId: voiceId,
-    textChannelId: notesId,
-    userId,
-  });
+  expect(createChannelAutoRecord).toHaveBeenCalledWith(
+    {
+      guildId,
+      channelId: voiceId,
+      textChannelId: notesId,
+      userId,
+    },
+    expect.any(AbortSignal),
+  );
   expect(
     interaction.editReply.mock.calls[0]?.[0].components[0].toJSON()
       .components[0],
@@ -144,4 +150,19 @@ test("confirmation checks authorization again and links to the created rule", as
     label: "Manage this rule",
     url: `https://chronote.test/portal/server/${guildId}/settings?channelId=${voiceId}`,
   });
+});
+
+test("shutdown releases a setup interaction waiting for a Discord member", async () => {
+  const shutdown = new AbortController();
+  const requested = Promise.withResolvers<void>();
+  const { interaction, run } = button("enable");
+  interaction.guild.members.fetch.mockImplementationOnce(() => {
+    requested.resolve();
+    return new Promise(() => {});
+  });
+  const pending = run(shutdown.signal);
+  await requested.promise;
+  shutdown.abort();
+  await expect(pending).resolves.toBeUndefined();
+  expect(createChannelAutoRecord).not.toHaveBeenCalled();
 });

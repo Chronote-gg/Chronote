@@ -111,6 +111,14 @@ describeLocalDynamo("auto-record conditional config transaction", () => {
     },
   );
 
+  it("refuses to replace a matching destination created after eligibility was read", async () => {
+    const existing = { ...destination, updatedBy: "new-editor" };
+    await seed(existing);
+    expect(await create()).toBe(false);
+    expect(await read(enabled)).toBeUndefined();
+    expect(await read(destination)).toEqual(existing);
+  });
+
   it("preserves an explicitly matching channel destination and its metadata", async () => {
     const existing = { ...destination, updatedBy: "previous-editor" };
     await seed(existing);

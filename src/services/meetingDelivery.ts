@@ -1,10 +1,11 @@
 import { ChannelType } from "discord-api-types/v10";
+import { ButtonBuilder, ButtonStyle } from "discord.js";
 import { z } from "zod";
 import {
   buildMeetingResultMessages,
   presentationFromHistory,
   type MeetingMessagePayload,
-  type MeetingResultOptions,
+  type SummaryUpgradeOffer,
 } from "../embed";
 import { recordNotesAcknowledgement } from "../observability/meetingNotesLatency";
 import type { MeetingHistory } from "../types/db";
@@ -13,6 +14,7 @@ import type { DeliveryResult, MeetingDelivery } from "../types/meetingDelivery";
 import type { RecordingRecoveryState } from "../types/meetingLifecycle";
 import { config } from "./configService";
 import { getChronoteDemo } from "./chronoteDemo";
+import { waitForAbortable } from "../utils/waitForAbortable";
 import {
   confirmAutoRecordSetupCanWrite,
   getAutoRecordSetupAvailability,
@@ -109,11 +111,11 @@ function toRest(payload: MeetingMessagePayload): RestMessage {
 
 export function renderMeetingDelivery(
   history: MeetingHistory,
-  extras?: MeetingResultOptions,
+  extras?: { upgrade?: SummaryUpgradeOffer },
 ): { summary: RestMessage; notes: RestMessage[] } {
   const messages = buildMeetingResultMessages(
     presentationFromHistory(history),
-    extras,
+    extras?.upgrade,
   );
   return {
     summary: toRest(messages.summary),
@@ -404,11 +406,14 @@ async function resolveAutoRecordSetupId(
     demo.voiceChannelId === history.channelId
   )
     return;
-  const available = await getAutoRecordSetupAvailability({
-    guildId: history.guildId,
-    channelId: history.channelId,
-    textChannelId,
-  });
+  const available = await getAutoRecordSetupAvailability(
+    {
+      guildId: history.guildId,
+      channelId: history.channelId,
+      textChannelId,
+    },
+    signal,
+  );
   if (available !== "available") return;
   const [voice, text] = await Promise.all([
     transport.getChannel(history.channelId, signal),
@@ -421,6 +426,28 @@ async function resolveAutoRecordSetupId(
   return autoRecordSetupId("open", history.channelId_timestamp, textChannelId);
 }
 
+async function withAutoRecordOffer(
+  chunk: RestMessage,
+  remaining: number,
+  setupId: Promise<string | undefined>,
+): Promise<RestMessage> {
+  if (remaining !== 1) return chunk;
+  const id = await setupId;
+  const [row, ...otherRows] = chunk.components ?? [];
+  if (!id || !Array.isArray(row?.components)) return chunk;
+  const button = new ButtonBuilder()
+    .setCustomId(id)
+    .setLabel("Set up auto-recording")
+    .setStyle(ButtonStyle.Secondary);
+  return {
+    ...chunk,
+    components: [
+      { ...row, components: [...row.components, button.toJSON()] },
+      ...otherRows,
+    ],
+  };
+}
+
 export async function deliverMeeting(input: {
   history: MeetingHistory;
   save(patch: DeliveryPatch): Promise<MeetingHistory | undefined>;
@@ -428,7 +455,7 @@ export async function deliverMeeting(input: {
   signal: AbortSignal;
   /** Which finisher loader produced the input, for notes latency. */
   path: NotesDeliveryTiming["path"];
-  extras?: MeetingResultOptions;
+  extras?: { upgrade?: SummaryUpgradeOffer };
   /** Told when chunks an earlier run posted are adopted as they stand, not rendered again. */
   onAdopted?: () => void;
 }): Promise<DeliveryOutcome> {
@@ -441,18 +468,10 @@ export async function deliverMeeting(input: {
     if (!(await input.save(patch))) throw new DeliveryClaimLost();
   };
   const offerSignal = AbortSignal.any([signal, AbortSignal.timeout(750)]);
-  const setupId = await new Promise<string | undefined>((resolve) => {
-    if (offerSignal.aborted) return resolve(undefined);
-    const omit = () => resolve(undefined);
-    offerSignal.addEventListener("abort", omit, { once: true });
-    void resolveAutoRecordSetupId(history, channelId, transport, offerSignal)
-      .then(resolve, omit)
-      .finally(() => offerSignal.removeEventListener("abort", omit));
-  });
-  const { summary, notes } = renderMeetingDelivery(history, {
-    ...input.extras,
-    autoRecordSetupId: setupId,
-  });
+  const setupId = waitForAbortable(offerSignal, () =>
+    resolveAutoRecordSetupId(history, channelId, transport, offerSignal),
+  ).catch(() => undefined);
+  const { summary, notes } = renderMeetingDelivery(history, input.extras);
   // One channel read serves both the summary fallback and the notes resume.
   let channelRead: Promise<ChannelReadback> | undefined;
   const readback = () =>
@@ -496,9 +515,14 @@ export async function deliverMeeting(input: {
       }
     }
     for (const chunk of notes.slice(notesMessageIds.length)) {
+      const note = await withAutoRecordOffer(
+        chunk,
+        notes.length - notesMessageIds.length,
+        setupId,
+      );
       signal.throwIfAborted();
       const payload = withDemoNotesMention(
-        chunk,
+        note,
         demoStarter,
         notesMessageIds.length === 0,
       );
