@@ -245,6 +245,7 @@ describe("startProcessingSnippet", () => {
       file.fastTranscripts = [
         { revision: 1, text: "hello there", createdAt: "2025-01-01T00:00:00Z" },
       ];
+      file.transcript = "hello there";
       const { transcription } = meeting.runtimeConfig!;
       transcription.speechDetectionMode = hasProof ? "enforce" : "off";
       transcription.fastFinalizationEnabled = reuseEnabled ?? true;
@@ -261,6 +262,7 @@ describe("startProcessingSnippet", () => {
       startProcessingSnippet(meeting, snippet.userId);
       await waitForSnippetWork(meeting, file);
       expect(resolveAudioFileText(file)).toBe(expected);
+      expect(file.transcript).toBe(expected);
       expect(transcribeSnippet).toHaveBeenCalledTimes(requests);
       if (requests)
         expect(transcribeSnippet).toHaveBeenCalledWith(

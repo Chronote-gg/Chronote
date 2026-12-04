@@ -319,7 +319,11 @@ function recordSlowNoiseGateOmission(
   correspondence: TranscriptCorrespondence | undefined,
   fastFinalizationEnabled: boolean,
 ) {
-  if (fastFinalizationEnabled) file.slowTranscript = "";
+  if (fastFinalizationEnabled) {
+    file.slowTranscript = "";
+    file.transcript = "";
+    file.transcriptCorrespondence = undefined;
+  }
   file.terminalOmission = copyCorrespondence(correspondence);
 }
 
