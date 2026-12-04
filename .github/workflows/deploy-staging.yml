@@ -155,7 +155,7 @@ jobs:
 
   desktop-check:
     name: Desktop Check
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-2025
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -197,7 +197,7 @@ jobs:
 
   e2e-tests:
     name: E2E Tests (Playwright)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     env:
       FRONTEND_SITE_URL: http://127.0.0.1:5173
     steps:

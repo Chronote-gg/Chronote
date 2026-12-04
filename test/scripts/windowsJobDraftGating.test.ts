@@ -3,17 +3,13 @@ import { expect, test } from "@jest/globals";
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
-// Windows runners bill at twice the Linux rate and were 80% of the October 2026
-// Blacksmith spend, so the Windows jobs skip while a pull request is a draft.
-// That saving is only safe because marking the PR ready runs them again. Drop
-// ready_for_review from either trigger list and the jobs stop running on
-// mark-ready forever, silently, with every gate still green. These assertions
-// exist so that deletion fails here instead of in the invoice.
+// Windows jobs skip draft PRs to avoid redundant builds.
+// Keep ready_for_review so the jobs run when the PR is marked ready.
 
 const workflow = (path: string) =>
   parse(readFileSync(`.github/workflows/${path}`, "utf8"));
 
-const WINDOWS_RUNNER = "blacksmith-4vcpu-windows-2025";
+const WINDOWS_RUNNER = "windows-2025";
 const REQUIRED_TYPES = [
   "opened",
   "synchronize",
