@@ -890,12 +890,23 @@ it.each([{ guidedDemo: true }, { notesChannelType: 5 }])(
 );
 
 it("delivers notes without an offer when the bot cannot create a rule yet", async () => {
-  jest
-    .mocked(confirmAutoRecordSetupCanWrite)
-    .mockRejectedValueOnce(new Error("Access denied"));
-  expect(JSON.stringify(await deliverRunWithSetup())).not.toContain(
-    "Set up auto-recording",
-  );
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const error = new Error("Details excluded from logs");
+  error.name = "AccessDeniedException";
+  jest.mocked(confirmAutoRecordSetupCanWrite).mockRejectedValueOnce(error);
+  try {
+    expect(JSON.stringify(await deliverRunWithSetup())).not.toContain(
+      "Set up auto-recording",
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Auto-recording setup offer unavailable",
+      {
+        errorName: "AccessDeniedException",
+      },
+    );
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("publishes the first notes chunk while the setup offer is pending", async () => {
