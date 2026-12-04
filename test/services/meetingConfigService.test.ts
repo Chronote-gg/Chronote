@@ -40,6 +40,23 @@ it("does not expose a live speech detection setting", () => {
   expect(getConfigEntry("transcription.speechDetection.mode")).toBeUndefined();
 });
 
+it("enables fast finalization by default for new meetings", async () => {
+  const { transcription } = await resolve();
+  expect(transcription.fastFinalizationEnabled).toBe(true);
+});
+
+it("honors a server opting out of fast finalization", async () => {
+  await getConfigOverridesRepository().write({
+    scopeId: "server#guild-1",
+    configKey: "transcription.fastFinalization.enabled",
+    value: false,
+    updatedAt: "2026-12-04T00:00:00.000Z",
+    updatedBy: "admin",
+  });
+  const { transcription } = await resolve();
+  expect(transcription.fastFinalizationEnabled).toBe(false);
+});
+
 it("defaults the transcription language to auto detection", async () => {
   const resolved = await resolve();
   expect(resolved.transcription).toHaveProperty("language", "auto");

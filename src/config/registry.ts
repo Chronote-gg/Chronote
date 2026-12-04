@@ -242,11 +242,11 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     key: "transcription.fastFinalization.enabled",
     label: "Fast-only finalization",
     description:
-      "Skip the slow transcription pass when the latest fast transcript covers the full snippet.",
+      "Reuse a fast transcript when it covers the full snippet under matching fast and slow noise-gate settings.",
     category: "Transcription",
     group: "Advanced",
     valueType: "boolean",
-    defaultValue: false,
+    defaultValue: true,
     scopes: {
       global: scope(true, true, "superadmin", "toggle"),
       server: scope(true, false, "admin", "tri-state"),

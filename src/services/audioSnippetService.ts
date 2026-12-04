@@ -120,7 +120,10 @@ export function getTranscriptionTiming(meeting: MeetingData) {
     slowSilenceMs: transcription.slowSilenceMs,
     minSnippetSeconds: transcription.minSnippetSeconds,
     maxSnippetMs: transcription.maxSnippetMs,
-    fastFinalizationEnabled: transcription.fastFinalizationEnabled,
+    fastFinalizationEnabled:
+      transcription.fastFinalizationEnabled &&
+      isNoiseGateEnabled(transcription.noiseGate, "fast") ===
+        isNoiseGateEnabled(transcription.noiseGate, "slow"),
     interjectionEnabled: transcription.interjectionEnabled,
     interjectionMinSpeakerSeconds: transcription.interjectionMinSpeakerSeconds,
   };
