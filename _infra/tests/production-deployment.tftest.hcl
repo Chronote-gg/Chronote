@@ -607,6 +607,15 @@ run "finish_worker_release_is_scoped" {
     error_message = "The worker release can read image manifests and layers only from the application repository."
   }
   assert {
+    condition = toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[3].Action) == toset([
+      "lambda:GetFunction", "lambda:InvokeFunction",
+      ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[3].Resource) == toset([
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish:*",
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix:*",
+    ])
+    error_message = "The release can inspect and wake only qualified versions of the two finish workers."
+  }
+  assert {
     condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
       for gate in values(github_actions_environment_variable.finish_worker_release) : gate.value == "meeting-notes-prod" && gate.variable_name == "FINISH_WORKER_DEPLOY_PREFIX"
     ])

@@ -165,8 +165,9 @@ async function waitForWorker(read, name, pause, expectedRevision) {
   );
 }
 
-async function prepareWorker(read, run, name, pause) {
-  const current = read(name);
+async function prepareWorker(read, run, name, pause, version) {
+  const readTarget = () => read(name, version);
+  const current = readTarget();
   if (ready(current) || needsImageRepair(current)) return current;
   if (current.state === "Inactive" && current.reason === "Idle") {
     // A non-Discord guild key never claims a customer meeting.
@@ -182,6 +183,7 @@ async function prepareWorker(read, run, name, pause) {
       "invoke",
       "--function-name",
       name,
+      ...(version ? ["--qualifier", version] : []),
       "--cli-binary-format",
       "raw-in-base64-out",
       "--payload",
@@ -191,7 +193,7 @@ async function prepareWorker(read, run, name, pause) {
       devNull,
     ]);
   }
-  return waitForWorker(read, name, pause);
+  return waitForWorker(readTarget, name, pause);
 }
 
 function updateArgs(worker, image) {
@@ -314,11 +316,7 @@ async function publishWorkerVersion(worker, image, { read, run, pause }) {
     throw new Error(
       "Lambda did not return a published version for " + worker.name,
     );
-  const qualified = await waitForWorker(
-    (name) => read(name, version),
-    worker.name,
-    pause,
-  );
+  const qualified = await prepareWorker(read, run, worker.name, pause, version);
   assertImage(qualified, image);
   return version;
 }

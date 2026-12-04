@@ -273,6 +273,7 @@ test("publishes and verifies the renderer and notes versions before handing thei
     [notes, "31"],
   ]);
   const published = new Set();
+  let idleNotesVersion = false;
   commands.aws = (args) => {
     const name = args[3];
     if (args[1] === "list-versions-by-function") {
@@ -295,8 +296,18 @@ test("publishes and verifies the renderer and notes versions before handing thei
       published.add(name);
       return JSON.stringify({ version: versions.get(name) });
     }
-    if (args[1] === "get-function" && args.includes("--qualifier"))
-      assert.equal(args[args.indexOf("--qualifier") + 1], versions.get(name));
+    const qualifierIndex = args.indexOf("--qualifier");
+    if (qualifierIndex !== -1) {
+      assert.equal(args[qualifierIndex + 1], versions.get(name));
+      if (args[1] === "get-function" && name === notes && idleNotesVersion) {
+        return JSON.stringify({
+          ...JSON.parse(run(args)),
+          state: "Inactive",
+          reason: "Idle",
+        });
+      }
+      if (args[1] === "invoke") idleNotesVersion = false;
+    }
     return run(args);
   };
   try {
@@ -307,14 +318,20 @@ test("publishes and verifies the renderer and notes versions before handing thei
     };
     await deployFinishWorkers(publishEnv, commands);
     assert.equal(readFileSync(file, "utf8"), "FINISH_WORKER_VERSIONS=31,17\n");
+    idleNotesVersion = true;
     await deployFinishWorkers(publishEnv, commands);
     assert.equal(
       calls.filter((args) => args[1] === "publish-version").length,
       2,
     );
+    const invocations = calls.filter((args) => args[1] === "invoke");
+    assert.deepEqual(
+      invocations.map((args) => args.slice(2, 6)),
+      [["--function-name", notes, "--qualifier", "31"]],
+    );
     assert.equal(
-      calls.filter((args) => args.includes("--qualifier")).length,
-      4,
+      readFileSync(file, "utf8"),
+      "FINISH_WORKER_VERSIONS=31,17\n".repeat(2),
     );
   } finally {
     rmSync(file, { force: true });

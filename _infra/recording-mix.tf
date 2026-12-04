@@ -127,7 +127,7 @@ resource "aws_iam_role_policy" "finish_worker_release" {
       Resource = module.recording_mix[0].function_arns
       }, {
       Effect   = "Allow"
-      Action   = ["lambda:GetFunction"]
+      Action   = ["lambda:GetFunction", "lambda:InvokeFunction"]
       Resource = [for arn in module.recording_mix[0].function_arns : "${arn}:*"]
     }]
   })
