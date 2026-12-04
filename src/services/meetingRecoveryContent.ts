@@ -5,6 +5,7 @@ import {
 import { setTimeout } from "node:timers/promises";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
+  BYTES_PER_SAMPLE,
   MINIMUM_TRANSCRIPTION_LENGTH,
   PROCESSING_RETRY_MAX_CONCURRENT,
   RECORD_SAMPLE_RATE,
@@ -15,6 +16,7 @@ import {
   type RecoveryArtifactScope,
 } from "./recoveryArtifactScope";
 import type { TranscriptSegment } from "../types/transcript";
+import { hasMaterialAudioLoss } from "../utils/captureIncomplete";
 import { resolveAudioFileText } from "../utils/audioTranscript";
 import type { AudioFileData } from "../types/audio";
 import { isDeepStrictEqual } from "node:util";
@@ -128,12 +130,46 @@ export async function readRecoveryContent(
   return {
     ...verified,
     context,
+    audioLoss: recoverAudioLoss(history.audioLoss, context, verified.missing),
     entries: transcript?.entries,
     processing: transcript?.processing,
     omitted: transcript?.omitted,
   };
 }
 export type RecoveryContent = Awaited<ReturnType<typeof readRecoveryContent>>;
+function recoverAudioLoss(
+  captureLoss: MeetingHistory["audioLoss"],
+  context: Pick<GenerationContextCheckpoint, "captureIncomplete">,
+  missing: CheckpointArtifact[],
+): MeetingHistory["audioLoss"] {
+  const daveUpperBoundMs = captureLoss?.daveUpperBoundMs;
+  const unmeasuredCaptureLoss =
+    captureLoss?.unmeasuredCaptureLoss ||
+    (context.captureIncomplete && !hasMaterialAudioLoss({ daveUpperBoundMs }));
+  let missingCheckpointAudioMs = 0;
+  let missingOtherCheckpointArtifacts = 0;
+  for (const item of missing) {
+    if (item.kind !== "audio") {
+      missingOtherCheckpointArtifacts++;
+      continue;
+    }
+    const bytesPerSecond =
+      item.format.sampleRate * item.format.channels * BYTES_PER_SAMPLE;
+    missingCheckpointAudioMs += Math.ceil(
+      (item.object.byteLength * 1000) / bytesPerSecond,
+    );
+  }
+  if (!daveUpperBoundMs && !unmeasuredCaptureLoss && !missing.length)
+    return undefined;
+  return {
+    daveUpperBoundMs,
+    missingCheckpointAudioMs: missingCheckpointAudioMs || undefined,
+    unmeasuredCaptureLoss: unmeasuredCaptureLoss ? true : undefined,
+    missingOtherCheckpointArtifacts:
+      missingOtherCheckpointArtifacts || undefined,
+  };
+}
+
 export const INTERRUPTED_CAPTURE_NOTICE =
   "This recording ended abruptly. The interruption cause is unknown.";
 const NO_INVENTED_DISCUSSION =
@@ -759,8 +795,8 @@ export function recoveredTranscriptionOutcome(
   interrupted: boolean,
 ): "partial" | "ready" {
   return interrupted ||
-    content.missing.length ||
-    content.context.captureIncomplete
+    content.context.captureIncomplete ||
+    hasMaterialAudioLoss(content.audioLoss)
     ? "partial"
     : "ready";
 }

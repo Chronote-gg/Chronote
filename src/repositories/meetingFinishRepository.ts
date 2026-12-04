@@ -63,6 +63,7 @@ export type FinishClaim = {
 type CaptureEndPatch = Pick<
   MeetingHistory,
   | "capture"
+  | "audioLoss"
   | "endReason"
   | "endTriggeredByUserId"
   | "duration"

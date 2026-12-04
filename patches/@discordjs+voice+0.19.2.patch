@@ -314,7 +314,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
 -  decrypt(packet, userId) {
 +  decrypt(packet, userId, diagnostics) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
-+      if (diagnostics) diagnostics.daveDecryptDecision = "not-ready";
++      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
 +        const plaintext = this.session.decrypt(userId, import_davey.default.MediaType.AUDIO, packet);
 +        return plaintext.equals(packet) ? packet : plaintext;
@@ -453,7 +453,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2104,10 +2172,33 @@
+@@ -2104,10 +2172,35 @@
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -485,13 +485,15 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
 +      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
 +    }
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
-+      this.subscriptions.get(userId)?.emit("davePendingInput");
++      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset);
++    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop");
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze(diagnostics));
      return packet;
    }
    /**
-@@ -2155,7 +2246,9 @@
+@@ -2155,7 +2248,9 @@
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -502,7 +504,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2229,6 +2322,7 @@
+@@ -2229,6 +2324,7 @@
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -510,7 +512,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2267,6 +2361,7 @@
+@@ -2267,6 +2363,7 @@
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -518,7 +520,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2374,6 +2469,7 @@
+@@ -2374,6 +2471,7 @@
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -526,7 +528,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2460,6 +2556,9 @@
+@@ -2460,6 +2558,9 @@
     *
     * @param transitionId - The transition id
     */
@@ -658,7 +660,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
 -  decrypt(packet, userId) {
 +  decrypt(packet, userId, diagnostics) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
-+      if (diagnostics) diagnostics.daveDecryptDecision = "not-ready";
++      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
 +        const plaintext = this.session.decrypt(userId, Davey.MediaType.AUDIO, packet);
 +        return plaintext.equals(packet) ? packet : plaintext;
@@ -797,7 +799,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2044,10 +2112,33 @@
+@@ -2044,10 +2112,35 @@
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -829,13 +831,15 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
 +      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
 +    }
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
-+      this.subscriptions.get(userId)?.emit("davePendingInput");
++      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset);
++    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop");
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze(diagnostics));
      return packet;
    }
    /**
-@@ -2095,7 +2186,9 @@
+@@ -2095,7 +2188,9 @@
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -846,7 +850,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2169,6 +2262,7 @@
+@@ -2169,6 +2264,7 @@
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -854,7 +858,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2207,6 +2301,7 @@
+@@ -2207,6 +2303,7 @@
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -862,7 +866,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2314,6 +2409,7 @@
+@@ -2314,6 +2411,7 @@
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -870,7 +874,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2400,6 +2496,9 @@
+@@ -2400,6 +2498,9 @@
     *
     * @param transitionId - The transition id
     */

@@ -101,6 +101,7 @@ export type FinishInput = {
   localDirectory?: string;
   /** Saved audio as the checkpoint confirms it, which an interrupted meeting's notice reports. */
   captureCoverage?: CaptureCoverageSummary;
+  audioLoss?: MeetingHistory["audioLoss"];
   /** Replaces the row's capture state: a complete capture the checkpoint does not prove complete. */
   capture?: RecordingCaptureState;
 };
@@ -827,6 +828,7 @@ export async function loadRecoveryFinishInput(
     participants: content.context.participants,
     hasSavedAudio: true,
     captureCoverage: summarizeCaptureCoverage(content.coverage),
+    audioLoss: content.audioLoss,
     ...(cancel ? { cancel } : {}),
     ...(capture ? { capture } : {}),
     ...recording,

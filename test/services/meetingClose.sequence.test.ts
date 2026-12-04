@@ -468,6 +468,11 @@ test.each([true, false])(
   "a draining recorder dispatches remote finish before releasing protection with flush=%s",
   async (flushed) => {
     const meeting = meetingFor();
+    meeting.audioData = {
+      currentSnippets: new Map(),
+      audioFiles: [],
+      daveLossUpperBoundMs: 600,
+    };
     const t = setup([meeting]);
     t.deps.isEligible.mockReturnValue(false);
     t.deps.flushCapture.mockResolvedValue(flushed);
@@ -487,6 +492,9 @@ test.each([true, false])(
     try {
       await t.close.closeMeeting(meeting, button);
       expect(invoke).toHaveBeenCalledTimes(1);
+      expect(t.recorded()[0].patch.audioLoss).toEqual({
+        daveUpperBoundMs: 600,
+      });
       expect(t.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
       expect(t.deps.releaseCaptureProtection).toHaveBeenCalledTimes(1);
       expect(t.recorded()[0].claimOwner).toBeUndefined();

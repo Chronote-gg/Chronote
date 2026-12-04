@@ -83,6 +83,9 @@ test("preserves legitimate silence and drops a failed native decrypt without log
   };
   const receiver = new VoiceReceiver(connection);
   receiver.decrypt = () => input;
+  const onDrop = jest.fn();
+  const stream = receiver.subscribe("synthetic-user");
+  stream.on("daveDecryptDrop", onDrop);
   expect(
     receiver.parsePacket(
       Buffer.alloc(16),
@@ -110,6 +113,23 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     daveDecryptDecision: "silence",
     daveTransitionAgoMs: expect.any(Number),
   });
+  expect(onDrop).toHaveBeenCalledTimes(1);
+  expect(onDrop).toHaveBeenCalledWith();
+
+  dave.session.ready = false;
+  const onPending = jest.fn();
+  stream.on("davePendingInput", onPending);
+  expect(
+    receiver.parsePacket(
+      Buffer.alloc(16),
+      "unused",
+      null,
+      null,
+      "synthetic-user",
+    ),
+  ).toBeNull();
+  expect(onPending).not.toHaveBeenCalled();
+  stream.destroy();
 });
 
 test("records no-session passthrough without inventing native readiness", () => {

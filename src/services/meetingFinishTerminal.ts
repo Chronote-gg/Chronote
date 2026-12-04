@@ -152,6 +152,7 @@ export function terminalPatch(
       ? { captureCoverage: input.captureCoverage }
       : {}),
     ...(input.capture ? { capture: input.capture } : {}),
+    ...(input.audioLoss ? { audioLoss: input.audioLoss } : {}),
     updatedAt: new Date(now * MS_PER_SECOND).toISOString(),
     finish: {
       ...(row.finish?.startedAt === undefined

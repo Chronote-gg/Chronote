@@ -1,5 +1,9 @@
 import type { AudioData, AudioFileData } from "../types/audio";
 import type { TranscriptionFacts } from "../types/meetingProcessing";
+import {
+  captureLossDiagnostics,
+  hasMaterialAudioLoss,
+} from "./captureIncomplete";
 import { isTrivialTranscriptionText } from "./transcriptionText";
 
 export function isAudioFileSpeechRejected(file: AudioFileData): boolean {
@@ -53,6 +57,6 @@ export function getAudioTranscriptionFacts(
         file.transcriptionFailed &&
         file.transcriptionQueueRejected,
     ).length,
-    captureIncomplete: audio.captureIncomplete ?? false,
+    captureIncomplete: hasMaterialAudioLoss(captureLossDiagnostics(audio)),
   };
 }

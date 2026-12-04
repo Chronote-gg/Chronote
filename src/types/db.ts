@@ -482,6 +482,13 @@ export interface MeetingHistory {
   checkpoint?: RecordingCheckpoint;
   capture?: RecordingCaptureState;
   captureCoverage?: import("./recordingCheckpoint").CaptureCoverageSummary;
+  /** Private diagnostics. The public processing status applies the audio loss allowance. */
+  audioLoss?: {
+    daveUpperBoundMs?: number;
+    missingCheckpointAudioMs?: number;
+    unmeasuredCaptureLoss?: true;
+    missingOtherCheckpointArtifacts?: number;
+  };
   recovery?: RecordingRecoveryState;
   ownerInstanceId?: string;
   executionVersion?: number;

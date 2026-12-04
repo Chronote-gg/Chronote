@@ -45,6 +45,10 @@ import {
 } from "./notesPromptService";
 
 import { formatParticipantLabel } from "../utils/participants";
+import {
+  captureLossDiagnostics,
+  hasMaterialAudioLoss,
+} from "../utils/captureIncomplete";
 import { getBotNameVariants } from "../utils/botNames";
 import { resolveAudioFileTranscript } from "../utils/audioTranscript";
 import { listRecentMeetingNamesForPrompt } from "./meetingNameService";
@@ -216,7 +220,9 @@ function snapshotDynamic(
     capture: frozen.capture,
     capturedAt: new Date().toISOString(),
     completion: completionSnapshot(meeting),
-    captureIncomplete: meeting.audioData.captureIncomplete,
+    captureIncomplete:
+      hasMaterialAudioLoss(captureLossDiagnostics(meeting.audioData)) ||
+      undefined,
     ...(config.storage.notesFinishFunction && meeting.finishing
       ? {
           closeInput: {

@@ -17,6 +17,7 @@ import {
   liveShapedNotesInput,
   readRecoveryContent,
   recoveryNotesInput,
+  recoveredTranscriptionOutcome,
   retranscribeOmittedRanges,
   TranscriptOverlapUnknown,
   type RecoveryContent,
@@ -247,7 +248,7 @@ function transcriptionOutcome(
   )
     return "partial";
   if (transcript.source === "mixed") return "ready";
-  return !content || content.missing.length ? "partial" : "ready";
+  return content ? recoveredTranscriptionOutcome(content, false) : "partial";
 }
 
 async function notesInputFor(

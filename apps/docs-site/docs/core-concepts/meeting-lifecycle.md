@@ -55,7 +55,7 @@ Chronote posts the available results to Discord once the notes are ready. The fu
 
 The meeting is also saved to your meeting history in the database, accessible through the web portal and the `/ask` command.
 
-A completed meeting means that processing ended. It does not guarantee that Chronote generated notes or produced a complete transcript. If a Discord or personal recording contains no usable speech, Chronote finishes without generating notes and explains why. If some audio could not be transcribed but usable text remains, Chronote generates notes from that text and warns that the notes may be incomplete. A processing failure remains separate from both outcomes.
+A completed meeting means that processing ended. It does not guarantee that Chronote generated notes or produced a complete transcript. If a Discord or personal recording contains no usable speech, Chronote finishes without generating notes and explains why. If some audio could not be transcribed but usable text remains, Chronote generates notes from that text and warns that the notes may be incomplete. For Discord recordings, Chronote omits the partial-transcript warning for brief audio gaps when the total missing audio can be bounded to two seconds or less. Other recording or transcription problems can still cause a warning. A processing failure remains separate from both outcomes.
 
 If Notion automation is enabled, Chronote exports completed meeting notes after they are saved. Server automation uses the server manager's configured destination. Personal automation uses the personal meeting owner's Notion destination.
 

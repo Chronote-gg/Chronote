@@ -172,8 +172,10 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
     frameSize: 960,
   });
   const received = [];
-  let pendingLosses = 0;
-  stream.on("davePendingInput", () => pendingLosses++);
+  const pendingLosses = [];
+  stream.on("davePendingInput", (diagnostics, reset) =>
+    pendingLosses.push({ diagnostics, reset }),
+  );
   let decoded = 0;
   const errors = [];
   stream.on("data", (packet) =>
@@ -191,7 +193,17 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
     feed(alice.session.encryptOpus(opus));
     await setImmediate();
     expect(decoded).toBe(1);
-    expect(pendingLosses).toBe(1);
+    expect(pendingLosses).toEqual([
+      {
+        diagnostics: expect.objectContaining({
+          daveReady: false,
+          daveDecryptDecision: "not-ready",
+          daveResetReason: "initial",
+          networkingCode: 4,
+        }),
+        reset: bob.resetDiagnostics,
+      },
+    ]);
     expect(errors).toEqual([]);
     expect(stream.destroyed).toBe(false);
     expect(decoder.destroyed).toBe(false);
@@ -205,6 +217,28 @@ test("the same decoder handles plaintext before welcome and authenticated Opus a
       successes: 1,
       passthroughs: 0,
     });
+
+    alice.prepareEpoch({ epoch: 1, protocol_version: 1 });
+    bob.prepareEpoch({ epoch: 1, protocol_version: 1 });
+    const newWelcome = prepareWelcome(alice, bob, external, 2);
+    const encrypted = alice.session.encryptOpus(opus);
+    feed(encrypted);
+    await setImmediate();
+    expect(decoded).toBe(2);
+    expect(pendingLosses).toHaveLength(2);
+    expect(pendingLosses[1].diagnostics).toMatchObject({
+      daveReady: false,
+      daveResetReason: "epoch-1",
+    });
+    expect(pendingLosses[1].reset).toBe(bob.resetDiagnostics);
+    expect(pendingLosses[1].reset).not.toBe(pendingLosses[0].reset);
+
+    expect(bob.processWelcome(newWelcome).success).toBe(true);
+    expect(bob.executeTransition(2)).toBe(true);
+    feed(encrypted);
+    await setImmediate();
+    expect(decoded).toBe(3);
+    expect(errors).toEqual([]);
   } finally {
     stream.destroy();
     decoder.destroy();

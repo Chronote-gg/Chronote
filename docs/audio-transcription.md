@@ -26,6 +26,49 @@ Chronote records voice audio, builds per speaker snippets, and runs transcriptio
 - Keywords are sent when speech detection assessed the snippet as `speech` or enforced no decision (`off`, `shadow`, forced admission). They are withheld only when `enforce` mode ran and assessed the snippet `uncertain` or the detector was unavailable and the snippet was admitted anyway, because uncertain noise sent with keywords came back as a lone keyword. With detection off every admitted snippet carries them.
 - Guardrails include a loudness gate (noise gate metrics plus token logprobs), hard silence suppression, a syllable rate gate for short snippets, and suppression of punctuation-only output.
 
+## Discord DAVE readiness diagnostics
+
+Run this query in CloudWatch Logs Insights against the bot worker log group.
+Each row is the first rejected packet Chronote observed for a DAVE reset in a
+meeting. It shows when the reset happened and what triggered it. It carries
+only the internal meeting ID and receiver state.
+
+```text
+filter @message like /DAVE pending input /
+| parse @message /DAVE pending input (?<payload>\{.*\})/
+| fields jsonParse(payload) as dave
+| display @timestamp, @logStream, dave.meetingId, dave.meetingAgeMs,
+    dave.daveResetReason, dave.daveResetAgoMs, dave.daveTransitionAgoMs,
+    dave.networkingCode, dave.daveKeyPackageDisposition, dave.daveInvalidationDisposition
+| sort @timestamp desc
+```
+
+- `initial` identifies a newly initialized DAVE session. Compare meeting age
+  and reset age to distinguish a slow initial join from a new session created
+  later in the call.
+- `epoch-1` means Discord asked the client to initialize a new group. An
+  `invalid-commit` or `invalid-welcome` means processing the group update
+  failed. `decrypt-failures` means consecutive decrypt errors triggered a reset.
+- Networking code `5` means the voice WebSocket was resuming, and `4` means
+  it was ready. If either reply disposition is `skipped-resuming`, test whether
+  sending that reply after resume lets the group become ready again.
+  `send-returned` confirms the local send call returned.
+- Compare the existing `DAVE reset readiness summary` in the same log stream
+  for aggregate time-to-ready buckets and resets that were still pending at
+  teardown. The packet-drop rows count affected reset episodes.
+- At capture stop, `DAVE receive loss summary` logs rejected packets observed
+  before readiness and failed decrypts that returned a dropped packet after
+  readiness. The times locate the first and last drop in the meeting. Their
+  difference includes any quiet time between drops. These counters do not
+  measure lost speech or packets that never reached the receiver.
+- The finished meeting warns when the total measured audio loss could exceed
+  two seconds. The total adds DAVE loss across speakers and resets to the
+  duration of missing PCM checkpoint objects. A failed decrypt leaves the
+  actual duration unreadable, so DAVE uses the
+  [Opus RTP maximum of 120 ms per packet](https://www.rfc-editor.org/rfc/rfc7587.html#section-4.2).
+  Meeting history keeps the loss estimates in the private `audioLoss` field.
+  Unknown gaps and missing non-audio checkpoints still warrant a warning.
+
 ## Snippet ASR retries
 
 Each snippet request owns at most four ASR attempts, including
