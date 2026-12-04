@@ -28,9 +28,13 @@ const deployment = readWorkflow("deploy.yml");
 
 const CI_JOB = "ci";
 const WORKER_ROLLBACK_JOB = "rollback-finish-workers";
+const WORKER_ROLLBACK_APPROVAL_JOB = "approve-finish-worker-rollback";
 const deployJobs = Object.entries(deployment.jobs).filter(
   ([id]) =>
-    id !== CI_JOB && id !== "release-scope" && id !== WORKER_ROLLBACK_JOB,
+    id !== CI_JOB &&
+    id !== "release-scope" &&
+    id !== WORKER_ROLLBACK_JOB &&
+    id !== WORKER_ROLLBACK_APPROVAL_JOB,
 );
 
 // A workflow-level group holds a newer run entirely pending, so its CI never
@@ -103,9 +107,13 @@ test("worker-only rollback serializes with backend rollout and requires producti
     deployment.jobs.deploybackend.concurrency,
   );
   expect(rollback.concurrency?.queue).toBe("max");
-  expect(rollback.environment).toBe("production");
-  expect(rollback.needs).toBeUndefined();
-  expect(rollback.if).toContain("inputs.finish_worker_rollback_digest");
+  expect(rollback.environment).toBe("production-deploy");
+  expect(rollback.needs).toBe(WORKER_ROLLBACK_APPROVAL_JOB);
+  const approval = deployment.jobs[WORKER_ROLLBACK_APPROVAL_JOB];
+  expect(approval.environment).toBe("production");
+  expect(approval.concurrency).toBeUndefined();
+  expect(approval.if).toContain("inputs.finish_worker_rollback_digest");
+  expect(approval.if).toContain("github.ref == 'refs/heads/master'");
   expect(deployment.jobs.ci.if).toContain(
     "!inputs.finish_worker_rollback_digest",
   );

@@ -140,12 +140,13 @@ worker release records each previous digest in the Actions job summary.
 Terraform owns the function configuration, roles and event mapping.
 
 If Lambda promotion fails partway, ECS keeps its existing revision. Retry the
-same release to finish the pair.
+same release while its commit is still on master. Once master advances, run
+the current release or use worker rollback to restore both workers to one digest.
 
 For a worker-only Production rollback, dispatch the usual deploy workflow on
 master with `finish_worker_rollback_digest` set to the known-good ECR digest.
-That job stays queued behind any active backend deployment and checks that
-Terraform is idle. It restores both images in place and leaves the event mapping
+The rollback enters the backend queue after Production approval. It waits for
+any active backend deployment and checks that Terraform is idle. It restores both images in place and leaves the event mapping
 and ECS service intact. If the active job is still at `Wait for older tasks to
 drain` and has not started forced retirement, cancel that deployment run to
 release the queue for an urgent worker rollback. Let an active cutover or its

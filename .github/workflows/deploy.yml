@@ -77,10 +77,20 @@ jobs:
     uses: ./.github/workflows/deploy-ci.yml
     secrets: inherit
 
-  rollback-finish-workers:
-    name: Roll back finish Lambda code
+  approve-finish-worker-rollback:
+    name: Approve finish Lambda rollback
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.finish_worker_rollback_digest != ''
     environment: production
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "The Production environment approved this worker rollback."
+
+  rollback-finish-workers:
+    name: Roll back finish Lambda code
+    needs: approve-finish-worker-rollback
+    environment: production-deploy
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:
@@ -125,6 +135,7 @@ jobs:
     # Wait-drain and rollout share this one job and one lock, so no other run
     # can roll out between this run's drain wait and its rollout. Queue rollback
     # and deploy jobs together so one pending job cannot displace the other.
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
     # The drain wait alone can take 280 minutes.
     concurrency:
       group: backend-rollout-production
