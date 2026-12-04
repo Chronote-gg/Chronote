@@ -51,6 +51,23 @@ describe.each(FILES)("%s", (name) => {
     );
   });
 
+  test("ECS promotion follows the gated deployment of both finish workers", () => {
+    const workers = backend.steps.findIndex(
+      (step) =>
+        step.run === "node scripts/deployment/deploy-finish-workers.cjs",
+    );
+    const build = backend.steps.findIndex(
+      (step) => step.uses === "./.github/actions/build-finish-worker",
+    );
+    expect(build).toBeGreaterThan(indexOfCommand(backend, "wait-drain"));
+    expect(build).toBeLessThan(workers);
+    expect(workers).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+    expect(workers).toBeLessThan(indexOfCommand(backend, "rollout"));
+    expect(backend.steps[workers].if).toContain(
+      "vars.FINISH_WORKER_DEPLOY_PREFIX",
+    );
+  });
+
   test("the backend waits for a running Apply of its environment before anything else", () => {
     const environment = name === "deploy.yml" ? "production" : "sandbox";
     const wait = runs(backend).findIndex((run) =>
@@ -87,7 +104,15 @@ describe.each(FILES)("%s", (name) => {
     expect(backend.steps[0].run).toContain("BACKEND_STARTED_AT");
     expect(guard).toBeGreaterThan(indexOfCommand(backend, "preflight"));
     expect(guard).toBeLessThan(rollout);
-    expect(backend.steps[guard].run).toContain("325 * 60");
+    const promote = backend.steps.findIndex(
+      (step) => step.name === "Deploy and verify finish Lambda images",
+    );
+    expect(promote).toBeGreaterThan(guard);
+    expect(promote).toBeLessThan(rollout);
+    expect(backend.steps[guard].run).toContain("deadline_minutes=325");
+    expect(backend.steps[guard].run).toContain(
+      "deadline_minutes - " + backend.steps[promote]["timeout-minutes"],
+    );
     expect(backend.steps[rollout].run).toContain("timeout 5m node");
     expect(ready.run).toContain(
       'timeout 16m node scripts/deployment/deploy.cjs wait-ready --release "$RELEASE"',
@@ -158,13 +183,33 @@ describe.each(FILES)("%s", (name) => {
 test("both workflows invoke the same deploy script", () => {
   for (const name of FILES) expect(read(name)).toContain(DEPLOY_SCRIPT);
   const scripts = FILES.map((name) =>
-    [...read(name).matchAll(/node (scripts\/deployment\/deploy[^ ]*)/g)].map(
-      (match) => match[1],
-    ),
+    [
+      ...read(name).matchAll(/node (scripts\/deployment\/deploy[^\s]*\.cjs)/g),
+    ].map((match) => match[1]),
   );
   expect(new Set(scripts.flat())).toEqual(
-    new Set(["scripts/deployment/deploy.cjs"]),
+    new Set([
+      "scripts/deployment/deploy.cjs",
+      "scripts/deployment/deploy-finish-workers.cjs",
+    ]),
   );
+});
+
+test("the integration suite builds and smoke-tests the Lambda image offline", () => {
+  const ci = parse(read("ci-core.yml"));
+  const steps = ci.jobs.integration.steps;
+  const build = steps.findIndex(
+    (step) => step.with?.target === "finish-worker",
+  );
+  const smoke = steps.findIndex((step) =>
+    step.run?.includes("scripts/deployment/smoke-finish-workers.cjs"),
+  );
+  expect(build).toBeGreaterThan(0);
+  expect(smoke).toBeGreaterThan(build);
+  expect(steps[build].with["cache-to"]).toContain(
+    "scope=chronote-finish-worker,mode=max",
+  );
+  expect(steps[smoke].run).toContain("--pull=never --network none");
 });
 
 test("Sandbox selects the tunnel runtime for rollout and rollback only in tunnel mode", () => {

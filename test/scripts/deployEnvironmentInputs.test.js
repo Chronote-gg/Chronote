@@ -6,6 +6,7 @@ import inputs from "../../scripts/deployment/deploy-environment-inputs.json";
 
 const deployJobs = [
   "deploybackend",
+  "rollback-finish-workers",
   "deploy-frontend",
   "deploy-docs",
   "promote-prompts",
@@ -38,6 +39,12 @@ const mapKeys = (local) => {
 const terraformWritten = [
   ...mapKeys("production_deploy_variables"),
   ...mapKeys("production_deploy_optional_variables"),
+  ...Array.from(
+    readFileSync("_infra/recording-mix.tf", "utf8").matchAll(
+      /variable_name\s*=\s*"([A-Z][A-Z0-9_]*)"/g,
+    ),
+    (match) => match[1],
+  ),
 ];
 
 // Switching deploys to production-deploy only works if every input the deploy

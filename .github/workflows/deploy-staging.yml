@@ -510,6 +510,14 @@ jobs:
           docker push "$IMAGE"
           echo "image=$IMAGE" >> $GITHUB_OUTPUT
 
+      - name: Build and publish the finish-worker image
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        uses: ./.github/actions/build-finish-worker
+        with:
+          registry: ${{ steps.login-ecr.outputs.registry }}
+          repository: ${{ vars.ECR_REPOSITORY }}
+
       - name: Pin candidate image
         env:
           IMAGE: ${{ steps.build-image.outputs.image }}
@@ -523,11 +531,27 @@ jobs:
         run: node scripts/deployment/deploy.cjs preflight
 
       - name: Confirm time remains to roll out and roll back
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
         run: |
-          if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then
+          # Reserve the full promotion timeout before changing either Lambda.
+          deadline_minutes=325
+          if [[ -n "$FINISH_WORKER_DEPLOY_PREFIX" ]]; then
+            deadline_minutes=$((deadline_minutes - 25))
+          fi
+          if (( $(date +%s) - BACKEND_STARTED_AT >= deadline_minutes * 60 )); then
             echo "::error::Insufficient time for a safe backend rollout. Start a new deployment."
             exit 1
           fi
+
+      - name: Deploy and verify finish Lambda images
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          FINISH_WORKER_ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: node scripts/deployment/deploy-finish-workers.cjs
 
       # The script prints the previous image before it updates the service, so
       # the outputs are captured even when the rollout itself fails.

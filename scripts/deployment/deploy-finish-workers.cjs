@@ -1,0 +1,301 @@
+const { execFileSync } = require("node:child_process");
+const { appendFileSync } = require("node:fs");
+const { devNull } = require("node:os");
+const { setTimeout: sleep } = require("node:timers/promises");
+
+const digestPattern = /^sha256:[a-f0-9]{64}$/;
+const ecrManifestTypes = new Set([
+  "application/vnd.docker.distribution.manifest.v2+json",
+  "application/vnd.oci.image.manifest.v1+json",
+]);
+
+function aws(args, timeout) {
+  try {
+    return execFileSync(
+      "aws",
+      [...args, "--output", "json", "--no-cli-pager"],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout,
+      },
+    );
+  } catch (error) {
+    // An invocation of an idle worker is rejected while AWS reactivates it.
+    if (
+      args[1] === "invoke" &&
+      String(error.stderr).includes("(ResourceNotReadyException)")
+    )
+      return;
+    // GetFunction can carry environment values. Never print raw AWS output.
+    throw new Error("AWS " + args.slice(0, 2).join(" ") + " failed", {
+      cause: error,
+    });
+  }
+}
+
+function releaseInputs(env) {
+  const {
+    FINISH_WORKER_DEPLOY_PREFIX: prefix,
+    FINISH_WORKER_ECR_REGISTRY: registry,
+    ECR_REPOSITORY: repository,
+    GITHUB_SHA: sha,
+    FINISH_WORKER_ROLLBACK_DIGEST: rollback,
+  } = env;
+  if (
+    !/^[a-z][a-z0-9-]{0,44}$/.test(prefix ?? "") ||
+    !/^\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$/.test(registry ?? "") ||
+    repository !== prefix + "-bot-repo" ||
+    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
+    (rollback && !digestPattern.test(rollback))
+  )
+    throw new Error("Invalid finish worker release inputs");
+  return {
+    prefix,
+    repository,
+    repoUri: registry + "/" + repository,
+    selector: rollback ? "imageDigest=" + rollback : "imageTag=finish-" + sha,
+  };
+}
+
+function resolveImage(run, { repository, repoUri, selector }) {
+  const artifact = JSON.parse(
+    run([
+      "ecr",
+      "describe-images",
+      "--repository-name",
+      repository,
+      "--image-ids",
+      selector,
+      "--query",
+      "imageDetails[0]",
+    ]),
+  );
+  if (
+    !digestPattern.test(artifact?.imageDigest) ||
+    !ecrManifestTypes.has(artifact?.imageManifestMediaType)
+  )
+    throw new Error(
+      "Finish worker image must be a pinned single-platform container",
+    );
+  if (
+    selector.startsWith("imageDigest=") &&
+    selector !== "imageDigest=" + artifact.imageDigest
+  )
+    throw new Error("ECR did not return the requested rollback digest");
+  if (
+    selector.startsWith("imageDigest=") &&
+    !artifact.imageTags?.some((tag) => /^finish-[a-f0-9]{40}$/.test(tag))
+  )
+    throw new Error("Rollback digest must have an immutable finish-worker tag");
+  return repoUri + "@" + artifact.imageDigest;
+}
+
+function needsImageRepair(worker) {
+  return (
+    worker.state === "Inactive" &&
+    ["ImageDeleted", "ImageAccessDenied", "InvalidImage"].includes(
+      worker.reason,
+    )
+  );
+}
+
+function hasExpectedImage(worker, repoUri) {
+  if (!worker.image) return needsImageRepair(worker);
+  return (
+    worker.image.startsWith(repoUri + "@") &&
+    digestPattern.test(worker.image.slice(repoUri.length + 1))
+  );
+}
+
+function readWorker(run, name, repoUri) {
+  const snapshot = JSON.parse(
+    run([
+      "lambda",
+      "get-function",
+      "--function-name",
+      name,
+      "--query",
+      "{name:Configuration.FunctionName,state:Configuration.State,reason:Configuration.StateReasonCode,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,image:Code.ResolvedImageUri}",
+    ]),
+  );
+  if (
+    snapshot?.name !== name ||
+    snapshot.package !== "Image" ||
+    snapshot.architecture !== "x86_64" ||
+    !snapshot.revision ||
+    !hasExpectedImage(snapshot, repoUri)
+  )
+    throw new Error("Unexpected Lambda configuration for " + name);
+  return snapshot;
+}
+
+function ready(worker) {
+  return (
+    worker.state === "Active" &&
+    ["Successful", "Failed"].includes(worker.update)
+  );
+}
+
+async function waitForWorker(read, name, pause, expectedRevision) {
+  for (let attempt = 0; attempt < 96; attempt++) {
+    const worker = read(name);
+    if (!expectedRevision || worker.revision === expectedRevision) {
+      if (ready(worker) || (!expectedRevision && needsImageRepair(worker)))
+        return worker;
+      if (
+        worker.state === "Failed" ||
+        (worker.state === "Inactive" && worker.reason !== "Idle")
+      )
+        throw new Error(
+          "Lambda cannot become ready: " + name + " (" + worker.state + ")",
+        );
+    }
+    await pause(5000);
+  }
+  throw new Error(
+    "Timed out waiting for " + name + " to activate or finish updating",
+  );
+}
+
+async function prepareWorker(read, run, name, pause) {
+  const current = read(name);
+  if (ready(current) || needsImageRepair(current)) return current;
+  if (current.state === "Inactive" && current.reason === "Idle") {
+    // A non-Discord guild key never claims a customer meeting.
+    const payload = name.endsWith("-recording-mix")
+      ? { Records: [] }
+      : {
+          guildId: "chronote-release",
+          channelId_timestamp: "chronote-release#idle",
+          meetingId: "chronote-release",
+        };
+    run([
+      "lambda",
+      "invoke",
+      "--function-name",
+      name,
+      "--cli-binary-format",
+      "raw-in-base64-out",
+      "--payload",
+      JSON.stringify(payload),
+      "--query",
+      "StatusCode",
+      devNull,
+    ]);
+  }
+  return waitForWorker(read, name, pause);
+}
+
+function updateArgs(worker, image) {
+  return [
+    "lambda",
+    "update-function-code",
+    "--function-name",
+    worker.name,
+    "--revision-id",
+    worker.revision,
+    "--image-uri",
+    image,
+    "--query",
+    "{revision:RevisionId}",
+  ];
+}
+
+function assertImage(worker, image) {
+  if (
+    worker.image !== image ||
+    worker.state !== "Active" ||
+    worker.update !== "Successful"
+  )
+    throw new Error(
+      "Lambda " + worker.name + " did not activate the requested image",
+    );
+}
+
+function recordPreviousImages(current, image, summaryFile) {
+  for (const worker of current)
+    console.log(
+      worker.name + ": " + (worker.image ?? "unavailable") + " -> " + image,
+    );
+  if (!summaryFile) return;
+  appendFileSync(
+    summaryFile,
+    [
+      "### Finish worker images before this release",
+      "",
+      "| Function | Previous image digest |",
+      "| --- | --- |",
+      ...current.map(
+        (worker) =>
+          "| " +
+          worker.name +
+          " | " +
+          (worker.image?.split("@")[1] ?? "Unavailable") +
+          " |",
+      ),
+      "",
+      "Requested digest: " + image.split("@")[1],
+      "",
+      "",
+    ].join("\n"),
+  );
+}
+
+function limitRelease(commands) {
+  const now = commands.now ?? Date.now;
+  const deadline = now() + 23 * 60 * 1000;
+  const remainingMs = () => {
+    const remaining = deadline - now();
+    if (remaining <= 0)
+      throw new Error("Finish worker release exceeded 23 minutes");
+    return remaining;
+  };
+  return {
+    run: (args) => commands.aws(args, Math.min(35000, remainingMs())),
+    pause: (delay) => commands.sleep(Math.min(delay, remainingMs())),
+  };
+}
+
+async function promoteWorker(worker, image, { read, run, pause }) {
+  const { revision } = JSON.parse(run(updateArgs(worker, image)));
+  if (typeof revision !== "string" || !revision || revision === worker.revision)
+    throw new Error("Lambda " + worker.name + " did not return a new revision");
+  assertImage(await waitForWorker(read, worker.name, pause, revision), image);
+}
+
+async function deployFinishWorkers(env, commands = { aws, sleep }) {
+  const release = releaseInputs(env);
+  const { run, pause } = limitRelease(commands);
+  const image = resolveImage(run, release);
+  const names = [
+    release.prefix + "-recording-mix",
+    release.prefix + "-notes-finish",
+  ];
+  const read = (name) => readWorker(run, name, release.repoUri);
+  const current = await Promise.all(
+    names.map((name) => prepareWorker(read, run, name, pause)),
+  );
+  recordPreviousImages(current, image, env.GITHUB_STEP_SUMMARY);
+  const updates = current.filter(
+    (worker) =>
+      worker.image !== image ||
+      worker.state !== "Active" ||
+      worker.update !== "Successful",
+  );
+  for (const worker of updates)
+    run([...updateArgs(worker, image), "--dry-run"]);
+  for (const worker of updates)
+    await promoteWorker(worker, image, { read, run, pause });
+  for (const name of names) assertImage(read(name), image);
+  console.log("Verified both finish workers on " + image);
+}
+
+if (require.main === module) {
+  deployFinishWorkers(process.env).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { deployFinishWorkers };

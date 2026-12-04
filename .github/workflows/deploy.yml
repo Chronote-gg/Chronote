@@ -9,6 +9,10 @@ on:
         description: Stop tasks on older revisions instead of waiting for them to drain. Their live meetings end at their last saved piece and are finished by an eligible worker.
         type: boolean
         default: false
+      finish_worker_rollback_digest:
+        description: Restore both finish Lambdas to this existing ECR digest without deploying ECS.
+        type: string
+        required: false
   push:
     branches:
       - master
@@ -53,7 +57,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   ci:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest
     name: CI
     # One group across both events, so at most one master CI is ever alive and
     # the newest run wins. A merge therefore cancels a manual dispatch's CI as
@@ -73,16 +77,70 @@ jobs:
     uses: ./.github/workflows/deploy-ci.yml
     secrets: inherit
 
+  approve-finish-worker-rollback:
+    name: Approve finish Lambda rollback
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.finish_worker_rollback_digest != ''
+    environment: production
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "The Production environment approved this worker rollback."
+
+  rollback-finish-workers:
+    name: Roll back finish Lambda code
+    needs: approve-finish-worker-rollback
+    environment: production-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: backend-rollout-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Wait for a running Terraform Apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deployment/terraform-runs.cjs wait-apply-idle production
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.PRODUCTION_BACKEND_DEPLOY_ROLE_ARN }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          unset-current-credentials: true
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: chronote-production-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact production role session
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          EXPECTED_ROLE_ARN: ${{ vars.PRODUCTION_BACKEND_DEPLOY_ROLE_ARN }}
+          EXPECTED_SESSION_NAME: chronote-production-${{ github.run_id }}-${{ github.run_attempt }}
+        run: aws sts get-caller-identity --output json | node scripts/deployment/assert-production-identity.cjs
+      - name: Restore and verify both Lambda images
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          FINISH_WORKER_ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          FINISH_WORKER_ROLLBACK_DIGEST: ${{ inputs.finish_worker_rollback_digest }}
+        run: node scripts/deployment/deploy-finish-workers.cjs
+
   deploybackend:
     name: Deploy Backend
     # Wait-drain and rollout share this one job and one lock, so no other run
-    # can roll out between this run's drain wait and its rollout. GitHub keeps
-    # at most one pending job per group and cancels the older pending one, so
-    # when several runs queue the newest commit is the one that deploys.
+    # can roll out between this run's drain wait and its rollout. Queue rollback
+    # and deploy jobs together so one pending job cannot displace the other.
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
     # The drain wait alone can take 280 minutes.
     concurrency:
       group: backend-rollout-production
       cancel-in-progress: false
+      queue: max
     timeout-minutes: 360
     # Publish privacy/What's New notices before expanded capture goes live.
     needs: [ci, deploy-docs]
@@ -255,6 +313,7 @@ jobs:
           fi
 
       - name: Set up Docker Buildx
+        id: application-buildx
         if: steps.build-image.outputs.needs_build == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
@@ -280,6 +339,15 @@ jobs:
           docker run --rm --pull=never --network none --cpus 0.5 --memory 1g "$IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
           docker push "$IMAGE"
 
+      - name: Build and publish the finish-worker image
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        uses: ./.github/actions/build-finish-worker
+        with:
+          registry: ${{ steps.login-ecr.outputs.registry }}
+          repository: ${{ vars.ECR_REPOSITORY }}
+          builder: ${{ steps.application-buildx.outputs.name }}
+
       - name: Pin candidate image
         env:
           IMAGE: ${{ steps.build-image.outputs.image }}
@@ -292,12 +360,39 @@ jobs:
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
 
-      - name: Confirm time remains to roll out and roll back
+      - name: Confirm this queued release still matches master
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if (( $(date +%s) - BACKEND_STARTED_AT >= 325 * 60 )); then
+          set -euo pipefail
+          current_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer master commit superseded this release before backend promotion."
+            exit 1
+          fi
+
+      - name: Confirm time remains to roll out and roll back
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+        run: |
+          # Reserve the full promotion timeout before changing either Lambda.
+          deadline_minutes=325
+          if [[ -n "$FINISH_WORKER_DEPLOY_PREFIX" ]]; then
+            deadline_minutes=$((deadline_minutes - 25))
+          fi
+          if (( $(date +%s) - BACKEND_STARTED_AT >= deadline_minutes * 60 )); then
             echo "::error::Insufficient time for a safe backend rollout. Start a new deployment."
             exit 1
           fi
+
+      - name: Deploy and verify finish Lambda images
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          FINISH_WORKER_ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: node scripts/deployment/deploy-finish-workers.cjs
 
       # The script prints the previous image before it updates the service, so
       # the outputs are captured even when the rollout itself fails.

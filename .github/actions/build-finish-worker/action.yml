@@ -1,0 +1,63 @@
+name: Build finish worker image
+description: Publish a tested immutable finish-worker image when the commit has none
+inputs:
+  registry:
+    description: Account ECR registry
+    required: true
+  repository:
+    description: Application ECR repository
+    required: true
+  builder:
+    description: Existing application buildx builder, if initialized
+    default: ""
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        REPOSITORY: ${{ inputs.repository }}
+      run: |
+        set -euo pipefail
+        tag="finish-$GITHUB_SHA"
+        echo "uri=$REGISTRY/$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
+        if result=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$tag" 2>&1); then
+          echo 'needs_build=false' >> "$GITHUB_OUTPUT"
+        elif [[ "$result" == *'(ImageNotFoundException)'* ]]; then
+          echo 'needs_build=true' >> "$GITHUB_OUTPUT"
+        else
+          echo "::error::Could not check the finish-worker image in ECR."
+          exit 1
+        fi
+    - id: buildx
+      if: steps.image.outputs.needs_build == 'true' && inputs.builder == ''
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+    - if: steps.image.outputs.needs_build == 'true'
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: "false"
+      with:
+        builder: ${{ inputs.builder || steps.buildx.outputs.name }}
+        context: .
+        target: finish-worker
+        platforms: linux/amd64
+        tags: ${{ steps.image.outputs.uri }}
+        labels: org.opencontainers.image.revision=${{ github.sha }}
+        load: true
+        provenance: false
+        sbom: false
+        cache-from: |
+          type=gha,scope=chronote-application,timeout=2m
+          type=gha,scope=chronote-finish-worker,timeout=2m
+        cache-to: type=gha,scope=chronote-finish-worker,mode=max,timeout=2m,ignore-error=true
+    - if: steps.image.outputs.needs_build == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.image.outputs.uri }}
+      run: |
+        set -euo pipefail
+        docker run --rm --pull=never --network none --env-file scripts/mock.env.example \
+          --env FINISH_SECRET_ARNS='{}' --entrypoint node "$IMAGE" \
+          scripts/deployment/smoke-finish-workers.cjs
+        docker push "$IMAGE"

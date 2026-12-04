@@ -14,7 +14,11 @@ type Job = {
   steps?: { if?: string; name?: string; run?: string }[];
   needs?: string | string[];
   environment?: string;
-  concurrency?: { group: string; "cancel-in-progress": boolean | string };
+  concurrency?: {
+    group: string;
+    "cancel-in-progress": boolean | string;
+    queue?: string;
+  };
 };
 type Workflow = { concurrency?: unknown; jobs: Record<string, Job> };
 
@@ -23,8 +27,14 @@ const readWorkflow = (name: string) =>
 const deployment = readWorkflow("deploy.yml");
 
 const CI_JOB = "ci";
+const WORKER_ROLLBACK_JOB = "rollback-finish-workers";
+const WORKER_ROLLBACK_APPROVAL_JOB = "approve-finish-worker-rollback";
 const deployJobs = Object.entries(deployment.jobs).filter(
-  ([id]) => id !== CI_JOB && id !== "release-scope",
+  ([id]) =>
+    id !== CI_JOB &&
+    id !== "release-scope" &&
+    id !== WORKER_ROLLBACK_JOB &&
+    id !== WORKER_ROLLBACK_APPROVAL_JOB,
 );
 
 // A workflow-level group holds a newer run entirely pending, so its CI never
@@ -77,7 +87,7 @@ test("no deploy job can be cancelled once it starts", () => {
 // deploy jobs sharing a group would therefore drop one of them silently, and
 // deploy-frontend, promote-prompts and sync-openai-connection all become ready
 // the moment deploybackend succeeds.
-test("every deploy job has a group of its own", () => {
+test("every application deploy job has a group of its own", () => {
   const groups = deployJobs.map(([, job]) => job.concurrency?.group);
   expect(new Set(groups).size).toBe(groups.length);
   for (const group of groups) expect(group).toBeTruthy();
@@ -91,9 +101,27 @@ test("the backend deploy holds the production rollout lock", () => {
   );
 });
 
+test("worker-only rollback serializes with backend rollout and requires production approval", () => {
+  const rollback = deployment.jobs[WORKER_ROLLBACK_JOB];
+  expect(rollback.concurrency).toEqual(
+    deployment.jobs.deploybackend.concurrency,
+  );
+  expect(rollback.concurrency?.queue).toBe("max");
+  expect(rollback.environment).toBe("production-deploy");
+  expect(rollback.needs).toBe(WORKER_ROLLBACK_APPROVAL_JOB);
+  const approval = deployment.jobs[WORKER_ROLLBACK_APPROVAL_JOB];
+  expect(approval.environment).toBe("production");
+  expect(approval.concurrency).toBeUndefined();
+  expect(approval.if).toContain("inputs.finish_worker_rollback_digest");
+  expect(approval.if).toContain("github.ref == 'refs/heads/master'");
+  expect(deployment.jobs.ci.if).toContain(
+    "!inputs.finish_worker_rollback_digest",
+  );
+});
+
 // This is what makes cancelling CI safe: a cancelled job skips everything
 // downstream of it, so no deploy job can begin on a run whose CI was killed.
-test("every deploy job depends on CI, directly or transitively", () => {
+test("every application deploy job depends on CI, directly or transitively", () => {
   const needsOf = (id: string): string[] => {
     const needs = deployment.jobs[id]?.needs;
     if (!needs) return [];

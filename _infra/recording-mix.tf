@@ -1,5 +1,5 @@
 variable "FINISH_WORKER_IMAGE_DIGEST" {
-  description = "Reviewed linux/amd64 finish-worker image in this environment's app ECR repository. Empty disables the finish workers."
+  description = "Reviewed linux/amd64 image used when Terraform creates a finish worker. Release jobs update existing functions. Empty disables the finish workers."
   type        = string
   default     = ""
   validation {
@@ -98,4 +98,36 @@ module "recording_mix" {
   aws_dynamodb_table.guild_subscription_table.arn, aws_dynamodb_table.entitlement_grant_table.arn]
   notes_write_tables = [aws_dynamodb_table.meeting_user_index_table.arn, aws_dynamodb_table.interaction_receipt_table.arn, aws_dynamodb_table.notion_integration_table.arn]
   depends_on         = [aws_ecr_repository_policy.finish_workers]
+}
+
+# Both release workflows can read their image and promote just these two functions.
+resource "aws_iam_role_policy" "finish_worker_release" {
+  count = local.finish_workers_enabled ? 1 : 0
+  name  = "${local.name_prefix}-finish-worker-release"
+  role  = var.environment == "prod" ? aws_iam_role.production_deploy[0].name : aws_iam_role.sandbox_deploy[0].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode"]
+      Resource = module.recording_mix[0].function_arns
+      }, {
+      Effect   = "Allow"
+      Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+      Resource = aws_ecr_repository.app_ecr_repo.arn
+    }]
+  })
+}
+
+resource "github_actions_environment_variable" "finish_worker_release" {
+  for_each      = toset(local.finish_workers_enabled ? (var.environment == "prod" ? local.production_deploy_environments : ["sandbox"]) : [])
+  repository    = data.github_repository.repo.name
+  environment   = each.value
+  variable_name = "FINISH_WORKER_DEPLOY_PREFIX"
+  value         = local.name_prefix
+  depends_on = [
+    aws_iam_role_policy.finish_worker_release,
+    github_repository_environment.production_deploy,
+    github_repository_environment.repo_env,
+  ]
 }
