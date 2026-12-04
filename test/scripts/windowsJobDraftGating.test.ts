@@ -36,18 +36,12 @@ test("desktop-package.yml treats converting back to draft as a cancellation", ()
   );
 });
 
-test("every Windows job in desktop-package.yml is gated on the PR not being a draft", () => {
+test("every job in desktop-package.yml is gated on the PR not being a draft", () => {
   const jobs = Object.entries(
-    workflow("desktop-package.yml").jobs as Record<
-      string,
-      { "runs-on": string; if?: string }
-    >,
+    workflow("desktop-package.yml").jobs as Record<string, { if?: string }>,
   );
-  const windowsJobs = jobs.filter(([, job]) =>
-    job["runs-on"]?.startsWith("windows-"),
-  );
-  expect(windowsJobs.length).toBeGreaterThan(0);
-  for (const [name, job] of windowsJobs) {
+  expect(jobs.length).toBeGreaterThan(0);
+  for (const [name, job] of jobs) {
     expect(`${name}: ${job.if ?? ""}`).toContain(
       "github.event.pull_request.draft == false",
     );
