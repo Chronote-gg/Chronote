@@ -312,6 +312,39 @@ describe("rollout", () => {
     expect(input.containerDefinitions[0].image).toBe(NEW_IMAGE);
     expect(input.containerDefinitions[1].image).toBe("sidecar:1");
   });
+  test("rollout requires and pins the verified worker pair", async () => {
+    const invalid = harness({
+      env: { ...env, ENABLE_FINISH_WORKER_VERSIONS: "true" },
+    });
+    await expect(invalid.deploy.rollout({ image: NEW_IMAGE })).rejects.toThrow(
+      /missing the published finish worker pair/,
+    );
+    expect(invalid.named("ecs.register-task-definition")).toHaveLength(0);
+    const h = harness({
+      env: {
+        ...env,
+        ENABLE_FINISH_WORKER_VERSIONS: "true",
+        FINISH_WORKER_VERSIONS: "31,17",
+      },
+    });
+    await expect(h.deploy.rollout({ image: NEW_IMAGE })).rejects.toThrow(
+      /version-aware ECS code with pinning disabled/,
+    );
+    expect(h.named("ecs.register-task-definition")).toHaveLength(0);
+
+    const bridge = taskDefinition(7, PREVIOUS_IMAGE);
+    bridge.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_PINNING_CAPABLE",
+      value: "true",
+    });
+    h.state.definitions[bridge.taskDefinitionArn] = bridge;
+    await h.deploy.rollout({ image: NEW_IMAGE });
+    const [register] = h.named("ecs.register-task-definition");
+    expect(register.params.containerDefinitions[0].environment).toContainEqual({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "31,17",
+    });
+  });
   test("rollout strips DEPLOYMENT_CANDIDATE_ID", async () => {
     const h = harness();
     await h.deploy.rollout({ image: NEW_IMAGE });
@@ -323,6 +356,7 @@ describe("rollout", () => {
     expect(register.params.containerDefinitions[0].environment).toEqual([
       { name: "DDB_TABLE_PREFIX", value: "example-test-" },
       { name: "KEEP", value: "1" },
+      { name: "FINISH_WORKER_PINNING_CAPABLE", value: "true" },
     ]);
   });
   test("rollout prints the previous image before updating the service", async () => {
@@ -475,9 +509,9 @@ describe("rollback", () => {
   /** The service is on the failed revision 8; rollout was on revision 7. */
   function rollbackHarness({
     failed = taskDefinition(8, NEW_IMAGE),
+    previous = taskDefinition(7, PREVIOUS_IMAGE),
     ...overrides
   } = {}) {
-    const previous = taskDefinition(7, PREVIOUS_IMAGE);
     const h = harness({
       latestRevision: 8,
       definitions: {
@@ -546,6 +580,48 @@ describe("rollback", () => {
     );
     expectNothingChanged(h);
   });
+  test("rollback restores the previous pinned pair while keeping the compared task configuration", async () => {
+    const previous = taskDefinition(7, PREVIOUS_IMAGE);
+    previous.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "30,16",
+    });
+    const failed = taskDefinition(8, NEW_IMAGE);
+    failed.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "31,17",
+    });
+    const incompatible = rollbackHarness({ failed, previous });
+    await expect(rollBack(incompatible)).rejects.toThrow(
+      /rollback target cannot recover pinned finish jobs/,
+    );
+    expectNothingChanged(incompatible);
+
+    for (const definition of [failed, previous]) {
+      definition.containerDefinitions[0].environment.push({
+        name: "FINISH_WORKER_PINNING_CAPABLE",
+        value: "true",
+      });
+    }
+    const h = rollbackHarness({ failed, previous });
+    await expect(rollBack(h)).rejects.toThrow(/rolled back.*revision 9/i);
+    const [register] = h.named("ecs.register-task-definition");
+    expect(register.params.containerDefinitions[0].environment).toContainEqual({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "30,16",
+    });
+  });
+  test("rollback rejects invalid version pins before registering a task", async () => {
+    const previous = taskDefinition(7, PREVIOUS_IMAGE);
+    previous.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "not-a-version",
+    });
+    const h = rollbackHarness({ previous });
+    await expect(rollBack(h)).rejects.toThrow(/invalid finish worker pair/);
+    expectNothingChanged(h);
+  });
+
   test("rollback registers a higher revision when only the image changed", async () => {
     const h = rollbackHarness();
     await expect(rollBack(h)).rejects.toThrow(/rolled back.*revision 9/i);

@@ -329,6 +329,9 @@ async function main(command, ...argv) {
         ECS_CLUSTER: cluster,
         ECS_SERVICE: serviceName,
         ECS_TASK_FAMILY: "meeting-notes-sandbox-bot-task",
+        ENABLE_FINISH_WORKER_VERSIONS:
+          process.env.ENABLE_FINISH_WORKER_VERSIONS,
+        FINISH_WORKER_VERSIONS: process.env.FINISH_WORKER_VERSIONS,
         SECRETS_PREFIX: "meeting-notes-sandbox",
         DEPLOYMENT_CONTROL_TABLE:
           "meeting-notes-sandbox-DeploymentControlTable",

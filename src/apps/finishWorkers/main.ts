@@ -46,6 +46,8 @@ export async function notes(event: unknown, context: Deadline) {
   }
 }
 
+const recordingWakeup = wakeup.extend({ jobId: z.string().min(1) });
+
 const record = z.object({
   dynamodb: z.object({
     Keys: z.object({
@@ -71,9 +73,22 @@ const record = z.object({
   }),
 });
 export async function audio(event: unknown, context: Deadline) {
-  const { Records } = z.object({ Records: z.array(record) }).parse(event);
   const { finishCheckpointAudio } =
     await import("../../services/checkpointFinishWorkers");
+  const direct = recordingWakeup.safeParse(event);
+  if (direct.success) {
+    const version = process.env.AWS_LAMBDA_FUNCTION_VERSION;
+    if (!version || !/^[1-9]\d*$/.test(version))
+      throw new Error("Direct recording wake-up requires a published version");
+    await finishCheckpointAudio(
+      direct.data,
+      direct.data.jobId,
+      signalFor(context),
+      version,
+    );
+    return;
+  }
+  const { Records } = z.object({ Records: z.array(record) }).parse(event);
   for (const {
     dynamodb: { Keys, NewImage, OldImage },
   } of Records) {

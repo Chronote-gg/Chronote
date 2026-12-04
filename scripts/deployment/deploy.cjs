@@ -365,19 +365,44 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return matches[0];
   }
 
-  async function servingImage(svc) {
-    return applicationContainer(await taskDefinition(svc.taskDefinition)).image;
+  const workerVersionsEnv = "FINISH_WORKER_VERSIONS";
+  const pinningCapableEnv = "FINISH_WORKER_PINNING_CAPABLE";
+
+  function supportsPinnedJobs(definition) {
+    return applicationContainer(definition).environment?.some(
+      ({ name, value }) => name === pinningCapableEnv && value === "true",
+    );
   }
 
-  function registrationInput(definition, image) {
+  function workerVersions(definition) {
+    return applicationContainer(definition).environment?.find(
+      ({ name }) => name === workerVersionsEnv,
+    )?.value;
+  }
+
+  function registrationInput(definition, image, versions, pinningCapable) {
     const input = structuredClone(definition);
     for (const field of READ_ONLY_TASK_FIELDS) delete input[field];
     for (const container of input.containerDefinitions)
       if (container.environment)
         container.environment = container.environment.filter(
-          (entry) => entry.name !== CANDIDATE_ENV,
+          (entry) =>
+            ![CANDIDATE_ENV, workerVersionsEnv, pinningCapableEnv].includes(
+              entry.name,
+            ),
         );
-    applicationContainer(input).image = image;
+    const application = applicationContainer(input);
+    application.image = image;
+    if (pinningCapable)
+      (application.environment ??= []).push({
+        name: pinningCapableEnv,
+        value: "true",
+      });
+    if (versions)
+      (application.environment ??= []).push({
+        name: workerVersionsEnv,
+        value: versions,
+      });
     return input;
   }
 
@@ -404,17 +429,25 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
    * template the family name resolves to the latest ACTIVE revision, which is
    * how a Terraform-registered environment change reaches the service.
    */
-  async function deployImage(image, { template, rolloutState = {} } = {}) {
+  async function deployImage(
+    image,
+    { template, rolloutState = {}, versions, pinningCapable = true } = {},
+  ) {
     const family = required("ECS_TASK_FAMILY");
     const svc = await service();
-    const previousImage = await servingImage(svc);
+    const previous = await taskDefinition(svc.taskDefinition);
+    if (versions && !supportsPinnedJobs(previous))
+      throw new Error(
+        "Deploy the version-aware ECS code with pinning disabled before enabling pinned releases",
+      );
+    const previousImage = applicationContainer(previous).image;
     const base = template ?? (await taskDefinition(family));
     if (base.family !== family) throw new Error("Task family mismatch");
     const registered = (
       await aws(
         "ecs",
         "register-task-definition",
-        registrationInput(base, image),
+        registrationInput(base, image, versions, pinningCapable),
       )
     ).taskDefinition;
     // Printed first so a run that fails from here on still knows what to roll back to.
@@ -449,7 +482,17 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       throw new Error("--image must pin a sha256 digest");
     // Read before the update: a marker written later, while the new worker
     // comes up, must not let rollback pick the old runtime's image.
+    const versions = env.FINISH_WORKER_VERSIONS;
+    if (
+      (env.ENABLE_FINISH_WORKER_VERSIONS === "true" ||
+        versions !== undefined) &&
+      !/^[1-9]\d*,[1-9]\d*$/.test(versions ?? "")
+    )
+      throw new Error(
+        "Backend rollout is missing the published finish worker pair",
+      );
     return deployImage(image, {
+      versions,
       rolloutState: { cutover: await cutoverState() },
     });
   }
@@ -488,7 +531,8 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       sortedByName(registrationInput(failed, "")),
       sortedByName(registrationInput(previous, "")),
     );
-    if (!sameImage && sameDefinition) return;
+    const samePins = workerVersions(failed) === workerVersions(previous);
+    if (sameDefinition && (!sameImage || !samePins)) return;
     if (sameImage && sameDefinition)
       throw new Error(
         `Cutover marker present: revision ${failed.revision} runs the same image and configuration as revision ${previous.revision}, so there is nothing to roll back to. Nothing was rolled back. The failure needs a forward repair: fix the cause and deploy again; failing the run`,
@@ -525,10 +569,22 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
         "Cutover marker present: the service never moved off the previous revision; nothing rolled back, failing the run",
       );
     const failed = await taskDefinition(failedArn);
-    assertImageOnlyChange(failed, await taskDefinition(previousTaskDefinition));
+    const previous = await taskDefinition(previousTaskDefinition);
+    assertImageOnlyChange(failed, previous);
+    const versions = workerVersions(previous);
+    if (versions !== undefined && !/^[1-9]\d*,[1-9]\d*$/.test(versions))
+      throw new Error(
+        "Previous ECS task definition has an invalid finish worker pair",
+      );
+    if (workerVersions(failed) && !supportsPinnedJobs(previous))
+      throw new Error("The rollback target cannot recover pinned finish jobs");
     // Registered from the revision just compared, so a revision Terraform
     // registered since then cannot slip in uncompared.
-    const { revision } = await deployImage(image, { template: failed });
+    const { revision } = await deployImage(image, {
+      template: failed,
+      versions,
+      pinningCapable: supportsPinnedJobs(previous),
+    });
     throw new Error(
       `Cutover marker present: rolled back to the previous image as revision ${revision}; failing the run`,
     );

@@ -76,6 +76,7 @@ resource "aws_lambda_function" "renderer" {
     # The release job advances the code after Terraform creates the function.
     ignore_changes = [image_uri]
   }
+  dead_letter_config { target_arn = aws_sqs_queue.failures.arn }
   depends_on = [aws_iam_role_policy.renderer]
 }
 
@@ -83,7 +84,7 @@ resource "aws_iam_role_policy" "invoke" {
   role = var.bot_role_name
   name = var.name
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.notes.arn }
+    { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = [aws_lambda_function.notes.arn, "${aws_lambda_function.notes.arn}:*", "${aws_lambda_function.renderer.arn}:*"] }
   ] })
 }
 

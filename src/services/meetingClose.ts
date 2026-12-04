@@ -2,7 +2,10 @@ import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
 import { makeRecordingJob } from "./recordingJob";
 import { captureLossDiagnostics } from "../utils/captureIncomplete";
-import { dispatchNotesFinish } from "./dispatchNotesFinish";
+import {
+  dispatchNotesFinish,
+  dispatchRecordingFinish,
+} from "./dispatchNotesFinish";
 import { stopMeetingProcessing } from "./meetingProcessingLifetime";
 import { promises as fs } from "node:fs";
 import { getMeetingTempDir } from "./tempFileService";
@@ -320,7 +323,11 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       config.storage.notesFinishFunction &&
       meeting.finalAudioCheckpoint &&
       policy.completionPolicy?.decision === "proceed"
-        ? makeRecordingJob(meeting.finalAudioCheckpoint, [])
+        ? makeRecordingJob(
+            meeting.finalAudioCheckpoint,
+            [],
+            config.storage.finishWorkerVersions?.renderer,
+          )
         : undefined;
     return {
       ...(recordingJob ? { recordingJob } : {}),
@@ -344,10 +351,9 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     meeting: MeetingData,
     reservation: SessionReservation,
     claimOwner: string | undefined,
-    disposition: Disposition,
+    patch: ReturnType<typeof captureEndPatch>,
     attempts: number,
   ): Promise<boolean> {
-    const patch = captureEndPatch(meeting, disposition);
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
         const written = await within(
@@ -478,24 +484,30 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     return owner;
   }
 
-  async function notifyNotesWorker(
+  async function notifyFinishWorkers(
     meeting: MeetingData,
     reservation: Extract<SessionReservation, { sessionMode: "meeting" }>,
+    recordingJob: MeetingHistory["recordingJob"],
   ) {
     // The processing row is durable, so the scanner can repair a missed wake-up.
-    try {
-      const notified = await within(
-        dispatchNotesFinish({
-          ...reservation.historyKey,
-          meetingId: meeting.meetingId,
-        }),
-        LIFECYCLE.closeNotesWakeupMs,
-      );
-      if (notified !== TIMED_OUT) return;
-    } catch {
-      // The durable processing row remains eligible for the scan.
-    }
-    console.warn("Checkpoint finish wake-up deferred to the finisher scan");
+    const key = { ...reservation.historyKey, meetingId: meeting.meetingId };
+    const wakeups = [
+      dispatchNotesFinish({
+        ...key,
+        finishWorkerVersions: config.storage.finishWorkerVersions,
+      }),
+    ];
+    if (recordingJob?.rendererVersion)
+      wakeups.push(dispatchRecordingFinish({ ...key, recordingJob }));
+    const notified = await within(
+      Promise.allSettled(wakeups),
+      LIFECYCLE.closeNotesWakeupMs,
+    );
+    if (
+      notified === TIMED_OUT ||
+      notified.some((result) => result.status === "rejected")
+    )
+      console.warn("Checkpoint finish wake-up deferred to the finisher scan");
   }
 
   /**
@@ -524,19 +536,15 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
       if (reservation.sessionMode !== "meeting") return;
       const owner = await prepareHandoff(meeting, cause, lost);
       const attempts = captureEndAttempts(cause);
+      const patch = captureEndPatch(meeting, disposition);
       if (
-        await recordCaptureEnd(
-          meeting,
-          reservation,
-          owner,
-          disposition,
-          attempts,
-        )
+        await recordCaptureEnd(meeting, reservation, owner, patch, attempts)
       ) {
         claimOwner = owner;
         handedOff = Boolean(config.storage.notesFinishFunction);
         // A draining task may stop as soon as free() releases protection.
-        if (handedOff) await notifyNotesWorker(meeting, reservation);
+        if (handedOff)
+          await notifyFinishWorkers(meeting, reservation, patch.recordingJob);
       }
     } finally {
       await free(meeting, reservation, lost, cause.beforeRelease);

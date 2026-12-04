@@ -146,6 +146,7 @@ test("a complete row whose delivery has failed for over an hour logs the stuck l
 });
 
 test("a completed meeting with a stale recording job alarms without claiming notes", async () => {
+  jest.spyOn(Date, "now").mockReturnValue(NOW * MS_PER_SECOND);
   const recording = (id: string, seconds: number) =>
     row(id, {
       status: "complete",
@@ -153,17 +154,29 @@ test("a completed meeting with a stale recording job alarms without claiming not
       updatedAt: isoAt(NOW - seconds),
     });
   const stale = recording("stale", LIFECYCLE.recordingStuckAlarmSeconds + 1);
+  const exhausted = recording("exhausted", 120);
+  exhausted.recordingJob = {
+    ...exhausted.recordingJob!,
+    state: "failed",
+    failedAt: NOW,
+  };
   const world = setup([
     stale,
+    exhausted,
     recording("active", 60),
     recording("past-alarm-window", LIFECYCLE.abandonSeconds + 1),
     { ...recording("notes-pending", 4_000), status: "processing" },
   ]);
   await world.scan();
-  expect(logged(MEETING_STUCK_LOG)).toBe(1);
+  expect(logged(MEETING_STUCK_LOG)).toBe(2);
   expect(jest.mocked(console.error)).toHaveBeenCalledWith(MEETING_STUCK_LOG, {
     guildId: stale.guildId,
     meetingId: stale.meetingId,
+    phase: "recording",
+  });
+  expect(jest.mocked(console.error)).toHaveBeenCalledWith(MEETING_STUCK_LOG, {
+    guildId: exhausted.guildId,
+    meetingId: exhausted.meetingId,
     phase: "recording",
   });
   expect(world.deps.finish).not.toHaveBeenCalledWith(
@@ -443,4 +456,79 @@ describe("bounded calls release their abort listeners", () => {
       jest.useRealTimers();
     }
   });
+});
+
+test("the replacement task recovers old and new renderer versions after notes are complete", async () => {
+  const first = row("outgoing", {
+    status: "complete",
+    recordingJob: {
+      id: "old",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "17",
+      wakeAttempts: 6,
+    },
+  });
+  const second = row("serving", {
+    status: "complete",
+    recordingJob: {
+      id: "new",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "18",
+    },
+  });
+  const world = setup([first, second]);
+  const wake = jest
+    .spyOn(dispatch, "dispatchRecordingFinish")
+    .mockResolvedValue(undefined)
+    .mockRejectedValueOnce(new Error("Lambda temporary throttling"));
+  await world.scan();
+  await flush();
+  expect(world.current(first).recordingJob).toMatchObject({
+    state: "pending",
+    wakeAfter: NOW + 60,
+    wakeAttempts: 6,
+  });
+  world.advance(60);
+  await world.scan();
+  await flush();
+  expect(
+    wake.mock.calls.map(([history]) => history.recordingJob?.rendererVersion),
+  ).toEqual(["17", "18", "17"]);
+  expect(world.current(first).recordingJob).toMatchObject({
+    state: "pending",
+    wakeAfter: NOW + 60 + 3_600,
+  });
+  expect(world.current(second).recordingJob?.wakeAttempts).toBe(1);
+  expect(world.deps.finish).not.toHaveBeenCalled();
+});
+
+test("a slow audio wake-up does not hold notes recovery", async () => {
+  const audio = row("audio", {
+    status: "complete",
+    recordingJob: {
+      id: "queued-audio",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "17",
+    },
+  });
+  const world = setup([audio, row("notes")]);
+  let releaseAudio: (ok: boolean) => void = () => {};
+  const waiting = new Promise<boolean>((resolve) => {
+    releaseAudio = resolve;
+  });
+  const reserve = jest
+    .spyOn(world.deps.repository, "compareAndSetRecordingJob")
+    .mockReturnValue(waiting);
+  try {
+    await world.scan();
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(world.deps.finish).toHaveBeenCalledTimes(1);
+    expect(world.loop.activeFinishCount()).toBe(2);
+  } finally {
+    releaseAudio(false);
+    await world.settle();
+  }
 });
