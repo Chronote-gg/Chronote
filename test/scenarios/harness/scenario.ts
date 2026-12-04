@@ -16,6 +16,7 @@ import { renderMeetingDelivery } from "../../../src/services/meetingDelivery";
 import { getMeetingTempDir } from "../../../src/services/tempFileService";
 import type { MeetingHistory } from "../../../src/types/db";
 import { recordingManifestSchema } from "../../../src/types/recordingCheckpoint";
+import { completedTranscriptionSchema } from "../../../src/types/recordingContent";
 import type {
   MeetingControlCommand,
   MeetingControlCommandInput,
@@ -47,8 +48,6 @@ export const MS_PER_SECOND = 1000;
 export const WEEK_MS = 7 * 24 * 3_600_000;
 /** The capture's piece seal, scaled down from 30 seconds so a dead worker's speech is saved in about a second. */
 const SCENARIO_SEGMENT_MS = 1_000;
-/** A low-confidence snippet is transcribed twice, prompted and unprompted. */
-const SNIPPET_TRANSCRIPTIONS = 2;
 /** The notice an interrupted meeting's notes open with. */
 export const INTERRUPTED_NOTICE = "recording was interrupted";
 /** What that notice says when no saved audio piece proves its timing, as is normal for jittered audio. */
@@ -162,6 +161,34 @@ export function gate() {
 }
 
 export const epochSeconds = () => Math.floor(Date.now() / MS_PER_SECOND);
+
+function readSavedManifest(world: World, row: MeetingHistory) {
+  const bytes =
+    row.checkpoint && world.storage.objects.get(row.checkpoint.manifest.key);
+  return bytes
+    ? recordingManifestSchema.parse(JSON.parse(bytes.toString("utf8")))
+    : undefined;
+}
+
+export function hasSavedSpeech(
+  world: World,
+  row: MeetingHistory,
+  userId: string,
+) {
+  return (
+    readSavedManifest(world, row)?.artifacts.some((artifact) => {
+      if (artifact.kind !== "transcription_delta") return false;
+      const bytes = world.storage.objects.get(artifact.object.key);
+      if (!bytes) return false;
+      const snapshot = completedTranscriptionSchema.parse(
+        JSON.parse(bytes.toString("utf8")),
+      );
+      return snapshot.entries.some(
+        (entry) => entry.userId === userId && entry.source === "voice",
+      );
+    }) ?? false
+  );
+}
 
 /**
  * One world per test with its workers, the shared fakes and the outside
@@ -319,13 +346,7 @@ export class Scenario {
 
   /** The row's checkpoint manifest, as recovery would read it. */
   async savedManifest(server: ScenarioServer, meetingId: string) {
-    const row = await this.row(server, meetingId);
-    const bytes =
-      row.checkpoint &&
-      this.world.storage.objects.get(row.checkpoint.manifest.key);
-    return bytes
-      ? recordingManifestSchema.parse(JSON.parse(bytes.toString("utf8")))
-      : undefined;
+    return readSavedManifest(this.world, await this.row(server, meetingId));
   }
 
   /** The audio pieces the row's checkpoint manifest lists. */
@@ -362,17 +383,17 @@ export class Scenario {
     meetingId: string,
     server: ScenarioServer = SERVER_A,
   ) {
-    const transcriptions = () =>
-      this.world.openai.calls.filter((call) => call.kind === "transcription")
-        .length;
-    const transcribed = transcriptions();
     const lastFrameAt = await this.speak(worker, server);
     await until(
-      () =>
-        transcriptions() >= transcribed + SNIPPET_TRANSCRIPTIONS
+      async () =>
+        hasSavedSpeech(
+          this.world,
+          await this.row(server, meetingId),
+          server.speaker.id,
+        )
           ? true
           : undefined,
-      "speech transcribed",
+      "speech transcription checkpointed",
     );
     // The worker stamps a chunk when it arrives, at most one frame before the fake records it sent.
     await until(
