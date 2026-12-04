@@ -566,7 +566,7 @@ run "alarm_delivery_check_is_production_only" {
   }
 }
 
-run "finish_worker_release_is_code_only" {
+run "finish_worker_release_is_scoped" {
   command = plan
   plan_options {
     target = [
@@ -593,7 +593,7 @@ run "finish_worker_release_is_code_only" {
   }
   assert {
     condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 1 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
-      "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode",
+      "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode",
       ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Resource) == toset([
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish",
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix",

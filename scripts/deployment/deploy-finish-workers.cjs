@@ -1,4 +1,6 @@
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
+const { devNull } = require("node:os");
+const { setTimeout: sleep } = require("node:timers/promises");
 
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const ecrManifestTypes = new Set([
@@ -14,89 +16,60 @@ function aws(args) {
       {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
+        timeout: 35000,
       },
     );
   } catch (error) {
-    // GetFunction can carry environment values. Never forward raw CLI output.
-    if (String(error.stderr).includes("(ImageNotFoundException)")) return;
-    throw new Error(`AWS ${args.slice(0, 2).join(" ")} failed`, {
+    // An invocation of an idle worker is rejected while AWS reactivates it.
+    if (
+      args[1] === "invoke" &&
+      String(error.stderr).includes("(ResourceNotReadyException)")
+    )
+      return;
+    // GetFunction can carry environment values. Never print raw AWS output.
+    throw new Error("AWS " + args.slice(0, 2).join(" ") + " failed", {
       cause: error,
     });
   }
 }
 
-function docker(args) {
-  const result = spawnSync("docker", args, { stdio: "inherit" });
-  if (result.error || result.status !== 0)
-    throw new Error(`docker ${args.slice(0, 2).join(" ")} failed`);
-}
-
-function deployFinishWorkers(env, commands = { aws, docker }) {
+function releaseInputs(env) {
   const {
     FINISH_WORKER_DEPLOY_PREFIX: prefix,
     FINISH_WORKER_ECR_REGISTRY: registry,
     ECR_REPOSITORY: repository,
     GITHUB_SHA: sha,
+    FINISH_WORKER_ROLLBACK_DIGEST: rollback,
   } = env;
   if (
     !/^[a-z][a-z0-9-]{0,44}$/.test(prefix ?? "") ||
     !/^\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$/.test(registry ?? "") ||
-    repository !== `${prefix}-bot-repo` ||
-    !/^[a-f0-9]{40}$/.test(sha ?? "")
+    repository !== prefix + "-bot-repo" ||
+    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
+    (rollback && !digestPattern.test(rollback))
   )
     throw new Error("Invalid finish worker release inputs");
+  return {
+    prefix,
+    repository,
+    repoUri: registry + "/" + repository,
+    selector: rollback ? "imageDigest=" + rollback : "imageTag=finish-" + sha,
+  };
+}
 
-  const tag = `finish-${sha}`;
-  const repoUri = `${registry}/${repository}`;
-  const taggedImage = `${repoUri}:${tag}`;
-  function findImage() {
-    const response = commands.aws([
+function resolveImage(run, { repository, repoUri, selector }) {
+  const artifact = JSON.parse(
+    run([
       "ecr",
       "describe-images",
       "--repository-name",
       repository,
       "--image-ids",
-      `imageTag=${tag}`,
+      selector,
       "--query",
       "imageDetails[0]",
-    ]);
-    return response === undefined ? undefined : JSON.parse(response);
-  }
-
-  let artifact = findImage();
-  if (!artifact) {
-    commands.docker([
-      "buildx",
-      "build",
-      "--platform",
-      "linux/amd64",
-      "--target",
-      "finish-worker",
-      "--provenance=false",
-      "--sbom=false",
-      "--load",
-      "--label",
-      `org.opencontainers.image.revision=${sha}`,
-      "--tag",
-      taggedImage,
-      ".",
-    ]);
-    commands.docker([
-      "run",
-      "--rm",
-      "--pull=never",
-      "--network",
-      "none",
-      "--env-file",
-      "scripts/mock.env.example",
-      "--entrypoint",
-      "node",
-      taggedImage,
-      "scripts/deployment/smoke-finish-workers.cjs",
-    ]);
-    commands.docker(["push", taggedImage]);
-    artifact = findImage();
-  }
+    ]),
+  );
   if (
     !digestPattern.test(artifact?.imageDigest) ||
     !ecrManifestTypes.has(artifact?.imageManifestMediaType)
@@ -104,83 +77,155 @@ function deployFinishWorkers(env, commands = { aws, docker }) {
     throw new Error(
       "Finish worker image must be a pinned single-platform container",
     );
+  if (
+    selector.startsWith("imageDigest=") &&
+    selector !== "imageDigest=" + artifact.imageDigest
+  )
+    throw new Error("ECR did not return the requested rollback digest");
+  if (
+    selector.startsWith("imageDigest=") &&
+    !artifact.imageTags?.some((tag) => /^finish-[a-f0-9]{40}$/.test(tag))
+  )
+    throw new Error("Rollback digest must have an immutable finish-worker tag");
+  return repoUri + "@" + artifact.imageDigest;
+}
 
-  const image = `${repoUri}@${artifact.imageDigest}`;
-  const names = [`${prefix}-recording-mix`, `${prefix}-notes-finish`];
-  function readFunction(name) {
-    const snapshot = JSON.parse(
-      commands.aws([
-        "lambda",
-        "get-function",
-        "--function-name",
-        name,
-        "--query",
-        "{name:Configuration.FunctionName,state:Configuration.State,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,image:Code.ResolvedImageUri}",
-      ]),
-    );
+function readWorker(run, name, repoUri) {
+  const snapshot = JSON.parse(
+    run([
+      "lambda",
+      "get-function",
+      "--function-name",
+      name,
+      "--query",
+      "{name:Configuration.FunctionName,state:Configuration.State,reason:Configuration.StateReasonCode,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,image:Code.ResolvedImageUri}",
+    ]),
+  );
+  if (
+    snapshot?.name !== name ||
+    snapshot.package !== "Image" ||
+    snapshot.architecture !== "x86_64" ||
+    !snapshot.revision ||
+    !snapshot.image?.startsWith(repoUri + "@") ||
+    !digestPattern.test(snapshot.image.slice(repoUri.length + 1))
+  )
+    throw new Error("Unexpected Lambda configuration for " + name);
+  return snapshot;
+}
+
+function ready(worker) {
+  return (
+    worker.state === "Active" &&
+    ["Successful", "Failed"].includes(worker.update)
+  );
+}
+
+async function waitForWorker(read, name, pause) {
+  for (let attempt = 0; attempt < 96; attempt++) {
+    const worker = read(name);
+    if (ready(worker)) return worker;
     if (
-      snapshot?.name !== name ||
-      snapshot.state !== "Active" ||
-      snapshot.package !== "Image" ||
-      snapshot.architecture !== "x86_64" ||
-      !snapshot.revision ||
-      !snapshot.image?.startsWith(`${repoUri}@`) ||
-      !digestPattern.test(snapshot.image.slice(repoUri.length + 1)) ||
-      !["Successful", "Failed"].includes(snapshot.update)
+      worker.state === "Failed" ||
+      (worker.state === "Inactive" && worker.reason !== "Idle")
     )
-      throw new Error(`Unexpected or busy Lambda function ${name}`);
-    return snapshot;
+      throw new Error(
+        "Lambda cannot become ready: " + name + " (" + worker.state + ")",
+      );
+    await pause(5000);
   }
+  throw new Error(
+    "Timed out waiting for " + name + " to activate or finish updating",
+  );
+}
 
-  const current = names.map(readFunction);
-  for (const worker of current) {
-    console.log(`${worker.name}: ${worker.image} -> ${image}`);
+async function prepareWorker(read, run, name, pause) {
+  const current = read(name);
+  if (ready(current)) return current;
+  if (current.state === "Inactive" && current.reason === "Idle") {
+    // A non-Discord guild key never claims a customer meeting.
+    const payload = name.endsWith("-recording-mix")
+      ? { Records: [] }
+      : {
+          guildId: "chronote-release",
+          channelId_timestamp: "chronote-release#idle",
+          meetingId: "chronote-release",
+        };
+    run([
+      "lambda",
+      "invoke",
+      "--function-name",
+      name,
+      "--cli-binary-format",
+      "raw-in-base64-out",
+      "--payload",
+      JSON.stringify(payload),
+      "--query",
+      "StatusCode",
+      devNull,
+    ]);
   }
+  return waitForWorker(read, name, pause);
+}
+
+function updateArgs(worker, image) {
+  return [
+    "lambda",
+    "update-function-code",
+    "--function-name",
+    worker.name,
+    "--revision-id",
+    worker.revision,
+    "--image-uri",
+    image,
+    "--query",
+    "{revision:RevisionId}",
+  ];
+}
+
+function assertImage(worker, image) {
+  if (
+    worker.image !== image ||
+    worker.state !== "Active" ||
+    worker.update !== "Successful"
+  )
+    throw new Error(
+      "Lambda " + worker.name + " did not activate the requested image",
+    );
+}
+
+async function deployFinishWorkers(env, commands = { aws, sleep }) {
+  const release = releaseInputs(env);
+  const image = resolveImage(commands.aws, release);
+  const names = [
+    release.prefix + "-recording-mix",
+    release.prefix + "-notes-finish",
+  ];
+  const read = (name) => readWorker(commands.aws, name, release.repoUri);
+  const current = await Promise.all(
+    names.map((name) =>
+      prepareWorker(read, commands.aws, name, commands.sleep),
+    ),
+  );
+  for (const worker of current)
+    console.log(worker.name + ": " + worker.image + " -> " + image);
   const updates = current.filter(
     (worker) => worker.image !== image || worker.update !== "Successful",
   );
-  function updateArgs(worker) {
-    return [
-      "lambda",
-      "update-function-code",
-      "--function-name",
-      worker.name,
-      "--revision-id",
-      worker.revision,
-      "--image-uri",
-      image,
-      "--query",
-      "{revision:RevisionId}",
-    ];
-  }
-  // Check access and the image for both functions before starting either update.
   for (const worker of updates)
-    commands.aws([...updateArgs(worker), "--dry-run"]);
+    commands.aws([...updateArgs(worker, image), "--dry-run"]);
   for (const worker of updates) {
-    commands.aws(updateArgs(worker));
-    commands.aws([
-      "lambda",
-      "wait",
-      "function-updated-v2",
-      "--function-name",
-      worker.name,
-    ]);
+    commands.aws(updateArgs(worker, image));
+    assertImage(await waitForWorker(read, worker.name, commands.sleep), image);
   }
-  for (const name of names) {
-    const worker = readFunction(name);
-    if (worker.image !== image || worker.update !== "Successful")
-      throw new Error(`Lambda ${name} did not activate the requested image`);
-  }
-  console.log(`Verified both finish workers on ${image}`);
+  for (const name of names) assertImage(read(name), image);
+  console.log("Verified both finish workers on " + image);
 }
 
 if (require.main === module) {
-  try {
-    deployFinishWorkers(process.env);
-  } catch (error) {
+  deployFinishWorkers(process.env).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
-  }
+  });
 }
 
 module.exports = { deployFinishWorkers };

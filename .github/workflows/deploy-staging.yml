@@ -510,6 +510,14 @@ jobs:
           docker push "$IMAGE"
           echo "image=$IMAGE" >> $GITHUB_OUTPUT
 
+      - name: Build and publish the finish-worker image
+        if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
+        timeout-minutes: 25
+        uses: ./.github/actions/build-finish-worker
+        with:
+          registry: ${{ steps.login-ecr.outputs.registry }}
+          repository: ${{ vars.ECR_REPOSITORY }}
+
       - name: Pin candidate image
         env:
           IMAGE: ${{ steps.build-image.outputs.image }}

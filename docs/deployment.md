@@ -127,7 +127,7 @@ image in the environment's application ECR repository when creating or
 replacing the worker functions. Production uses the `default` workspace.
 Apply the reviewed infrastructure plan and verify that the recording stream
 mapping is enabled. That apply grants the environment's backend deploy role
-code-only access to both functions and sets `FINISH_WORKER_DEPLOY_PREFIX`.
+access to promote and wake just those two functions and sets `FINISH_WORKER_DEPLOY_PREFIX`.
 
 With that variable present, the normal backend job builds and checks the
 `finish-worker` target from its own commit and publishes the immutable
@@ -138,7 +138,12 @@ worker release logs each previous digest. Terraform keeps owning the function
 configuration, roles and event mapping.
 
 If Lambda promotion fails partway, ECS keeps its existing revision. Retry the
-same release to finish the pair. If ECS rolls back, leave the updated readers
+same release to finish the pair.
+For a worker-only Production rollback, dispatch the usual deploy workflow on
+master with `finish_worker_rollback_digest` set to the known-good ECR digest.
+That job uses the backend release lock, checks Terraform is idle, and restores
+both images without running the ECS rollout or replacing the event mapping.
+If ECS rolls back, leave the updated readers
 in place so they can finish work a candidate writer already durably saved.
 Reader changes must support checkpoints from the old and new bot versions.
 

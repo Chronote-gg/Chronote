@@ -56,6 +56,11 @@ describe.each(FILES)("%s", (name) => {
       (step) =>
         step.run === "node scripts/deployment/deploy-finish-workers.cjs",
     );
+    const build = backend.steps.findIndex(
+      (step) => step.uses === "./.github/actions/build-finish-worker",
+    );
+    expect(build).toBeGreaterThan(indexOfCommand(backend, "wait-drain"));
+    expect(build).toBeLessThan(workers);
     expect(workers).toBeGreaterThan(indexOfCommand(backend, "preflight"));
     expect(workers).toBeLessThan(indexOfCommand(backend, "rollout"));
     expect(backend.steps[workers].if).toContain(
@@ -180,6 +185,17 @@ test("both workflows invoke the same deploy script", () => {
       "scripts/deployment/deploy-finish-workers.cjs",
     ]),
   );
+});
+
+test("Production worker rollback shares the backend lock and bypasses application CI", () => {
+  const { jobs } = parse(read("deploy.yml"));
+  const rollback = jobs["rollback-finish-workers"];
+  expect(rollback.concurrency).toEqual(jobs.deploybackend.concurrency);
+  expect(rollback.environment).toBe("production");
+  expect(rollback.needs).toBeUndefined();
+  expect(rollback.if).toContain("inputs.finish_worker_rollback_digest");
+  expect(jobs.ci.if).toContain("!inputs.finish_worker_rollback_digest");
+  expect(indexOfCommand(rollback, "rollout")).toBe(-1);
 });
 
 test("Sandbox selects the tunnel runtime for rollout and rollback only in tunnel mode", () => {

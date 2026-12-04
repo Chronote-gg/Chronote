@@ -61,14 +61,19 @@ test("keeps publication when the published baseline or diff is unavailable", () 
   ).toBe(true);
 });
 
-test("does not treat an infra-only skip as a release baseline", () => {
+test("does not treat a worker rollback as an application release baseline", () => {
   const published = "a".repeat(40);
   const after = "c".repeat(40);
   const get = (path) =>
     path.includes("/workflows/")
       ? {
           workflow_runs: [
-            { id: 2, head_sha: "b".repeat(40), status: "completed" },
+            {
+              id: 2,
+              head_sha: "b".repeat(40),
+              status: "completed",
+              conclusion: "success",
+            },
             {
               id: 1,
               head_sha: published,
@@ -79,10 +84,13 @@ test("does not treat an infra-only skip as a release baseline", () => {
         }
       : [
           {
-            jobs: publishJobs.map((name) => ({
-              name,
-              conclusion: path.includes("/runs/1/") ? "success" : "skipped",
-            })),
+            jobs: [
+              ...publishJobs.map((name) => ({
+                name,
+                conclusion: path.includes("/runs/1/") ? "success" : "skipped",
+              })),
+              { name: "Roll back finish Lambda code", conclusion: "success" },
+            ],
           },
         ];
   const result = publicationDecision(
@@ -116,7 +124,9 @@ test("keeps master CI, manual release and Docs-before-backend ordering", () => {
     "github.event_name == 'push'",
   );
   expect(workflow.jobs.ci.needs).toBeUndefined();
-  expect(workflow.jobs.ci.if).toBe("github.ref == 'refs/heads/master'");
+  expect(workflow.jobs.ci.if).toBe(
+    "github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest",
+  );
   expect(docs.needs).toEqual(["ci", "release-scope"]);
   expect(docs.if).toContain("needs.ci.result == 'success'");
   expect(docs.if).toContain("github.event_name == 'workflow_dispatch'");

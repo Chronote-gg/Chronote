@@ -18,28 +18,31 @@ const desired = uri + "@" + digest;
 const notes = prefix + "-notes-finish";
 const renderer = prefix + "-recording-mix";
 
-function fixture({ published = true, failDryRun, failUpdate, staleRead } = {}) {
+function fixture({
+  failDryRun,
+  failUpdate,
+  staleRead,
+  imageTags = ["finish-" + env.GITHUB_SHA],
+} = {}) {
   const calls = [];
-  const images = new Map([
-    [renderer, uri + "@sha256:" + "c".repeat(64)],
-    [notes, uri + "@sha256:" + "c".repeat(64)],
-  ]);
+  const images = new Map(
+    [renderer, notes].map((name) => [name, uri + "@sha256:" + "c".repeat(64)]),
+  );
+  const states = new Map();
   const commands = {
-    docker(args) {
-      calls.push(["docker", ...args]);
-      if (args[0] === "push") published = true;
-    },
+    sleep: jest.fn(async () => {
+      await Promise.resolve();
+      states.clear();
+    }),
     aws(args) {
       calls.push(args);
       if (args[0] === "ecr") {
-        assert.ok(args.includes("imageTag=finish-" + env.GITHUB_SHA));
-        return published
-          ? JSON.stringify({
-              imageDigest: digest,
-              imageManifestMediaType:
-                "application/vnd.docker.distribution.manifest.v2+json",
-            })
-          : undefined;
+        return JSON.stringify({
+          imageDigest: digest,
+          imageTags,
+          imageManifestMediaType:
+            "application/vnd.docker.distribution.manifest.v2+json",
+        });
       }
       const name = args[args.indexOf("--function-name") + 1];
       if (args[1] === "get-function")
@@ -51,7 +54,9 @@ function fixture({ published = true, failDryRun, failUpdate, staleRead } = {}) {
           state: "Active",
           update: "Successful",
           image: images.get(name),
+          ...states.get(name),
         });
+      if (args[1] === "invoke") states.set(name, { state: "Pending" });
       if (args[1] === "update-function-code") {
         assert.ok(args.includes(name + "-revision"));
         if (args.includes("--dry-run")) {
@@ -64,7 +69,7 @@ function fixture({ published = true, failDryRun, failUpdate, staleRead } = {}) {
       }
     },
   };
-  return { calls, images, commands };
+  return { calls, images, states, commands };
 }
 
 function writes(calls) {
@@ -73,26 +78,11 @@ function writes(calls) {
   );
 }
 
-test("builds, qualifies and publishes a single image, then dry-runs, updates and verifies both functions", () => {
-  const { calls, images, commands } = fixture({ published: false });
-  deployFinishWorkers(env, commands);
+test("preflights both healthy workers before updating the pinned image", async () => {
+  const { calls, images, commands } = fixture();
+  await deployFinishWorkers(env, commands);
+  assert.ok(calls[0].includes("imageTag=finish-" + env.GITHUB_SHA));
   assert.deepEqual([...images.values()], [desired, desired]);
-  assert.deepEqual(
-    calls.filter((call) => call[0] === "docker").map((call) => call[1]),
-    ["buildx", "run", "push"],
-  );
-  assert.ok(
-    calls.some(
-      (call) => call.includes("finish-worker") && call.includes("linux/amd64"),
-    ),
-  );
-  assert.ok(
-    calls.some(
-      (call) =>
-        call.includes("none") &&
-        call.includes("scripts/deployment/smoke-finish-workers.cjs"),
-    ),
-  );
   assert.deepEqual(
     writes(calls).map((call) => call[3]),
     [renderer, notes],
@@ -103,40 +93,81 @@ test("builds, qualifies and publishes a single image, then dry-runs, updates and
     [renderer, notes],
   );
   assert.ok(calls.indexOf(dryRuns[1]) < calls.indexOf(writes(calls)[0]));
-  assert.equal(
-    calls.filter((call) => call.includes("function-updated-v2")).length,
-    2,
-  );
 });
 
-test("a denied preflight leaves both functions untouched", () => {
-  const { commands, calls } = fixture({ failDryRun: notes });
-  assert.throws(() => deployFinishWorkers(env, commands), /preflight denied/);
+test("an idle worker is woken and a pending update is allowed to finish", async () => {
+  const { calls, commands, states } = fixture();
+  states.set(notes, { state: "Inactive", reason: "Idle" });
+  states.set(renderer, { update: "InProgress" });
+  await deployFinishWorkers(env, commands);
+  const invocations = calls.filter((call) => call[1] === "invoke");
+  assert.deepEqual(
+    invocations.map((call) => call[3]),
+    [notes],
+  );
+  const event = invocations[0][invocations[0].indexOf("--payload") + 1];
+  assert.equal(JSON.parse(event).guildId, "chronote-release");
+  assert.ok(commands.sleep.mock.calls.length > 0);
+});
+
+test("a stuck update times out without writing function code", async () => {
+  const { calls, commands, states } = fixture();
+  states.set(notes, { update: "InProgress" });
+  commands.sleep.mockImplementation(async () => {});
+  await assert.rejects(deployFinishWorkers(env, commands), /Timed out waiting/);
+  assert.equal(commands.sleep.mock.calls.length, 96);
   assert.equal(writes(calls).length, 0);
 });
 
-test("a retry reuses the image and only promotes the worker that still needs it", () => {
+test("a denied preflight leaves both functions untouched", async () => {
+  const { commands, calls } = fixture({ failDryRun: notes });
+  await assert.rejects(deployFinishWorkers(env, commands), /preflight denied/);
+  assert.equal(writes(calls).length, 0);
+});
+
+test("a retry updates only the worker that still needs the digest", async () => {
   const { commands, calls, images } = fixture();
   images.set(renderer, desired);
-  deployFinishWorkers(env, commands);
+  await deployFinishWorkers(env, commands);
   assert.deepEqual(
     writes(calls).map((call) => call[3]),
     [notes],
   );
-  assert.ok(calls.every((call) => call[0] !== "docker"));
 });
 
-test("a partial promotion or wrong digest remains a failed release", () => {
+test("a partial promotion or wrong digest remains a failed release", async () => {
   const partial = fixture({ failUpdate: notes });
-  assert.throws(
-    () => deployFinishWorkers(env, partial.commands),
+  await assert.rejects(
+    deployFinishWorkers(env, partial.commands),
     /update failed/,
   );
   assert.equal(partial.images.get(renderer), desired);
   assert.notEqual(partial.images.get(notes), desired);
   const stale = fixture({ staleRead: notes });
-  assert.throws(
-    () => deployFinishWorkers(env, stale.commands),
+  await assert.rejects(
+    deployFinishWorkers(env, stale.commands),
     /did not activate/,
   );
+});
+
+test("rollback checks the explicit existing digest and updates both workers", async () => {
+  const { calls, commands, images } = fixture();
+  await deployFinishWorkers(
+    { ...env, FINISH_WORKER_ROLLBACK_DIGEST: digest },
+    commands,
+  );
+  assert.ok(calls[0].includes("imageDigest=" + digest));
+  assert.deepEqual([...images.values()], [desired, desired]);
+});
+
+test("rollback refuses an application image before touching either worker", async () => {
+  const { calls, commands } = fixture({ imageTags: [env.GITHUB_SHA] });
+  await assert.rejects(
+    deployFinishWorkers(
+      { ...env, FINISH_WORKER_ROLLBACK_DIGEST: digest },
+      commands,
+    ),
+    /must have an immutable finish-worker tag/,
+  );
+  assert.equal(calls.length, 1);
 });
