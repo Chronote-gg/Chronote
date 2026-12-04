@@ -9,7 +9,6 @@ import { parse } from "yaml";
 const workflow = (path: string) =>
   parse(readFileSync(`.github/workflows/${path}`, "utf8"));
 
-const WINDOWS_RUNNER = "windows-2025";
 const REQUIRED_TYPES = [
   "opened",
   "synchronize",
@@ -44,8 +43,8 @@ test("every Windows job in desktop-package.yml is gated on the PR not being a dr
       { "runs-on": string; if?: string }
     >,
   );
-  const windowsJobs = jobs.filter(
-    ([, job]) => job["runs-on"] === WINDOWS_RUNNER,
+  const windowsJobs = jobs.filter(([, job]) =>
+    job["runs-on"]?.startsWith("windows-"),
   );
   expect(windowsJobs.length).toBeGreaterThan(0);
   for (const [name, job] of windowsJobs) {
