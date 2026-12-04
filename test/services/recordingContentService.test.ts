@@ -110,6 +110,12 @@ test.each([undefined, "synthetic-notes"])(
 
 test("later model/context changes cannot rewrite original generation settings", async () => {
   const { meeting, artifacts } = await fixture();
+  const avatarUrl = "https://cdn.discordapp.com/avatars/speaker/example.png";
+  meeting.participants.set("speaker", {
+    id: "speaker",
+    username: "speaker",
+    avatarUrl,
+  });
   startRecordingContentCheckpoint(meeting);
   await meeting.recordingContentTask;
   const before = generationContextSchema.parse(
@@ -123,6 +129,9 @@ test("later model/context changes cannot rewrite original generation settings", 
   checkpointRecordingContext(meeting);
   const after = generationContextSchema.parse(
     JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
+  );
+  expect(after.participants).toContainEqual(
+    expect.objectContaining({ id: "speaker", avatarUrl }),
   );
   expect(after.settings).toEqual(before.settings);
   expect(after.context).toEqual(before.context);

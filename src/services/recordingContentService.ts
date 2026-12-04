@@ -207,6 +207,7 @@ function snapshotDynamic(
     username: p.username,
     displayName: p.displayName,
     serverNickname: p.serverNickname,
+    avatarUrl: p.avatarUrl,
     tag: p.tag,
     roleIds: p.roleIds,
   }));
