@@ -459,8 +459,10 @@ export function startProcessingSnippet(
             }),
         ),
       );
-    } else
+    } else {
+      audioFileData.slowTranscript = "";
       audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
+    }
   } else {
     audioFileData.terminalOmission = copyCorrespondence(inputCorrespondence);
     const participant = meeting.participants?.get(snippet.userId);

@@ -120,10 +120,7 @@ export function getTranscriptionTiming(meeting: MeetingData) {
     slowSilenceMs: transcription.slowSilenceMs,
     minSnippetSeconds: transcription.minSnippetSeconds,
     maxSnippetMs: transcription.maxSnippetMs,
-    fastFinalizationEnabled:
-      transcription.fastFinalizationEnabled &&
-      isNoiseGateEnabled(transcription.noiseGate, "fast") ===
-        isNoiseGateEnabled(transcription.noiseGate, "slow"),
+    fastFinalizationEnabled: transcription.fastFinalizationEnabled,
     interjectionEnabled: transcription.interjectionEnabled,
     interjectionMinSpeakerSeconds: transcription.interjectionMinSpeakerSeconds,
   };
@@ -256,24 +253,24 @@ export function canReuseFastTranscript(
 ): boolean {
   const { fastFinalizationEnabled } = getTranscriptionTiming(meeting);
   const hasAudio = snippet.chunks.length > 0;
-  const mode =
-    meeting.runtimeConfig?.transcription.speechDetectionMode ?? "off";
+  const noiseGate =
+    meeting.runtimeConfig?.transcription.noiseGate ?? DEFAULT_NOISE_GATE_CONFIG;
   return (
     fastFinalizationEnabled &&
     !forceTranscribe &&
     hasAudio &&
-    Boolean(latestFastText) &&
-    snippet.lastFastTranscriptBytes !== undefined &&
+    latestFastText !== undefined &&
+    !isTrivialTranscriptionText(latestFastText) &&
     getAudioBytes(snippet) === snippet.lastFastTranscriptBytes &&
     !audioFileData.finalSpeechRejection &&
-    (mode !== "enforce" ||
-      (snippet.lastFastSpeechCoverage !== undefined &&
-        !isTrivialTranscriptionText(latestFastText ?? "") &&
-        speechCoverageMatches(
-          Buffer.concat(snippet.chunks),
-          snippet.lastFastSpeechCoverage,
-          DEFAULT_SPEECH_POLICY.policyFingerprint,
-        )))
+    (!isNoiseGateEnabled(noiseGate, "slow") ||
+      isNoiseGateEnabled(noiseGate, "fast")) &&
+    snippet.lastFastSpeechCoverage !== undefined &&
+    speechCoverageMatches(
+      Buffer.concat(snippet.chunks),
+      snippet.lastFastSpeechCoverage,
+      DEFAULT_SPEECH_POLICY.policyFingerprint,
+    )
   );
 }
 export function appendSnippetPcm(

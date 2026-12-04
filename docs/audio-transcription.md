@@ -16,7 +16,7 @@ Chronote records voice audio, builds per speaker snippets, and runs transcriptio
 - Snippets are per speaker and store raw PCM chunks, a start timestamp, and recent fast transcript metadata.
 - Fast transcription is triggered after the fast silence threshold and only when snippet duration exceeds the minimum snippet seconds.
 - Slow transcription finalizes after the slow silence threshold or after the max snippet wall.
-- New Discord recordings reuse the latest nontrivial fast transcript when verified speech coverage matches the full PCM buffer and speech policy, and the fast and slow noise-gate settings match. Unmatched coverage and forced transcription follow normal slow-pass processing. Operators can disable reuse globally or per server.
+- New Discord recordings reuse the latest nontrivial fast transcript when verified speech coverage matches the full PCM buffer and speech policy, and the slow noise gate allows it. Missing or unmatched coverage and forced transcription follow normal slow-pass processing. Operators can disable reuse globally or per server.
 - A settled slow result is authoritative, including an empty one a guard suppressed. An earlier fast result never resurfaces for that snippet, so the compiled notes input, `transcript.json` segments and the live timeline agree.
 - Interjection splitting checks for a validated interjection snippet before finalizing other paused snippets.
 - Noise gate checks peak levels in short windows and skips snippets that are very quiet and lack speech-like peaks.
