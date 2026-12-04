@@ -89,7 +89,7 @@ async function loadSourceMeeting(
   if (
     action === "open" &&
     (interaction.message.author.id !== interaction.client.user.id ||
-      history.notesMessageIds?.at(-1) !== interaction.message.id)
+      !history.notesMessageIds?.includes(interaction.message.id))
   )
     return;
   return history;

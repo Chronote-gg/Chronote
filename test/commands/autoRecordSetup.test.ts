@@ -101,13 +101,13 @@ beforeEach(() => {
       textChannelId: notesId,
       channelId_timestamp: key,
       notesChannelId: notesId,
-      notesMessageIds: [messageId],
+      notesMessageIds: [messageId, "1249723747896918115"],
       startReason: "manual_command",
     }),
   );
 });
 
-test("opening previews the delivered pair privately and cancelling writes nothing", async () => {
+test("opening from an earlier notes chunk previews the delivered pair privately and cancelling writes nothing", async () => {
   const { interaction, run } = button("open");
   await run();
   expect(interaction.deferReply).toHaveBeenCalledWith({
