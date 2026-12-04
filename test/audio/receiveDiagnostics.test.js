@@ -115,6 +115,20 @@ test("preserves legitimate silence and drops a failed native decrypt without log
   });
   expect(onDrop).toHaveBeenCalledTimes(1);
   expect(onDrop).toHaveBeenCalledWith();
+
+  dave.session.ready = false;
+  const onPending = jest.fn();
+  stream.on("davePendingInput", onPending);
+  expect(
+    receiver.parsePacket(
+      Buffer.alloc(16),
+      "unused",
+      null,
+      null,
+      "synthetic-user",
+    ),
+  ).toBeNull();
+  expect(onPending).not.toHaveBeenCalled();
   stream.destroy();
 });
 
