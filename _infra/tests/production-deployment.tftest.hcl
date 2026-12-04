@@ -572,14 +572,16 @@ run "finish_worker_release_is_scoped" {
     target = [
       aws_iam_role_policy.finish_worker_release,
       github_actions_environment_variable.finish_worker_release,
+      github_actions_environment_variable.finish_worker_versions,
     ]
   }
   variables {
-    environment                = "prod"
-    github_environment         = "production"
-    FINISH_WORKER_IMAGE_DIGEST = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    STRIPE_SUCCESS_URL         = "https://example.test/success"
-    STRIPE_CANCEL_URL          = "https://example.test/cancel"
+    environment                   = "prod"
+    github_environment            = "production"
+    ENABLE_FINISH_WORKER_VERSIONS = true
+    FINISH_WORKER_IMAGE_DIGEST    = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    STRIPE_SUCCESS_URL            = "https://example.test/success"
+    STRIPE_CANCEL_URL             = "https://example.test/cancel"
   }
   override_resource {
     target          = module.recording_mix[0].aws_lambda_function.notes
@@ -592,7 +594,7 @@ run "finish_worker_release_is_scoped" {
     values          = { arn = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix" }
   }
   assert {
-    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 2 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
+    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 4 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
       "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode",
       ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Resource) == toset([
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish",
@@ -605,9 +607,24 @@ run "finish_worker_release_is_scoped" {
     error_message = "The worker release can read image manifests and layers only from the application repository."
   }
   assert {
+    condition = toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[3].Action) == toset([
+      "lambda:GetFunction", "lambda:InvokeFunction",
+      ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[3].Resource) == toset([
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish:*",
+      "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix:*",
+    ])
+    error_message = "The release can inspect and wake only qualified versions of the two finish workers."
+  }
+  assert {
     condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
       for gate in values(github_actions_environment_variable.finish_worker_release) : gate.value == "meeting-notes-prod" && gate.variable_name == "FINISH_WORKER_DEPLOY_PREFIX"
     ])
     error_message = "Both authorized Production deploy environments must receive the worker release gate."
+  }
+  assert {
+    condition = toset(keys(github_actions_environment_variable.finish_worker_versions)) == toset(["production", "production-deploy"]) && alltrue([
+      for gate in values(github_actions_environment_variable.finish_worker_versions) : gate.value == "true" && gate.variable_name == "ENABLE_FINISH_WORKER_VERSIONS"
+    ])
+    error_message = "Finish-worker pinning must be enabled only for the configured release environments."
   }
 }

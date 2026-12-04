@@ -3,6 +3,7 @@ import type { RecordingCheckpoint } from "../types/recordingCheckpoint";
 export function makeRecordingJob(
   checkpoint: RecordingCheckpoint,
   omittedAudio: number[],
+  rendererVersion?: string,
 ) {
   const selection = createHash("sha256")
     .update(omittedAudio.join(","))
@@ -10,6 +11,7 @@ export function makeRecordingJob(
   return {
     id: `${checkpoint.manifest.checksumSha256}-${selection}`,
     omittedAudio,
+    ...(rendererVersion && { rendererVersion }),
     state: "pending" as const,
   };
 }

@@ -118,7 +118,11 @@ test("preflights both healthy workers before updating the pinned image", async (
 test("an idle worker is woken and a pending update is allowed to finish", async () => {
   const { calls, commands, states } = fixture();
   states.set(notes, { state: "Inactive", reason: "Idle" });
-  states.set(renderer, { update: "InProgress" });
+  states.set(renderer, {
+    state: "Pending",
+    update: "InProgress",
+    image: undefined,
+  });
   await deployFinishWorkers(env, commands);
   const invocations = calls.filter((call) => call[1] === "invoke");
   assert.deepEqual(
@@ -261,4 +265,80 @@ test("an inactive worker with a configuration fault stops the release before any
     /cannot become ready/,
   );
   assert.equal(writes(calls).length, 0);
+});
+
+test("publishes and verifies the renderer and notes versions before handing their pair to ECS", async () => {
+  const { commands, calls, images } = fixture();
+  const run = commands.aws;
+  const dir = mkdtempSync(join(tmpdir(), "chronote-finish-versions-"));
+  const file = join(dir, "env");
+  const versions = new Map([
+    [renderer, "17"],
+    [notes, "31"],
+  ]);
+  const published = new Set();
+  let idleNotesVersion = false;
+  commands.aws = (args) => {
+    const name = args[3];
+    if (args[1] === "list-versions-by-function") {
+      calls.push(args);
+      return JSON.stringify(
+        published.has(name)
+          ? [
+              {
+                version: versions.get(name),
+                description: "Chronote release " + name + "-updated",
+              },
+            ]
+          : [],
+      );
+    }
+    if (args[1] === "publish-version") {
+      calls.push(args);
+      assert.equal(images.get(name), desired);
+      assert.ok(args.includes(name + "-updated"));
+      published.add(name);
+      return JSON.stringify({ version: versions.get(name) });
+    }
+    const qualifierIndex = args.indexOf("--qualifier");
+    if (qualifierIndex !== -1) {
+      assert.equal(args[qualifierIndex + 1], versions.get(name));
+      if (args[1] === "get-function" && name === notes && idleNotesVersion) {
+        return JSON.stringify({
+          ...JSON.parse(run(args)),
+          state: "Inactive",
+          reason: "Idle",
+        });
+      }
+      if (args[1] === "invoke") idleNotesVersion = false;
+    }
+    return run(args);
+  };
+  try {
+    const publishEnv = {
+      ...env,
+      GITHUB_ENV: file,
+      ENABLE_FINISH_WORKER_VERSIONS: "true",
+    };
+    await deployFinishWorkers(publishEnv, commands);
+    assert.equal(readFileSync(file, "utf8"), "FINISH_WORKER_VERSIONS=31,17\n");
+    idleNotesVersion = true;
+    await deployFinishWorkers(publishEnv, commands);
+    assert.equal(
+      calls.filter((args) => args[1] === "publish-version").length,
+      2,
+    );
+    const invocations = calls.filter((args) => args[1] === "invoke");
+    assert.deepEqual(
+      invocations.map((args) => args.slice(2, 6)),
+      [["--function-name", notes, "--qualifier", "31"]],
+    );
+    assert.equal(
+      readFileSync(file, "utf8"),
+      "FINISH_WORKER_VERSIONS=31,17\n".repeat(2),
+    );
+  } finally {
+    rmSync(file, { force: true });
+    rmdirSync(dir);
+  }
 });
