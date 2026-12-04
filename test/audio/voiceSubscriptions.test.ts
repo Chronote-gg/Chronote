@@ -27,6 +27,7 @@ import {
   userStartTalking,
   userStopTalking,
 } from "../../src/audio";
+import { getAudioTranscriptionFacts } from "../../src/utils/audioTranscript";
 import { createMeeting } from "./fixtures/voiceSubscriptionMeeting";
 import { stopMeetingProcessing } from "../../src/services/meetingProcessingLifetime";
 
@@ -89,22 +90,25 @@ describe("voice subscriptions", () => {
     expect(meeting.startTime.getTime()).toBe(100);
   });
 
-  test("pending DAVE input marks subscribed capture incomplete on the first drop", async () => {
+  test("cumulative DAVE loss flags incomplete capture without resubscribing", async () => {
     const streams: PassThrough[] = [];
     const { meeting, receiver } = createMeeting(streams);
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     await subscribeToUserVoice(meeting, "user-1");
+    await subscribeToUserVoice(meeting, "user-2");
 
-    streams[0].emit("davePendingInput");
-    streams[0].emit("davePendingInput");
+    for (let packet = 0; packet < 16; packet++) {
+      streams[0].emit("davePendingInput");
+    }
+    expect(
+      getAudioTranscriptionFacts(meeting.audioData).captureIncomplete,
+    ).toBe(false);
+    streams[1].emit("daveDecryptDrop");
 
-    expect(meeting.audioData.captureIncomplete).toBe(true);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith("Meeting capture marked incomplete", {
-      meetingId: meeting.meetingId,
-      reason: "dave-pending-input",
-    });
-    expect(receiver.subscribe).toHaveBeenCalledTimes(1);
+    expect(meeting.audioData.daveLossUpperBoundMs).toBe(2040);
+    expect(
+      getAudioTranscriptionFacts(meeting.audioData).captureIncomplete,
+    ).toBe(true);
+    expect(receiver.subscribe).toHaveBeenCalledTimes(2);
     expect(streams[0].destroyed).toBe(false);
     expect(mockDecoders[0].destroyed).toBe(false);
   });

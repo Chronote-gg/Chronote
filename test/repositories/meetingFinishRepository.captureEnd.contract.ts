@@ -34,13 +34,14 @@ export function captureEndContract({ h, seed }: ContractContext) {
       await expect(
         h.repository.recordCaptureEnd({
           reservation: reservationFor(row),
-          patch: capturePatch,
+          patch: { ...capturePatch, audioLoss: { daveUpperBoundMs: 600 } },
           claimOwner: WORKER_A,
           now: NOW,
         }),
       ).resolves.toBe(true);
       const saved = await h.readHistory(keyOf(row));
       expect(saved).toMatchObject({ status: "processing", ...capturePatch });
+      expect(saved?.audioLoss).toEqual({ daveUpperBoundMs: 600 });
       expect(saved?.updatedAt).toBe(new Date(NOW * 1000).toISOString());
       expect(saved?.finish).toEqual({
         owner: WORKER_A,

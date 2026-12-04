@@ -99,4 +99,5 @@ export interface AudioData {
   speakerTrackDir?: string;
   missingStartWarnings?: Set<string>;
   captureIncomplete?: boolean;
+  daveLossUpperBoundMs?: number;
 }

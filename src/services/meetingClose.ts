@@ -1,6 +1,7 @@
 import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
 import { makeRecordingJob } from "./recordingJob";
+import { captureLossDiagnostics } from "../utils/captureIncomplete";
 import { dispatchNotesFinish } from "./dispatchNotesFinish";
 import { stopMeetingProcessing } from "./meetingProcessingLifetime";
 import { promises as fs } from "node:fs";
@@ -324,6 +325,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     return {
       ...(recordingJob ? { recordingJob } : {}),
       capture: meeting.recordingCaptureState,
+      audioLoss: captureLossDiagnostics(meeting.audioData),
       endReason: meeting.endReason,
       endTriggeredByUserId: meeting.endTriggeredByUserId,
       duration: Math.floor(
