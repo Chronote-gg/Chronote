@@ -35,6 +35,13 @@ export async function finishCheckpointNotes(
     Math.floor(Date.now() / 1000),
   );
   if (claim) {
+    if (
+      claim.history.finishWorkerVersions?.notes !==
+      row.finishWorkerVersions?.notes
+    ) {
+      await repo.releaseUnclaimed(claim);
+      return;
+    }
     if (row.finishWorkerVersions)
       logWorkerVersion("notes", key, row.finishWorkerVersions.notes);
     await finishMeeting(

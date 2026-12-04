@@ -453,6 +453,7 @@ test("the replacement task recovers old and new renderer versions after notes ar
       state: "pending",
       omittedAudio: [],
       rendererVersion: "17",
+      wakeAttempts: 6,
     },
   });
   const second = row("serving", {
@@ -473,7 +474,38 @@ test("the replacement task recovers old and new renderer versions after notes ar
   expect(
     wake.mock.calls.map(([history]) => history.recordingJob?.rendererVersion),
   ).toEqual(["17", "18"]);
-  expect(world.current(first).recordingJob?.wakeAttempts).toBe(1);
+  expect(world.current(first).recordingJob).toMatchObject({
+    state: "pending",
+    wakeAfter: NOW + 3_600,
+  });
   expect(world.current(second).recordingJob?.wakeAttempts).toBe(1);
   expect(world.deps.finish).not.toHaveBeenCalled();
+});
+
+test("a slow audio wake-up does not hold notes recovery", async () => {
+  const audio = row("audio", {
+    status: "complete",
+    recordingJob: {
+      id: "queued-audio",
+      state: "pending",
+      omittedAudio: [],
+      rendererVersion: "17",
+    },
+  });
+  const world = setup([audio, row("notes")]);
+  let releaseAudio: (ok: boolean) => void = () => {};
+  const waiting = new Promise<boolean>((resolve) => {
+    releaseAudio = resolve;
+  });
+  const reserve = jest
+    .spyOn(world.deps.repository, "compareAndSetRecordingJob")
+    .mockReturnValue(waiting);
+  try {
+    await world.scan();
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(world.deps.finish).toHaveBeenCalledTimes(1);
+  } finally {
+    releaseAudio(false);
+    await world.settle();
+  }
 });

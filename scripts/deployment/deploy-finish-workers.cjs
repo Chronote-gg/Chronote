@@ -123,7 +123,7 @@ function readWorker(run, name, repoUri, version) {
       name,
       ...(version ? ["--qualifier", version] : []),
       "--query",
-      "{name:Configuration.FunctionName,state:Configuration.State,reason:Configuration.StateReasonCode,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,configHash:Configuration.ConfigSha256,codeHash:Configuration.CodeSha256,image:Code.ResolvedImageUri}",
+      "{name:Configuration.FunctionName,state:Configuration.State,reason:Configuration.StateReasonCode,update:Configuration.LastUpdateStatus,package:Configuration.PackageType,architecture:Configuration.Architectures[0],revision:Configuration.RevisionId,image:Code.ResolvedImageUri}",
     ]),
   );
   if (
@@ -281,18 +281,12 @@ function previouslyPublishedVersion(run, worker) {
       "--function-name",
       worker.name,
       "--query",
-      "Versions[?Version!='$LATEST'].{version:Version,code:CodeSha256,config:ConfigSha256,description:Description}",
+      "Versions[?Version!='$LATEST'].{version:Version,description:Description}",
     ]),
   );
   const description = "Chronote release " + worker.revision;
-  return versions.findLast(
-    (version) =>
-      version.description === description ||
-      (worker.configHash &&
-        worker.codeHash &&
-        version.config === worker.configHash &&
-        version.code === worker.codeHash),
-  )?.version;
+  return versions.findLast((version) => version.description === description)
+    ?.version;
 }
 
 async function publishWorkerVersion(worker, image, { read, run, pause }) {

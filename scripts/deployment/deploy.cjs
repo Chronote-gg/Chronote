@@ -372,9 +372,14 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
   const workerVersionsEnv = "FINISH_WORKER_VERSIONS";
 
   function workerVersions(definition) {
-    return applicationContainer(definition).environment.find(
+    const versions = applicationContainer(definition).environment?.find(
       ({ name }) => name === workerVersionsEnv,
     )?.value;
+    if (versions !== undefined && !/^[1-9]\d*,[1-9]\d*$/.test(versions))
+      throw new Error(
+        "Previous ECS task definition has an invalid finish worker pair",
+      );
+    return versions;
   }
 
   function registrationInput(definition, image, versions) {
@@ -388,7 +393,7 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     const application = applicationContainer(input);
     application.image = image;
     if (versions)
-      application.environment.push({
+      (application.environment ??= []).push({
         name: workerVersionsEnv,
         value: versions,
       });
@@ -468,7 +473,8 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     // comes up, must not let rollback pick the old runtime's image.
     const versions = env.FINISH_WORKER_VERSIONS;
     if (
-      env.ENABLE_FINISH_WORKER_VERSIONS === "true" &&
+      (env.ENABLE_FINISH_WORKER_VERSIONS === "true" ||
+        versions !== undefined) &&
       !/^[1-9]\d*,[1-9]\d*$/.test(versions ?? "")
     )
       throw new Error(

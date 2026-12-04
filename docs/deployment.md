@@ -178,6 +178,24 @@ ECR images while any running task or queued job can use them. Roll back the ECS
 release to restore the earlier pair for new meetings. Existing jobs keep their
 original versions through retry.
 
+For a bad pinned release, deploy a known-good pair first. Use the existing
+processing retry for terminal notes failures when the saved source is usable.
+For pending work that cannot run its pinned worker, an operator can repair one
+meeting with a conditional MeetingHistory update. Verify the replacement
+version can read the meeting's checkpoint format. Read the item consistently
+and match its exact key, meeting ID, status, previous version fields and
+affected job state. Wait for any affected finish or render claim to expire and
+condition the update on that claim still being absent or expired. Never repin
+live captures.
+
+Replace only the notes pin for a pending notes finish. For an unpublished
+recording, require the audio pointer to be absent and replace the recording
+job's renderer version and the meeting's renderer pin together. Reset the job
+to pending and remove its prior render claim and retry metadata in the same
+update. Keep the job ID and checkpoint intact. Re-read the row, then let the
+normal scan dispatch the replacement version. Record the old and new versions
+and the outcome in the private incident note.
+
 The recorder seals the checkpoint, writes the recording job, and sends the
 asynchronous notes invocation before releasing its lease and task protection.
 This also applies to a draining recorder. Notes can publish while the recording

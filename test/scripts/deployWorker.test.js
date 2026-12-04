@@ -594,6 +594,25 @@ describe("rollback", () => {
       value: "30,16",
     });
   });
+  test("rollback rejects invalid version pins before registering a task", async () => {
+    const previous = taskDefinition(7, PREVIOUS_IMAGE);
+    previous.containerDefinitions[0].environment.push({
+      name: "FINISH_WORKER_VERSIONS",
+      value: "not-a-version",
+    });
+    const failed = taskDefinition(8, NEW_IMAGE);
+    const h = rollbackHarness({
+      failed,
+      definitions: {
+        [FAMILY]: failed,
+        [failed.taskDefinitionArn]: failed,
+        [previous.taskDefinitionArn]: previous,
+      },
+    });
+    await expect(rollBack(h)).rejects.toThrow(/invalid finish worker pair/);
+    expectNothingChanged(h);
+  });
+
   test("rollback registers a higher revision when only the image changed", async () => {
     const h = rollbackHarness();
     await expect(rollBack(h)).rejects.toThrow(/rolled back.*revision 9/i);
