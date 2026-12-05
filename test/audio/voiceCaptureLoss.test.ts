@@ -78,11 +78,84 @@ test("small losses across reset episodes are counted together and logged at stop
         pendingPackets: 4,
         decryptFailedPackets: 1,
         audioUpperBoundMs: 600,
+        adjacentDecodedPacketDurationCounts: {},
+        rtpEstimateMs: 0,
+        rtpEstimatedPackets: 0,
+        rtpUnknownPackets: 5,
+        captureWallMs: expect.any(Number),
         belowWarningThreshold: true,
         firstDropAgeMs: expect.any(Number),
         lastDropAgeMs: expect.any(Number),
       },
     ]);
+  } finally {
+    stopRecordingCapture(meeting);
+    warn.mockRestore();
+  }
+});
+
+test("no-drop coverage is emitted once for a captured meeting", async () => {
+  const { meeting } = createMeeting([]);
+  const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    stopRecordingCapture(meeting);
+    stopRecordingCapture(meeting);
+    expect(info).toHaveBeenCalledTimes(1);
+    const prefix = "DAVE receive loss summary ";
+    expect(info.mock.calls[0][0]).toContain(prefix);
+    expect(
+      JSON.parse(String(info.mock.calls[0][0]).slice(prefix.length)),
+    ).toMatchObject({
+      audioUpperBoundMs: 0,
+      rtpEstimatedPackets: 0,
+      rtpUnknownPackets: 0,
+      captureWallMs: expect.any(Number),
+    });
+  } finally {
+    stopRecordingCapture(meeting);
+    info.mockRestore();
+  }
+});
+
+test("receiver stop reports RTP estimates alongside unknown DAVE packets", async () => {
+  const streams: PassThrough[] = [];
+  const { meeting, receiver } = createMeeting(streams);
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const rtp = (sequence: number) => ({
+    sequence,
+    timestamp: 960 * sequence,
+    ssrc: 42,
+    marker: false,
+    receivedAtMs: 100,
+  });
+  function decode(sequence: number) {
+    const packet = Buffer.from([0xf8, 0xff, 0xfe]);
+    receiver.packetDiagnostics.set(packet, { rtp: rtp(sequence) });
+    streams[0].write(packet);
+  }
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    decode(1);
+    streams[0].emit("davePendingInput", {}, {}, rtp(2));
+    decode(3);
+    decode(4);
+    streams[0].emit("daveDecryptDrop", rtp(5));
+    stopRecordingCapture(meeting);
+    const prefix = "DAVE receive loss summary ";
+    const summary = warn.mock.calls
+      .map(([line]) => String(line))
+      .find((line) => line.startsWith(prefix));
+    expect(summary).toBeDefined();
+    expect(JSON.parse(summary!.slice(prefix.length))).toMatchObject({
+      pendingPackets: 1,
+      decryptFailedPackets: 1,
+      audioUpperBoundMs: 240,
+      adjacentDecodedPacketDurationCounts: { 20: 3 },
+      rtpEstimateMs: 20,
+      rtpEstimatedPackets: 1,
+      rtpUnknownPackets: 1,
+    });
   } finally {
     stopRecordingCapture(meeting);
     warn.mockRestore();

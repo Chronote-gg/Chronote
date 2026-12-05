@@ -48,12 +48,15 @@ import {
 } from "./constants";
 import type { AudioFileData, AudioSnippet, SpeakerState } from "./types/audio";
 import { MeetingData } from "./types/meeting-data";
-import {
-  EndBehaviorType,
-  VoiceConnectionStatus,
-  type VoiceReceiver,
-} from "@discordjs/voice";
+import { EndBehaviorType, VoiceConnectionStatus } from "@discordjs/voice";
 import { OpusDiagnosticDecoder } from "./utils/opusDiagnosticDecoder";
+import {
+  logDaveReceiveSummary,
+  recordDaveDrop,
+  startDaveReceiveTiming,
+  type VoicePacketTiming,
+  type VoiceReceiverDiagnostics,
+} from "./utils/daveLossTiming";
 import { closeCaptureStream } from "./services/captureStreamSettlementService";
 export { waitForCaptureStreamSettlement } from "./services/captureStreamSettlementService";
 import { Readable } from "node:stream";
@@ -64,10 +67,7 @@ import path from "node:path";
 import { maybeRespondLive } from "./liveVoice";
 import { getMeetingTempDir } from "./services/tempFileService";
 import { config } from "./services/configService";
-import {
-  AUDIO_LOSS_WARNING_MS,
-  markCaptureIncomplete,
-} from "./utils/captureIncomplete";
+import { markCaptureIncomplete } from "./utils/captureIncomplete";
 
 function generateNewSnippet(userId: string, timestamp?: number): AudioSnippet {
   return {
@@ -114,46 +114,6 @@ const voiceSubscriptions = new WeakMap<
   MeetingData,
   Map<string, VoiceSubscriptionState>
 >();
-
-// The payload is unreadable after a failed decrypt. Use the RFC 7587 Opus maximum.
-const OPUS_MAX_PACKET_MS = 120;
-
-const daveReceiveLoss = new WeakMap<
-  MeetingData,
-  {
-    pendingPackets: number;
-    decryptFailedPackets: number;
-    firstDropAgeMs: number;
-    lastDropAgeMs: number;
-    lastLoggedReset?: object;
-  }
->();
-
-function recordDaveDrop(
-  meeting: MeetingData,
-  kind: "pendingPackets" | "decryptFailedPackets",
-) {
-  const ageMs = Math.max(0, Date.now() - meeting.startTime.getTime());
-  let loss = daveReceiveLoss.get(meeting);
-  if (!loss) {
-    loss = {
-      pendingPackets: 0,
-      decryptFailedPackets: 0,
-      firstDropAgeMs: ageMs,
-      lastDropAgeMs: ageMs,
-    };
-    daveReceiveLoss.set(meeting, loss);
-  }
-  loss[kind]++;
-  meeting.audioData.daveLossUpperBoundMs =
-    (meeting.audioData.daveLossUpperBoundMs ?? 0) + OPUS_MAX_PACKET_MS;
-  loss.lastDropAgeMs = ageMs;
-  return loss;
-}
-
-type VoiceReceiverDiagnostics = NonNullable<
-  ReturnType<VoiceReceiver["packetDiagnostics"]["get"]>
->;
 
 function getSpeakerStates(meeting: MeetingData): Map<string, SpeakerState> {
   if (!meeting.audioData.speakerStates) {
@@ -613,11 +573,16 @@ export async function subscribeToUserVoice(
     });
     createdOpusStream = opusStream;
 
-    const opusDecoder = new OpusDiagnosticDecoder(meeting.connection.receiver, {
-      rate: RECORD_SAMPLE_RATE,
-      channels: CHANNELS,
-      frameSize: FRAME_SIZE,
-    });
+    const lossTiming = startDaveReceiveTiming(meeting);
+    const opusDecoder = new OpusDiagnosticDecoder(
+      meeting.connection.receiver,
+      { rate: RECORD_SAMPLE_RATE, channels: CHANNELS, frameSize: FRAME_SIZE },
+      (rtp, samples) => {
+        if (createdState?.suppressResubscribe) return;
+        if (isCaptureActive(meeting) && !meeting.ownershipSignal?.aborted)
+          lossTiming.decoded(rtp, samples * (48_000 / RECORD_SAMPLE_RATE));
+      },
+    );
 
     const subscriptions = getVoiceSubscriptions(meeting);
     const subscriptionState: VoiceSubscriptionState = {
@@ -666,23 +631,18 @@ export async function subscribeToUserVoice(
     const onDavePendingInput = (
       diagnostics?: VoiceReceiverDiagnostics,
       reset?: object,
+      rtp?: VoicePacketTiming,
     ) => {
       if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
         return;
-      const loss = recordDaveDrop(meeting, "pendingPackets");
-      if (!diagnostics || !reset || loss.lastLoggedReset === reset) return;
-      loss.lastLoggedReset = reset;
-      console.warn(
-        `DAVE pending input ${JSON.stringify({
-          meetingId: meeting.meetingId,
-          meetingAgeMs: loss.lastDropAgeMs,
-          ...diagnostics,
-        })}`,
-      );
+      lossTiming.drop(rtp);
+      recordDaveDrop(meeting, "pendingPackets", diagnostics, reset);
     };
-    const onDaveDecryptDrop = () => {
-      if (!subscriptionState.suppressResubscribe && isCaptureActive(meeting))
-        recordDaveDrop(meeting, "decryptFailedPackets");
+    const onDaveDecryptDrop = (rtp?: VoicePacketTiming) => {
+      if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
+        return;
+      recordDaveDrop(meeting, "decryptFailedPackets");
+      lossTiming.drop(rtp);
     };
     opusStream.on("davePendingInput", onDavePendingInput);
     opusStream.on("daveDecryptDrop", onDaveDecryptDrop);
@@ -955,22 +915,7 @@ export function stopRecordingCapture(
   for (const id of getVoiceSubscriptions(meeting).keys())
     clearVoiceSubscription(meeting, id);
   meeting.ttsQueue?.stopAndClear();
-  const loss = daveReceiveLoss.get(meeting);
-  if (loss) {
-    daveReceiveLoss.delete(meeting);
-    const audioUpperBoundMs = meeting.audioData.daveLossUpperBoundMs ?? 0;
-    console.warn(
-      `DAVE receive loss summary ${JSON.stringify({
-        meetingId: meeting.meetingId,
-        pendingPackets: loss.pendingPackets,
-        decryptFailedPackets: loss.decryptFailedPackets,
-        audioUpperBoundMs,
-        belowWarningThreshold: audioUpperBoundMs <= AUDIO_LOSS_WARNING_MS,
-        firstDropAgeMs: loss.firstDropAgeMs,
-        lastDropAgeMs: loss.lastDropAgeMs,
-      })}`,
-    );
-  }
+  logDaveReceiveSummary(meeting);
   if (
     meeting.recordingCaptureState?.kind === "complete" ||
     meeting.recordingCaptureState?.kind === "interrupted"

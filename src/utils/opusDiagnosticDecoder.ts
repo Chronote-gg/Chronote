@@ -2,22 +2,35 @@ import type { VoiceReceiver } from "@discordjs/voice";
 import type { TransformCallback } from "node:stream";
 import prism from "prism-media";
 
-type ReceiverDiagnostics = NonNullable<
-  ReturnType<VoiceReceiver["packetDiagnostics"]["get"]>
->;
+import type { VoiceReceiverDiagnostics } from "./daveLossTiming";
 
 export class OpusDiagnosticDecoder extends prism.opus.Decoder {
+  private readonly channels: number;
+  private decodedBytes?: number;
+
   failedInput?: {
     opusPacketBytes: number;
     daveFooterCandidate: boolean;
-    receiver?: ReceiverDiagnostics;
+    receiver?: VoiceReceiverDiagnostics;
   };
 
   constructor(
     private readonly receiver: VoiceReceiver,
-    options: ConstructorParameters<typeof prism.opus.Decoder>[0],
+    options: NonNullable<ConstructorParameters<typeof prism.opus.Decoder>[0]>,
+    private onDecoded?: (
+      rtp: VoiceReceiverDiagnostics["rtp"],
+      samples: number,
+    ) => void,
   ) {
     super(options);
+    this.channels = options.channels;
+  }
+
+  // Prism emits PCM through push inside _transform.
+  override push(chunk: unknown, encoding?: BufferEncoding): boolean {
+    if (this.onDecoded && Buffer.isBuffer(chunk))
+      this.decodedBytes = chunk.length;
+    return super.push(chunk, encoding);
   }
 
   override _transform(
@@ -25,6 +38,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     encoding: BufferEncoding,
     done: TransformCallback,
   ) {
+    this.decodedBytes = undefined;
     const receiver = this.receiver.packetDiagnostics.get(packet);
     super._transform(packet, encoding, (error, data) => {
       if (error) {
@@ -39,9 +53,27 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
             packet[packet.length - 3] < packet.length,
           receiver,
         };
+      } else {
+        this.reportDecodedPacket(receiver, data);
       }
       done(error, data);
     });
+  }
+
+  private reportDecodedPacket(
+    receiver?: VoiceReceiverDiagnostics,
+    data?: unknown,
+  ) {
+    const decodedBytes = Buffer.isBuffer(data)
+      ? data.length
+      : this.decodedBytes;
+    if (!this.onDecoded || decodedBytes === undefined) return;
+    try {
+      this.onDecoded(receiver?.rtp, decodedBytes / (2 * this.channels));
+    } catch {
+      this.onDecoded = undefined;
+      console.warn("DAVE decoded timing disabled for a voice subscription");
+    }
   }
 
   formatFailureDiagnostics(): string {
