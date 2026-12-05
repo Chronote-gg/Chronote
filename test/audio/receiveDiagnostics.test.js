@@ -114,7 +114,7 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     daveTransitionAgoMs: expect.any(Number),
   });
   expect(onDrop).toHaveBeenCalledTimes(1);
-  expect(onDrop).toHaveBeenCalledWith();
+  expect(onDrop).toHaveBeenCalledWith(undefined);
 
   dave.session.ready = false;
   const onPending = jest.fn();
@@ -129,6 +129,70 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     ),
   ).toBeNull();
   expect(onPending).not.toHaveBeenCalled();
+  stream.destroy();
+});
+
+test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async () => {
+  const connection = new EventEmitter();
+  const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
+  const failure = Buffer.alloc(16, 0xff);
+  const silence = Buffer.from([0xf8, 0xff, 0xfe]);
+  dave.session = {
+    ready: true,
+    decrypt: () => {
+      throw new Error("synthetic failure");
+    },
+  };
+  connection.state = {
+    status: "ready",
+    networking: { state: { code: 4, dave } },
+  };
+  const receiver = new VoiceReceiver(connection);
+  const onDecoded = jest.fn();
+  const onDrop = jest.fn();
+  const stream = receiver.subscribe("synthetic-user");
+  stream.on("daveDecryptDrop", onDrop);
+  const decoder = new OpusDiagnosticDecoder(
+    receiver,
+    {
+      rate: 48000,
+      channels: 2,
+      frameSize: 960,
+    },
+    onDecoded,
+  );
+  decoder.resume();
+  function receive(sequence, timestamp, opus) {
+    const rtp = Buffer.alloc(16);
+    rtp[0] = 0x80;
+    rtp[1] = 120;
+    rtp.writeUInt16BE(sequence, 2);
+    rtp.writeUInt32BE(timestamp, 4);
+    rtp.writeUInt32BE(42, 8);
+    receiver.decrypt = () => opus;
+    return receiver.parsePacket(rtp, "unused", null, null, "synthetic-user");
+  }
+  const stopped = once(decoder, "finish");
+  decoder.end(receive(17, 4800, silence));
+  expect(receive(18, 5760, failure)).toBeNull();
+  await stopped;
+  expect(onDecoded).toHaveBeenCalledWith(
+    {
+      sequence: 17,
+      timestamp: 4800,
+      ssrc: 42,
+      marker: false,
+      receivedAtMs: expect.any(Number),
+    },
+    960,
+  );
+  expect(onDrop).toHaveBeenCalledWith({
+    sequence: 18,
+    timestamp: 5760,
+    ssrc: 42,
+    marker: false,
+    receivedAtMs: expect.any(Number),
+  });
   stream.destroy();
 });
 

@@ -7,6 +7,9 @@ type ReceiverDiagnostics = NonNullable<
 >;
 
 export class OpusDiagnosticDecoder extends prism.opus.Decoder {
+  private readonly channels: number;
+  private decodedBytes?: number;
+
   failedInput?: {
     opusPacketBytes: number;
     daveFooterCandidate: boolean;
@@ -15,9 +18,20 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
 
   constructor(
     private readonly receiver: VoiceReceiver,
-    options: ConstructorParameters<typeof prism.opus.Decoder>[0],
+    options: NonNullable<ConstructorParameters<typeof prism.opus.Decoder>[0]>,
+    private readonly onDecoded?: (
+      rtp: ReceiverDiagnostics["rtp"],
+      samples: number,
+    ) => void,
   ) {
     super(options);
+    this.channels = options.channels;
+  }
+
+  override push(chunk: unknown, encoding?: BufferEncoding): boolean {
+    if (this.onDecoded && Buffer.isBuffer(chunk))
+      this.decodedBytes = chunk.length;
+    return super.push(chunk, encoding);
   }
 
   override _transform(
@@ -25,6 +39,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     encoding: BufferEncoding,
     done: TransformCallback,
   ) {
+    this.decodedBytes = undefined;
     const receiver = this.receiver.packetDiagnostics.get(packet);
     super._transform(packet, encoding, (error, data) => {
       if (error) {
@@ -39,6 +54,11 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
             packet[packet.length - 3] < packet.length,
           receiver,
         };
+      } else if (this.decodedBytes !== undefined) {
+        this.onDecoded?.(
+          receiver?.rtp,
+          this.decodedBytes / (2 * this.channels),
+        );
       }
       done(error, data);
     });

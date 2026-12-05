@@ -78,6 +78,11 @@ test("small losses across reset episodes are counted together and logged at stop
         pendingPackets: 4,
         decryptFailedPackets: 1,
         audioUpperBoundMs: 600,
+        adjacentDecodedPacketDurationCounts: {},
+        rtpEstimateMs: 0,
+        rtpEstimatedPackets: 0,
+        rtpUnknownPackets: 5,
+        captureWallMs: expect.any(Number),
         belowWarningThreshold: true,
         firstDropAgeMs: expect.any(Number),
         lastDropAgeMs: expect.any(Number),
@@ -86,5 +91,29 @@ test("small losses across reset episodes are counted together and logged at stop
   } finally {
     stopRecordingCapture(meeting);
     warn.mockRestore();
+  }
+});
+
+test("no-drop coverage is emitted once for a captured meeting", async () => {
+  const { meeting } = createMeeting([]);
+  const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    stopRecordingCapture(meeting);
+    stopRecordingCapture(meeting);
+    expect(info).toHaveBeenCalledTimes(1);
+    const prefix = "DAVE receive loss summary ";
+    expect(info.mock.calls[0][0]).toContain(prefix);
+    expect(
+      JSON.parse(String(info.mock.calls[0][0]).slice(prefix.length)),
+    ).toMatchObject({
+      audioUpperBoundMs: 0,
+      rtpEstimatedPackets: 0,
+      rtpUnknownPackets: 0,
+      captureWallMs: expect.any(Number),
+    });
+  } finally {
+    stopRecordingCapture(meeting);
+    info.mockRestore();
   }
 });
