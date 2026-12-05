@@ -196,6 +196,34 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
   stream.destroy();
 });
 
+test("continues producing PCM after decoded timing throws", async () => {
+  const onDecoded = jest.fn(() => {
+    throw new Error("synthetic diagnostic failure");
+  });
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const decoder = new OpusDiagnosticDecoder(
+    { packetDiagnostics: new WeakMap() },
+    { rate: 48000, channels: 2, frameSize: 960 },
+    onDecoded,
+  );
+  const pcm = jest.fn();
+  decoder.on("data", pcm);
+  try {
+    const finished = once(decoder, "finish");
+    decoder.write(Buffer.from([0xf8, 0xff, 0xfe]));
+    decoder.end(Buffer.from([0xf8, 0xff, 0xfe]));
+    await finished;
+    expect(pcm).toHaveBeenCalledTimes(2);
+    expect(onDecoded).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      "DAVE decoded timing disabled for a voice subscription",
+    );
+  } finally {
+    decoder.destroy();
+    warn.mockRestore();
+  }
+});
+
 test("records no-session passthrough without inventing native readiness", () => {
   const connection = new EventEmitter();
   connection.state = { status: "ready", networking: { state: { code: 4 } } };

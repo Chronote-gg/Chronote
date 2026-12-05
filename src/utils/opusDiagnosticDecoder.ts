@@ -19,7 +19,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   constructor(
     private readonly receiver: VoiceReceiver,
     options: NonNullable<ConstructorParameters<typeof prism.opus.Decoder>[0]>,
-    private readonly onDecoded?: (
+    private onDecoded?: (
       rtp: ReceiverDiagnostics["rtp"],
       samples: number,
     ) => void,
@@ -28,6 +28,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     this.channels = options.channels;
   }
 
+  // Prism emits PCM through push inside _transform.
   override push(chunk: unknown, encoding?: BufferEncoding): boolean {
     if (this.onDecoded && Buffer.isBuffer(chunk))
       this.decodedBytes = chunk.length;
@@ -54,14 +55,24 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
             packet[packet.length - 3] < packet.length,
           receiver,
         };
-      } else if (this.decodedBytes !== undefined) {
-        this.onDecoded?.(
-          receiver?.rtp,
-          this.decodedBytes / (2 * this.channels),
-        );
+      } else {
+        this.reportDecodedPacket(receiver, data);
       }
       done(error, data);
     });
+  }
+
+  private reportDecodedPacket(receiver?: ReceiverDiagnostics, data?: unknown) {
+    const decodedBytes = Buffer.isBuffer(data)
+      ? data.length
+      : this.decodedBytes;
+    if (!this.onDecoded || decodedBytes === undefined) return;
+    try {
+      this.onDecoded(receiver?.rtp, decodedBytes / (2 * this.channels));
+    } catch {
+      this.onDecoded = undefined;
+      console.warn("DAVE decoded timing disabled for a voice subscription");
+    }
   }
 
   formatFailureDiagnostics(): string {

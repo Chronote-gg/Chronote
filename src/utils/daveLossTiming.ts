@@ -220,6 +220,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       decryptFailedPackets,
       audioUpperBoundMs,
       adjacentDecodedPacketDurationCounts,
+      // Decoder backpressure can leave a burst unmeasured. Read the estimate with its coverage.
       rtpEstimateMs,
       rtpEstimatedPackets,
       rtpUnknownPackets:
