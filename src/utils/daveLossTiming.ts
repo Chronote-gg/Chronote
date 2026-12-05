@@ -1,5 +1,8 @@
+import type { MeetingData } from "../types/meeting-data";
+import { AUDIO_LOSS_WARNING_MS } from "./captureIncomplete";
+
 // The payload is unreadable after a failed decrypt. Use the RFC 7587 Opus maximum.
-export const OPUS_MAX_PACKET_MS = 120;
+const OPUS_MAX_PACKET_MS = 120;
 
 export type VoicePacketTiming = {
   ssrc: number;
@@ -139,4 +142,95 @@ export class DaveLossTiming {
     this.candidateTicks += ticks;
     this.longestIntervalTicks = Math.max(this.longestIntervalTicks, ticks);
   }
+}
+
+type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
+type DaveReceiveSummary = DaveLossTimingSummary &
+  Record<DaveDropKind, number> & {
+    firstDropAgeMs?: number;
+    lastDropAgeMs?: number;
+    lastLoggedReset?: object;
+  };
+
+const daveReceiveLoss = new WeakMap<MeetingData, DaveReceiveSummary>();
+
+function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
+  const existing = daveReceiveLoss.get(meeting);
+  if (existing) return existing;
+  const summary: DaveReceiveSummary = {
+    pendingPackets: 0,
+    decryptFailedPackets: 0,
+    adjacentDecodedPacketDurationCounts: {},
+    rtpEstimateMs: 0,
+    rtpEstimatedPackets: 0,
+  };
+  daveReceiveLoss.set(meeting, summary);
+  return summary;
+}
+
+export function startDaveReceiveTiming(meeting: MeetingData) {
+  return new DaveLossTiming(getDaveReceiveSummary(meeting));
+}
+
+export function recordDaveDrop(
+  meeting: MeetingData,
+  kind: DaveDropKind,
+  diagnostics?: object,
+  reset?: object,
+) {
+  const loss = getDaveReceiveSummary(meeting);
+  const ageMs = Math.max(0, Date.now() - meeting.startTime.getTime());
+  loss[kind]++;
+  loss.firstDropAgeMs ??= ageMs;
+  loss.lastDropAgeMs = ageMs;
+  meeting.audioData.daveLossUpperBoundMs =
+    (meeting.audioData.daveLossUpperBoundMs ?? 0) + OPUS_MAX_PACKET_MS;
+
+  if (!diagnostics || !reset || loss.lastLoggedReset === reset) return;
+  loss.lastLoggedReset = reset;
+  console.warn(
+    "DAVE pending input " +
+      JSON.stringify({
+        meetingId: meeting.meetingId,
+        meetingAgeMs: ageMs,
+        ...diagnostics,
+      }),
+  );
+}
+
+export function logDaveReceiveSummary(meeting: MeetingData) {
+  const loss = daveReceiveLoss.get(meeting);
+  if (!loss) return;
+  daveReceiveLoss.delete(meeting);
+  const audioUpperBoundMs = meeting.audioData.daveLossUpperBoundMs ?? 0;
+  const {
+    pendingPackets,
+    decryptFailedPackets,
+    adjacentDecodedPacketDurationCounts,
+    rtpEstimateMs,
+    rtpEstimatedPackets,
+    firstDropAgeMs,
+    lastDropAgeMs,
+  } = loss;
+  const message =
+    "DAVE receive loss summary " +
+    JSON.stringify({
+      meetingId: meeting.meetingId,
+      pendingPackets,
+      decryptFailedPackets,
+      audioUpperBoundMs,
+      adjacentDecodedPacketDurationCounts,
+      rtpEstimateMs,
+      rtpEstimatedPackets,
+      rtpUnknownPackets:
+        pendingPackets + decryptFailedPackets - rtpEstimatedPackets,
+      captureWallMs: meeting.captureStartedAt
+        ? Math.max(0, Date.now() - meeting.captureStartedAt.getTime())
+        : null,
+      belowWarningThreshold: audioUpperBoundMs <= AUDIO_LOSS_WARNING_MS,
+      firstDropAgeMs,
+      lastDropAgeMs,
+    });
+  if (pendingPackets + decryptFailedPackets > 0) console.warn(message);
+  else console.info(message);
 }
