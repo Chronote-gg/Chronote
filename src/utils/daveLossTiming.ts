@@ -1,16 +1,14 @@
+import type { VoiceReceiver } from "@discordjs/voice";
 import type { MeetingData } from "../types/meeting-data";
 import { AUDIO_LOSS_WARNING_MS } from "./captureIncomplete";
 
 // The payload is unreadable after a failed decrypt. Use the RFC 7587 Opus maximum.
 const OPUS_MAX_PACKET_MS = 120;
 
-export type VoicePacketTiming = {
-  ssrc: number;
-  sequence: number;
-  timestamp: number;
-  marker: boolean;
-  receivedAtMs: number;
-};
+export type VoiceReceiverDiagnostics = NonNullable<
+  ReturnType<VoiceReceiver["packetDiagnostics"]["get"]>
+>;
+export type VoicePacketTiming = NonNullable<VoiceReceiverDiagnostics["rtp"]>;
 
 export type DaveLossTimingSummary = {
   adjacentDecodedPacketDurationCounts: Record<number, number>;

@@ -2,9 +2,7 @@ import type { VoiceReceiver } from "@discordjs/voice";
 import type { TransformCallback } from "node:stream";
 import prism from "prism-media";
 
-type ReceiverDiagnostics = NonNullable<
-  ReturnType<VoiceReceiver["packetDiagnostics"]["get"]>
->;
+import type { VoiceReceiverDiagnostics } from "./daveLossTiming";
 
 export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   private readonly channels: number;
@@ -13,14 +11,14 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   failedInput?: {
     opusPacketBytes: number;
     daveFooterCandidate: boolean;
-    receiver?: ReceiverDiagnostics;
+    receiver?: VoiceReceiverDiagnostics;
   };
 
   constructor(
     private readonly receiver: VoiceReceiver,
     options: NonNullable<ConstructorParameters<typeof prism.opus.Decoder>[0]>,
     private onDecoded?: (
-      rtp: ReceiverDiagnostics["rtp"],
+      rtp: VoiceReceiverDiagnostics["rtp"],
       samples: number,
     ) => void,
   ) {
@@ -62,7 +60,10 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     });
   }
 
-  private reportDecodedPacket(receiver?: ReceiverDiagnostics, data?: unknown) {
+  private reportDecodedPacket(
+    receiver?: VoiceReceiverDiagnostics,
+    data?: unknown,
+  ) {
     const decodedBytes = Buffer.isBuffer(data)
       ? data.length
       : this.decodedBytes;

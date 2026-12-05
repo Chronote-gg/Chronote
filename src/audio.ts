@@ -48,17 +48,14 @@ import {
 } from "./constants";
 import type { AudioFileData, AudioSnippet, SpeakerState } from "./types/audio";
 import { MeetingData } from "./types/meeting-data";
-import {
-  EndBehaviorType,
-  VoiceConnectionStatus,
-  type VoiceReceiver,
-} from "@discordjs/voice";
+import { EndBehaviorType, VoiceConnectionStatus } from "@discordjs/voice";
 import { OpusDiagnosticDecoder } from "./utils/opusDiagnosticDecoder";
 import {
   logDaveReceiveSummary,
   recordDaveDrop,
   startDaveReceiveTiming,
   type VoicePacketTiming,
+  type VoiceReceiverDiagnostics,
 } from "./utils/daveLossTiming";
 import { closeCaptureStream } from "./services/captureStreamSettlementService";
 export { waitForCaptureStreamSettlement } from "./services/captureStreamSettlementService";
@@ -117,10 +114,6 @@ const voiceSubscriptions = new WeakMap<
   MeetingData,
   Map<string, VoiceSubscriptionState>
 >();
-
-type VoiceReceiverDiagnostics = NonNullable<
-  ReturnType<VoiceReceiver["packetDiagnostics"]["get"]>
->;
 
 function getSpeakerStates(meeting: MeetingData): Map<string, SpeakerState> {
   if (!meeting.audioData.speakerStates) {
@@ -585,6 +578,7 @@ export async function subscribeToUserVoice(
       meeting.connection.receiver,
       { rate: RECORD_SAMPLE_RATE, channels: CHANNELS, frameSize: FRAME_SIZE },
       (rtp, samples) => {
+        if (createdState?.suppressResubscribe) return;
         if (isCaptureActive(meeting) && !meeting.ownershipSignal?.aborted)
           lossTiming.decoded(rtp, samples * (48_000 / RECORD_SAMPLE_RATE));
       },

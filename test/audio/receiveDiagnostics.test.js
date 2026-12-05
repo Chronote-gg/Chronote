@@ -139,6 +139,7 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
   const silence = Buffer.from([0xf8, 0xff, 0xfe]);
   dave.session = {
     ready: true,
+    canPassthrough: () => false,
     decrypt: () => {
       throw new Error("synthetic failure");
     },
@@ -150,8 +151,10 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
   const receiver = new VoiceReceiver(connection);
   const onDecoded = jest.fn();
   const onDrop = jest.fn();
+  const onPending = jest.fn();
   const stream = receiver.subscribe("synthetic-user");
   stream.on("daveDecryptDrop", onDrop);
+  stream.on("davePendingInput", onPending);
   const decoder = new OpusDiagnosticDecoder(
     receiver,
     {
@@ -175,6 +178,8 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
   const stopped = once(decoder, "finish");
   decoder.end(receive(17, 4800, silence));
   expect(receive(18, 5760, failure)).toBeNull();
+  dave.session.ready = false;
+  expect(receive(19, 6720, failure)).toBeNull();
   await stopped;
   expect(onDecoded).toHaveBeenCalledWith(
     {
@@ -193,6 +198,17 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
     marker: false,
     receivedAtMs: expect.any(Number),
   });
+  expect(onPending).toHaveBeenCalledWith(
+    expect.objectContaining({ daveDecryptDecision: "not-ready" }),
+    dave.resetDiagnostics,
+    {
+      sequence: 19,
+      timestamp: 6720,
+      ssrc: 42,
+      marker: false,
+      receivedAtMs: expect.any(Number),
+    },
+  );
   stream.destroy();
 });
 

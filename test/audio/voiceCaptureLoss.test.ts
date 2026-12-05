@@ -137,7 +137,7 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
   try {
     await subscribeToUserVoice(meeting, "user-1");
     decode(1);
-    streams[0].emit("daveDecryptDrop", rtp(2));
+    streams[0].emit("davePendingInput", {}, {}, rtp(2));
     decode(3);
     decode(4);
     streams[0].emit("daveDecryptDrop", rtp(5));
@@ -148,7 +148,8 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
       .find((line) => line.startsWith(prefix));
     expect(summary).toBeDefined();
     expect(JSON.parse(summary!.slice(prefix.length))).toMatchObject({
-      decryptFailedPackets: 2,
+      pendingPackets: 1,
+      decryptFailedPackets: 1,
       audioUpperBoundMs: 240,
       adjacentDecodedPacketDurationCounts: { 20: 3 },
       rtpEstimateMs: 20,
