@@ -21,8 +21,16 @@ import { notifications } from "@mantine/notifications";
 import MeetingDetailDrawer from "./MeetingDetailDrawer";
 describe("MeetingDetailDrawer summary copy", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
+  const matchMedia = window.matchMedia.bind(window);
 
-  beforeEach(() => resetDrawerFixtures(writeTextMock));
+  beforeEach(() => {
+    resetDrawerFixtures(writeTextMock);
+    jest.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query.includes("min-width"),
+    }));
+  });
+  afterEach(() => jest.mocked(window.matchMedia).mockRestore());
 
   it("shows unavailable status with a recheck in both drawer layouts while canonical history stays live", async () => {
     const retry = jest.fn();

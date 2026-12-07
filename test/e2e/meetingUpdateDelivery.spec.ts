@@ -121,7 +121,10 @@ for (const width of [1280, 390]) {
       }),
     ).toBeVisible();
     await expect(status).toContainText("Saved. Updating Discord.");
-    const viewport = libraryPage.drawerSummaryViewport();
+    const summaryViewport = libraryPage.drawerSummaryViewport();
+    if (width === 390) await expect(summaryViewport).toHaveCount(0);
+    const viewport =
+      width === 390 ? libraryPage.drawerContent() : summaryViewport;
     const scroll = await viewport.evaluate((el) => {
       const canScroll = el.scrollHeight > el.clientHeight;
       el.scrollTop = 200;

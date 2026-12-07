@@ -186,7 +186,8 @@ test("source selection clears source-local filters and drawer, preserving date/a
   });
   mockBrowse.sources = [{ id: "guild", name: "Server" }];
   show();
-  fireEvent.click(screen.getByRole("button", { name: /Personal recordings/ }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Meeting source" }));
+  fireEvent.click(screen.getByRole("option", { name: "Personal recordings" }));
   expect(mockNavigate).toHaveBeenCalledWith({
     search: { scope: "personal", attended: false, range: "7", archive: "all" },
   });
