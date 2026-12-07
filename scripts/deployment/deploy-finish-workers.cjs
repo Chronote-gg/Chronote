@@ -9,6 +9,20 @@ const ecrManifestTypes = new Set([
   "application/vnd.oci.image.manifest.v1+json",
 ]);
 
+function formatAwsFailure(args, { stderr, status }) {
+  // AWS output can contain function configuration. Retain only an error code or exit status.
+  const code = String(stderr ?? "")
+    .trimStart()
+    .match(
+      /^(?:aws: \[ERROR\]:[ \t]*)?An error occurred \(([A-Za-z][A-Za-z0-9]{0,63})\) when calling the /,
+    )?.[1];
+  const operation = "AWS " + args.slice(0, 2).join(" ") + " failed";
+  if (code) return operation + " (" + code + ")";
+  if (Number.isInteger(status) && status > 0 && status <= 255)
+    return operation + " (CLI exit " + status + ")";
+  return operation;
+}
+
 function aws(args, timeout) {
   try {
     return execFileSync(
@@ -27,17 +41,7 @@ function aws(args, timeout) {
       String(error.stderr).includes("(ResourceNotReadyException)")
     )
       return;
-    // GetFunction can carry environment values. Never print raw AWS output.
-    const code = String(error.stderr).match(
-      /^An error occurred \(([A-Za-z][A-Za-z0-9]{0,63})\) when calling the /m,
-    )?.[1];
-    throw new Error(
-      "AWS " +
-        args.slice(0, 2).join(" ") +
-        " failed" +
-        (code ? " (" + code + ")" : ""),
-      { cause: error },
-    );
+    throw new Error(formatAwsFailure(args, error), { cause: error });
   }
 }
 
@@ -406,4 +410,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { deployFinishWorkers };
+module.exports = { deployFinishWorkers, formatAwsFailure };
