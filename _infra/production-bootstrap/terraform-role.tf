@@ -186,6 +186,17 @@ resource "aws_iam_role_policy" "production_terraform_plan" {
       merge({ Sid = "PlanStore" }, local.plan_store_statement),
       { Sid = "SecretRefresh", Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = "arn:aws:secretsmanager:${local.region_account}:secret:meeting-notes-prod/*" },
       { Sid = "SecretDecrypt", Effect = "Allow", Action = "kms:Decrypt", Resource = "arn:aws:kms:${local.region_account}:key/*", Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-east-1.amazonaws.com", "aws:ResourceTag/Environment" = "prod" } } },
+      # Terraform needs the full notes function configuration to refresh it without rewriting it.
+      {
+        Sid      = "ReadNotesLambdaConfiguration"
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = var.kms_key_arn
+        Condition = { StringEquals = {
+          "kms:ViaService"                               = "lambda.${var.aws_region}.amazonaws.com"
+          "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:${local.region_account}:function:meeting-notes-prod-notes-finish"
+        } }
+      },
       # Terraform refresh reads tags on the existing Production search bucket and indexes.
       { Sid = "SearchTagMetadata", Effect = "Allow", Action = "s3vectors:ListTagsForResource", Resource = ["arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-search-${var.production_account_id}", "arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-search-${var.production_account_id}/index/*"] },
       { Sid = "CustomerData", Effect = "Deny", Action = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:PartiQLSelect", "dynamodb:Export*", "s3:GetObject*", "s3vectors:QueryVectors", "s3vectors:GetVectors", "s3vectors:ListVectors"], Resource = ["arn:aws:dynamodb:${local.region_account}:table/meeting-notes-prod-*", "arn:aws:s3:::meeting-notes-prod-*/*", "arn:aws:s3vectors:${local.region_account}:bucket/meeting-notes-prod-*/index/*"] }

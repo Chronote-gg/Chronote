@@ -214,7 +214,20 @@ run "policy_limits" {
   }
   assert {
     condition     = toset(flatten([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Action if s.Effect == "Allow"])) == toset(["dynamodb:PutItem", "dynamodb:DeleteItem", "secretsmanager:GetSecretValue", "kms:Decrypt", "s3:PutObject", "s3vectors:ListTagsForResource"]) && one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s.Sid if s.Effect == "Deny"]) == "CustomerData"
-    error_message = "Beyond ReadOnlyAccess the Plan role may only manage the state lock, read required secrets and search tags, and store its plan. Customer data remains denied."
+    error_message = "Beyond ReadOnlyAccess the Plan role may only manage the state lock, refresh required secrets, notes Lambda configuration and search tags, and store its plan. Customer data remains denied."
+  }
+  assert {
+    condition = one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s if s.Sid == "ReadNotesLambdaConfiguration"]) == {
+      Sid      = "ReadNotesLambdaConfiguration"
+      Effect   = "Allow"
+      Action   = "kms:Decrypt"
+      Resource = var.kms_key_arn
+      Condition = { StringEquals = {
+        "kms:ViaService"                               = "lambda.us-east-1.amazonaws.com"
+        "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish"
+      } }
+    }
+    error_message = "The Plan role can decrypt only the exact notes function context on the existing production key through Lambda."
   }
   assert {
     condition = toset(one([for s in jsondecode(aws_iam_role_policy.production_terraform_plan[0].policy).Statement : s if s.Sid == "SearchTagMetadata"]).Resource) == toset([
