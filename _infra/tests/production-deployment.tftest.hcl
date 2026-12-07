@@ -642,7 +642,7 @@ run "finish_worker_release_is_scoped" {
     condition = jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[5] == jsondecode(jsonencode({
       Sid      = "DecryptNotesImageUpdateContext"
       Effect   = "Allow"
-      Action   = "kms:Decrypt"
+      Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
       Resource = aws_kms_key.app_general.arn
       Condition = {
         StringEquals = {
@@ -651,7 +651,7 @@ run "finish_worker_release_is_scoped" {
         }
       }
     }))
-    error_message = "The deploy role may decrypt only the exact notes function context through Lambda on the notes key."
+    error_message = "The deploy role may decrypt and generate data keys only for the exact notes function context through Lambda on the notes key."
   }
   assert {
     condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
