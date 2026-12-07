@@ -148,7 +148,7 @@ resource "aws_iam_role_policy" "finish_worker_release" {
       {
         Sid      = "DecryptNotesImageUpdateContext"
         Effect   = "Allow"
-        Action   = "kms:Decrypt"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
         Resource = aws_kms_key.app_general.arn
         Condition = {
           StringEquals = {
