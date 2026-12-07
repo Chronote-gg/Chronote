@@ -28,9 +28,16 @@ function aws(args, timeout) {
     )
       return;
     // GetFunction can carry environment values. Never print raw AWS output.
-    throw new Error("AWS " + args.slice(0, 2).join(" ") + " failed", {
-      cause: error,
-    });
+    const code = String(error.stderr).match(
+      /^An error occurred \(([A-Za-z][A-Za-z0-9]{0,63})\) when calling the /m,
+    )?.[1];
+    throw new Error(
+      "AWS " +
+        args.slice(0, 2).join(" ") +
+        " failed" +
+        (code ? " (" + code + ")" : ""),
+      { cause: error },
+    );
   }
 }
 
@@ -41,6 +48,7 @@ function releaseInputs(env) {
     ECR_REPOSITORY: repository,
     GITHUB_SHA: sha,
     FINISH_WORKER_ROLLBACK_DIGEST: rollback,
+    FINISH_WORKER_PREFLIGHT_DIGEST: preflight,
     ENABLE_FINISH_WORKER_VERSIONS: versioning,
   } = env;
   if (
@@ -48,7 +56,8 @@ function releaseInputs(env) {
     !/^\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$/.test(registry ?? "") ||
     repository !== prefix + "-bot-repo" ||
     !/^[a-f0-9]{40}$/.test(sha ?? "") ||
-    (rollback && !digestPattern.test(rollback))
+    (rollback && !digestPattern.test(rollback)) ||
+    (preflight && (!digestPattern.test(preflight) || rollback))
   )
     throw new Error("Invalid finish worker release inputs");
   if (rollback && versioning === "true")
@@ -60,7 +69,11 @@ function releaseInputs(env) {
     publishVersions: versioning === "true",
     repository,
     repoUri: registry + "/" + repository,
-    selector: rollback ? "imageDigest=" + rollback : "imageTag=finish-" + sha,
+    preflightOnly: Boolean(preflight),
+    selector:
+      rollback || preflight
+        ? "imageDigest=" + (rollback || preflight)
+        : "imageTag=finish-" + sha,
   };
 }
 
@@ -88,12 +101,14 @@ function resolveImage(run, { repository, repoUri, selector }) {
     selector.startsWith("imageDigest=") &&
     selector !== "imageDigest=" + artifact.imageDigest
   )
-    throw new Error("ECR did not return the requested rollback digest");
+    throw new Error("ECR did not return the requested finish-worker digest");
   if (
     selector.startsWith("imageDigest=") &&
     !artifact.imageTags?.some((tag) => /^finish-[a-f0-9]{40}$/.test(tag))
   )
-    throw new Error("Rollback digest must have an immutable finish-worker tag");
+    throw new Error(
+      "Requested digest must have an immutable finish-worker tag",
+    );
   return repoUri + "@" + artifact.imageDigest;
 }
 
@@ -326,6 +341,20 @@ async function deployFinishWorkers(env, commands = { aws, sleep }) {
   ];
   const read = (name, version) =>
     readWorker(run, name, release.repoUri, version);
+  if (release.preflightOnly) {
+    const failures = [];
+    for (const name of names) {
+      try {
+        const worker = read(name);
+        run([...updateArgs(worker, image), "--dry-run"]);
+        console.log(name + ": dry run accepted");
+      } catch (error) {
+        failures.push(name + ": " + error.message);
+      }
+    }
+    if (failures.length) throw new Error(failures.join("\n"));
+    return;
+  }
   const current = await Promise.all(
     names.map((name) => prepareWorker(read, run, name, pause)),
   );

@@ -115,6 +115,30 @@ test("preflights both healthy workers before updating the pinned image", async (
   assert.ok(calls.indexOf(dryRuns[1]) < calls.indexOf(writes(calls)[0]));
 });
 
+test("diagnostic preflight checks both workers without activation or mutation", async () => {
+  const { calls, commands, images, states } = fixture({ failDryRun: renderer });
+  images.set(notes, desired);
+  states.set(renderer, { state: "Inactive", reason: "Idle" });
+  await assert.rejects(
+    deployFinishWorkers(
+      { ...env, FINISH_WORKER_PREFLIGHT_DIGEST: digest },
+      commands,
+    ),
+    /recording-mix: preflight denied/,
+  );
+  assert.ok(calls[0].includes("imageDigest=" + digest));
+  assert.deepEqual(
+    calls.slice(1).map((call) => call[1]),
+    [
+      "get-function",
+      "update-function-code",
+      "get-function",
+      "update-function-code",
+    ],
+  );
+  assert.equal(calls.filter((call) => call.includes("--dry-run")).length, 2);
+});
+
 test("an idle worker is woken and a pending update is allowed to finish", async () => {
   const { calls, commands, states } = fixture();
   states.set(notes, { state: "Inactive", reason: "Idle" });

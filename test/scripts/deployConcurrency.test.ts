@@ -11,7 +11,12 @@ import { parse } from "yaml";
 type Job = {
   if?: string;
   uses?: string;
-  steps?: { if?: string; name?: string; run?: string }[];
+  steps?: {
+    if?: string;
+    name?: string;
+    run?: string;
+    env?: Record<string, string>;
+  }[];
   needs?: string | string[];
   environment?: string;
   concurrency?: {
@@ -113,6 +118,18 @@ test("worker-only rollback serializes with backend rollout and requires producti
   expect(approval.environment).toBe("production");
   expect(approval.concurrency).toBeUndefined();
   expect(approval.if).toContain("inputs.finish_worker_rollback_digest");
+  expect(approval.if).toContain("inputs.finish_worker_preflight_digest");
+  expect(approval.steps?.[0]?.if).toContain("inputs.retire_older_tasks");
+  expect(
+    rollback.steps?.find(
+      (step) => step.name === "Restore and verify both Lambda images",
+    )?.if,
+  ).toContain("inputs.finish_worker_preflight_digest == ''");
+  expect(
+    rollback.steps?.find(
+      (step) => step.name === "Dry-run both Lambda image updates",
+    )?.env,
+  ).toHaveProperty("FINISH_WORKER_PREFLIGHT_DIGEST");
   expect(approval.if).toContain("github.ref == 'refs/heads/master'");
   expect(deployment.jobs.ci.if).toContain(
     "!inputs.finish_worker_rollback_digest",

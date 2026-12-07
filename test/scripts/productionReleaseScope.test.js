@@ -125,7 +125,7 @@ test("keeps master CI, manual release and Docs-before-backend ordering", () => {
   );
   expect(workflow.jobs.ci.needs).toBeUndefined();
   expect(workflow.jobs.ci.if).toBe(
-    "github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest",
+    "github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest && !inputs.finish_worker_preflight_digest",
   );
   expect(docs.needs).toEqual(["ci", "release-scope"]);
   expect(docs.if).toContain("needs.ci.result == 'success'");
