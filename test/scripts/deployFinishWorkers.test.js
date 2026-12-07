@@ -20,6 +20,11 @@ const digest = "sha256:" + "a".repeat(64);
 const desired = uri + "@" + digest;
 const notes = prefix + "-notes-finish";
 const renderer = prefix + "-recording-mix";
+const preflightEnv = {
+  ...env,
+  FINISH_WORKER_MODE: "preflight",
+  FINISH_WORKER_PREFLIGHT_DIGEST: digest,
+};
 
 function fixture({
   failDryRun,
@@ -113,6 +118,76 @@ test("preflights both healthy workers before updating the pinned image", async (
     [renderer, notes],
   );
   assert.ok(calls.indexOf(dryRuns[1]) < calls.indexOf(writes(calls)[0]));
+});
+
+test("diagnostic preflight checks both workers without activation or mutation", async () => {
+  const { calls, commands, images, states } = fixture({ failDryRun: renderer });
+  images.set(notes, desired);
+  states.set(renderer, { state: "Inactive", reason: "Idle" });
+  await assert.rejects(
+    deployFinishWorkers(preflightEnv, commands),
+    /recording-mix: preflight denied/,
+  );
+  assert.ok(calls[0].includes("imageDigest=" + digest));
+  assert.deepEqual(
+    calls.slice(1).map((call) => call[1]),
+    [
+      "get-function",
+      "update-function-code",
+      "get-function",
+      "update-function-code",
+    ],
+  );
+  assert.equal(calls.filter((call) => call.includes("--dry-run")).length, 2);
+});
+
+test("accepted diagnostic preflight exits before promotion or recording release state", async () => {
+  const { calls, commands, states } = fixture();
+  states.set(renderer, { state: "Inactive", reason: "Idle" });
+  const dir = mkdtempSync(join(tmpdir(), "chronote-preflight-"));
+  const summary = join(dir, "summary.md");
+  try {
+    await deployFinishWorkers(
+      { ...preflightEnv, GITHUB_STEP_SUMMARY: summary },
+      commands,
+    );
+    assert.deepEqual(
+      calls.filter((call) => call.includes("--dry-run")).map((call) => call[3]),
+      [renderer, notes],
+    );
+    assert.equal(writes(calls).length, 0);
+    assert.ok(calls.every((call) => call[1] !== "invoke"));
+    assert.throws(() => readFileSync(summary), { code: "ENOENT" });
+  } finally {
+    rmdirSync(dir);
+  }
+});
+
+test.each([
+  [
+    "invalid preflight digest",
+    { ...preflightEnv, FINISH_WORKER_PREFLIGHT_DIGEST: "invalid" },
+  ],
+  ["preflight without a digest", { FINISH_WORKER_MODE: "preflight" }],
+  [
+    "preflight digest without preflight mode",
+    { FINISH_WORKER_PREFLIGHT_DIGEST: digest },
+  ],
+  ["invalid rollback digest", { FINISH_WORKER_ROLLBACK_DIGEST: "invalid" }],
+  [
+    "combined preflight and rollback",
+    {
+      ...preflightEnv,
+      FINISH_WORKER_ROLLBACK_DIGEST: digest,
+    },
+  ],
+])("rejects %s before making AWS calls", async (_case, inputs) => {
+  const { calls, commands } = fixture();
+  await assert.rejects(
+    deployFinishWorkers({ ...env, ...inputs }, commands),
+    /Invalid finish worker release inputs/,
+  );
+  assert.deepEqual(calls, []);
 });
 
 test("an idle worker is woken and a pending update is allowed to finish", async () => {

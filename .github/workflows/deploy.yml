@@ -13,6 +13,10 @@ on:
         description: Restore both finish Lambdas to this existing ECR digest without deploying ECS.
         type: string
         required: false
+      finish_worker_preflight_digest:
+        description: Dry-run both finish Lambda code updates against this existing ECR digest.
+        type: string
+        required: false
   push:
     branches:
       - master
@@ -57,7 +61,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   ci:
-    if: github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest
+    if: github.ref == 'refs/heads/master' && !inputs.finish_worker_rollback_digest && !inputs.finish_worker_preflight_digest
     name: CI
     # One group across both events, so at most one master CI is ever alive and
     # the newest run wins. A merge therefore cancels a manual dispatch's CI as
@@ -77,18 +81,34 @@ jobs:
     uses: ./.github/workflows/deploy-ci.yml
     secrets: inherit
 
+  reject-conflicting-finish-worker-inputs:
+    name: Reject conflicting finish worker inputs
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.finish_worker_preflight_digest &&
+      (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks)
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "Finish worker preflight cannot be combined with a release change." >&2
+          exit 1
+
   approve-finish-worker-rollback:
-    name: Approve finish Lambda rollback
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.finish_worker_rollback_digest != ''
+    name: Approve finish Lambda preflight or rollback
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+      (inputs.finish_worker_rollback_digest != '' || inputs.finish_worker_preflight_digest != '') &&
+      !(inputs.finish_worker_preflight_digest && (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks))
     environment: production
     permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: echo "The Production environment approved this worker rollback."
+      - run: echo "The Production environment approved this worker operation."
 
   rollback-finish-workers:
-    name: Roll back finish Lambda code
+    name: ${{ inputs.finish_worker_preflight_digest && 'Preflight finish Lambda code' || 'Roll back finish Lambda code' }}
     needs: approve-finish-worker-rollback
     environment: production-deploy
     runs-on: ubuntu-latest
@@ -122,7 +142,17 @@ jobs:
           EXPECTED_ROLE_ARN: ${{ vars.PRODUCTION_BACKEND_DEPLOY_ROLE_ARN }}
           EXPECTED_SESSION_NAME: chronote-production-${{ github.run_id }}-${{ github.run_attempt }}
         run: aws sts get-caller-identity --output json | node scripts/deployment/assert-production-identity.cjs
+      - name: Dry-run both Lambda image updates
+        if: inputs.finish_worker_preflight_digest != ''
+        env:
+          FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
+          FINISH_WORKER_ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          FINISH_WORKER_MODE: preflight
+          FINISH_WORKER_PREFLIGHT_DIGEST: ${{ inputs.finish_worker_preflight_digest }}
+        run: node scripts/deployment/deploy-finish-workers.cjs
       - name: Restore and verify both Lambda images
+        if: inputs.finish_worker_rollback_digest != '' && inputs.finish_worker_preflight_digest == ''
         env:
           FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
           ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
