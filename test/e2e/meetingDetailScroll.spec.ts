@@ -56,7 +56,7 @@ test.describe("meeting detail scroll", () => {
       .toBeGreaterThan(metrics.scrollTop);
   });
 
-  test("fullscreen transcript timeline scrolls (mobile)", async ({
+  test("notes, audio and transcript share the drawer scroll on mobile", async ({
     serverSelectPage,
     libraryPage,
     page,
@@ -71,30 +71,41 @@ test.describe("meeting detail scroll", () => {
     const drawerDialog = page.getByRole("dialog");
     await expect(drawerDialog).toBeVisible();
 
-    await libraryPage.drawerFullscreenToggle().click();
+    await expect(libraryPage.drawerFullscreenToggle()).toHaveCount(0);
+    await expect(libraryPage.drawerSummaryViewport()).toHaveCount(0);
 
+    const drawerScroll = libraryPage.drawerContent();
     const timelineViewport = libraryPage.drawerTimelineViewport();
-    await expect(timelineViewport).toBeVisible();
-    await expect(libraryPage.drawerTimelineEvents().first()).toBeVisible();
-
-    const drawerBox = await drawerDialog.boundingBox();
-    expect(drawerBox).not.toBeNull();
-
-    const metrics = await timelineViewport.evaluate((el) => ({
-      scrollTop: el.scrollTop,
+    const metrics = await drawerScroll.evaluate((el) => ({
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     }));
-
-    expect(metrics.clientHeight).toBeLessThanOrEqual(drawerBox!.height);
     expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
 
-    await timelineViewport.hover();
-    await page.mouse.wheel(0, 600);
-
+    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "Meeting audio" }),
+    ).toBeFocused();
     await expect
-      .poll(async () => timelineViewport.evaluate((el) => el.scrollTop))
-      .toBeGreaterThan(metrics.scrollTop);
+      .poll(() => drawerScroll.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+    await drawerScroll.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await page.getByRole("button", { name: "Transcript", exact: true }).click();
+    await expect(libraryPage.drawerTimelineEvents().first()).toBeInViewport();
+    expect(
+      await timelineViewport.evaluate((el) => ({
+        range: el.scrollHeight - el.clientHeight,
+        top: el.scrollTop,
+      })),
+    ).toEqual({ range: 0, top: 0 });
+    const top = await drawerScroll.evaluate((el) => el.scrollTop);
+    await libraryPage.drawerTimelineEvents().first().hover();
+    await page.mouse.wheel(0, 400);
+    await expect
+      .poll(() => drawerScroll.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(top);
   });
 });
 

@@ -27,7 +27,10 @@ test.describe("unified Meetings", () => {
   for (const viewport of viewports)
     for (const theme of ["dark"] as const)
       for (const state of states) {
-        if ((viewport.width === 390) !== (state.name === "long-sources"))
+        if (
+          state.name !== "drawer" &&
+          (viewport.width === 390) !== (state.name === "long-sources")
+        )
           continue;
         test(`${state.name} ${theme} ${viewport.width} @visual`, async ({
           page,

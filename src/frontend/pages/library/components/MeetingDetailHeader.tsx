@@ -21,6 +21,7 @@ type MeetingDetailHeaderProps = {
   sharePending: boolean;
   shareDisabled: boolean;
   fullScreen: boolean;
+  showFullscreenToggle?: boolean;
   onEndMeeting: () => void;
   onDownload: () => void;
   onShare: () => void;
@@ -38,6 +39,7 @@ export default function MeetingDetailHeader({
   sharePending,
   shareDisabled,
   fullScreen,
+  showFullscreenToggle = true,
   onEndMeeting,
   onDownload,
   onShare,
@@ -94,14 +96,16 @@ export default function MeetingDetailHeader({
             {meeting.archivedAt ? "Unarchive" : "Archive"}
           </Button>
         ) : null}
-        <Button
-          variant={fullScreen ? "outline" : "light"}
-          leftSection={<IconFilter size={16} />}
-          onClick={onToggleFullScreen}
-          data-testid="meeting-fullscreen-toggle"
-        >
-          {fullScreen ? "Exit fullscreen" : "Open fullscreen"}
-        </Button>
+        {showFullscreenToggle ? (
+          <Button
+            variant={fullScreen ? "outline" : "light"}
+            leftSection={<IconFilter size={16} />}
+            onClick={onToggleFullScreen}
+            data-testid="meeting-fullscreen-toggle"
+          >
+            {fullScreen ? "Exit fullscreen" : "Open fullscreen"}
+          </Button>
+        ) : null}
       </Group>
       <Text size="sm" c="dimmed">
         {meeting.dateLabel} | {meeting.durationLabel} | {meeting.channel}

@@ -7,9 +7,22 @@ test("mobile keeps results visible and secondary filters available on demand", a
   libraryPage,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockUnifiedMeetings(page);
+  await mockUnifiedMeetings(page, { manySources: true });
   await page.goto("/portal/meetings");
   await expect(libraryPage.firstMeeting()).toBeInViewport();
+  const source = page.getByRole("combobox", { name: "Meeting source" });
+  await expect(source).toHaveValue("All meetings");
+  await expect(
+    page
+      .getByTestId("meeting-browse-scroll")
+      .getByRole("link", { name: "Docs" }),
+  ).not.toBeInViewport();
+  await source.click();
+  await page
+    .getByRole("option", { name: "Engineering HQ", exact: true })
+    .click();
+  await expect(source).toHaveValue("Engineering HQ");
+  await expect(libraryPage.meetingRows()).toHaveCount(1);
   await expect(page.getByTestId("library-range")).toBeHidden();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await expect(page.getByTestId("library-range")).toBeVisible();
@@ -164,16 +177,21 @@ for (const width of [390, 767, 768, 1280])
       .getByRole("region", { name: "Meeting sources" })
       .filter({ visible: true });
     await assertPageCanScroll(page, content);
-    await assertPageCanScroll(page, sources);
+    if (width >= 768) await assertPageCanScroll(page, sources);
+    else
+      await expect(
+        page.getByRole("combobox", { name: "Meeting source" }),
+      ).toBeVisible();
     expect(await content.evaluate((node) => node.scrollTop)).toBe(0);
-    const sourceBox = await sources.boundingBox();
     const contentBox = await page
       .getByTestId("unified-meetings-page")
       .boundingBox();
-    expect(sourceBox).not.toBeNull();
     expect(contentBox).not.toBeNull();
-    if (width >= 768) expect(sourceBox!.x).toBeLessThan(contentBox!.x);
-    else expect(sourceBox!.x).toBeGreaterThanOrEqual(contentBox!.x);
+    if (width >= 768) {
+      const sourceBox = await sources.boundingBox();
+      expect(sourceBox).not.toBeNull();
+      expect(sourceBox!.x).toBeLessThan(contentBox!.x);
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -181,6 +199,11 @@ for (const width of [390, 767, 768, 1280])
     ).toBe(true);
     await libraryPage.openFirstMeeting();
     await expect(libraryPage.drawer()).toContainText("Decision 1");
+    if (width < 768) {
+      await expect(libraryPage.drawerSummaryViewport()).toHaveCount(0);
+      await assertPageCanScroll(page, libraryPage.drawerContent());
+      return;
+    }
     await assertPageCanScroll(page, libraryPage.drawerSummaryViewport());
     await assertPageCanScroll(
       page,

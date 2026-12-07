@@ -35,16 +35,18 @@ export default function PortalShell({
   onNavbarClose,
   headerContext,
 }: PortalShellProps) {
+  const meetingsPage = pathname === "/portal/meetings";
   const { style, styles } = usePortalShellStyles(
     visualMode,
     layoutNavbar,
     useInnerScroll,
+    meetingsPage,
   );
   return (
     <AppShell
       padding={0}
       header={{ height: shellHeights.header }}
-      footer={{ height: shellHeights.footer }}
+      footer={meetingsPage ? undefined : { height: shellHeights.footer }}
       style={style}
       navbar={
         showNavbar
@@ -92,10 +94,13 @@ export default function PortalShell({
         >
           {children}
         </Container>
+        {meetingsPage ? <SiteFooter variant="compact" /> : null}
       </AppShell.Main>
-      <AppShell.Footer>
-        <SiteFooter variant="compact" />
-      </AppShell.Footer>
+      {meetingsPage ? null : (
+        <AppShell.Footer>
+          <SiteFooter variant="compact" />
+        </AppShell.Footer>
+      )}
     </AppShell>
   );
 }

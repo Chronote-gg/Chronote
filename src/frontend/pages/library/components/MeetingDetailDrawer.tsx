@@ -12,7 +12,6 @@ import {
   Drawer,
   Group,
   Loader,
-  ScrollArea,
   Stack,
   Text,
   ThemeIcon,
@@ -20,6 +19,7 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
+import { useMediaQuery } from "@mantine/hooks";
 import {
   IconFilter,
   IconPencil,
@@ -30,7 +30,7 @@ import MeetingTimeline from "../../../components/MeetingTimeline";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
-import { uiOverlays, uiSpacing } from "../../../uiTokens";
+import { uiOverlays } from "../../../uiTokens";
 import {
   endLiveMeeting,
   fetchLiveMeetingStatus,
@@ -55,7 +55,11 @@ import { MeetingSummaryPanel } from "./MeetingSummaryPanel";
 import MeetingTranscriptUnavailablePanel from "./MeetingTranscriptUnavailablePanel";
 import MeetingNotesEditorModal from "./MeetingNotesEditorModal";
 import MeetingNotesImportModal from "./MeetingNotesImportModal";
-import MeetingFullScreenLayout from "./MeetingFullScreenLayout";
+import MeetingFullScreenLayout, {
+  MeetingFullScreenNotes,
+  MeetingTranscriptSurface,
+} from "./MeetingFullScreenLayout";
+import { MobileMeetingSections } from "./MobileMeetingSections";
 import { downloadMeetingExport } from "./meetingExport";
 import {
   MeetingShareModal,
@@ -153,7 +157,8 @@ export default function MeetingDetailDrawer({
   const theme = useMantineTheme();
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
-  const drawerOffset = theme.spacing.sm;
+  const mobile = !useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, true);
+  const drawerOffset = mobile ? 0 : theme.spacing.sm;
   const search = useSearch({ strict: false });
   const fullScreenFromSearch = search.fullScreen === true;
   const trpcUtils = trpc.useUtils();
@@ -990,7 +995,7 @@ export default function MeetingDetailDrawer({
       summaryFeedback={summaryFeedback}
       feedbackPending={feedbackMutation.isPending}
       copyDisabled={!canCopySummary}
-      scrollable={!fullScreen}
+      scrollable={!mobile && !fullScreen}
       onFeedbackUp={handleSummaryFeedbackUp}
       onFeedbackDown={handleSummaryFeedbackDown}
       onCopySummary={handleCopySummary}
@@ -1020,6 +1025,23 @@ export default function MeetingDetailDrawer({
   ) : null;
 
   const transcriptUnavailableSection = <MeetingTranscriptUnavailablePanel />;
+  const transcriptSection = meeting?.transcriptAccessEnabled ? (
+    <MeetingTranscriptSurface contained={!mobile}>
+      <MeetingTimeline
+        inlineAttachmentPreviews
+        events={displayEvents}
+        {...playback.timelineProps}
+        activeFilters={activeFilters}
+        onFiltersChange={setActiveFilters}
+        height={mobile ? undefined : "100%"}
+        title="Transcript"
+        emptyLabel={timelineEmptyLabel}
+        viewportProps={timelineViewportProps}
+      />
+    </MeetingTranscriptSurface>
+  ) : (
+    transcriptUnavailableSection
+  );
 
   const fullScreenCallout = meeting ? (
     meeting.transcriptAccessEnabled ? (
@@ -1049,7 +1071,7 @@ export default function MeetingDetailDrawer({
       opened={opened}
       onClose={handleCloseDrawer}
       position="right"
-      size={fullScreen ? "100%" : "xl"}
+      size={mobile || fullScreen ? "100%" : "xl"}
       offset={drawerOffset}
       overlayProps={uiOverlays.modal}
       title={drawerTitle}
@@ -1082,7 +1104,7 @@ export default function MeetingDetailDrawer({
             flexDirection: "column",
             flex: 1,
             minHeight: 0,
-            overflow: "hidden",
+            overflowY: mobile ? "auto" : "hidden",
           }}
         >
           <MeetingDetailModals
@@ -1177,7 +1199,10 @@ export default function MeetingDetailDrawer({
                 meeting={meeting}
                 resolveDelivery={deliveryFeedback.resolveDelivery}
               />
-              <Stack gap="md" style={{ flex: 1, minHeight: 0 }}>
+              <Stack
+                gap="md"
+                style={mobile ? undefined : { flex: 1, minHeight: 0 }}
+              >
                 {liveStreamEnabled ? (
                   <MeetingDetailStreamNotice
                     status={liveStream.status}
@@ -1198,6 +1223,7 @@ export default function MeetingDetailDrawer({
                   }
                   shareDisabled={shareDisabled}
                   fullScreen={fullScreen}
+                  showFullscreenToggle={!mobile}
                   onEndMeeting={preflightEndMeeting}
                   onDownload={handleDownload}
                   onShare={handleOpenShare}
@@ -1224,59 +1250,23 @@ export default function MeetingDetailDrawer({
                   onRotate={handleRotateShare}
                 />
 
-                {fullScreen ? (
+                {mobile ? (
+                  <MobileMeetingSections
+                    notes={summarySection}
+                    audio={audioSection}
+                    transcript={transcriptSection}
+                    attendees={attendeesSection}
+                  />
+                ) : fullScreen ? (
                   <MeetingFullScreenLayout
                     left={
-                      <ScrollArea
-                        style={{ flex: 1, minHeight: 0 }}
-                        offsetScrollbars
-                        type="always"
-                        scrollbarSize={10}
-                        data-visual-scroll
-                        data-testid="meeting-detail-left-scroll"
-                        styles={{
-                          viewport: {
-                            paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
-                          },
-                        }}
-                      >
-                        <Stack gap="md">
-                          {audioSection}
-                          {summarySection}
-                          {attendeesSection}
-                        </Stack>
-                      </ScrollArea>
+                      <MeetingFullScreenNotes>
+                        {audioSection}
+                        {summarySection}
+                        {attendeesSection}
+                      </MeetingFullScreenNotes>
                     }
-                    right={
-                      meeting.transcriptAccessEnabled ? (
-                        <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
-                          <Surface
-                            p="md"
-                            style={{
-                              flex: 1,
-                              minHeight: 0,
-                              display: "flex",
-                              flexDirection: "column",
-                              overflow: "hidden",
-                            }}
-                          >
-                            <MeetingTimeline
-                              inlineAttachmentPreviews
-                              events={displayEvents}
-                              {...playback.timelineProps}
-                              activeFilters={activeFilters}
-                              onFiltersChange={setActiveFilters}
-                              height="100%"
-                              title="Transcript"
-                              emptyLabel={timelineEmptyLabel}
-                              viewportProps={timelineViewportProps}
-                            />
-                          </Surface>
-                        </Stack>
-                      ) : (
-                        transcriptUnavailableSection
-                      )
-                    }
+                    right={transcriptSection}
                   />
                 ) : (
                   <Stack

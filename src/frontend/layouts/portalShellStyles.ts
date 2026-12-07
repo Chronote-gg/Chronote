@@ -19,6 +19,7 @@ type StyleInput = {
   visualMode: boolean;
   visualNavbar: boolean;
   useInnerScroll: boolean;
+  meetingsPage: boolean;
   theme: MantineTheme;
   isDark: boolean;
 };
@@ -51,6 +52,7 @@ function shellSectionStyles({
   visualMode,
   visualNavbar,
   useInnerScroll,
+  meetingsPage,
   theme,
   isDark,
 }: StyleInput) {
@@ -100,8 +102,9 @@ function shellSectionStyles({
         }
       : {
           overflow: useInnerScroll ? "hidden" : "auto",
-          height:
-            "calc(100dvh - var(--app-shell-header-offset) - var(--app-shell-footer-offset))",
+          height: meetingsPage
+            ? "100dvh"
+            : "calc(100dvh - var(--app-shell-header-offset) - var(--app-shell-footer-offset))",
         },
     footer: visualMode
       ? { ...baseFooterStyles, position: "static", gridArea: "footer" }
@@ -114,6 +117,7 @@ export function usePortalShellStyles(
   visualMode: boolean,
   showNavbar: boolean,
   useInnerScroll: boolean,
+  meetingsPage: boolean,
 ) {
   const theme = useMantineTheme();
   const isDark = useComputedColorScheme("dark") === "dark";
@@ -122,6 +126,7 @@ export function usePortalShellStyles(
     visualMode,
     visualNavbar: showNavbar && desktopNavbar,
     useInnerScroll,
+    meetingsPage,
     theme,
     isDark,
   };

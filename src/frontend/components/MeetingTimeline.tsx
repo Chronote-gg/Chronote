@@ -1,5 +1,6 @@
 import type {
   ComponentType,
+  ComponentProps,
   HTMLAttributes,
   ReactNode,
   RefObject,
@@ -137,7 +138,7 @@ type MeetingTimelineProps = {
   events: MeetingEvent[];
   activeFilters: MeetingEventType[];
   onFiltersChange?: (filters: MeetingEventType[]) => void;
-  height: number | string;
+  height?: number | string;
   emptyLabel: string;
   title?: string;
   headerActions?: ReactNode;
@@ -263,19 +264,11 @@ export default function MeetingTimeline({
           ) : null}
         </Group>
       </Group>
-      <ScrollArea
-        {...scrollAreaProps}
-        type="always"
-        offsetScrollbars
-        scrollbarSize={10}
+      <TimelineBody
+        height={height}
+        scrollAreaProps={scrollAreaProps}
         viewportRef={viewportRef}
         viewportProps={viewportProps}
-        data-visual-scroll
-        styles={{
-          viewport: {
-            paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
-          },
-        }}
       >
         {visibleEvents.length === 0 ? (
           <Center py="xl">
@@ -382,7 +375,38 @@ export default function MeetingTimeline({
             })}
           </Stack>
         )}
-      </ScrollArea>
+      </TimelineBody>
     </Stack>
+  );
+}
+
+function TimelineBody({
+  height,
+  scrollAreaProps,
+  viewportRef,
+  viewportProps,
+  children,
+}: Pick<MeetingTimelineProps, "height" | "viewportRef" | "viewportProps"> & {
+  scrollAreaProps: ComponentProps<typeof ScrollArea>;
+  children: ReactNode;
+}) {
+  if (height === undefined) return <Box {...viewportProps}>{children}</Box>;
+  return (
+    <ScrollArea
+      {...scrollAreaProps}
+      type="always"
+      offsetScrollbars
+      scrollbarSize={10}
+      viewportRef={viewportRef}
+      viewportProps={viewportProps}
+      data-visual-scroll
+      styles={{
+        viewport: {
+          paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
+        },
+      }}
+    >
+      {children}
+    </ScrollArea>
   );
 }

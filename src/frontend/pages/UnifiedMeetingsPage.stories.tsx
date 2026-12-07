@@ -77,9 +77,42 @@ export const Drawer: Story = {
     path: "/portal/meetings?meetingServerId=engineering&meetingId=record-0",
   },
 };
+export const DrawerMobile: Story = {
+  args: Drawer.args,
+  play: async ({ canvasElement, userEvent }) => {
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+    );
+    const drawer = within(dialog);
+    await drawer.findByText(/Decision 1:/);
+    await expect(
+      drawer.queryByTestId("meeting-summary-scroll"),
+    ).not.toBeInTheDocument();
+    const scroll = drawer.getByTestId("meeting-drawer-content");
+    await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    await userEvent.click(drawer.getByRole("button", { name: /^Transcript$/ }));
+    await expect(
+      drawer.getByRole("region", { name: "Meeting transcript" }),
+    ).toHaveFocus();
+    await expect(scroll.scrollTop).toBeGreaterThan(0);
+    scroll.scrollTop = 0;
+  },
+};
 export const LongSources: Story = {
   args: { manySources: true, scenario: "long" },
 };
-export const Mobile: Story = { args: { manySources: true, scenario: "long" } };
+export const Mobile: Story = {
+  args: { manySources: true, scenario: "long" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = await canvas.findAllByTestId("library-meeting-row");
+    await expect(first.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.defaultView!.innerHeight,
+    );
+    await expect(
+      canvas.getByRole("combobox", { name: "Meeting source" }),
+    ).toHaveValue("All meetings");
+  },
+};
 export const Tablet: Story = { args: { scenario: "long" } };
 export const Light: Story = { args: { colorScheme: "light" } };
