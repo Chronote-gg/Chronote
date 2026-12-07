@@ -103,6 +103,7 @@ resource "aws_lambda_function" "notes" {
 }
 
 output "notes_name" { value = aws_lambda_function.notes.function_name }
+output "notes_arn" { value = aws_lambda_function.notes.arn }
 
 variable "alert_actions" {
   type = list(string)

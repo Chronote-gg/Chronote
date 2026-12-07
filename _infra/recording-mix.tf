@@ -113,7 +113,7 @@ resource "aws_iam_role_policy" "finish_worker_release" {
   role  = var.environment == "prod" ? aws_iam_role.production_deploy[0].name : aws_iam_role.sandbox_deploy[0].name
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Effect   = "Allow"
       Action   = ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode"]
       Resource = module.recording_mix[0].function_arns
@@ -129,7 +129,37 @@ resource "aws_iam_role_policy" "finish_worker_release" {
       Effect   = "Allow"
       Action   = ["lambda:GetFunction", "lambda:InvokeFunction"]
       Resource = [for arn in module.recording_mix[0].function_arns : "${arn}:*"]
-    }]
+      }], [for statement in [
+      {
+        Sid      = "CreateNotesImageEncryptionGrant"
+        Effect   = "Allow"
+        Action   = "kms:CreateGrant"
+        Resource = aws_kms_key.app_general.arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                               = "lambda.${var.aws_region}.amazonaws.com"
+            "kms:GrantConstraintType"                      = "EncryptionContextSubset"
+            "kms:GranteePrincipal"                         = "lambda.amazonaws.com"
+            "kms:RetiringPrincipal"                        = "lambda.amazonaws.com"
+            "kms:EncryptionContext:aws:lambda:FunctionArn" = module.recording_mix[0].notes_arn
+          }
+          Bool                        = { "kms:GrantIsForAWSResource" = "true" }
+          "ForAllValues:StringEquals" = { "kms:GrantOperations" = ["GenerateDataKey"] }
+        }
+      },
+      {
+        Sid      = "DecryptNotesImageUpdateContext"
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = aws_kms_key.app_general.arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                               = "lambda.${var.aws_region}.amazonaws.com"
+            "kms:EncryptionContext:aws:lambda:FunctionArn" = module.recording_mix[0].notes_arn
+          }
+        }
+      },
+    ] : statement if var.environment == "prod"])
   })
 }
 
