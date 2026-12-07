@@ -139,6 +139,25 @@ test("diagnostic preflight checks both workers without activation or mutation", 
   assert.equal(calls.filter((call) => call.includes("--dry-run")).length, 2);
 });
 
+test.each([
+  ["invalid preflight digest", { FINISH_WORKER_PREFLIGHT_DIGEST: "invalid" }],
+  ["invalid rollback digest", { FINISH_WORKER_ROLLBACK_DIGEST: "invalid" }],
+  [
+    "combined preflight and rollback",
+    {
+      FINISH_WORKER_PREFLIGHT_DIGEST: digest,
+      FINISH_WORKER_ROLLBACK_DIGEST: digest,
+    },
+  ],
+])("rejects %s before making AWS calls", async (_case, inputs) => {
+  const { calls, commands } = fixture();
+  await assert.rejects(
+    deployFinishWorkers({ ...env, ...inputs }, commands),
+    /Invalid finish worker release inputs/,
+  );
+  assert.deepEqual(calls, []);
+});
+
 test("an idle worker is woken and a pending update is allowed to finish", async () => {
   const { calls, commands, states } = fixture();
   states.set(notes, { state: "Inactive", reason: "Idle" });

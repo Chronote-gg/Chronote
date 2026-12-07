@@ -41,6 +41,13 @@ function aws(args, timeout) {
   }
 }
 
+function finishImageSelector(sha, rollback, preflight) {
+  const digest = preflight || rollback;
+  if ((preflight && rollback) || (digest && !digestPattern.test(digest)))
+    throw new Error("Invalid finish worker release inputs");
+  return digest ? "imageDigest=" + digest : "imageTag=finish-" + sha;
+}
+
 function releaseInputs(env) {
   const {
     FINISH_WORKER_DEPLOY_PREFIX: prefix,
@@ -55,11 +62,10 @@ function releaseInputs(env) {
     !/^[a-z][a-z0-9-]{0,44}$/.test(prefix ?? "") ||
     !/^\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$/.test(registry ?? "") ||
     repository !== prefix + "-bot-repo" ||
-    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
-    (rollback && !digestPattern.test(rollback)) ||
-    (preflight && (!digestPattern.test(preflight) || rollback))
+    !/^[a-f0-9]{40}$/.test(sha ?? "")
   )
     throw new Error("Invalid finish worker release inputs");
+  const selector = finishImageSelector(sha, rollback, preflight);
   if (rollback && versioning === "true")
     throw new Error(
       "Roll back the ECS release to restore its pinned worker pair",
@@ -70,10 +76,7 @@ function releaseInputs(env) {
     repository,
     repoUri: registry + "/" + repository,
     preflightOnly: Boolean(preflight),
-    selector:
-      rollback || preflight
-        ? "imageDigest=" + (rollback || preflight)
-        : "imageTag=finish-" + sha,
+    selector,
   };
 }
 
