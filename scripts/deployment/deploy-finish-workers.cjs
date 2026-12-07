@@ -170,11 +170,11 @@ function ready(worker) {
   );
 }
 
-async function waitForWorker(read, name, pause, expectedRevision) {
+async function waitForWorker(read, name, pause, previousRevision) {
   for (let attempt = 0; attempt < 96; attempt++) {
     const worker = read(name);
-    if (!expectedRevision || worker.revision === expectedRevision) {
-      if (ready(worker) || (!expectedRevision && needsImageRepair(worker)))
+    if (!previousRevision || worker.revision !== previousRevision) {
+      if (ready(worker) || (!previousRevision && needsImageRepair(worker)))
         return worker;
       if (
         worker.state === "Failed" ||
@@ -296,7 +296,11 @@ async function promoteWorker(worker, image, { read, run, pause }) {
   const { revision } = JSON.parse(run(updateArgs(worker, image)));
   if (typeof revision !== "string" || !revision || revision === worker.revision)
     throw new Error("Lambda " + worker.name + " did not return a new revision");
-  assertImage(await waitForWorker(read, worker.name, pause, revision), image);
+  // Lambda can rotate the revision between acceptance and activation.
+  assertImage(
+    await waitForWorker(read, worker.name, pause, worker.revision),
+    image,
+  );
 }
 
 function previouslyPublishedVersion(run, worker) {
