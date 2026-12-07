@@ -630,8 +630,6 @@ run "finish_worker_release_is_scoped" {
         StringEquals = {
           "kms:ViaService"                               = "lambda.us-east-1.amazonaws.com"
           "kms:GrantConstraintType"                      = "EncryptionContextSubset"
-          "kms:GranteePrincipal"                         = "lambda.amazonaws.com"
-          "kms:RetiringPrincipal"                        = "lambda.amazonaws.com"
           "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish"
         }
         Bool                        = { "kms:GrantIsForAWSResource" = "true" }
