@@ -81,20 +81,30 @@ jobs:
     uses: ./.github/workflows/deploy-ci.yml
     secrets: inherit
 
+  reject-conflicting-finish-worker-inputs:
+    name: Reject conflicting finish worker inputs
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.finish_worker_preflight_digest &&
+      (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks)
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "Finish worker preflight cannot be combined with a release change." >&2
+          exit 1
+
   approve-finish-worker-rollback:
     name: Approve finish Lambda preflight or rollback
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      (inputs.finish_worker_rollback_digest != '' || inputs.finish_worker_preflight_digest != '')
+      (inputs.finish_worker_rollback_digest != '' || inputs.finish_worker_preflight_digest != '') &&
+      !(inputs.finish_worker_preflight_digest && (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks))
     environment: production
     permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - if: inputs.finish_worker_preflight_digest && (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks)
-        run: |
-          echo "Finish worker preflight cannot be combined with a release change." >&2
-          exit 1
       - run: echo "The Production environment approved this worker operation."
 
   rollback-finish-workers:
@@ -138,6 +148,7 @@ jobs:
           FINISH_WORKER_DEPLOY_PREFIX: ${{ vars.FINISH_WORKER_DEPLOY_PREFIX }}
           FINISH_WORKER_ECR_REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          FINISH_WORKER_MODE: preflight
           FINISH_WORKER_PREFLIGHT_DIGEST: ${{ inputs.finish_worker_preflight_digest }}
         run: node scripts/deployment/deploy-finish-workers.cjs
       - name: Restore and verify both Lambda images

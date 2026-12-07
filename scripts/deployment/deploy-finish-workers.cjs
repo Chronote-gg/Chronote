@@ -41,9 +41,15 @@ function aws(args, timeout) {
   }
 }
 
-function finishImageSelector(sha, rollback, preflight) {
+function finishImageSelector(sha, rollback, preflight, mode) {
+  const preflightOnly = mode === "preflight";
   const digest = preflight || rollback;
-  if ((preflight && rollback) || (digest && !digestPattern.test(digest)))
+  if (
+    (mode && !preflightOnly) ||
+    Boolean(preflight) !== preflightOnly ||
+    (preflight && rollback) ||
+    (digest && !digestPattern.test(digest))
+  )
     throw new Error("Invalid finish worker release inputs");
   return digest ? "imageDigest=" + digest : "imageTag=finish-" + sha;
 }
@@ -56,6 +62,7 @@ function releaseInputs(env) {
     GITHUB_SHA: sha,
     FINISH_WORKER_ROLLBACK_DIGEST: rollback,
     FINISH_WORKER_PREFLIGHT_DIGEST: preflight,
+    FINISH_WORKER_MODE: mode,
     ENABLE_FINISH_WORKER_VERSIONS: versioning,
   } = env;
   if (
@@ -65,7 +72,7 @@ function releaseInputs(env) {
     !/^[a-f0-9]{40}$/.test(sha ?? "")
   )
     throw new Error("Invalid finish worker release inputs");
-  const selector = finishImageSelector(sha, rollback, preflight);
+  const selector = finishImageSelector(sha, rollback, preflight, mode);
   if (rollback && versioning === "true")
     throw new Error(
       "Roll back the ECS release to restore its pinned worker pair",
@@ -75,7 +82,7 @@ function releaseInputs(env) {
     publishVersions: versioning === "true",
     repository,
     repoUri: registry + "/" + repository,
-    preflightOnly: Boolean(preflight),
+    preflightOnly: mode === "preflight",
     selector,
   };
 }

@@ -38,6 +38,7 @@ const deployJobs = Object.entries(deployment.jobs).filter(
   ([id]) =>
     id !== CI_JOB &&
     id !== "release-scope" &&
+    id !== "reject-conflicting-finish-worker-inputs" &&
     id !== WORKER_ROLLBACK_JOB &&
     id !== WORKER_ROLLBACK_APPROVAL_JOB,
 );
@@ -119,7 +120,12 @@ test("worker-only rollback serializes with backend rollout and requires producti
   expect(approval.concurrency).toBeUndefined();
   expect(approval.if).toContain("inputs.finish_worker_rollback_digest");
   expect(approval.if).toContain("inputs.finish_worker_preflight_digest");
-  expect(approval.steps?.[0]?.if).toContain("inputs.retire_older_tasks");
+  const rejection = deployment.jobs["reject-conflicting-finish-worker-inputs"];
+  expect(rejection.environment).toBeUndefined();
+  const conflict =
+    "inputs.finish_worker_preflight_digest && (inputs.finish_worker_rollback_digest || inputs.retire_older_tasks)";
+  expect(approval.if).toContain("!(" + conflict + ")");
+  expect(rejection.if?.replaceAll(/\s+/g, " ")).toContain(conflict);
   expect(
     rollback.steps?.find(
       (step) => step.name === "Restore and verify both Lambda images",
@@ -129,7 +135,11 @@ test("worker-only rollback serializes with backend rollout and requires producti
     rollback.steps?.find(
       (step) => step.name === "Dry-run both Lambda image updates",
     )?.env,
-  ).toHaveProperty("FINISH_WORKER_PREFLIGHT_DIGEST");
+  ).toMatchObject({
+    FINISH_WORKER_MODE: "preflight",
+    FINISH_WORKER_PREFLIGHT_DIGEST:
+      "${{ inputs.finish_worker_preflight_digest }}",
+  });
   expect(approval.if).toContain("github.ref == 'refs/heads/master'");
   expect(deployment.jobs.ci.if).toContain(
     "!inputs.finish_worker_rollback_digest",
