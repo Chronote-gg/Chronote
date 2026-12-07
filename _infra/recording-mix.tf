@@ -139,8 +139,6 @@ resource "aws_iam_role_policy" "finish_worker_release" {
           StringEquals = {
             "kms:ViaService"                               = "lambda.${var.aws_region}.amazonaws.com"
             "kms:GrantConstraintType"                      = "EncryptionContextSubset"
-            "kms:GranteePrincipal"                         = "lambda.amazonaws.com"
-            "kms:RetiringPrincipal"                        = "lambda.amazonaws.com"
             "kms:EncryptionContext:aws:lambda:FunctionArn" = module.recording_mix[0].notes_arn
           }
           Bool                        = { "kms:GrantIsForAWSResource" = "true" }
