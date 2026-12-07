@@ -129,6 +129,18 @@ const sendAutoRecordStartBlockedMessage = async (
   }
 };
 
+async function notifyAutoRecordChannelConflict(
+  activeChannelId: string,
+  voiceChannel: VoiceBasedChannel,
+  textChannel: TextChannel,
+) {
+  // The gateway join and startup scan can race to start the same channel.
+  if (activeChannelId === voiceChannel.id) return;
+  await textChannel.send(
+    `Cannot start auto-recording in **${voiceChannel.name}** - the bot is already recording in another channel.`,
+  );
+}
+
 const fetchAutoRecordTriggerMember = async (
   guild: Guild,
   userId?: string,
@@ -806,12 +818,11 @@ export async function handleAutoStartMeeting(
   if (hasMeeting(guildId)) {
     const meeting = getMeeting(guildId)!;
     if (!meeting.finished) {
-      // The gateway join and startup scan can race to start the same channel.
-      if (meeting.voiceChannel.id !== voiceChannel.id) {
-        await textChannel.send(
-          `Cannot start auto-recording in **${voiceChannel.name}** - the bot is already recording in another channel.`,
-        );
-      }
+      await notifyAutoRecordChannelConflict(
+        meeting.voiceChannel.id,
+        voiceChannel,
+        textChannel,
+      );
       return false;
     }
     // Clean up finished meeting
