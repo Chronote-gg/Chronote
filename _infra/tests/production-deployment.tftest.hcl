@@ -593,8 +593,13 @@ run "finish_worker_release_is_scoped" {
     override_during = plan
     values          = { arn = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix" }
   }
+  override_resource {
+    target          = aws_kms_key.app_general
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-4333-8444-555555555555" }
+  }
   assert {
-    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 4 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
+    condition = length(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement) == 6 && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Action) == toset([
       "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:InvokeFunction", "lambda:UpdateFunctionCode",
       ]) && toset(jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[0].Resource) == toset([
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish",
@@ -614,6 +619,41 @@ run "finish_worker_release_is_scoped" {
       "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-recording-mix:*",
     ])
     error_message = "The release can inspect and wake only qualified versions of the two finish workers."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[4] == jsondecode(jsonencode({
+      Sid      = "CreateNotesImageEncryptionGrant"
+      Effect   = "Allow"
+      Action   = "kms:CreateGrant"
+      Resource = aws_kms_key.app_general.arn
+      Condition = {
+        StringEquals = {
+          "kms:ViaService"                               = "lambda.us-east-1.amazonaws.com"
+          "kms:GrantConstraintType"                      = "EncryptionContextSubset"
+          "kms:GranteePrincipal"                         = "lambda.amazonaws.com"
+          "kms:RetiringPrincipal"                        = "lambda.amazonaws.com"
+          "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish"
+        }
+        Bool                        = { "kms:GrantIsForAWSResource" = "true" }
+        "ForAllValues:StringEquals" = { "kms:GrantOperations" = ["GenerateDataKey"] }
+      }
+    }))
+    error_message = "The deploy role may create only Lambda-forwarded data-key grants on the notes key with the exact notes encryption context."
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.finish_worker_release[0].policy).Statement[5] == jsondecode(jsonencode({
+      Sid      = "DecryptNotesImageUpdateContext"
+      Effect   = "Allow"
+      Action   = "kms:Decrypt"
+      Resource = aws_kms_key.app_general.arn
+      Condition = {
+        StringEquals = {
+          "kms:ViaService"                               = "lambda.us-east-1.amazonaws.com"
+          "kms:EncryptionContext:aws:lambda:FunctionArn" = "arn:aws:lambda:us-east-1:123456789012:function:meeting-notes-prod-notes-finish"
+        }
+      }
+    }))
+    error_message = "The deploy role may decrypt only the exact notes function context through Lambda on the notes key."
   }
   assert {
     condition = toset(keys(github_actions_environment_variable.finish_worker_release)) == toset(["production", "production-deploy"]) && alltrue([
