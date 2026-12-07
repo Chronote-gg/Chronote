@@ -806,10 +806,12 @@ export async function handleAutoStartMeeting(
   if (hasMeeting(guildId)) {
     const meeting = getMeeting(guildId)!;
     if (!meeting.finished) {
-      // Meeting already active, send notification about conflict
-      await textChannel.send(
-        `Cannot start auto-recording in **${voiceChannel.name}** - the bot is already recording in another channel.`,
-      );
+      // The gateway join and startup scan can race to start the same channel.
+      if (meeting.voiceChannel.id !== voiceChannel.id) {
+        await textChannel.send(
+          `Cannot start auto-recording in **${voiceChannel.name}** - the bot is already recording in another channel.`,
+        );
+      }
       return false;
     }
     // Clean up finished meeting

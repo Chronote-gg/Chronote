@@ -27,7 +27,7 @@ import {
   getGuildLimits,
   getLimitsForTier,
 } from "../../src/services/subscriptionService";
-import { initializeMeeting } from "../../src/meetings";
+import { getMeeting, hasMeeting, initializeMeeting } from "../../src/meetings";
 import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
@@ -152,6 +152,36 @@ test("auto refusal passes a real trigger to the shared delivery policy", async (
   expect(initializeMeeting).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["voice-1", false],
+  ["other-voice", true],
+])(
+  "auto-record reports a late local conflict only for a different voice channel (%s)",
+  async (activeVoiceChannelId, sendsNotice) => {
+    mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+    const limits = await getGuildLimits(guild.id);
+    jest.mocked(getGuildLimits).mockImplementationOnce(async () => {
+      // Another local start wins after this attempt already read an empty lease.
+      jest.mocked(hasMeeting).mockReturnValueOnce(true);
+      jest.mocked(getMeeting).mockReturnValueOnce({
+        voiceChannel: { id: activeVoiceChannelId },
+        finished: false,
+      } as MeetingData);
+      return limits;
+    });
+
+    await expect(
+      handleAutoStartMeeting(client, voiceChannel, textChannel),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).not.toHaveBeenCalled();
+    expect(textChannel.send).toHaveBeenCalledTimes(sendsNotice ? 1 : 0);
+    if (sendsNotice) {
+      expect(textChannel.send).toHaveBeenCalledWith(
+        "Cannot start auto-recording in **Voice** - the bot is already recording in another channel.",
+      );
+    }
+  },
+);
 test("a manual start with unconfirmed audio readiness retains its confirmation and controls", () => {
   const pending = {
     voiceReadinessUnconfirmedAtStart: true,
