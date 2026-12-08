@@ -750,7 +750,7 @@ test("RTP-proven continuous PCM stays adjacent while uncertain gaps retain obser
       { sourceId: "user", startOffsetMs: 112, durationMs: 20 },
     ],
   });
-  expect(artifact).toMatchObject({ timing: { maxCursorAdjustmentMs: 7 } });
+  expect(artifact).toMatchObject({ timing: { maxCursorAdjustmentMs: 0 } });
   f.capture.releaseSettledBuffers();
 });
 
