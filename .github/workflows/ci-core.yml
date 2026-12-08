@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_e2e:
+        description: Run the Playwright browser journeys
+        required: false
+        type: boolean
+        default: true
       run_speech_detector_eval:
         description: Run the provider-free detector regression on affected pull requests
         required: false
@@ -251,6 +256,10 @@ jobs:
             exit 1
           }
 
+      - name: Verify browser test startup when E2E is skipped
+        if: ${{ !inputs.run_e2e }}
+        run: yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1
+
   desktop-check:
     name: Desktop Check
     if: ${{ inputs.run_desktop }}
@@ -340,6 +349,7 @@ jobs:
 
   e2e:
     name: E2E Tests
+    if: inputs.run_e2e
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
