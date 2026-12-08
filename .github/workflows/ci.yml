@@ -79,9 +79,24 @@ jobs:
               - 'vite.config.mts'
               - 'yarn.lock'
 
+  storybook-selection:
+    name: Select Storybook coverage
+    uses: ./.github/workflows/select-ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      codemap: docs/engineering/architecture.md
+      check-description: >-
+        Builds Storybook and runs Chromium component state and interaction tests.
+        Consider the frontend, shared code it imports, stories, fixtures, assets,
+        build and test configuration, and dependency changes.
+    secrets:
+      decisions-api-key: ${{ secrets.CI_DECISIONS_API_KEY }}
+
   core-ci:
     name: Core CI
-    needs: [pr-changes]
+    needs: [pr-changes, storybook-selection]
     if: ${{ always() }}
     permissions:
       contents: read
@@ -92,6 +107,7 @@ jobs:
       # its fast feedback.
       run_desktop: ${{ github.event.pull_request.draft == false && (needs.pr-changes.result != 'success' || needs.pr-changes.outputs.desktop == 'true') }}
       run_speech_detector_eval: ${{ needs.pr-changes.result != 'success' || needs.pr-changes.outputs.speech_detector == 'true' }}
+      run_storybook: ${{ needs.storybook-selection.result != 'success' || needs.storybook-selection.outputs.decision != 'skip' }}
     secrets: inherit
 
   visual-regression:
