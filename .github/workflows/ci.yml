@@ -131,7 +131,7 @@ jobs:
 
   ci-selection:
     name: Select optional CI checks
-    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@b68d4202b4ab23d431222a63cf31700e6f853056
+    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@46ee0128d7df0f2ae5037ecee023c4aef522661f
     permissions:
       contents: read
     with:
