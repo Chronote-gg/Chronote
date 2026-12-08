@@ -259,12 +259,13 @@ export function startScenarioWorker(
             }),
             interactionId,
           ),
-        modal: (customId, fields, as, interactionId) =>
+        modal: (customId, messageId, fields, as, interactionId) =>
           interact(
             as,
             (base) => ({
               ...base,
               type: INTERACTION_TYPE.modal,
+              message: world.discord.rest.messageData(messageId),
               data: {
                 custom_id: customId,
                 components: Object.entries(fields).map(([id, value]) => ({

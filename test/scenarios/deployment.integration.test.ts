@@ -87,6 +87,7 @@ test("scenario 9: a newer worker becomes ready: the older one stops taking start
   expect(callbacks[0].body).toMatchObject({ type: MODAL_RESPONSE });
   const tagged = await scenario.modal(
     "edit_tags_modal",
+    startMessage,
     { tags_input: "drain" },
     SERVER_A,
   );

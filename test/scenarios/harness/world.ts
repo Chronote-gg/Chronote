@@ -53,6 +53,7 @@ export type ScenarioWorker = {
   /** A modal submitted with its text inputs, keyed by input custom id. */
   modal(
     customId: string,
+    messageId: string,
     fields: Record<string, string>,
     as: FakeMember,
     interactionId?: string,
