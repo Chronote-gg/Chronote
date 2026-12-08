@@ -57,6 +57,19 @@ function validOpusDuration(ticks?: number): ticks is number {
   );
 }
 
+export function hasContinuousDecodedRtp(
+  previous: VoicePacketTiming,
+  previousDecodedTicks: number,
+  next: VoicePacketTiming,
+): boolean {
+  return (
+    !next.marker &&
+    !adjacencyIssue(previous, next) &&
+    validOpusDuration(previousDecodedTicks) &&
+    ticksBetween(previous, next) === previousDecodedTicks
+  );
+}
+
 export class DaveLossTiming {
   private previous?: VoicePacketTiming;
   private previousDecodedTicks?: number;

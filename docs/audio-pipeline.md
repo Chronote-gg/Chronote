@@ -33,6 +33,16 @@ the same path.
 Run the focused regression with
 `yarn test --runInBand --runTestsByPath test/audio/daveResume.test.js --coverage=false`.
 
+## Checkpoint audio timing
+
+The capture worker keeps consecutive decoded packets adjacent when their RTP
+sequence, stream, and timestamps agree with the previous packet's PCM duration.
+This prevents arrival jitter from inserting silence into the finished mix.
+Talkspurt boundaries, missing or discontinuous RTP timing, and stream changes
+retain the observed arrival-based timing. RTP headers stay in memory and are
+not written to recording manifests. Exact wall-clock alignment remains unknown
+when the sample cursor is adjusted.
+
 ## File types and naming
 
 All files live under `tmp/meetings/m/<meetingId>/`.

@@ -698,6 +698,51 @@ test.each(["size", "age", "pressure"])(
   },
 );
 
+test("RTP-proven continuous PCM stays adjacent while uncertain gaps retain observed timing", async () => {
+  const f = fixture();
+  const first = {
+    ssrc: 7,
+    sequence: 65535,
+    timestamp: 0xffff_fc40,
+    marker: false,
+    receivedAtMs: 0,
+  };
+  f.capture.push("user", pcm(), 0, undefined, first);
+  f.capture.push("user", pcm(), 27, undefined, {
+    ...first,
+    sequence: 0,
+    timestamp: 0,
+    receivedAtMs: 27,
+  });
+  f.capture.push("user", pcm(), 58, undefined, {
+    ...first,
+    sequence: 1,
+    timestamp: 960,
+    marker: true,
+    receivedAtMs: 58,
+  });
+  f.capture.push("user", pcm(), 85);
+  f.capture.push("user", pcm(), 112, undefined, {
+    ...first,
+    sequence: 3,
+    timestamp: 2880,
+    receivedAtMs: 112,
+  });
+  expect(await f.capture.finish()).toBe(true);
+  const artifact = f.commit.mock.calls.flatMap(([items]) => items)[0];
+  expect(artifact.coverage).toEqual({
+    kind: "known",
+    intervals: [
+      { sourceId: "user", startOffsetMs: 0, durationMs: 40 },
+      { sourceId: "user", startOffsetMs: 58, durationMs: 20 },
+      { sourceId: "user", startOffsetMs: 85, durationMs: 20 },
+      { sourceId: "user", startOffsetMs: 112, durationMs: 20 },
+    ],
+  });
+  expect(artifact).toMatchObject({ timing: { maxCursorAdjustmentMs: 7 } });
+  f.capture.releaseSettledBuffers();
+});
+
 test("backward observed clock is retained honestly without overlapping PCM", async () => {
   const f = fixture();
   f.capture.push("user", pcm(), 0);

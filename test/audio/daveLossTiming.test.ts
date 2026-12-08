@@ -1,5 +1,6 @@
 import {
   DaveLossTiming,
+  hasContinuousDecodedRtp,
   type DaveLossTimingSummary,
   type VoicePacketTiming,
 } from "../../src/utils/daveLossTiming";
@@ -18,6 +19,16 @@ function packet(
     ...overrides,
   };
 }
+
+test.each([
+  ["a timestamp jump", packet(2, 1920)],
+  ["a missing sequence", packet(3, 960)],
+  ["a reordered sequence", packet(0, 960)],
+  ["a long wait", packet(2, 960, { receivedAtMs: 1200 })],
+  ["a changed stream", packet(2, 960, { ssrc: 8 })],
+])("does not close an apparent capture gap across %s", (_reason, next) => {
+  expect(hasContinuousDecodedRtp(packet(1, 0), 960, next)).toBe(false);
+});
 
 function collector() {
   const summary: DaveLossTimingSummary = {
