@@ -87,6 +87,7 @@ export interface InteractionReceipt {
 }
 
 interface ActiveMeetingLeaseFields {
+  liveDescription?: import("./liveMeeting").MeetingLiveDescription;
   executionVersion?: number;
   guildId: string;
   meetingId: string;

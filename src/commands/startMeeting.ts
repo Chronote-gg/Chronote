@@ -1,3 +1,4 @@
+import { buildPortalMeetingUrl } from "../utils/portalLinks";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -94,15 +95,21 @@ type StartManualMeetingFromChannelsResult =
   | { ok: true; meeting: MeetingData; liveMeetingUrl: string | null }
   | { ok: false; error: string; recordingLimitNotice?: RecordingLimitNotice };
 
-const buildLiveMeetingUrl = (guildId: string, meetingId: string) => {
+const buildLiveMeetingUrl = (meeting: MeetingData) => {
+  const { guildId, reservation } = meeting;
+  if (reservation?.sessionMode !== "meeting") return null;
   const base = config.frontend.siteUrl?.replace(/\/$/, "");
   if (!base) {
     console.warn(
-      `Cannot build live meeting URL for guild ${guildId} and meeting ${meetingId}: config.frontend.siteUrl is not configured.`,
+      `Cannot build live meeting URL for guild ${guildId} and meeting ${meeting.meetingId}: config.frontend.siteUrl is not configured.`,
     );
     return null;
   }
-  return `${base}/live/${guildId}/${meetingId}`;
+  return buildPortalMeetingUrl({
+    baseUrl: base,
+    guildId,
+    meetingId: reservation.historyKey.channelId_timestamp,
+  });
 };
 
 const buildLimitReachedMessage = (nextAvailableAtIso?: string | null) => {
@@ -450,7 +457,7 @@ export async function startManualMeetingFromChannels({
     ok: true,
     meeting,
     liveMeetingUrl: artifactAccess.transcriptAccessEnabled
-      ? buildLiveMeetingUrl(meeting.guildId, meeting.meetingId)
+      ? buildLiveMeetingUrl(meeting)
       : null,
   };
 }
@@ -504,7 +511,7 @@ export function buildManualMeetingStartedMessage(
 
   const liveMeetingButton = liveMeetingUrl
     ? new ButtonBuilder()
-        .setLabel("Live transcript")
+        .setLabel("Open meeting")
         .setStyle(ButtonStyle.Link)
         .setURL(liveMeetingUrl)
     : null;
@@ -874,11 +881,11 @@ export async function handleAutoStartMeeting(
 
   const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
   const liveMeetingUrl = artifactAccess.transcriptAccessEnabled
-    ? buildLiveMeetingUrl(meeting.guildId, meeting.meetingId)
+    ? buildLiveMeetingUrl(meeting)
     : null;
   const liveMeetingButton = liveMeetingUrl
     ? new ButtonBuilder()
-        .setLabel("Live transcript")
+        .setLabel("Open meeting")
         .setStyle(ButtonStyle.Link)
         .setURL(liveMeetingUrl)
     : null;

@@ -145,6 +145,7 @@ export interface MeetingData {
   notesLastEditedAt?: string;
   notesText?: string;
   meetingName?: string;
+  liveDescription?: import("./liveMeeting").MeetingLiveDescription;
   summarySentence?: string;
   summaryLabel?: string;
   participants: Map<string, Participant>;

@@ -1,3 +1,4 @@
+import { recordLiveDescriptionSpeech } from "./liveMeetingDescription";
 import {
   speechRejectionSchema,
   type SpeechRejection,
@@ -528,6 +529,7 @@ function queueTranscriptDelta(
   });
   checkpointRecordingContext(meeting);
   if (!enqueue(meeting, frozen, "transcription_delta", payload)) return;
+  recordLiveDescriptionSpeech(meeting, payload.entries);
   for (const { file } of pending) {
     frozen.checkpointedFiles.add(file);
     frozen.pendingFiles.delete(file);

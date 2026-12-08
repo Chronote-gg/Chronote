@@ -99,6 +99,10 @@ function leaseSnapshot(meeting: MeetingData | undefined): LeaseSnapshot {
   const status = resolveMeetingStatus(meeting);
   return {
     status,
+    liveDescription:
+      status === MEETING_STATUS.IN_PROGRESS
+        ? meeting.liveDescription
+        : undefined,
     endReason: meeting.endReason,
     endTriggeredByUserId: meeting.endTriggeredByUserId,
     cancellationReason: meeting.cancellationReason,

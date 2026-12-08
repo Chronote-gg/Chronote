@@ -1,3 +1,4 @@
+import { waitForLiveDescriptionEdit } from "./services/liveMeetingDescriptionMessage";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -407,6 +408,7 @@ async function updateMeetingMessage(
 export async function updateMeetingProcessingMessage(
   meeting: MeetingData,
 ): Promise<DeliveryResult> {
+  await waitForLiveDescriptionEdit(meeting);
   return updateMeetingMessage(
     meeting,
     {

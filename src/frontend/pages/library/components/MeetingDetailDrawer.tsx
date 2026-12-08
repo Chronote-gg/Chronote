@@ -14,6 +14,7 @@ import {
   Loader,
   ScrollArea,
   Stack,
+  Switch,
   Text,
   ThemeIcon,
   useComputedColorScheme,
@@ -27,6 +28,7 @@ import {
   IconSparkles,
 } from "@tabler/icons-react";
 import MeetingTimeline from "../../../components/MeetingTimeline";
+import { LiveMeetingDescription } from "../../../components/LiveMeetingDescription";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
@@ -159,6 +161,8 @@ export default function MeetingDetailDrawer({
   const trpcUtils = trpc.useUtils();
 
   const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const liveTimelineViewport = useRef<HTMLDivElement>(null);
   const [fullScreen, setFullScreen] = useState(false);
   const [endMeetingModalOpen, setEndMeetingModalOpen] = useState(false);
   const [endMeetingLoading, setEndMeetingLoading] = useState(false);
@@ -239,6 +243,13 @@ export default function MeetingDetailDrawer({
     channelNameMap,
     invalidateMeetingLists,
   });
+
+  useEffect(() => {
+    const viewport = liveTimelineViewport.current;
+    if (liveStreamEnabled && autoScroll && viewport) {
+      viewport.scrollTop = viewport.scrollHeight;
+    }
+  }, [liveStreamEnabled, autoScroll, displayEvents]);
 
   const archiveMutation = trpc.meetings.setArchived.useMutation();
   const renameMutation = trpc.meetings.rename.useMutation();
@@ -987,6 +998,19 @@ export default function MeetingDetailDrawer({
         displayStatus === "unavailable" ? (detail?.notes ?? "") : meeting.notes
       }
       {...processingPanelProps(meeting)}
+      {...(liveStreamEnabled &&
+      liveStream.meeting?.meetingId === meeting.meetingId &&
+      liveStream.meeting.capture
+        ? {
+            capture: liveStream.meeting.capture,
+            captureNotice:
+              liveStream.meeting.captureNotice ?? meeting.captureNotice,
+            captureCoverage:
+              liveStream.meeting.captureCoverage ?? meeting.captureCoverage,
+            recoveryNotice:
+              liveStream.meeting.recoveryNotice ?? meeting.recoveryNotice,
+          }
+        : {})}
       summaryFeedback={summaryFeedback}
       feedbackPending={feedbackMutation.isPending}
       copyDisabled={!canCopySummary}
@@ -1020,6 +1044,41 @@ export default function MeetingDetailDrawer({
   ) : null;
 
   const transcriptUnavailableSection = <MeetingTranscriptUnavailablePanel />;
+  const livePreview =
+    liveStreamEnabled &&
+    liveStream.status === "live" &&
+    liveStream.meeting?.meetingId === meeting?.meetingId
+      ? liveStream.meeting?.liveDescription
+      : undefined;
+  const livePreviewSection = livePreview ? (
+    <Surface p="md">
+      <LiveMeetingDescription preview={livePreview} />
+    </Surface>
+  ) : null;
+  const renderTranscript = (height: number | string) => (
+    <MeetingTimeline
+      inlineAttachmentPreviews
+      events={displayEvents}
+      {...playback.timelineProps}
+      activeFilters={activeFilters}
+      onFiltersChange={setActiveFilters}
+      height={height}
+      title="Transcript"
+      emptyLabel={timelineEmptyLabel}
+      viewportRef={liveStreamEnabled ? liveTimelineViewport : undefined}
+      viewportProps={timelineViewportProps}
+      headerActions={
+        liveStreamEnabled ? (
+          <Switch
+            size="xs"
+            label="Auto-scroll"
+            checked={autoScroll}
+            onChange={(event) => setAutoScroll(event.currentTarget.checked)}
+          />
+        ) : undefined
+      }
+    />
+  );
 
   const fullScreenCallout = meeting ? (
     meeting.transcriptAccessEnabled ? (
@@ -1241,6 +1300,7 @@ export default function MeetingDetailDrawer({
                         }}
                       >
                         <Stack gap="md">
+                          {livePreviewSection}
                           {audioSection}
                           {summarySection}
                           {attendeesSection}
@@ -1260,17 +1320,7 @@ export default function MeetingDetailDrawer({
                               overflow: "hidden",
                             }}
                           >
-                            <MeetingTimeline
-                              inlineAttachmentPreviews
-                              events={displayEvents}
-                              {...playback.timelineProps}
-                              activeFilters={activeFilters}
-                              onFiltersChange={setActiveFilters}
-                              height="100%"
-                              title="Transcript"
-                              emptyLabel={timelineEmptyLabel}
-                              viewportProps={timelineViewportProps}
-                            />
+                            {renderTranscript("100%")}
                           </Surface>
                         </Stack>
                       ) : (
@@ -1284,10 +1334,14 @@ export default function MeetingDetailDrawer({
                     style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
                     data-testid="meeting-detail-compact-scroll"
                   >
+                    {livePreviewSection}
+                    {liveStreamEnabled ? (
+                      <Surface p="md">{renderTranscript(420)}</Surface>
+                    ) : null}
                     {audioSection}
                     {summarySection}
                     {attendeesSection}
-                    {fullScreenCallout}
+                    {!liveStreamEnabled ? fullScreenCallout : null}
                   </Stack>
                 )}
               </Stack>

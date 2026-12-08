@@ -360,6 +360,11 @@ export function registerLiveMeetingRoutes(app: express.Express) {
               isAutoRecording: fallbackLease!.isAutoRecording,
               status: resolveRemoteLeaseStatus(fallbackLease!),
               attendees: [],
+              liveDescription:
+                resolveRemoteLeaseStatus(fallbackLease!) ===
+                MEETING_STATUS.IN_PROGRESS
+                  ? fallbackLease!.liveDescription
+                  : undefined,
             },
             events: [],
           };
@@ -373,6 +378,9 @@ export function registerLiveMeetingRoutes(app: express.Express) {
       sendEvent("init", initPayload);
       emitAttendees();
       lastStatus = initPayload.meeting.status;
+      let lastDescription = JSON.stringify(
+        initPayload.meeting.liveDescription ?? null,
+      );
 
       const resolveRemoteMeetingStatus = async () => {
         if (Date.now() >= nextRemoteLeaseReadAtMs) {
@@ -427,6 +435,18 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             )
               ? undefined
               : cachedRemoteLease?.endedAt;
+          }
+
+          const preview =
+            nextStatus === MEETING_STATUS.IN_PROGRESS
+              ? meeting
+                ? meeting.liveDescription
+                : cachedRemoteLease?.liveDescription
+              : undefined;
+          const previewKey = JSON.stringify(preview ?? null);
+          if (previewKey !== lastDescription) {
+            lastDescription = previewKey;
+            sendEvent("description", preview ?? null);
           }
 
           if (nextStatus !== lastStatus) {

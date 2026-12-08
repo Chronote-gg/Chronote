@@ -1,3 +1,5 @@
+import { waitForLiveDescriptionEdit } from "./liveMeetingDescriptionMessage";
+import { stopLiveMeetingDescription } from "./liveMeetingDescription";
 import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
 import { makeRecordingJob } from "./recordingJob";
@@ -467,6 +469,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     cause: CloseCause,
     lost: boolean,
   ) {
+    await waitForLiveDescriptionEdit(meeting);
     if (config.storage.notesFinishFunction && meeting.processingMessageShown)
       await within(
         meeting.processingMessageShown,
@@ -586,6 +589,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     }
     // Before the first await, so a trigger arriving while the lease is confirmed sees it.
     meeting.finishing = true;
+    stopLiveMeetingDescription(meeting);
     const closed = run(meeting, meeting.reservation, cause).catch((error) => {
       console.error("Meeting close failed", {
         meetingId: meeting.meetingId,

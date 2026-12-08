@@ -64,6 +64,8 @@ export const mockGuilds = {
 
 export const mockLibrary = {
   meetingCount: activeMeetings.length,
+  meetingId: activeMeetings[0]!.meetingId,
+  historyId: activeMeetings[0]!.channelId_timestamp,
   meetingTitle,
 };
 

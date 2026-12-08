@@ -127,6 +127,7 @@ class ConfigService {
 
   // Notes generation / testing configuration
   readonly notes = {
+    liveDescription: process.env.ENABLE_LIVE_MEETING_DESCRIPTION === "true",
     model: textModelEnv("NOTES_MODEL", "gpt-6.2-sol"),
     longStoryTestMode: process.env.NOTES_LONG_STORY_TEST_MODE === "true",
     longStoryTargetChars:
