@@ -67,70 +67,84 @@ test.each([
   },
 );
 
-test("preserves legitimate silence and drops a failed native decrypt without logging content", () => {
-  const input = Buffer.alloc(16, 0xff);
-  const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
-  dave.session = {
-    ready: true,
-    decrypt: () => {
-      throw new Error("synthetic failure");
-    },
-  };
-  const connection = new EventEmitter();
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
-  };
-  const receiver = new VoiceReceiver(connection);
-  receiver.decrypt = () => input;
-  const onDrop = jest.fn();
-  const stream = receiver.subscribe("synthetic-user");
-  stream.on("daveDecryptDrop", onDrop);
-  expect(
-    receiver.parsePacket(
+test.each([
+  ["Failed to decrypt: NoDecryptorForUser", "noDecryptor"],
+  [
+    "Failed to decrypt: DecryptionFailed(UnencryptedWhenPassthroughDisabled)",
+    "passthroughDisabled",
+  ],
+  [
+    "Failed to decrypt: DecryptionFailed(NoValidCryptorFound { synthetic_detail: 1 })",
+    "cryptorRejected",
+  ],
+  ["synthetic unrecognized failure", "other"],
+])(
+  "emits only the bounded category for a native failure (%s)",
+  (nativeMessage, category) => {
+    const input = Buffer.alloc(16, 0xff);
+    const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
+    dave.session = {
+      ready: true,
+      decrypt: () => {
+        throw new Error(nativeMessage);
+      },
+    };
+    const connection = new EventEmitter();
+    connection.state = {
+      status: "ready",
+      networking: { state: { code: 4, dave } },
+    };
+    const receiver = new VoiceReceiver(connection);
+    receiver.decrypt = () => input;
+    const onDrop = jest.fn();
+    const stream = receiver.subscribe("synthetic-user");
+    stream.on("daveDecryptDrop", onDrop);
+    expect(
+      receiver.parsePacket(
+        Buffer.alloc(16),
+        "unused",
+        null,
+        null,
+        "synthetic-user",
+      ),
+    ).toBeNull();
+    const decision = {};
+    expect(dave.decrypt(input, "synthetic-user", decision)).toBeNull();
+    expect(decision.daveDecryptDecision).toBe("dropped");
+    const silence = Buffer.from([0xf8, 0xff, 0xfe]);
+    receiver.decrypt = () => silence;
+    connection.emit("transitioned", 0);
+    const packet = receiver.parsePacket(
       Buffer.alloc(16),
       "unused",
       null,
       null,
       "synthetic-user",
-    ),
-  ).toBeNull();
-  const decision = {};
-  expect(dave.decrypt(input, "synthetic-user", decision)).toBeNull();
-  expect(decision.daveDecryptDecision).toBe("dropped");
-  const silence = Buffer.from([0xf8, 0xff, 0xfe]);
-  receiver.decrypt = () => silence;
-  connection.emit("transitioned", 0);
-  const packet = receiver.parsePacket(
-    Buffer.alloc(16),
-    "unused",
-    null,
-    null,
-    "synthetic-user",
-  );
-  expect(packet).toBe(silence);
-  expect(receiver.packetDiagnostics?.get(packet)).toMatchObject({
-    daveDecryptDecision: "silence",
-    daveTransitionAgoMs: expect.any(Number),
-  });
-  expect(onDrop).toHaveBeenCalledTimes(1);
-  expect(onDrop).toHaveBeenCalledWith(undefined);
+    );
+    expect(packet).toBe(silence);
+    expect(receiver.packetDiagnostics?.get(packet)).toMatchObject({
+      daveDecryptDecision: "silence",
+      daveTransitionAgoMs: expect.any(Number),
+    });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(undefined, category);
 
-  dave.session.ready = false;
-  const onPending = jest.fn();
-  stream.on("davePendingInput", onPending);
-  expect(
-    receiver.parsePacket(
-      Buffer.alloc(16),
-      "unused",
-      null,
-      null,
-      "synthetic-user",
-    ),
-  ).toBeNull();
-  expect(onPending).not.toHaveBeenCalled();
-  stream.destroy();
-});
+    dave.session.ready = false;
+    const onPending = jest.fn();
+    stream.on("davePendingInput", onPending);
+    expect(
+      receiver.parsePacket(
+        Buffer.alloc(16),
+        "unused",
+        null,
+        null,
+        "synthetic-user",
+      ),
+    ).toBeNull();
+    expect(onPending).not.toHaveBeenCalled();
+    stream.destroy();
+  },
+);
 
 test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async () => {
   const connection = new EventEmitter();
@@ -191,13 +205,16 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
     },
     960,
   );
-  expect(onDrop).toHaveBeenCalledWith({
-    sequence: 18,
-    timestamp: 5760,
-    ssrc: 42,
-    marker: false,
-    receivedAtMs: expect.any(Number),
-  });
+  expect(onDrop).toHaveBeenCalledWith(
+    {
+      sequence: 18,
+      timestamp: 5760,
+      ssrc: 42,
+      marker: false,
+      receivedAtMs: expect.any(Number),
+    },
+    "other",
+  );
   expect(onPending).toHaveBeenCalledWith(
     expect.objectContaining({ daveDecryptDecision: "not-ready" }),
     dave.resetDiagnostics,

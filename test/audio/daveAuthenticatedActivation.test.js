@@ -159,6 +159,47 @@ function createReceiver(dave) {
   return { receiver, feed };
 }
 
+test("classifies genuine native failures after voice becomes ready", () => {
+  const { alice, bob, external } = createMembers();
+  const opus = generatedOpus();
+  const { receiver } = createReceiver(bob);
+  const known = receiver.subscribe(ALICE);
+  const outsideGroup = "400";
+  const unknown = receiver.subscribe(outsideGroup);
+  const onKnownDrop = jest.fn();
+  const onUnknownDrop = jest.fn();
+  known.on("daveDecryptDrop", onKnownDrop);
+  unknown.on("daveDecryptDrop", onUnknownDrop);
+  try {
+    expect(
+      bob.processWelcome(prepareWelcome(alice, bob, external, 0)).success,
+    ).toBe(true);
+    expect(bob.session.ready).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+    receiver.decrypt = () => opus;
+
+    expect(
+      receiver.parsePacket(Buffer.alloc(16), "unused", null, null, ALICE),
+    ).toBeNull();
+    expect(onKnownDrop).toHaveBeenCalledWith(undefined, "passthroughDisabled");
+    expect(
+      receiver.parsePacket(
+        Buffer.alloc(16),
+        "unused",
+        null,
+        null,
+        outsideGroup,
+      ),
+    ).toBeNull();
+    expect(onUnknownDrop).toHaveBeenCalledWith(undefined, "noDecryptor");
+  } finally {
+    known.destroy();
+    unknown.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
 test("the same decoder handles plaintext before welcome and authenticated Opus after welcome", async () => {
   const { alice, bob, external } = createMembers();
   const opus = generatedOpus();
