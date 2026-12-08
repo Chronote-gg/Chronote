@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { expect, test } from "./fixtures";
-import { mockGuilds } from "./mockData";
+import { mockGuilds, mockLibrary } from "./mockData";
 import { buildLiveMeetingTimelineEvents } from "../../src/services/meetingTimelineService";
 import {
   createSpeechCoverage,
@@ -12,7 +12,7 @@ import type { AudioFileData } from "../../src/types/audio";
 
 // Browser acceptance uses the committed timeline, hook and both existing entry paths.
 // A local SSE producer sends real timeline projections before/after a synthetic rejection.
-for (const entry of ["live page", "dashboard"] as const) {
+for (const entry of ["legacy link", "meeting list"] as const) {
   test(`final rejection removes the fast guess from the ${entry}`, async ({
     page,
     serverSelectPage,
@@ -36,7 +36,7 @@ for (const entry of ["live page", "dashboard"] as const) {
     const meeting = {
       guildId: mockGuilds.ddm.id,
       channelId: "synthetic-voice",
-      meetingId: "synthetic-meeting",
+      meetingId: mockLibrary.meetingId,
       startTime: new Date("2025-01-01T00:00:00Z"),
       chatLog: [],
       audioData: { currentSnippets: new Map(), audioFiles: [file, retained] },
@@ -65,7 +65,7 @@ for (const entry of ["live page", "dashboard"] as const) {
         "Access-Control-Allow-Credentials": "true",
       });
       response.write(
-        `event: init\ndata: ${JSON.stringify({ meeting: { guildId: meeting.guildId, meetingId: meeting.meetingId, channelId: meeting.channelId, channelName: "Synthetic meeting", startedAt: meeting.startTime.toISOString(), isAutoRecording: false, status: "in_progress", attendees: [] }, events: before })}\n\n`,
+        `event: init\ndata: ${JSON.stringify({ meeting: { guildId: meeting.guildId, meetingId: meeting.meetingId, channelId: meeting.channelId, channelName: "Synthetic meeting", startedAt: meeting.startTime.toISOString(), isAutoRecording: false, status: "in_progress", attendees: [], liveDescription: { sentence: "The team is reviewing the plan.", throughSeconds: 1790 } }, events: before })}\n\n`,
       );
       clients.add(response);
       response.on("close", () => clients.delete(response));
@@ -84,39 +84,51 @@ for (const entry of ["live page", "dashboard"] as const) {
       };
     }, `http://127.0.0.1:${address.port}/stream`);
     try {
-      if (entry === "live page") {
-        await page.goto(`/live/${meeting.guildId}/${meeting.meetingId}`);
-        await expect(page.getByTestId("live-meeting-page")).toBeVisible();
-      } else {
-        await page.route("**/trpc/meetings.detail*", async (route) => {
-          const response = await route.fetch();
-          const body = await response.json();
-          const entries = Array.isArray(body) ? body : [body];
-          for (const entry of entries) {
-            const data = entry.result?.data?.json ?? entry.result?.data;
-            if (data?.meeting)
-              Object.assign(data.meeting, {
-                status: "in_progress",
-                transcriptAccessEnabled: true,
-                events: [],
-                notes: "",
-              });
-          }
-          await route.fulfill({
-            response,
-            json: Array.isArray(body) ? entries : entries[0],
-          });
+      await page.route("**/trpc/meetings.detail*", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const entries = Array.isArray(body) ? body : [body];
+        for (const entry of entries) {
+          const data = entry.result?.data?.json ?? entry.result?.data;
+          if (data?.meeting)
+            Object.assign(data.meeting, {
+              status: "in_progress",
+              transcriptAccessEnabled: true,
+              events: [],
+              notes: "",
+            });
+        }
+        await route.fulfill({
+          response,
+          json: Array.isArray(body) ? entries : entries[0],
         });
+      });
+      if (entry === "legacy link") {
+        await page.goto(`/live/${meeting.guildId}/${meeting.meetingId}`);
+        await expect(page).toHaveURL(/\/portal\/meetings\?/);
+      } else {
         await serverSelectPage.goto();
         await serverSelectPage.openServerByName(mockGuilds.ddm.name);
         await nav.goToLibrary();
         await libraryPage.waitForLoaded(1);
         await libraryPage.openFirstMeeting();
-        await expect(page.getByRole("dialog")).toBeVisible();
-        await page
-          .getByRole("button", { name: "Open fullscreen", exact: true })
-          .first()
-          .click();
+      }
+      const drawer = page.getByTestId("meeting-drawer");
+      await expect(drawer.getByRole("dialog")).toBeVisible();
+      await expect(
+        drawer.getByText("Meeting so far", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        drawer.getByText("The team is reviewing the plan.", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        drawer.getByRole("switch", { name: "Auto-scroll" }),
+      ).toBeChecked();
+      if (entry === "legacy link") {
+        await page.screenshot({
+          path: "test/storybook/screenshots/unified-live-meeting-details.png",
+          fullPage: true,
+        });
       }
       const guessRow = page.locator(`[data-event-id="${guess.id}"]`);
       const retainedRow = page.locator(`[data-event-id="${kept.id}"]`);

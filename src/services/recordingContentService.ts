@@ -1,3 +1,4 @@
+import { recordLiveDescriptionSpeech } from "./liveMeetingDescription";
 import {
   speechRejectionSchema,
   type SpeechRejection,
@@ -538,6 +539,20 @@ function queueTranscriptDelta(
   frozen.checkpointedRejectionEvidenceIncomplete =
     payload.speechRejectionEvidenceIncomplete ??
     frozen.checkpointedRejectionEvidenceIncomplete;
+  queueLiveDescriptionSpeech(meeting, payload.entries);
+}
+
+function queueLiveDescriptionSpeech(
+  meeting: MeetingData,
+  entries: Parameters<typeof recordLiveDescriptionSpeech>[1],
+) {
+  try {
+    recordLiveDescriptionSpeech(meeting, entries);
+  } catch {
+    console.warn("Live meeting description buffering failed", {
+      meetingId: meeting.meetingId,
+    });
+  }
 }
 
 export function checkpointCompletedTranscription(

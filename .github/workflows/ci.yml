@@ -24,6 +24,7 @@ jobs:
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
       visual: ${{ steps.filter.outputs.visual }}
+      storybook: ${{ steps.filter.outputs.storybook }}
       speech_detector: ${{ steps.filter.outputs.speech_detector }}
     steps:
       - name: Detect changed paths
@@ -62,6 +63,29 @@ jobs:
               - 'package.json'
               - 'yarn.lock'
               - 'tsconfig.json'
+            # Direct Storybook inputs and CI changes always exercise the job.
+            storybook:
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/ci-core.yml'
+              - '.github/workflows/select-ci.yml'
+              - '.storybook/**'
+              - 'src/frontend/**'
+              - 'src/config/**'
+              - 'src/types/**'
+              - 'src/utils/**'
+              - 'src/constants.ts'
+              - 'src/services/meetingUpdateStatus.ts'
+              - 'src/trpc/**'
+              - 'public/**'
+              - 'docs/engineering/architecture.md'
+              - 'package.json'
+              - 'yarn.lock'
+              - '.yarnrc.yml'
+              - '.nvmrc'
+              - 'scripts/ci-install-dependencies.sh'
+              - 'babel.config.js'
+              - 'tsconfig*.json'
+              - 'vite.config.mts'
             visual:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
@@ -79,9 +103,23 @@ jobs:
               - 'vite.config.mts'
               - 'yarn.lock'
 
+  storybook-selection:
+    name: Select Storybook coverage
+    uses: ./.github/workflows/select-ci.yml
+    permissions:
+      contents: read
+    with:
+      codemap: docs/engineering/architecture.md
+      check-description: >-
+        Builds Storybook and runs Chromium component state and interaction tests.
+        Consider the frontend, shared code it imports, stories, fixtures, assets,
+        build and test configuration, and dependency changes.
+    secrets:
+      decisions-api-key: ${{ secrets.CI_DECISIONS_API_KEY }}
+
   core-ci:
     name: Core CI
-    needs: [pr-changes]
+    needs: [pr-changes, storybook-selection]
     if: ${{ always() }}
     permissions:
       contents: read
@@ -92,6 +130,11 @@ jobs:
       # its fast feedback.
       run_desktop: ${{ github.event.pull_request.draft == false && (needs.pr-changes.result != 'success' || needs.pr-changes.outputs.desktop == 'true') }}
       run_speech_detector_eval: ${{ needs.pr-changes.result != 'success' || needs.pr-changes.outputs.speech_detector == 'true' }}
+      run_storybook: ${{
+        needs.pr-changes.result != 'success' ||
+        needs.pr-changes.outputs.storybook != 'false' ||
+        needs.storybook-selection.result != 'success' ||
+        needs.storybook-selection.outputs.decision != 'skip' }}
     secrets: inherit
 
   visual-regression:

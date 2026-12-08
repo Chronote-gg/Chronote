@@ -301,6 +301,12 @@ variable "ENABLE_ONBOARDING" {
   default     = "true"
 }
 
+variable "ENABLE_LIVE_MEETING_DESCRIPTION" {
+  description = "Enable the live meeting description pilot on the recording worker"
+  type        = bool
+  default     = false
+}
+
 variable "FRONTEND_ALLOWED_ORIGINS" {
   description = "Comma-separated list of allowed origins for API CORS"
   type        = string
@@ -2057,7 +2063,10 @@ resource "aws_ecs_task_definition" "app_task" {
           name  = "POSTHOG_KEY"
           value = var.POSTHOG_KEY
         },
-      ])
+        ], var.ENABLE_LIVE_MEETING_DESCRIPTION ? [{
+          name  = "ENABLE_LIVE_MEETING_DESCRIPTION"
+          value = "true"
+      }] : [])
       secrets = [
         {
           name      = "DISCORD_BOT_TOKEN"

@@ -114,7 +114,7 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     daveTransitionAgoMs: expect.any(Number),
   });
   expect(onDrop).toHaveBeenCalledTimes(1);
-  expect(onDrop).toHaveBeenCalledWith(undefined);
+  expect(onDrop).toHaveBeenCalledWith(undefined, "other");
 
   dave.session.ready = false;
   const onPending = jest.fn();
@@ -130,6 +130,26 @@ test("preserves legitimate silence and drops a failed native decrypt without log
   ).toBeNull();
   expect(onPending).not.toHaveBeenCalled();
   stream.destroy();
+});
+
+test("classifies an unaccepted cryptor without passing through the native error", () => {
+  const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
+  dave.session = {
+    ready: true,
+    decrypt: () => {
+      throw new Error(
+        "Failed to decrypt: DecryptionFailed(NoValidCryptorFound { synthetic_detail: 1 })",
+      );
+    },
+  };
+  const diagnostics = {};
+  expect(
+    dave.decrypt(Buffer.alloc(16, 0xff), "synthetic-user", diagnostics),
+  ).toBeNull();
+  expect(diagnostics).toEqual({
+    daveDecryptDecision: "dropped",
+    daveDecryptFailure: "cryptorRejected",
+  });
 });
 
 test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async () => {
@@ -191,13 +211,16 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
     },
     960,
   );
-  expect(onDrop).toHaveBeenCalledWith({
-    sequence: 18,
-    timestamp: 5760,
-    ssrc: 42,
-    marker: false,
-    receivedAtMs: expect.any(Number),
-  });
+  expect(onDrop).toHaveBeenCalledWith(
+    {
+      sequence: 18,
+      timestamp: 5760,
+      ssrc: 42,
+      marker: false,
+      receivedAtMs: expect.any(Number),
+    },
+    "other",
+  );
   expect(onPending).toHaveBeenCalledWith(
     expect.objectContaining({ daveDecryptDecision: "not-ready" }),
     dave.resetDiagnostics,

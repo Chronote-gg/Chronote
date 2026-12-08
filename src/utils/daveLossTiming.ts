@@ -185,8 +185,11 @@ export class DaveLossTiming {
 }
 
 type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
+type DaveDecryptFailure =
+  "noDecryptor" | "passthroughDisabled" | "cryptorRejected" | "other";
 type DaveReceiveSummary = DaveLossTimingSummary &
   Record<DaveDropKind, number> & {
+    decryptFailureCounts: Partial<Record<DaveDecryptFailure, number>>;
     firstDropAgeMs?: number;
     lastDropAgeMs?: number;
     lastLoggedReset?: object;
@@ -200,6 +203,7 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
   const summary: DaveReceiveSummary = {
     pendingPackets: 0,
     decryptFailedPackets: 0,
+    decryptFailureCounts: {},
     adjacentDecodedPacketDurationCounts: {},
     rtpEstimateMs: 0,
     rtpEstimatedPackets: 0,
@@ -211,6 +215,27 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
 
 export function startDaveReceiveTiming(meeting: MeetingData) {
   return new DaveLossTiming(getDaveReceiveSummary(meeting));
+}
+
+function decryptFailureCategory(failure: unknown): DaveDecryptFailure {
+  switch (failure) {
+    case "noDecryptor":
+    case "passthroughDisabled":
+    case "cryptorRejected":
+      return failure;
+    default:
+      return "other";
+  }
+}
+
+export function recordDaveDecryptFailure(
+  meeting: MeetingData,
+  failure: unknown,
+) {
+  const counts = getDaveReceiveSummary(meeting).decryptFailureCounts;
+  const category = decryptFailureCategory(failure);
+  counts[category] = (counts[category] ?? 0) + 1;
+  recordDaveDrop(meeting, "decryptFailedPackets");
 }
 
 export function recordDaveDrop(
@@ -247,6 +272,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
   const {
     pendingPackets,
     decryptFailedPackets,
+    decryptFailureCounts,
     adjacentDecodedPacketDurationCounts,
     rtpEstimateMs,
     rtpEstimatedPackets,
@@ -268,6 +294,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       rtpUnknownPackets:
         pendingPackets + decryptFailedPackets - rtpEstimatedPackets,
       rtpUnestimatedPacketCounts,
+      decryptFailureCounts,
       captureWallMs: meeting.captureStartedAt
         ? Math.max(0, Date.now() - meeting.captureStartedAt.getTime())
         : null,

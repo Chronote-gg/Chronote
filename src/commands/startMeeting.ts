@@ -1,3 +1,4 @@
+import { buildPortalMeetingUrl } from "../utils/portalLinks";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -98,15 +99,21 @@ type StartManualMeetingFromChannelsResult =
   | { ok: true; meeting: MeetingData; liveMeetingUrl: string | null }
   | { ok: false; error: string; recordingLimitNotice?: RecordingLimitNotice };
 
-const buildLiveMeetingUrl = (guildId: string, meetingId: string) => {
+const buildLiveMeetingUrl = (meeting: MeetingData) => {
+  const { guildId, reservation } = meeting;
+  if (reservation?.sessionMode !== "meeting") return null;
   const base = config.frontend.siteUrl?.replace(/\/$/, "");
   if (!base) {
     console.warn(
-      `Cannot build live meeting URL for guild ${guildId} and meeting ${meetingId}: config.frontend.siteUrl is not configured.`,
+      `Cannot build live meeting URL for guild ${guildId} and meeting ${meeting.meetingId}: config.frontend.siteUrl is not configured.`,
     );
     return null;
   }
-  return `${base}/live/${guildId}/${meetingId}`;
+  return buildPortalMeetingUrl({
+    baseUrl: base,
+    guildId,
+    meetingId: reservation.historyKey.channelId_timestamp,
+  });
 };
 
 const buildLimitReachedMessage = (nextAvailableAtIso?: string | null) => {
@@ -454,7 +461,7 @@ export async function startManualMeetingFromChannels({
     ok: true,
     meeting,
     liveMeetingUrl: artifactAccess.transcriptAccessEnabled
-      ? buildLiveMeetingUrl(meeting.guildId, meeting.meetingId)
+      ? buildLiveMeetingUrl(meeting)
       : null,
   };
 }
@@ -484,9 +491,17 @@ export function buildManualMeetingStartedMessage(
     });
   }
 
+  const row = buildMeetingControlRow("End Meeting", liveMeetingUrl);
+  return { embeds: [embed], components: [row] };
+}
+
+function buildMeetingControlRow(
+  endLabel: string,
+  liveMeetingUrl: string | null,
+) {
   const endButton = new ButtonBuilder()
     .setCustomId("end_meeting")
-    .setLabel("End Meeting")
+    .setLabel(endLabel)
     .setStyle(ButtonStyle.Danger);
 
   const editTagsButton = new ButtonBuilder()
@@ -496,7 +511,7 @@ export function buildManualMeetingStartedMessage(
 
   const liveMeetingButton = liveMeetingUrl
     ? new ButtonBuilder()
-        .setLabel("Live transcript")
+        .setLabel("Open meeting")
         .setStyle(ButtonStyle.Link)
         .setURL(liveMeetingUrl)
     : null;
@@ -504,11 +519,7 @@ export function buildManualMeetingStartedMessage(
   if (liveMeetingButton) {
     components.push(liveMeetingButton);
   }
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ...components,
-  );
-
-  return { embeds: [embed], components: [row] };
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(...components);
 }
 
 class RecordingStartNoticeSkippedError extends Error {}
@@ -908,35 +919,13 @@ async function publishAutoStarted(
 ) {
   const embed = buildAutoStartEmbed(meeting, channelName);
 
-  const endButton = new ButtonBuilder()
-    .setCustomId("end_meeting")
-    .setLabel("End Recording")
-    .setStyle(ButtonStyle.Danger);
-
-  const editTagsButton = new ButtonBuilder()
-    .setCustomId("edit_tags")
-    .setLabel("Edit Tags")
-    .setStyle(ButtonStyle.Secondary);
-
   const artifactAccess = await resolveServerMeetingArtifactAccess(
     meeting.guildId,
   );
   const liveMeetingUrl = artifactAccess.transcriptAccessEnabled
-    ? buildLiveMeetingUrl(meeting.guildId, meeting.meetingId)
+    ? buildLiveMeetingUrl(meeting)
     : null;
-  const liveMeetingButton = liveMeetingUrl
-    ? new ButtonBuilder()
-        .setLabel("Live transcript")
-        .setStyle(ButtonStyle.Link)
-        .setURL(liveMeetingUrl)
-    : null;
-  const components = [endButton, editTagsButton];
-  if (liveMeetingButton) {
-    components.push(liveMeetingButton);
-  }
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ...components,
-  );
+  const row = buildMeetingControlRow("End Recording", liveMeetingUrl);
 
   if (!canPublishAutoStart(meeting)) return;
   const message = await textChannel.send({

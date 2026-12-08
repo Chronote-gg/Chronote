@@ -53,6 +53,7 @@ import { OpusDiagnosticDecoder } from "./utils/opusDiagnosticDecoder";
 import {
   logDaveReceiveSummary,
   recordDaveDrop,
+  recordDaveDecryptFailure,
   startDaveReceiveTiming,
   type DaveLossTiming,
   type VoicePacketTiming,
@@ -642,10 +643,10 @@ export async function subscribeToUserVoice(
       lossTiming.drop(rtp);
       recordDaveDrop(meeting, "pendingPackets", diagnostics, reset);
     };
-    const onDaveDecryptDrop = (rtp?: VoicePacketTiming) => {
+    const onDaveDecryptDrop = (rtp?: VoicePacketTiming, failure?: unknown) => {
       if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
         return;
-      recordDaveDrop(meeting, "decryptFailedPackets");
+      recordDaveDecryptFailure(meeting, failure);
       lossTiming.drop(rtp);
     };
     opusStream.on("davePendingInput", onDavePendingInput);

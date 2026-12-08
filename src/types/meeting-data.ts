@@ -143,6 +143,8 @@ export interface MeetingData {
   notesLastEditedAt?: string;
   notesText?: string;
   meetingName?: string;
+  liveDescriptionEdit?: Promise<void>;
+  liveDescription?: import("./liveMeeting").MeetingLiveDescription | null;
   summarySentence?: string;
   summaryLabel?: string;
   participants: Map<string, Participant>;
@@ -151,6 +153,7 @@ export interface MeetingData {
   tags?: string[];
   dictionaryEntries?: DictionaryEntry[];
   startMessageId?: string;
+  retiredStartMessageId?: string;
   summaryMessageId?: string;
   delivery?: MeetingDelivery;
   notesDeliveryTiming?: NotesDeliveryTiming;
