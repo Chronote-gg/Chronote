@@ -194,7 +194,7 @@ test("a manual start shows the capture time and controls", () => {
     description: "The meeting has started in **Voice**.",
     fields: expect.arrayContaining([
       {
-        name: "Start Time",
+        name: "Audio Capture Started",
         value: `<t:${Date.parse("2026-10-16T00:00:03Z") / 1000}:F>`,
       },
     ]),
@@ -226,6 +226,23 @@ test("auto-record skips the start notice if the meeting ends during the artifact
     handleAutoStartMeeting(client, voiceChannel, textChannel),
   ).resolves.toBe(true);
   expect(textChannel.send).not.toHaveBeenCalled();
+});
+
+test("auto-record reports that Discord voice readiness prevented a start", async () => {
+  const { RecordingVoiceNotReadyError } =
+    await import("../../src/services/voiceSession");
+  mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+  jest
+    .mocked(initializeMeeting)
+    .mockRejectedValueOnce(new RecordingVoiceNotReadyError());
+
+  await expect(
+    handleAutoStartMeeting(client, voiceChannel, textChannel),
+  ).resolves.toBe(false);
+  expect(textChannel.send).toHaveBeenCalledTimes(1);
+  expect(textChannel.send).toHaveBeenCalledWith(
+    "Recording did not start because Discord voice did not become ready.",
+  );
 });
 
 test.each([false, true])(

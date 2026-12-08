@@ -8,6 +8,20 @@ import {
 import type { Guild, VoiceBasedChannel } from "discord.js";
 import { setTimeout as sleep } from "node:timers/promises";
 
+export class RecordingVoiceNotReadyError extends Error {
+  constructor() {
+    super(
+      "Recording did not start because Discord voice did not become ready.",
+    );
+  }
+}
+
+export class RecordingStartStoppedError extends Error {
+  constructor() {
+    super("Recording start stopped before capture");
+  }
+}
+
 export async function waitForVoiceReceiveReady(
   connection: VoiceConnection,
   signal: AbortSignal,
@@ -46,7 +60,11 @@ function readyNetwork(state: VoiceConnection["state"], allowResuming: boolean) {
       (allowResuming && network.code === NetworkingStatusCode.Resuming)) &&
     (!network.dave?.protocolVersion || network.dave.session?.ready)
   ) {
-    return { network, reset: network.dave?.resetDiagnostics };
+    return {
+      udp: network.udp,
+      reset: network.dave?.resetDiagnostics,
+      session: network.dave?.session,
+    };
   }
 }
 
@@ -59,7 +77,12 @@ function continueReadiness(
   now: number,
 ): ReceiveReadiness | undefined {
   if (!current) return undefined;
-  if (previous?.network === current.network && previous.reset === current.reset)
+  if (
+    previous &&
+    previous.udp === current.udp &&
+    previous.session === current.session &&
+    previous.reset === current.reset
+  )
     return previous;
   return { ...current, since: now };
 }

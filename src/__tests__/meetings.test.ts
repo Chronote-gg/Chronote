@@ -200,8 +200,9 @@ import {
 } from "../meetings";
 import type { Guild, TextChannel, User, VoiceBasedChannel } from "discord.js";
 
-const buildMembers = (members: Array<{ user: { id: string } }> = []) =>
-  new Collection(members.map((member) => [member.user.id, member]));
+const buildMembers = (
+  members: Array<{ user: { id: string; username?: string } }> = [],
+) => new Collection(members.map((member) => [member.user.id, member]));
 
 const buildBotMember = (
   displayName = "Meeting Notes Bot",
@@ -257,7 +258,7 @@ const buildMeetingOptions = (botMember: unknown = null) => {
     id: "voice-1",
     name: "Voice",
     guild,
-    members: buildMembers([{ user: { id: "user-1" } }]),
+    members: buildMembers([{ user: { id: "user-1", username: "user-1" } }]),
     createMessageCollector: jest.fn(() => ({ on: jest.fn(), stop: jest.fn() })),
   } as unknown as VoiceBasedChannel;
   const textChannel = {
@@ -494,8 +495,9 @@ describe("initializeMeeting", () => {
           }),
       );
     });
+    const options = buildMeetingOptions();
     const starting = initializeMeeting({
-      ...buildMeetingOptions(),
+      ...options,
       transcribeMeeting: true,
       generateNotes: true,
     });
@@ -504,11 +506,15 @@ describe("initializeMeeting", () => {
       expect(openOutputFile).not.toHaveBeenCalled();
       expect(subscribeToUserVoice).not.toHaveBeenCalled();
       expect(getMeeting("guild-1")).toBeUndefined();
+      options.voiceChannel.members.set("late-user", {
+        user: { id: "late-user", username: "late-user" },
+      } as never);
     } finally {
       passed();
       await starting;
     }
-    expect(subscribeToUserVoice).toHaveBeenCalledTimes(1);
+    expect(subscribeToUserVoice).toHaveBeenCalledTimes(2);
+    expect((await starting).participants.has("late-user")).toBe(true);
   });
 
   it("an idle voice-only session ends through close and then posts its notice", async () => {

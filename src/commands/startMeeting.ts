@@ -42,6 +42,10 @@ import {
 import { resolveMeetingVoiceSettings } from "../services/meetingVoiceSettingsService";
 import { config } from "../services/configService";
 import {
+  RecordingStartStoppedError,
+  RecordingVoiceNotReadyError,
+} from "../services/voiceSession";
+import {
   getNextAvailableAt,
   getRollingUsageForGuild,
   getRollingWindowMs,
@@ -465,7 +469,7 @@ export function buildManualMeetingStartedMessage(
       `The meeting has started in **${meeting.voiceChannel.name}**.`,
     )
     .addFields({
-      name: "Start Time",
+      name: "Audio Capture Started",
       value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
     })
     .addFields({
@@ -636,7 +640,10 @@ export async function handleRequestStartMeeting(
     });
     await replyStartMeetingError(
       interaction,
-      "Recording could not be started. Please try again.",
+      error instanceof RecordingVoiceNotReadyError ||
+        error instanceof RecordingStartStoppedError
+        ? error.message
+        : "Recording could not be started. Please try again.",
     );
     return;
   }
@@ -710,7 +717,7 @@ function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
     .setTitle("🔴 Auto-Recording Started")
     .setDescription(`Auto-recording has started in **${channelName}**.`)
     .addFields({
-      name: "Start Time",
+      name: "Audio Capture Started",
       value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
     })
     .addFields({
@@ -726,6 +733,19 @@ function canPublishAutoStart(meeting: MeetingData) {
   return (
     !meeting.finishing && !meeting.finished && !meeting.ownershipSignal?.aborted
   );
+}
+
+async function beginAutoCapture(
+  options: Parameters<typeof initializeMeeting>[0],
+): Promise<MeetingData | null> {
+  try {
+    return await initializeMeeting(options);
+  } catch (error) {
+    if (error instanceof RecordingStartStoppedError) return null;
+    if (!(error instanceof RecordingVoiceNotReadyError)) throw error;
+    await sendAutoRecordStartBlockedMessage(options.textChannel, error.message);
+    return null;
+  }
 }
 
 export async function handleAutoStartMeeting(
@@ -814,7 +834,7 @@ export async function handleAutoStartMeeting(
 
   const meetingId = randomUUID();
   // Initialize the meeting using the core function
-  const meeting = await initializeMeeting({
+  const meeting = await beginAutoCapture({
     meetingId,
     voiceChannel,
     textChannel,
@@ -842,8 +862,18 @@ export async function handleAutoStartMeeting(
     maxMeetingDurationPretty: limits.maxMeetingDurationPretty,
     subscriptionTier: subscription.tier,
   });
+  if (!meeting) return false;
+  await publishAutoStarted(meeting, voiceChannel.name, textChannel, options);
+  return true;
+}
 
-  const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
+async function publishAutoStarted(
+  meeting: MeetingData,
+  channelName: string,
+  textChannel: TextChannel,
+  options: { guidedDemo?: boolean; startTriggeredByUserId?: string },
+) {
+  const embed = buildAutoStartEmbed(meeting, channelName);
 
   const endButton = new ButtonBuilder()
     .setCustomId("end_meeting")
@@ -855,7 +885,9 @@ export async function handleAutoStartMeeting(
     .setLabel("Edit Tags")
     .setStyle(ButtonStyle.Secondary);
 
-  const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
+  const artifactAccess = await resolveServerMeetingArtifactAccess(
+    meeting.guildId,
+  );
   const liveMeetingUrl = artifactAccess.transcriptAccessEnabled
     ? buildLiveMeetingUrl(meeting.guildId, meeting.meetingId)
     : null;
@@ -873,7 +905,7 @@ export async function handleAutoStartMeeting(
     ...components,
   );
 
-  if (!canPublishAutoStart(meeting)) return true;
+  if (!canPublishAutoStart(meeting)) return;
   const message = await textChannel.send({
     embeds: [embed],
     components: [row],
@@ -883,6 +915,4 @@ export async function handleAutoStartMeeting(
     ),
   });
   await recordStartMessage(meeting, message.id);
-
-  return true;
 }

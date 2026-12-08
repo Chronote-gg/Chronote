@@ -42,12 +42,7 @@ import {
 } from "./constants";
 import { v4 as uuidv4 } from "uuid";
 import { ChatEntry } from "./types/chat";
-import {
-  buildParticipantSnapshot,
-  formatUserMention,
-  fromMember,
-  fromUser,
-} from "./utils/participants";
+import { formatUserMention, fromMember, fromUser } from "./utils/participants";
 import { config } from "./services/configService";
 import { resolveMeetingRuntimeConfig } from "./services/meetingConfigService";
 import {
@@ -631,11 +626,11 @@ export async function buildMeetingSession(
     meeting.runtimeConfig.autoRecordCancellation.enabled = false;
   }
   watchConnectionErrors(meeting, connection, textChannel, isAutoRecording);
-  await snapshotInitialParticipants(meeting, voiceChannel, attendance);
 
   signal.throwIfAborted();
   if (meeting.captureAudio) await hooks.beforeCapture?.();
   signal.throwIfAborted();
+  snapshotInitialParticipants(meeting, voiceChannel, attendance);
   prepareMeetingOutputs(meeting, liveAudioPlayer);
   if (meeting.captureAudio) {
     await subscribeInitialMembers(meeting, voiceChannel);
@@ -771,24 +766,15 @@ function watchConnectionErrors(
   });
 }
 
-/** Not async, so the caller's await lands on the `Promise.all` itself. */
 function snapshotInitialParticipants(
   meeting: MeetingData,
   voiceChannel: VoiceBasedChannel,
   attendance: Set<string>,
 ) {
-  return Promise.all(
-    voiceChannel.members.map(async (member) => {
-      const participant = await buildParticipantSnapshot(
-        voiceChannel.guild,
-        member.user.id,
-      );
-      if (participant) {
-        meeting.participants.set(member.user.id, participant);
-        attendance.add(formatUserMention(member.user.id));
-      }
-    }),
-  );
+  for (const member of voiceChannel.members.values()) {
+    meeting.participants.set(member.user.id, fromMember(member));
+    attendance.add(formatUserMention(member.user.id));
+  }
 }
 
 function subscribeInitialMembers(

@@ -250,6 +250,7 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
 test.each([
   "ready",
   "timeout",
+  "voice never ready",
   "lease lost",
   "stop requested",
   "voice closed",
@@ -257,6 +258,15 @@ test.each([
   "capture and in-progress state wait for stable voice (%s)",
   async (outcome) => {
     const world = setup();
+    const readinessDeadline = new AbortController();
+    const timeout = AbortSignal.timeout;
+    jest
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) =>
+        ms === LIFECYCLE.voiceStartReadinessTimeoutMs
+          ? readinessDeadline.signal
+          : timeout(ms),
+      );
     let releaseReady = () => {};
     world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
       (_connection, signal) =>
@@ -282,6 +292,7 @@ test.each([
     );
     if (outcome === "timeout")
       world.deadline.abort(new Error("Start timed out"));
+    if (outcome === "voice never ready") readinessDeadline.abort();
     if (outcome === "lease lost") world.hooks()?.onLost();
     if (outcome === "stop requested")
       world.hooks()?.onEndRequested({
@@ -295,7 +306,10 @@ test.each([
         timeout: "Start timed out",
         "lease lost": "Meeting lease lost to another meeting",
         "stop requested": "Recording start stopped before capture",
-        "voice closed": "Voice connection closed before recording could start",
+        "voice closed":
+          "Recording did not start because Discord voice did not become ready.",
+        "voice never ready":
+          "Recording did not start because Discord voice did not become ready.",
       }[outcome],
     );
     if (outcome === "ready") {
@@ -303,7 +317,16 @@ test.each([
       expect(world.transitions.at(-1)?.patch.status).toBe("in_progress");
     } else {
       expect(world.calls).not.toContain("build");
-      expect(world.transitions.at(-1)?.patch.status).toBe("failed");
+      const terminal = world.transitions.at(-1)?.patch;
+      if (outcome === "stop requested") {
+        expect(terminal).toMatchObject({
+          status: "cancelled",
+          endReason: "web_ui",
+          endTriggeredByUserId: "synthetic-user",
+        });
+      } else {
+        expect(terminal?.status).toBe("failed");
+      }
 
       expect(world.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
     }

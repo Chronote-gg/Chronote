@@ -44,6 +44,8 @@ import {
   dropVoiceLocally,
   joinVoice,
   leaveVoice,
+  RecordingStartStoppedError,
+  RecordingVoiceNotReadyError,
   waitForVoiceReceiveReady,
 } from "./voiceSession";
 
@@ -129,7 +131,14 @@ async function requireVoiceReadinessAtStart(
   signal: AbortSignal,
 ) {
   const waitStartedAt = performance.now();
-  const ready = await wait(connection, signal, LIFECYCLE.voiceStartStableMs);
+  const ready = await wait(
+    connection,
+    AbortSignal.any([
+      signal,
+      AbortSignal.timeout(LIFECYCLE.voiceStartReadinessTimeoutMs),
+    ]),
+    LIFECYCLE.voiceStartStableMs,
+  );
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
@@ -138,8 +147,7 @@ async function requireVoiceReadinessAtStart(
     }),
   );
   signal.throwIfAborted();
-  if (!ready)
-    throw new Error("Voice connection closed before recording could start");
+  if (!ready) throw new RecordingVoiceNotReadyError();
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -170,8 +178,21 @@ export function createMeetingStart(deps: MeetingStartDeps) {
   }
 
   /** Only while status is starting or in_progress, so a later writer is never overwritten. */
-  async function markFailed(reservation: SessionReservation): Promise<void> {
+  async function markAbandonedStart(
+    reservation: SessionReservation,
+    stop?: ActiveMeetingLease,
+  ): Promise<void> {
     if (reservation.sessionMode !== "meeting") return;
+    const terminal = stop?.endRequestedByUserId
+      ? {
+          status: MEETING_STATUS.CANCELLED,
+          endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+          endTriggeredByUserId: stop.endRequestedByUserId,
+          cancellationReason: dismissalCancellationReason(
+            stop.endRequestedByUserId,
+          ),
+        }
+      : { status: MEETING_STATUS.FAILED };
     for (const expectedStatus of FAILABLE_STATUSES) {
       try {
         const outcome = await deps.history.transitionMeetingHistory({
@@ -181,7 +202,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
           expectedExecutionVersion: reservation.executionVersion,
           expectedStatus,
           patch: {
-            status: MEETING_STATUS.FAILED,
+            ...terminal,
             updatedAt: new Date(deps.nowMs()).toISOString(),
           },
           // The start signal may be the reason for failing, so the write gets its own bound.
@@ -312,9 +333,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
       if (!lease.endRequestedByUserId) return;
       if (!meeting) {
         pendingEndRequest = lease;
-        stopBeforeCapture.abort(
-          new Error("Recording start stopped before capture"),
-        );
+        stopBeforeCapture.abort(new RecordingStartStoppedError());
         return;
       }
       if (meeting.finished || !meeting.onEndMeeting) return;
@@ -411,7 +430,12 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         console.warn("Failed start left meeting resources unsettled", {
           meetingId,
         });
-      await markFailed(reservation);
+      await markAbandonedStart(
+        reservation,
+        error instanceof RecordingStartStoppedError
+          ? pendingEndRequest
+          : undefined,
+      );
       retireStartedCapture(meeting ?? initialization.meeting);
       await release(reservation, recording);
       throw error;
