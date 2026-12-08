@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "@jest/globals";
