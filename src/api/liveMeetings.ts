@@ -30,6 +30,7 @@ import type { AuthedProfile } from "../trpc/context";
 import type { ActiveMeetingLease } from "../types/db";
 import type {
   LiveMeetingInitPayload,
+  MeetingLiveDescription,
   LiveMeetingEventsPayload,
   LiveMeetingAttendeesPayload,
   LiveMeetingStatusPayload,
@@ -68,6 +69,41 @@ export function resolveRemoteLeaseStatus(
   }
 
   return lease.status ?? MEETING_STATUS.IN_PROGRESS;
+}
+
+function resolveRemoteEndedAt(
+  status: LiveMeetingStatusPayload["status"],
+  lease?: ActiveMeetingLease | null,
+) {
+  if (["interrupted", "failed", "unavailable"].includes(status))
+    return undefined;
+  return lease?.endedAt;
+}
+
+function activeDescription(
+  status: LiveMeetingStatusPayload["status"],
+  preview?: MeetingLiveDescription | null,
+) {
+  return status === MEETING_STATUS.IN_PROGRESS
+    ? (preview ?? undefined)
+    : undefined;
+}
+
+function createDescriptionEmitter(
+  sendEvent: (event: string, data: unknown) => void,
+  initial?: MeetingLiveDescription,
+) {
+  let last = JSON.stringify(initial ?? null);
+  return (
+    status: LiveMeetingStatusPayload["status"],
+    description?: MeetingLiveDescription | null,
+  ) => {
+    const preview = activeDescription(status, description) ?? null;
+    const key = JSON.stringify(preview);
+    if (key === last) return;
+    last = key;
+    sendEvent("description", preview);
+  };
 }
 
 export function registerLiveMeetingRoutes(app: express.Express) {
@@ -360,6 +396,10 @@ export function registerLiveMeetingRoutes(app: express.Express) {
               isAutoRecording: fallbackLease!.isAutoRecording,
               status: resolveRemoteLeaseStatus(fallbackLease!),
               attendees: [],
+              liveDescription: activeDescription(
+                resolveRemoteLeaseStatus(fallbackLease!),
+                fallbackLease!.liveDescription,
+              ),
             },
             events: [],
           };
@@ -373,6 +413,10 @@ export function registerLiveMeetingRoutes(app: express.Express) {
       sendEvent("init", initPayload);
       emitAttendees();
       lastStatus = initPayload.meeting.status;
+      const emitDescription = createDescriptionEmitter(
+        sendEvent,
+        initPayload.meeting.liveDescription,
+      );
 
       const resolveRemoteMeetingStatus = async () => {
         if (Date.now() >= nextRemoteLeaseReadAtMs) {
@@ -407,7 +451,9 @@ export function registerLiveMeetingRoutes(app: express.Express) {
 
           let nextStatus: LiveMeetingStatusPayload["status"];
           let endedAt: string | undefined;
+          let description: MeetingLiveDescription | null | undefined;
           if (meeting) {
+            description = meeting.liveDescription;
             nextStatus = resolveCaptureStatus({
               capture: meeting.recordingCaptureState,
               status: resolveMeetingStatus({
@@ -422,12 +468,11 @@ export function registerLiveMeetingRoutes(app: express.Express) {
                 : meeting.endTime?.toISOString();
           } else {
             nextStatus = await resolveRemoteMeetingStatus();
-            endedAt = ["interrupted", "failed", "unavailable"].includes(
-              nextStatus,
-            )
-              ? undefined
-              : cachedRemoteLease?.endedAt;
+            description = cachedRemoteLease?.liveDescription;
+            endedAt = resolveRemoteEndedAt(nextStatus, cachedRemoteLease);
           }
+
+          emitDescription(nextStatus, description);
 
           if (nextStatus !== lastStatus) {
             lastStatus = nextStatus;

@@ -7,6 +7,7 @@ import { projectMeetingUpdateDelivery } from "../../services/meetingUpdateStatus
 import { myMeetingsInputFields } from "../../types/myMeetingsInput";
 import { requireBotInGuild } from "./ensureBotPresence";
 import { firstMeeting } from "./firstMeeting";
+import { resolveLiveLink } from "./resolveLiveLink";
 
 import { TRPCError } from "@trpc/server";
 import quillDeltaToMarkdownModule from "quill-delta-to-markdown";
@@ -54,7 +55,6 @@ import {
   projectMeetingCapture,
   resolveCaptureStatus,
 } from "../../utils/meetingCaptureNotice";
-
 import { getLangfuseChatPrompt } from "../../services/langfusePromptService";
 import { generateMeetingSummaries } from "../../services/meetingSummaryService";
 import { resolveModelChoicesForContext } from "../../services/modelChoiceService";
@@ -74,10 +74,8 @@ import type {
   SuggestionHistoryEntry,
 } from "../../types/db";
 import type { MeetingEvent } from "../../types/meetingTimeline";
-
 import { MEETING_STATUS } from "../../types/meetingLifecycle";
 import type { TranscriptPayload } from "../../types/transcript";
-
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import {
   ensureUserCanAccessMeeting,
@@ -1454,6 +1452,7 @@ export const meetingsRouter = router({
   firstMeeting,
   list,
   myList,
+  resolveLiveLink,
   detail,
   personalShareState,
   setPersonalShareGrants,

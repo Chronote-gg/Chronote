@@ -1,166 +1,39 @@
+import { Navigate, useParams } from "@tanstack/react-router";
+import { Alert, Text } from "@mantine/core";
 import { ProtectedSessionBoundary } from "../components/ProtectedSessionBoundary";
-import { useEffect, useRef, useState } from "react";
-import {
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Stack,
-  Switch,
-  Text,
-  Title,
-} from "@mantine/core";
-import { IconRefresh } from "@tabler/icons-react";
-import { LiveMeetingOutcome } from "../components/LiveMeetingOutcome";
-import { useParams } from "@tanstack/react-router";
-import PageHeader from "../components/PageHeader";
-import Surface from "../components/Surface";
-import MeetingTimeline from "../components/MeetingTimeline";
-import { useAuth } from "../contexts/AuthContext";
-import { useLiveMeetingStream } from "../hooks/useLiveMeetingStream";
-import { formatDateTimeLabel } from "../utils/meetingLibrary";
-import type { MeetingEventType } from "../../types/meetingTimeline";
-import { MEETING_STATUS } from "../../types/meetingLifecycle";
+import { trpc } from "../services/trpc";
 
-const resolveStreamStatusLabel = (status: string) => {
-  switch (status) {
-    case "unavailable":
-      return "Status unavailable";
-    case MEETING_STATUS.INTERRUPTED:
-      return "Interrupted";
-    case MEETING_STATUS.FAILED:
-      return "Failed";
-    case MEETING_STATUS.STARTING:
-      return "Starting";
-    case MEETING_STATUS.PROCESSING:
-      return "Processing";
-    case MEETING_STATUS.COMPLETE:
-      return "Complete";
-    case MEETING_STATUS.CANCELLED:
-      return "Cancelled";
-    case "live":
-      return "Live";
-    default:
-      return null;
-  }
-};
-
-const resolveTimelineEmptyLabel = (status: string) => {
-  switch (status) {
-    case "unavailable":
-      return "Live transcript updates are unavailable.";
-    case MEETING_STATUS.INTERRUPTED:
-      return "Recording was interrupted. Saved content may be incomplete.";
-    case MEETING_STATUS.FAILED:
-      return "Recording could not finish.";
-    case MEETING_STATUS.STARTING:
-      return "Recording is starting.";
-    case MEETING_STATUS.PROCESSING:
-      return "Meeting finished. Waiting for notes and timeline updates.";
-    case MEETING_STATUS.CANCELLED:
-      return "Meeting cancelled.";
-    default:
-      return "Waiting for the first transcript line...";
-  }
-};
-
-function LiveMeetingContent() {
-  const params = useParams({
+function LegacyMeetingLink() {
+  const { guildId, meetingId } = useParams({
     from: "/live/$guildId/$meetingId",
   });
-  const { state: authState, protectedQueriesReady } = useAuth();
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const stream = useLiveMeetingStream({
-    guildId: params.guildId,
-    meetingId: params.meetingId,
-    enabled: authState === "authenticated" && protectedQueriesReady,
+  const result = trpc.meetings.resolveLiveLink.useQuery({
+    serverId: guildId,
+    meetingId,
   });
-
-  useEffect(() => {
-    if (!autoScroll) return;
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
-  }, [stream.events, autoScroll]);
-
-  const meeting = stream.meeting;
-  const statusLabel = resolveStreamStatusLabel(stream.status);
-
-  return (
-    <Stack gap="lg" data-testid="live-meeting-page">
-      <PageHeader
-        title="Live meeting"
-        description="Live transcript updates as the meeting progresses."
+  if (result.data) {
+    return (
+      <Navigate
+        to="/portal/meetings/$serverId/$meetingId"
+        params={{ serverId: guildId, meetingId: result.data.historyId }}
+        replace
       />
-      <Surface p="lg">
-        <Group justify="space-between" align="center" wrap="wrap">
-          <Stack gap={4}>
-            <Group gap="xs" align="center" wrap="wrap">
-              <Title order={3}>
-                {meeting ? `#${meeting.channelName}` : "Loading meeting..."}
-              </Title>
-              {statusLabel ? (
-                <Badge
-                  color={
-                    statusLabel === "Live"
-                      ? "red"
-                      : statusLabel === "Processing"
-                        ? "yellow"
-                        : "gray"
-                  }
-                  variant="light"
-                >
-                  {statusLabel}
-                </Badge>
-              ) : null}
-            </Group>
-            <Text size="sm" c="dimmed">
-              {meeting
-                ? `Started ${formatDateTimeLabel(meeting.startedAt)}`
-                : "Connecting to live stream..."}
-            </Text>
-          </Stack>
-        </Group>
-        <Divider my="sm" />
-        <LiveMeetingOutcome status={stream.status} meeting={stream.meeting} />
-        <MeetingTimeline
-          inlineAttachmentPreviews
-          events={stream.events}
-          activeFilters={activeFilters}
-          onFiltersChange={setActiveFilters}
-          height={520}
-          title="Live transcript"
-          emptyLabel={resolveTimelineEmptyLabel(stream.status)}
-          headerActions={
-            <>
-              <Switch
-                label="Auto-scroll"
-                checked={autoScroll}
-                onChange={(event) => setAutoScroll(event.currentTarget.checked)}
-              />
-              <Button
-                size="xs"
-                variant="subtle"
-                leftSection={<IconRefresh size={14} />}
-                onClick={stream.retry}
-              >
-                Retry
-              </Button>
-            </>
-          }
-          viewportRef={viewportRef}
-        />
-      </Surface>
-    </Stack>
-  );
+    );
+  }
+  if (result.isError) {
+    return (
+      <Alert title="Meeting unavailable">
+        Open the meeting from the Meetings list.
+      </Alert>
+    );
+  }
+  return <Text role="status">Opening meeting details…</Text>;
 }
 
 export default function LiveMeeting() {
   return (
     <ProtectedSessionBoundary>
-      <LiveMeetingContent />
+      <LegacyMeetingLink />
     </ProtectedSessionBoundary>
   );
 }

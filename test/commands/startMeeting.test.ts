@@ -490,7 +490,21 @@ test("accessible destination bot permissions are checked at that destination", a
   expect(send).not.toHaveBeenCalled();
 });
 
-test("routed starts preserve context, tags, controls and live transcript access", async () => {
+test("routed starts preserve context, tags, controls and open the unified details", async () => {
+  jest.mocked(initializeMeeting).mockResolvedValueOnce({
+    guildId: guild.id,
+    meetingId: "meeting-1",
+    voiceChannel: voice,
+    textChannel: notes,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+    reservation: {
+      sessionMode: "meeting",
+      historyKey: {
+        guildId: guild.id,
+        channelId_timestamp: "voice-1#synthetic",
+      },
+    },
+  } as MeetingData);
   const request = interaction();
   if (!request.isChatInputCommand()) throw new Error("Expected slash command");
   jest
@@ -515,8 +529,10 @@ test("routed starts preserve context, tags, controls and live transcript access"
     expect.objectContaining({ custom_id: "end_meeting" }),
     expect.objectContaining({ custom_id: "edit_tags" }),
     expect.objectContaining({
-      label: "Live transcript",
-      url: expect.stringContaining("/live/guild-1/meeting-1"),
+      label: "Open meeting",
+      url: expect.stringContaining(
+        "/portal/meetings/guild-1/voice-1%23synthetic",
+      ),
     }),
   ]);
 });

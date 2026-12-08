@@ -1,9 +1,13 @@
+import { mockActiveMeetingDetail } from "./mockActiveMeetingDetail";
 import { test, expect, type Page } from "@playwright/test";
-import { mockGuilds, mockSettings } from "./mockData";
+import { mockGuilds, mockLibrary, mockSettings } from "./mockData";
 
 async function sessionFixture(
   page: Page,
-  options: { callbackSession?: boolean; pollDetail?: boolean } = {},
+  options: {
+    callbackSession?: boolean;
+    pollDetail?: boolean;
+  } = {},
 ) {
   let signedIn = true;
   let authUnavailable = false;
@@ -237,25 +241,31 @@ test("repeated stream failures retain a valid session and the live retry control
   page,
 }) => {
   const session = await sessionFixture(page);
+  await mockActiveMeetingDetail(page);
   let streams = 0;
   await page.route("**/api/live/**/stream", async (route) => {
     streams++;
     await route.fulfill({ status: 404, body: "Fixture stream unavailable" });
   });
-  await page.goto("/live/fixture/fixture");
-  const error = page.getByText(
-    "Unable to connect. Check your access to the voice channel and try again.",
-    { exact: true },
+  await page.goto(
+    `/portal/meetings/${mockGuilds.ddm.id}/${encodeURIComponent(mockLibrary.historyId)}`,
   );
+  const error = page.getByText("Unable to connect to the live transcript.", {
+    exact: true,
+  });
   await expect(error).toBeVisible();
   await expect.poll(() => session.identityReads).toBe(2);
   expect(streams).toBe(1);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Recheck recording status", exact: true })
+    .click();
   await expect(error).toBeVisible();
   await expect.poll(() => session.identityReads).toBe(3);
   expect(streams).toBe(2);
   expect(session.navigations).toHaveLength(0);
-  await expect(page.getByTestId("live-meeting-page")).toBeVisible();
+  await expect(
+    page.getByTestId("meeting-drawer").getByRole("dialog"),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Sign in again", exact: true }),
   ).toHaveCount(0);

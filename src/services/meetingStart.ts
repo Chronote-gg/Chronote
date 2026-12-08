@@ -94,11 +94,21 @@ export type MeetingStartDeps = {
   delay?(ms: number): Promise<void>;
 };
 
+function clearPublishedDescription(
+  description: MeetingData["liveDescription"],
+) {
+  return description === undefined ? undefined : null;
+}
+
 function leaseSnapshot(meeting: MeetingData | undefined): LeaseSnapshot {
   if (!meeting) return { status: MEETING_STATUS.STARTING };
   const status = resolveMeetingStatus(meeting);
   return {
     status,
+    liveDescription:
+      status === MEETING_STATUS.IN_PROGRESS
+        ? meeting.liveDescription
+        : clearPublishedDescription(meeting.liveDescription),
     endReason: meeting.endReason,
     endTriggeredByUserId: meeting.endTriggeredByUserId,
     cancellationReason: meeting.cancellationReason,

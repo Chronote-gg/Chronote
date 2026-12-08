@@ -304,6 +304,44 @@ describe("meeting result messages", () => {
     ).resolves.toMatchObject({ outcome: "failed", intended: 1, sent: 0 });
   });
 
+  it("posts a separate processing message when the recording card has an ambiguous preview edit", async () => {
+    const current = fixture();
+    const value = { ...current, retiredStartMessageId: current.startMessageId };
+    value.textChannel.send.mockResolvedValue({ id: "replacement" });
+    await expect(
+      updateMeetingProcessingMessage(value as unknown as MeetingData),
+    ).resolves.toMatchObject({ outcome: "sent_fallback" });
+    expect(value.textChannel.messages.fetch).not.toHaveBeenCalled();
+    expect(value.startMessageId).toBe("replacement");
+  });
+
+  it("continues processing when a retired preview request outlives its deadline", async () => {
+    const current = fixture();
+    const abort = new AbortController();
+    const timeout = jest
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(abort.signal);
+    const value = {
+      ...current,
+      retiredStartMessageId: current.startMessageId,
+      liveDescriptionEdit: new Promise<void>(() => {}),
+    };
+    value.textChannel.send.mockResolvedValue({ id: "replacement" });
+    try {
+      const processing = updateMeetingProcessingMessage(
+        value as unknown as MeetingData,
+      );
+      expect(value.textChannel.send).not.toHaveBeenCalled();
+      abort.abort();
+      await expect(processing).resolves.toMatchObject({
+        outcome: "sent_fallback",
+      });
+      expect(value.textChannel.messages.fetch).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("reports a successful fallback with sanitized evidence of the failed edit", async () => {
     const value = fixture();
     value.textChannel.messages.fetch.mockRejectedValue(denied());

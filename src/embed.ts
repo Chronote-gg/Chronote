@@ -1,3 +1,5 @@
+import { waitForAbortable } from "./utils/waitForAbortable";
+import { LIFECYCLE } from "./services/lifecycleTiming";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -370,7 +372,10 @@ async function updateMeetingMessage(
 ): Promise<DeliveryResult> {
   const channel = meeting.textChannel;
   const errors: DeliveryResult["errors"] = [];
-  if (meeting.startMessageId) {
+  if (
+    meeting.startMessageId &&
+    meeting.startMessageId !== meeting.retiredStartMessageId
+  ) {
     try {
       const message = await channel.messages.fetch(meeting.startMessageId);
       await message.edit(payload);
@@ -407,6 +412,13 @@ async function updateMeetingMessage(
 export async function updateMeetingProcessingMessage(
   meeting: MeetingData,
 ): Promise<DeliveryResult> {
+  const previewEdit = meeting.liveDescriptionEdit;
+  if (previewEdit) {
+    await waitForAbortable(
+      AbortSignal.timeout(LIFECYCLE.liveDescriptionEditMs),
+      () => previewEdit,
+    ).catch(() => undefined);
+  }
   return updateMeetingMessage(
     meeting,
     {

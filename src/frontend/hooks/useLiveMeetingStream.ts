@@ -119,6 +119,16 @@ export function useLiveMeetingStream({
       setAttendees(payload.attendees);
     });
 
+    source.addEventListener("description", (event) => {
+      const preview = JSON.parse(event.data) as
+        LiveMeetingMeta["liveDescription"] | null;
+      setMeeting((current) =>
+        current
+          ? { ...current, liveDescription: preview ?? undefined }
+          : current,
+      );
+    });
+
     source.addEventListener("status", (event) => {
       const payload = JSON.parse(event.data) as LiveMeetingStatusPayload;
       setMeeting((current) => (current ? { ...current, ...payload } : current));

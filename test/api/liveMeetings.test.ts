@@ -319,7 +319,7 @@ test("rejects new live transcript streams when transcript access is disabled", a
   }
 });
 
-test("streams fallback init payload with leased channel name", async () => {
+test("streams fallback init payload with leased channel name and live description", async () => {
   mockedGetMeeting.mockReturnValue(undefined);
   mockedGetActiveMeetingLeaseForGuild.mockResolvedValue({
     guildId: "guild-1",
@@ -327,6 +327,10 @@ test("streams fallback init payload with leased channel name", async () => {
     ownerInstanceId: "instance-1",
     voiceChannelId: "voice-1",
     voiceChannelName: "Engineering",
+    liveDescription: {
+      sentence: "The team is reviewing the map.",
+      throughSeconds: 1740,
+    },
     textChannelId: "text-1",
     isAutoRecording: false,
     leaseExpiresAt: 1771102800,
@@ -345,6 +349,9 @@ test("streams fallback init payload with leased channel name", async () => {
     );
     expect(response.statusCode).toBe(200);
     expect(response.buffer).toContain('"channelName":"Engineering"');
+    expect(response.buffer).toContain(
+      '"liveDescription":{"sentence":"The team is reviewing the map.","throughSeconds":1740}',
+    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
