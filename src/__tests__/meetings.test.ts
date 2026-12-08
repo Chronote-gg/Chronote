@@ -43,11 +43,15 @@ jest.mock("../services/meetingStart", () => ({
         reservation,
         connection,
         options.startSignal ?? new AbortController().signal,
-        { ownershipSignal: new AbortController().signal },
+        {
+          ownershipSignal: new AbortController().signal,
+          beforeCapture: mockBeforeCapture,
+        },
       );
     },
   ),
 }));
+const mockBeforeCapture = jest.fn(async () => {});
 jest.mock("../services/meetingClose", () => ({
   closeMeeting: jest.fn(async () => undefined),
 }));
@@ -196,8 +200,9 @@ import {
 } from "../meetings";
 import type { Guild, TextChannel, User, VoiceBasedChannel } from "discord.js";
 
-const buildMembers = (members: Array<{ user: { id: string } }> = []) =>
-  new Collection(members.map((member) => [member.user.id, member]));
+const buildMembers = (
+  members: Array<{ user: { id: string; username?: string } }> = [],
+) => new Collection(members.map((member) => [member.user.id, member]));
 
 const buildBotMember = (
   displayName = "Meeting Notes Bot",
@@ -253,7 +258,7 @@ const buildMeetingOptions = (botMember: unknown = null) => {
     id: "voice-1",
     name: "Voice",
     guild,
-    members: buildMembers([{ user: { id: "user-1" } }]),
+    members: buildMembers([{ user: { id: "user-1", username: "user-1" } }]),
     createMessageCollector: jest.fn(() => ({ on: jest.fn(), stop: jest.fn() })),
   } as unknown as VoiceBasedChannel;
   const textChannel = {
@@ -477,6 +482,71 @@ describe("initializeMeeting", () => {
     ).rejects.toThrow("original config unavailable");
     expect(openOutputFile).not.toHaveBeenCalled();
     expect(subscribeToUserVoice).not.toHaveBeenCalled();
+  });
+
+  it("waits to open outputs, subscribe and publish the live meeting until the capture gate clears", async () => {
+    let passed!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      mockBeforeCapture.mockImplementationOnce(
+        () =>
+          new Promise<void>((release) => {
+            passed = release;
+            resolve();
+          }),
+      );
+    });
+    const options = buildMeetingOptions();
+    const starting = initializeMeeting({
+      ...options,
+      transcribeMeeting: true,
+      generateNotes: true,
+    });
+    await entered;
+    try {
+      expect(openOutputFile).not.toHaveBeenCalled();
+      expect(subscribeToUserVoice).not.toHaveBeenCalled();
+      expect(getMeeting("guild-1")).toBeUndefined();
+      const connection = jest.mocked(joinVoiceChannel).mock.results[0].value;
+      const [, reportError] = jest
+        .mocked(connection.on)
+        .mock.calls.find(([event]: [string]) => event === "error")!;
+      const errorLog = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      try {
+        (reportError as (error: Error) => void)(
+          new Error("synthetic warmup fault"),
+        );
+        expect(options.textChannel.send).not.toHaveBeenCalled();
+      } finally {
+        errorLog.mockRestore();
+      }
+      options.voiceChannel.members.set("late-user", {
+        user: { id: "late-user", username: "late-user" },
+      } as never);
+    } finally {
+      passed();
+      await starting;
+    }
+    expect(subscribeToUserVoice).toHaveBeenCalledTimes(2);
+    expect((await starting).participants.has("late-user")).toBe(true);
+  });
+
+  it("does not open capture when the last participant leaves during voice warmup", async () => {
+    const options = buildMeetingOptions();
+    mockBeforeCapture.mockImplementationOnce(async () => {
+      options.voiceChannel.members.clear();
+    });
+    await expect(
+      initializeMeeting({
+        ...options,
+        transcribeMeeting: true,
+        generateNotes: true,
+      }),
+    ).rejects.toThrow("voice channel became empty");
+    expect(openOutputFile).not.toHaveBeenCalled();
+    expect(subscribeToUserVoice).not.toHaveBeenCalled();
+    expect(getMeeting("guild-1")).toBeUndefined();
   });
 
   it("an idle voice-only session ends through close and then posts its notice", async () => {

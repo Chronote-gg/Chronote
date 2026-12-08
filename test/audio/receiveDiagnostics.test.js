@@ -571,3 +571,35 @@ test("reports receive-time state when a real Opus decode fails after state chang
   expect(decoder.formatFailureDiagnostics()).toContain("opusPacketBytes=32");
   expect(decoder.formatFailureDiagnostics()).not.toContain("synthetic-user");
 });
+
+test("keeps input RTP metadata attached to the matching decoded PCM chunk", async () => {
+  const packetDiagnostics = new WeakMap();
+  const decoder = new OpusDiagnosticDecoder(
+    { packetDiagnostics },
+    {
+      rate: 48000,
+      channels: 2,
+      frameSize: 960,
+    },
+  );
+  const packet = Buffer.from([0xf8, 0xff, 0xfe]);
+  const rtp = {
+    ssrc: 1,
+    sequence: 4,
+    timestamp: 960,
+    marker: false,
+    receivedAtMs: 40,
+  };
+  packetDiagnostics.set(packet, { rtp });
+  try {
+    const first = once(decoder, "data");
+    decoder.write(packet);
+    expect(decoder.rtpTiming((await first)[0])).toEqual(rtp);
+
+    const second = once(decoder, "data");
+    decoder.write(Buffer.from(packet));
+    expect(decoder.rtpTiming((await second)[0])).toBeUndefined();
+  } finally {
+    decoder.destroy();
+  }
+});

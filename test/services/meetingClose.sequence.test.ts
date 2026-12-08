@@ -54,6 +54,68 @@ test("a normal close leaves voice, restores the nickname, writes processing with
   expect(meeting.finishing).toBe(true);
 });
 
+test("logs one capture denominator only after the close is durably acknowledged", async () => {
+  const info = jest.spyOn(console, "info").mockImplementation(() => {});
+  const meeting = meetingFor();
+  const t = setup([meeting]);
+  t.deps.finish.recordCaptureEnd.mockRejectedValueOnce(new Error("retry"));
+
+  await t.close.closeMeeting(meeting, button);
+  await t.close.closeMeeting(meeting, button);
+
+  const entries = info.mock.calls.filter(([message]) =>
+    String(message).startsWith("Recording capture end persisted "),
+  );
+  expect(entries).toEqual([
+    [
+      "Recording capture end persisted " +
+        JSON.stringify({
+          meetingId: meeting.meetingId,
+          captureState: "complete",
+          captureStartKnown: true,
+          captureWallMs: NOW_MS - START_MS,
+        }),
+    ],
+  ]);
+});
+
+test("an interrupted capture with unknown timing has no measured duration", async () => {
+  const info = jest.spyOn(console, "info").mockImplementation(() => {});
+  const meeting = meetingFor();
+  meeting.recordingCaptureState = {
+    kind: "interrupted",
+    startedAt: null,
+    endedAt: null,
+    detectedAt: new Date(NOW_MS).toISOString(),
+  };
+  const t = setup([meeting]);
+
+  await t.close.closeMeeting(meeting, button);
+
+  expect(info).toHaveBeenCalledWith(
+    "Recording capture end persisted " +
+      JSON.stringify({
+        meetingId: meeting.meetingId,
+        captureState: "interrupted",
+        captureStartKnown: false,
+        captureWallMs: null,
+      }),
+  );
+});
+
+test("an unconfirmed capture close contributes no durable denominator", async () => {
+  const info = jest.spyOn(console, "info").mockImplementation(() => {});
+  const meeting = meetingFor();
+  const t = setup([meeting]);
+  t.deps.finish.recordCaptureEnd.mockResolvedValue(false);
+
+  await t.close.closeMeeting(meeting, button);
+
+  expect(info).not.toHaveBeenCalledWith(
+    expect.stringContaining("Recording capture end persisted "),
+  );
+});
+
 test("step 4 is retried", async () => {
   const meeting = meetingFor();
   const t = setup([meeting]);

@@ -716,6 +716,7 @@ export async function subscribeToUserVoice(
           (span) => {
             acceptedSpan = span;
           },
+          opusDecoder.rtpTiming(chunk),
         )
       )
         return;
