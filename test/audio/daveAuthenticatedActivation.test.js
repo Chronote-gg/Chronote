@@ -6,7 +6,13 @@ import process from "node:process";
 import { EventEmitter } from "node:events";
 import { setImmediate } from "node:timers/promises";
 import { expect, jest, test } from "@jest/globals";
-import { DAVESession, VoiceReceiver, EndBehaviorType } from "@discordjs/voice";
+import {
+  DAVESession,
+  EndBehaviorType,
+  NetworkingStatusCode,
+  VoiceConnectionStatus,
+  VoiceReceiver,
+} from "@discordjs/voice";
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import Davey from "@snazzah/davey";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
@@ -136,8 +142,8 @@ test("rejects altered authenticated media rather than returning it as plaintext"
 function createReceiver(dave) {
   const connection = new EventEmitter();
   connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
+    status: VoiceConnectionStatus.Ready,
+    networking: { state: { code: NetworkingStatusCode.Ready, dave } },
   };
   const receiver = new VoiceReceiver(connection);
   let input;
@@ -156,7 +162,7 @@ function createReceiver(dave) {
     input = payload;
     receiver.onUdpMessage(rtp);
   };
-  return { receiver, feed };
+  return { receiver, connection, feed };
 }
 
 test("requests DAVE recovery after repeated failures following an initial welcome", () => {
@@ -189,6 +195,41 @@ test("requests DAVE recovery after repeated failures following an initial welcom
     expect(bob.executeTransition(1)).toBe(true);
     expect(bob.decrypt(alice.session.encryptOpus(opus), ALICE)).toEqual(opus);
   } finally {
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+test("authenticated audio during voice resume clears the deferred failure streak", () => {
+  const { alice, bob, external } = createMembers({
+    decryptionFailureTolerance: 1,
+  });
+  const { connection, receiver, feed } = createReceiver(bob);
+  const stream = receiver.subscribe(ALICE);
+  const opus = generatedOpus();
+  try {
+    const welcome = prepareWelcome(alice, bob, external, 0);
+    expect(bob.processWelcome(welcome).success).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+    const reset = bob.resetDiagnostics;
+    connection.state.status = VoiceConnectionStatus.Connecting;
+    connection.state.networking.state.code = NetworkingStatusCode.Resuming;
+
+    feed(opus);
+    feed(opus);
+    expect(stream.read()).toBeNull();
+    feed(alice.session.encryptOpus(opus));
+    expect(stream.read()?.equals(opus)).toBe(true);
+
+    connection.state.status = VoiceConnectionStatus.Ready;
+    connection.state.networking.state.code = NetworkingStatusCode.Ready;
+    feed(opus);
+    expect(bob.session.ready).toBe(true);
+    expect(bob.resetDiagnostics).toBe(reset);
+    feed(alice.session.encryptOpus(opus));
+    expect(stream.read()?.equals(opus)).toBe(true);
+  } finally {
+    stream.destroy();
     alice.destroy();
     bob.destroy();
   }
