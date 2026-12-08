@@ -7,6 +7,7 @@ import { projectMeetingUpdateDelivery } from "../../services/meetingUpdateStatus
 import { myMeetingsInputFields } from "../../types/myMeetingsInput";
 import { requireBotInGuild } from "./ensureBotPresence";
 import { firstMeeting } from "./firstMeeting";
+import { resolveLiveLink } from "./resolveLiveLink";
 
 import { TRPCError } from "@trpc/server";
 import quillDeltaToMarkdownModule from "quill-delta-to-markdown";
@@ -620,32 +621,6 @@ const myList = authedProcedure
       }
       throw error;
     }
-  });
-
-const resolveLiveLink = guildMemberProcedure
-  .input(z.object({ serverId: z.string(), meetingId: z.string().max(128) }))
-  .query(async ({ ctx, input }) => {
-    const recent = await listRecentMeetingsForGuildService(
-      input.serverId,
-      100,
-      {
-        includeArchived: true,
-      },
-    );
-    const history = recent.find((row) => row.meetingId === input.meetingId);
-    if (!history)
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    await ensurePortalUserCanAccessMeeting({
-      accessToken: ctx.user.accessToken,
-      guildId: input.serverId,
-      meeting: history,
-      session: ctx.req.session,
-      userId: ctx.user.id,
-      attendeeOverrideEnabled: await resolveAttendeeAccessEnabled(
-        input.serverId,
-      ),
-    });
-    return { historyId: history.channelId_timestamp };
   });
 
 const detail = authedProcedure

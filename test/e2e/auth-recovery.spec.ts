@@ -1,3 +1,4 @@
+import { mockActiveMeetingDetail } from "./mockActiveMeetingDetail";
 import { test, expect, type Page } from "@playwright/test";
 import { mockGuilds, mockLibrary, mockSettings } from "./mockData";
 
@@ -6,7 +7,6 @@ async function sessionFixture(
   options: {
     callbackSession?: boolean;
     pollDetail?: boolean;
-    liveDetail?: boolean;
   } = {},
 ) {
   let signedIn = true;
@@ -49,15 +49,6 @@ async function sessionFixture(
       } else if (!signedIn) results[index] = reject("UNAUTHORIZED", 401);
       else if (detailDenied && name === "meetings.detail")
         results[index] = reject("UNAUTHORIZED", 401);
-      else if (
-        options.liveDetail &&
-        name === "meetings.detail" &&
-        results[index]?.result?.data?.meeting
-      )
-        Object.assign(results[index].result.data.meeting, {
-          status: "in_progress",
-          transcriptAccessEnabled: true,
-        });
       else if (options.pollDetail && name === "meetings.detail")
         results[index].result.data.meeting.updateDelivery = {
           status: "pending",
@@ -249,7 +240,8 @@ test("a notes import draft survives a terminal detail rejection after a valid id
 test("repeated stream failures retain a valid session and the live retry controls", async ({
   page,
 }) => {
-  const session = await sessionFixture(page, { liveDetail: true });
+  const session = await sessionFixture(page);
+  await mockActiveMeetingDetail(page);
   let streams = 0;
   await page.route("**/api/live/**/stream", async (route) => {
     streams++;

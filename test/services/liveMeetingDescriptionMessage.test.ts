@@ -1,9 +1,6 @@
 /** @jest-environment node */
 import type { MeetingData } from "../../src/types/meeting-data";
-import {
-  publishLiveMeetingDescription,
-  waitForLiveDescriptionEdit,
-} from "../../src/services/liveMeetingDescriptionMessage";
+import { publishLiveMeetingDescription } from "../../src/services/liveMeetingDescriptionMessage";
 import { createDiscordMessageTransport } from "../../src/services/discordMessageEditor";
 import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import { writeStartMessageId } from "../../src/services/meetingStartMessage";
@@ -33,12 +30,10 @@ beforeEach(() => {
     .mockReturnValue({ getMessage, updateMessage } as unknown as ReturnType<
       typeof createDiscordMessageTransport
     >);
-  jest
-    .mocked(resolveServerMeetingArtifactAccess)
-    .mockResolvedValue({
-      transcriptAccessEnabled: true,
-      audioAccessEnabled: true,
-    });
+  jest.mocked(resolveServerMeetingArtifactAccess).mockResolvedValue({
+    transcriptAccessEnabled: true,
+    audioAccessEnabled: true,
+  });
   getMessage.mockResolvedValue({
     id: "456",
     channel_id: "789",
@@ -86,7 +81,7 @@ test("edits only the embeds, waits for the PATCH at stop, and restores the start
   });
   current.finishing = true;
   const settled = jest.fn();
-  const stop = waitForLiveDescriptionEdit(current).then(settled);
+  const stop = current.liveDescriptionEdit!.then(settled);
   await waitForPatch();
   expect(settled).not.toHaveBeenCalled();
   acknowledge(true);
@@ -102,7 +97,7 @@ test("a lost PATCH acknowledgement keeps the old card retired", async () => {
     updateMessage.mockRejectedValue(new Error("Connection lost"));
     publishLiveMeetingDescription(current, "New preview.");
     await waitForPatch();
-    await waitForLiveDescriptionEdit(current);
+    await current.liveDescriptionEdit;
     expect(write.mock.calls.map((call) => call[1])).toEqual([""]);
     expect(current.startMessageId).toBeUndefined();
   } finally {
@@ -111,12 +106,10 @@ test("a lost PATCH acknowledgement keeps the old card retired", async () => {
 });
 
 test("a transcript restriction prevents Discord publishing", async () => {
-  jest
-    .mocked(resolveServerMeetingArtifactAccess)
-    .mockResolvedValue({
-      transcriptAccessEnabled: false,
-      audioAccessEnabled: true,
-    });
+  jest.mocked(resolveServerMeetingArtifactAccess).mockResolvedValue({
+    transcriptAccessEnabled: false,
+    audioAccessEnabled: true,
+  });
   publishLiveMeetingDescription(meeting(), "Private preview.");
   await waitForPatch();
   expect(getMessage).not.toHaveBeenCalled();

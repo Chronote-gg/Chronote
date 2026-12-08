@@ -1,3 +1,4 @@
+import { mockActiveMeetingDetail } from "./mockActiveMeetingDetail";
 import { expect, test } from "./fixtures";
 import { mockGuilds, mockLibrary } from "./mockData";
 import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
@@ -147,18 +148,7 @@ test("direct live link distinguishes interruption and unavailable status, then r
   page,
 }) => {
   let connections = 0;
-  await page.route("**/trpc/meetings.detail*", async (route) => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    for (const entry of Array.isArray(payload) ? payload : [payload]) {
-      if (entry.result?.data?.meeting)
-        Object.assign(entry.result.data.meeting, {
-          status: "in_progress",
-          transcriptAccessEnabled: true,
-        });
-    }
-    await route.fulfill({ response, json: payload });
-  });
+  await mockActiveMeetingDetail(page);
   await page.route("**/api/live/*/*/stream", async (route) => {
     connections += 1;
     const status = connections === 1 ? "unavailable" : "interrupted";

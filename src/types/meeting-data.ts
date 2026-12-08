@@ -145,6 +145,7 @@ export interface MeetingData {
   notesLastEditedAt?: string;
   notesText?: string;
   meetingName?: string;
+  liveDescriptionEdit?: Promise<void>;
   liveDescription?: import("./liveMeeting").MeetingLiveDescription;
   summarySentence?: string;
   summaryLabel?: string;

@@ -499,9 +499,17 @@ export function buildManualMeetingStartedMessage(
     });
   }
 
+  const row = buildMeetingControlRow("End Meeting", liveMeetingUrl);
+  return { embeds: [embed], components: [row] };
+}
+
+function buildMeetingControlRow(
+  endLabel: string,
+  liveMeetingUrl: string | null,
+) {
   const endButton = new ButtonBuilder()
     .setCustomId("end_meeting")
-    .setLabel("End Meeting")
+    .setLabel(endLabel)
     .setStyle(ButtonStyle.Danger);
 
   const editTagsButton = new ButtonBuilder()
@@ -519,11 +527,7 @@ export function buildManualMeetingStartedMessage(
   if (liveMeetingButton) {
     components.push(liveMeetingButton);
   }
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ...components,
-  );
-
-  return { embeds: [embed], components: [row] };
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(...components);
 }
 
 class RecordingStartNoticeSkippedError extends Error {}
@@ -869,33 +873,11 @@ export async function handleAutoStartMeeting(
 
   const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
 
-  const endButton = new ButtonBuilder()
-    .setCustomId("end_meeting")
-    .setLabel("End Recording")
-    .setStyle(ButtonStyle.Danger);
-
-  const editTagsButton = new ButtonBuilder()
-    .setCustomId("edit_tags")
-    .setLabel("Edit Tags")
-    .setStyle(ButtonStyle.Secondary);
-
   const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
   const liveMeetingUrl = artifactAccess.transcriptAccessEnabled
     ? buildLiveMeetingUrl(meeting)
     : null;
-  const liveMeetingButton = liveMeetingUrl
-    ? new ButtonBuilder()
-        .setLabel("Open meeting")
-        .setStyle(ButtonStyle.Link)
-        .setURL(liveMeetingUrl)
-    : null;
-  const components = [endButton, editTagsButton];
-  if (liveMeetingButton) {
-    components.push(liveMeetingButton);
-  }
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ...components,
-  );
+  const row = buildMeetingControlRow("End Recording", liveMeetingUrl);
 
   if (!canPublishAutoStart(meeting)) return true;
   const message = await textChannel.send({

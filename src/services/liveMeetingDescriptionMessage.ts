@@ -11,7 +11,6 @@ import { resolveServerMeetingArtifactAccess } from "./meetingArtifactAccessServi
 import { writeStartMessageId } from "./meetingStartMessage";
 
 const fieldName = "Meeting so far";
-const pending = new WeakMap<MeetingData, Promise<void>>();
 const requestTimeoutMs = 1_500;
 const active = (meeting: MeetingData, messageId: string) =>
   !meeting.finishing &&
@@ -55,7 +54,7 @@ async function editPreview(
   )
     return;
   const [first, ...extras] = received.data.embeds;
-  if (!first || pending.has(meeting)) return;
+  if (!first || meeting.liveDescriptionEdit) return;
   const embed = new EmbedBuilder(first as APIEmbed);
   const fields = (embed.data.fields ?? []).filter(
     ({ name }) => name !== fieldName,
@@ -105,11 +104,11 @@ async function editPreview(
       AbortSignal.timeout(requestTimeoutMs),
     );
   });
-  pending.set(meeting, reserved);
+  meeting.liveDescriptionEdit = reserved.catch(() => undefined);
   try {
     await reserved;
   } finally {
-    pending.delete(meeting);
+    meeting.liveDescriptionEdit = undefined;
   }
 }
 
@@ -124,10 +123,4 @@ export function publishLiveMeetingDescription(
       meetingId: meeting.meetingId,
     });
   });
-}
-
-export async function waitForLiveDescriptionEdit(
-  meeting: MeetingData,
-): Promise<void> {
-  await pending.get(meeting)?.catch(() => undefined);
 }

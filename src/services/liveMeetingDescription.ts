@@ -68,6 +68,35 @@ function schedule(meeting: MeetingData, state: State) {
   state.timer.unref();
 }
 
+function applyDescriptionResult(
+  meeting: MeetingData,
+  state: State,
+  current: Window,
+  output: z.infer<typeof responseSchema>,
+  time: (timestamp: number) => number,
+) {
+  const nextEntries = output.entries.map(
+    (line, index) => `W${time(current.from) / 1800 + 1}-${index + 1}: ${line}`,
+  );
+  if ([...state.log, ...nextEntries].join("\n").length > maxLogChars) {
+    stopLiveMeetingDescription(meeting);
+    return;
+  }
+  state.log.push(...nextEntries);
+  const sentence = output.description;
+  if (sentence) {
+    // The latest included snippet can arrive out of order.
+    meeting.liveDescription = {
+      sentence,
+      throughSeconds: Math.max(
+        meeting.liveDescription?.throughSeconds ?? 0,
+        ...current.lines.map(({ timestamp }) => time(timestamp)),
+      ),
+    };
+    publishLiveMeetingDescription(meeting, sentence);
+  }
+}
+
 async function updateDescription(meeting: MeetingData, state: State) {
   const current = state.window;
   state.window = makeWindow(current.through);
@@ -118,28 +147,8 @@ async function updateDescription(meeting: MeetingData, state: State) {
     const output = responseSchema.safeParse(JSON.parse(result));
     if (!output.success)
       throw new Error("Unexpected live description response");
-    const nextEntries = output.data.entries.map(
-      (line, index) =>
-        `W${time(current.from) / 1800 + 1}-${index + 1}: ${line}`,
-    );
     if (!active(meeting) || signal.aborted || state.stopped) return;
-    if ([...state.log, ...nextEntries].join("\n").length > maxLogChars) {
-      stopLiveMeetingDescription(meeting);
-      return;
-    }
-    state.log.push(...nextEntries);
-    const sentence = output.data.description;
-    if (sentence) {
-      // The latest included snippet can arrive out of order.
-      meeting.liveDescription = {
-        sentence,
-        throughSeconds: Math.max(
-          meeting.liveDescription?.throughSeconds ?? 0,
-          ...current.lines.map(({ timestamp }) => time(timestamp)),
-        ),
-      };
-      publishLiveMeetingDescription(meeting, sentence);
-    }
+    applyDescriptionResult(meeting, state, current, output.data, time);
   } catch {
     if (!request.signal.aborted && active(meeting) && !state.stopped) {
       if (current.chars + state.window.chars > maxPendingChars) {

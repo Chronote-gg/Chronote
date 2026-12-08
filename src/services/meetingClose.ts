@@ -1,4 +1,3 @@
-import { waitForLiveDescriptionEdit } from "./liveMeetingDescriptionMessage";
 import { stopLiveMeetingDescription } from "./liveMeetingDescription";
 import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
@@ -469,7 +468,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     cause: CloseCause,
     lost: boolean,
   ) {
-    await waitForLiveDescriptionEdit(meeting);
+    await meeting.liveDescriptionEdit;
     if (config.storage.notesFinishFunction && meeting.processingMessageShown)
       await within(
         meeting.processingMessageShown,
