@@ -83,6 +83,7 @@ test("small losses across reset episodes are counted together and logged at stop
         rtpEstimatedPackets: 0,
         rtpUnknownPackets: 5,
         rtpUnestimatedPacketCounts: { missingRtp: 5 },
+        decryptFailureCounts: { other: 1 },
         captureWallMs: expect.any(Number),
         belowWarningThreshold: true,
         firstDropAgeMs: expect.any(Number),
@@ -142,11 +143,15 @@ test("receiver stop reports RTP estimates and counts drops left by replacement a
     streams[0].emit("davePendingInput", {}, {}, rtp(2));
     decode(3);
     decode(4);
-    streams[0].emit("daveDecryptDrop", rtp(5));
+    streams[0].emit("daveDecryptDrop", rtp(5), "cryptorRejected");
     await subscribeToUserVoice(meeting, "user-1");
     expect(streams).toHaveLength(2);
     decode(10, streams[1]);
-    streams[1].emit("daveDecryptDrop", rtp(11));
+    streams[1].emit(
+      "daveDecryptDrop",
+      rtp(11),
+      "synthetic unrecognized failure",
+    );
     stopRecordingCapture(meeting);
     const prefix = "DAVE receive loss summary ";
     const summary = warn.mock.calls
@@ -162,6 +167,7 @@ test("receiver stop reports RTP estimates and counts drops left by replacement a
       rtpEstimatedPackets: 1,
       rtpUnknownPackets: 2,
       rtpUnestimatedPacketCounts: { missingTrailingDecode: 2 },
+      decryptFailureCounts: { cryptorRejected: 1, other: 1 },
     });
   } finally {
     stopRecordingCapture(meeting);
