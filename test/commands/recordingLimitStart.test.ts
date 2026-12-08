@@ -204,6 +204,19 @@ test("a manual start shows the capture time and controls", () => {
   });
 });
 
+test("a manual start without attached capture omits the audio timestamp", () => {
+  const meeting = {
+    voiceChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+  } as MeetingData;
+  const message = buildManualMeetingStartedMessage(meeting, null);
+  expect(message.embeds[0].toJSON().fields).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "Audio Capture Started" }),
+    ]),
+  );
+});
+
 test("auto-record skips the start notice if the meeting ends during the artifact access lookup", async () => {
   mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
   const meeting = {
@@ -228,25 +241,39 @@ test("auto-record skips the start notice if the meeting ends during the artifact
   expect(textChannel.send).not.toHaveBeenCalled();
 });
 
-test("auto-record reports that Discord voice readiness prevented a start", async () => {
+test("auto-record briefly backs off after voice readiness fails and limits notices", async () => {
   const { RecordingVoiceNotReadyError } =
     await import("../../src/services/voiceSession");
+  const failingChannel = { ...voiceChannel, id: "voice-readiness-test" };
+  const notices = { ...textChannel, id: "voice-readiness-notices" };
   mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
   jest
     .mocked(initializeMeeting)
     .mockRejectedValueOnce(new RecordingVoiceNotReadyError())
     .mockRejectedValueOnce(new RecordingVoiceNotReadyError());
+  jest.useFakeTimers();
+  try {
+    await expect(
+      handleAutoStartMeeting(client, failingChannel, notices),
+    ).resolves.toBe(false);
+    await expect(
+      handleAutoStartMeeting(client, { ...failingChannel }, { ...notices }),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).toHaveBeenCalledTimes(1);
 
-  await expect(
-    handleAutoStartMeeting(client, voiceChannel, textChannel),
-  ).resolves.toBe(false);
-  await expect(
-    handleAutoStartMeeting(client, voiceChannel, textChannel),
-  ).resolves.toBe(false);
-  expect(textChannel.send).toHaveBeenCalledTimes(1);
-  expect(textChannel.send).toHaveBeenCalledWith(
-    "Recording did not start because Discord voice did not become ready.",
-  );
+    jest.advanceTimersByTime(5_000);
+    await expect(
+      handleAutoStartMeeting(client, { ...failingChannel }, { ...notices }),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).toHaveBeenCalledTimes(2);
+    expect(textChannel.send).toHaveBeenCalledTimes(1);
+    expect(textChannel.send).toHaveBeenCalledWith(
+      "Recording did not start because Discord voice did not become ready.",
+    );
+    jest.advanceTimersByTime(60_000);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test.each([false, true])(

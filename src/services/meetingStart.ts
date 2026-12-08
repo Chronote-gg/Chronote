@@ -129,35 +129,32 @@ async function requireVoiceReadinessAtStart(
   wait: typeof waitForVoiceReceiveReady,
   connection: VoiceConnection,
   signal: AbortSignal,
+  startDeadline: AbortSignal,
 ) {
   const waitStartedAt = performance.now();
-  const readinessDeadline = AbortSignal.timeout(
-    LIFECYCLE.voiceStartReadinessTimeoutMs,
-  );
-  const ready = await wait(
-    connection,
-    AbortSignal.any([signal, readinessDeadline]),
-    LIFECYCLE.voiceStartStableMs,
-  );
+  const ready = await wait(connection, signal, LIFECYCLE.voiceStartStableMs);
+  const timedOut =
+    startDeadline.aborted && signal.reason === startDeadline.reason;
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
-      outcome: voiceReadinessOutcome(ready, signal, readinessDeadline),
+      outcome: voiceReadinessOutcome(ready, signal, timedOut),
       waitMs: Math.round(performance.now() - waitStartedAt),
     }),
   );
+  if (timedOut) throw new RecordingVoiceNotReadyError();
   signal.throwIfAborted();
   if (!ready) throw new RecordingVoiceNotReadyError();
 }
 
 function voiceReadinessOutcome(
   ready: boolean,
-  start: AbortSignal,
-  readinessDeadline: AbortSignal,
+  signal: AbortSignal,
+  timedOut: boolean,
 ) {
-  if (ready) return "ready";
-  if (start.aborted) return "start-aborted";
-  return readinessDeadline.aborted ? "not-ready" : "connection-closed";
+  if (timedOut) return "not-ready";
+  if (signal.aborted) return "start-aborted";
+  return ready ? "ready" : "connection-closed";
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -420,6 +417,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
                 ownership.signal,
                 stopBeforeCapture.signal,
               ]),
+              deadline,
             ),
           onReceiving: () => {
             receiving = true;

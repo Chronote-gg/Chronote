@@ -220,9 +220,14 @@ test("voice resuming or resetting restarts the stability window", async () => {
       return { status: VoiceConnectionStatus.Ready, networking: { state } };
     },
   } as unknown as VoiceConnection;
-  jest.spyOn(performance, "now").mockImplementation(() => poll * 20);
+  const elapsedMs = [0, 4_400, 4_500, 5_000, 5_500, 5_750];
+  jest.spyOn(performance, "now").mockImplementation(() => elapsedMs[poll - 1]);
   await expect(
-    waitForVoiceReceiveReady(connection, AbortSignal.timeout(1000), 40),
+    waitForVoiceReceiveReady(
+      connection,
+      AbortSignal.timeout(1000),
+      LIFECYCLE.voiceStartStableMs,
+    ),
   ).resolves.toBe(true);
   expect(poll).toBe(6);
 });
@@ -266,7 +271,6 @@ test("row is written with lifecycleVersion 2 before voice", async () => {
 
 test.each([
   "ready",
-  "timeout",
   "voice never ready",
   "lease lost",
   "stop requested",
@@ -275,15 +279,6 @@ test.each([
   "capture and in-progress state wait for stable voice (%s)",
   async (outcome) => {
     const world = setup();
-    const readinessDeadline = new AbortController();
-    const timeout = AbortSignal.timeout;
-    jest
-      .spyOn(AbortSignal, "timeout")
-      .mockImplementation((ms) =>
-        ms === LIFECYCLE.voiceStartReadinessTimeoutMs
-          ? readinessDeadline.signal
-          : timeout(ms),
-      );
     let releaseReady = () => {};
     world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
       (_connection, signal) =>
@@ -307,9 +302,8 @@ test.each([
       expect.any(AbortSignal),
       LIFECYCLE.voiceStartStableMs,
     );
-    if (outcome === "timeout")
+    if (outcome === "voice never ready")
       world.deadline.abort(new Error("Start timed out"));
-    if (outcome === "voice never ready") readinessDeadline.abort();
     if (outcome === "lease lost") world.hooks()?.onLost();
     if (outcome === "stop requested")
       world.hooks()?.onEndRequested({
@@ -320,7 +314,6 @@ test.each([
     expect(await result).toBe(
       {
         ready: "started",
-        timeout: "Start timed out",
         "lease lost": "Meeting lease lost to another meeting",
         "stop requested": "Recording start stopped before capture",
         "voice closed":

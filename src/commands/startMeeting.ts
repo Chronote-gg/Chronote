@@ -469,10 +469,6 @@ export function buildManualMeetingStartedMessage(
       `The meeting has started in **${meeting.voiceChannel.name}**.`,
     )
     .addFields({
-      name: "Audio Capture Started",
-      value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
-    })
-    .addFields({
       name: "Tip",
       value:
         'Right click the bot in voice and choose "Disconnect" to end the meeting.',
@@ -480,6 +476,7 @@ export function buildManualMeetingStartedMessage(
     .setColor(0x00ae86)
     .setTimestamp();
 
+  addCaptureStartedField(embed, meeting.captureStartedAt);
   if (meeting.meetingContext) {
     embed.addFields({
       name: "Meeting Context",
@@ -717,13 +714,9 @@ function manualStartAcknowledgement(meeting: MeetingData) {
 }
 
 function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setTitle("🔴 Auto-Recording Started")
     .setDescription(`Auto-recording has started in **${channelName}**.`)
-    .addFields({
-      name: "Audio Capture Started",
-      value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
-    })
     .addFields({
       name: "Tip",
       value:
@@ -731,6 +724,16 @@ function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
     })
     .setColor(0xff0000)
     .setTimestamp();
+  addCaptureStartedField(embed, meeting.captureStartedAt);
+  return embed;
+}
+
+function addCaptureStartedField(embed: EmbedBuilder, captureStartedAt?: Date) {
+  if (!captureStartedAt) return;
+  embed.addFields({
+    name: "Audio Capture Started",
+    value: `<t:${Math.floor(captureStartedAt.getTime() / 1000)}:F>`,
+  });
 }
 
 function canPublishAutoStart(meeting: MeetingData) {
@@ -742,28 +745,37 @@ function canPublishAutoStart(meeting: MeetingData) {
 async function beginAutoCapture(
   options: Parameters<typeof initializeMeeting>[0],
 ): Promise<MeetingData | null> {
+  const voiceChannelId = options.voiceChannel.id;
+  if (autoVoiceRetryCooldown.has(voiceChannelId)) return null;
   try {
     return await initializeMeeting(options);
   } catch (error) {
     if (error instanceof RecordingStartStoppedError) return null;
     if (!(error instanceof RecordingVoiceNotReadyError)) throw error;
+    startCooldown(autoVoiceRetryCooldown, voiceChannelId, 5_000);
     await notifyAutoVoiceNotReady(options.textChannel, error.message);
     return null;
   }
 }
 
-const autoVoiceNoticeCooldownMs = 60_000;
-const latestAutoVoiceNotice = new WeakMap<TextChannel, number>();
+const autoVoiceRetryCooldown = new Set<string>();
+const autoVoiceNoticeCooldown = new Set<string>();
+
+function startCooldown(
+  channels: Set<string>,
+  channelId: string,
+  durationMs: number,
+) {
+  channels.add(channelId);
+  setTimeout(() => channels.delete(channelId), durationMs).unref?.();
+}
 
 async function notifyAutoVoiceNotReady(
   textChannel: TextChannel,
   message: string,
 ) {
-  const now = Date.now();
-  const previous = latestAutoVoiceNotice.get(textChannel);
-  if (previous !== undefined && now - previous < autoVoiceNoticeCooldownMs)
-    return;
-  latestAutoVoiceNotice.set(textChannel, now);
+  if (autoVoiceNoticeCooldown.has(textChannel.id)) return;
+  startCooldown(autoVoiceNoticeCooldown, textChannel.id, 60_000);
   await sendAutoRecordStartBlockedMessage(textChannel, message);
 }
 

@@ -18,7 +18,6 @@ export const LIFECYCLE = {
   startDeadlineMs: 30_000,
   // Require continuous voice readiness before starting capture.
   voiceStartStableMs: 750,
-  voiceStartReadinessTimeoutMs: 5_000,
   // Pause before retrying a start transaction cancelled by a concurrent start.
   startConflictRetryMs: 200,
   // A recording's open audio piece is sealed and uploaded this long after its first audio.
