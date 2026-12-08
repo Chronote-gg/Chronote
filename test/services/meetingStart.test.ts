@@ -292,14 +292,18 @@ test.each([
   },
 );
 
-test("stopping an auto start suppresses readmission before releasing its lease", async () => {
-  const world = setup();
+function holdVoiceReadinessUntilAbort(world: ReturnType<typeof setup>) {
   world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
     (_connection, signal) =>
       new Promise((resolve) => {
         signal.addEventListener("abort", () => resolve(false), { once: true });
       }),
   );
+}
+
+test("stopping an auto start suppresses readmission before releasing its lease", async () => {
+  const world = setup();
+  holdVoiceReadinessUntilAbort(world);
   const starting = world.start({ isAutoRecording: true });
   const stopped = expect(starting).rejects.toThrow(
     "Recording start stopped before capture",
@@ -330,12 +334,7 @@ test("stopping an auto start suppresses readmission before releasing its lease",
 
 test("a queued stop during timeout cleanup still suppresses auto-record", async () => {
   const world = setup();
-  world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
-    (_connection, signal) =>
-      new Promise((resolve) => {
-        signal.addEventListener("abort", () => resolve(false), { once: true });
-      }),
-  );
+  holdVoiceReadinessUntilAbort(world);
   world.deps.disposeFailedSession.mockImplementationOnce(async () => {
     world.hooks()?.onEndRequested({
       endRequestedByUserId: "synthetic-user",
