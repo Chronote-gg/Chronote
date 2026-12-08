@@ -9,6 +9,7 @@ import {
 } from "@mantine/core";
 import type { MeetingBrowseScope } from "../../types/meetingBrowse";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { MeetingSourceIcon } from "../components/MeetingSources";
 import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { useInvalidateMeetingLists } from "../hooks/useInvalidateMeetingLists";
@@ -37,9 +38,13 @@ export default function UnifiedMeetingsPage() {
   const guild = guilds.find(
     (item) => scope.kind === "guild" && item.id === scope.serverId,
   );
-  const sourceAvailable =
-    scope.kind !== "guild" ||
-    browse.sources.some((source) => source.id === scope.serverId);
+  const sourcesByValue = new Map(
+    browse.sources.map((source) => [`guild:${source.id}`, source]),
+  );
+  const sourceValue =
+    scope.kind === "guild" ? `guild:${scope.serverId}` : scope.kind;
+  const selectedSource = sourcesByValue.get(sourceValue);
+  const sourceAvailable = scope.kind !== "guild" || Boolean(selectedSource);
   const drawerGuild = guilds.find((item) => item.id === search.meetingServerId);
   const invalidateMeetingLists = useInvalidateMeetingLists(
     search.meetingServerId ?? null,
@@ -61,7 +66,27 @@ export default function UnifiedMeetingsPage() {
         searchable
         allowDeselect={false}
         comboboxProps={{ withinPortal: false }}
-        value={scope.kind === "guild" ? `guild:${scope.serverId}` : scope.kind}
+        value={sourceValue}
+        leftSection={
+          selectedSource ? (
+            <MeetingSourceIcon source={selectedSource} compact />
+          ) : undefined
+        }
+        leftSectionWidth={selectedSource ? 40 : undefined}
+        leftSectionPointerEvents="none"
+        renderOption={({ option }) => {
+          const source = sourcesByValue.get(option.value);
+          return source ? (
+            <Group gap="xs" wrap="nowrap">
+              <MeetingSourceIcon source={source} compact />
+              <Text span size="sm" style={{ overflowWrap: "anywhere" }}>
+                {option.label}
+              </Text>
+            </Group>
+          ) : (
+            option.label
+          );
+        }}
         data={[
           { value: "all", label: "All meetings" },
           { value: "personal", label: "Personal recordings" },

@@ -115,4 +115,17 @@ export const Mobile: Story = {
   },
 };
 export const Tablet: Story = { args: { scenario: "long" } };
+export const SourcePickerMobile: Story = {
+  args: SelectedGuild.args,
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const picker = await canvas.findByRole("combobox", {
+      name: "Meeting source",
+    });
+    await expect(picker).toHaveValue("Engineering HQ");
+    await userEvent.click(picker);
+    const engineering = canvas.getByRole("option", { name: "Engineering HQ" });
+    await expect(within(engineering).getByText("EH")).toBeVisible();
+  },
+};
 export const Light: Story = { args: { colorScheme: "light" } };

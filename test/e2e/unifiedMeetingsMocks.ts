@@ -15,6 +15,7 @@ export async function mockUnifiedMeetings(
     member?: boolean;
     signedOut?: boolean;
     manySources?: boolean;
+    animatedSource?: boolean;
   } = {},
 ) {
   const guilds = options.manySources
@@ -32,6 +33,9 @@ export async function mockUnifiedMeetings(
     "servers.listEligible": () => ({
       guilds: guilds.map((guild) => ({
         ...guild,
+        ...(options.animatedSource && guild.id === "engineering"
+          ? { icon: "a_sandbox_qa" }
+          : {}),
         canManage: options.member ? false : guild.canManage,
       })),
     }),

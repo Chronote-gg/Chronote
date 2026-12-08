@@ -5,9 +5,20 @@ import { assertPageCanScroll } from "./scrollAssertions";
 test("mobile keeps results visible and secondary filters available on demand", async ({
   page,
   libraryPage,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockUnifiedMeetings(page, { manySources: true });
+  const animatedIcon =
+    "https://cdn.discordapp.com/icons/engineering/a_sandbox_qa.gif?size=128";
+  await page.route(animatedIcon, (route) =>
+    route.fulfill({
+      contentType: "image/gif",
+      body: Buffer.from(
+        "R0lGODlhCAAIAIEAAGtn7wAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAEgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBEgABACwAAAAACAAIAIHpbcsAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7",
+        "base64",
+      ),
+    }),
+  );
+  await mockUnifiedMeetings(page, { manySources: true, animatedSource: true });
   await page.goto("/portal/meetings");
   await expect(libraryPage.firstMeeting()).toBeInViewport();
   const source = page.getByRole("combobox", { name: "Meeting source" });
@@ -18,10 +29,29 @@ test("mobile keeps results visible and secondary filters available on demand", a
       .getByRole("link", { name: "Docs" }),
   ).not.toBeInViewport();
   await source.click();
-  await page
-    .getByRole("option", { name: "Engineering HQ", exact: true })
-    .click();
+  const engineering = page.getByRole("option", {
+    name: "Engineering HQ",
+    exact: true,
+  });
+  const optionIcon = engineering.locator("img");
+  await expect(optionIcon).toHaveAttribute("src", animatedIcon);
+  await expect
+    .poll(() =>
+      optionIcon.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+    )
+    .toBe(8);
+  await page.screenshot({
+    path: testInfo.outputPath("mobile-source-options.png"),
+  });
+  await engineering.click();
   await expect(source).toHaveValue("Engineering HQ");
+  const selectedIcon = source.locator("..").locator("img");
+  await expect(selectedIcon).toHaveAttribute("src", animatedIcon);
+  await expect
+    .poll(() =>
+      selectedIcon.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+    )
+    .toBe(8);
   await expect(libraryPage.meetingRows()).toHaveCount(1);
   await expect(page.getByTestId("library-range")).toBeHidden();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
