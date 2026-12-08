@@ -359,7 +359,7 @@ index 63c6dfb..c817877 100644
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
          if (this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {
@@ -728,7 +728,7 @@ index 4a5678c..608aaac 100644
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
          if (this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {

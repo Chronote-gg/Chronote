@@ -16,10 +16,10 @@ const ALICE = "100";
 const BOB = "200";
 const CHANNEL = "300";
 
-function createMembers() {
+function createMembers(bobOptions = {}) {
   const external = createExternalSender(CHANNEL);
   const alice = new DAVESession(1, ALICE, CHANNEL, {});
-  const bob = new DAVESession(1, BOB, CHANNEL, {});
+  const bob = new DAVESession(1, BOB, CHANNEL, bobOptions);
   for (const member of [alice, bob]) {
     member.reinit("initial");
     member.setExternalSender(external.package);
@@ -158,6 +158,34 @@ function createReceiver(dave) {
   };
   return { receiver, feed };
 }
+
+test("requests DAVE recovery after repeated failures following an initial welcome", () => {
+  const { alice, bob, external } = createMembers({
+    decryptionFailureTolerance: 1,
+  });
+  const invalidation = jest.fn();
+  bob.on("invalidateTransition", invalidation);
+  try {
+    expect(bob.processWelcome(prepareWelcome(alice, bob, external, 0))).toEqual(
+      { transitionId: 0, success: true },
+    );
+    expect(bob.session.ready).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+
+    const opus = generatedOpus();
+    expect(bob.decrypt(opus, ALICE)).toBeNull();
+    expect(invalidation).not.toHaveBeenCalled();
+    expect(bob.decrypt(opus, ALICE)).toBeNull();
+
+    expect(invalidation).toHaveBeenCalledTimes(1);
+    expect(invalidation).toHaveBeenCalledWith(0, bob.resetDiagnostics);
+    expect(bob.resetDiagnostics.reason).toBe("decrypt-failures");
+    expect(bob.session.ready).toBe(false);
+  } finally {
+    alice.destroy();
+    bob.destroy();
+  }
+});
 
 test("classifies genuine native failures after voice becomes ready", () => {
   const { alice, bob, external } = createMembers();
