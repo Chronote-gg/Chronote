@@ -154,6 +154,7 @@ Deepgram:
 - Strong STT option.
 - Nova/Flux support keyterm-style customization.
 - Good candidate for live/streaming STT improvements.
+- Now used for diarizing Chronote Desktop system audio (`nova-3`, `mip_opt_out=true`), behind a default-off flag. See `docs/adr-20261208-desktop-diarization-deepgram.md`.
 
 AssemblyAI:
 
@@ -177,6 +178,7 @@ Google and Azure:
 Recommended provider path:
 
 - Keep OpenAI as the default for now.
+- Deepgram is integrated only for speaker separation of Chronote Desktop system audio (`docs/adr-20261208-desktop-diarization-deepgram.md`); it does not replace OpenAI elsewhere.
 - Add provider abstraction only at the service boundary, not throughout meeting logic.
 - Trial one TTS competitor first if the goal is voice quality.
 - Trial one STT competitor first if the goal is proper-name accuracy and streaming voice commands.

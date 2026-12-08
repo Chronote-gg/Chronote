@@ -162,6 +162,30 @@ near 2,000 tokens per request, so a whole file under the 25 MB request limit
 (about 55 minutes at the 64 kbps normalization bitrate) used to come back
 silently truncated.
 
+### Diarized desktop system audio
+
+With `transcription.diarization.enabled` on and `DEEPGRAM_API_KEY` set, the
+`system_output` source of a desktop recording is transcribed and split by
+speaker in one Deepgram `nova-3` request instead of per segment. The
+microphone source is unchanged.
+
+- The provider input is a single encode from the original segment uploads,
+  not a stream copy of the normalized MP3s, which drifted about 5 seconds per
+  hour. Segment boundaries come from probing the originals, and each turn's
+  offset maps back to its segment's wall-clock start.
+- The result is checkpointed at
+  `personal/<ownerUserId>/<uploadId>/diarization/<sourceId>.json`, so a retried
+  attempt reuses it instead of calling the provider again.
+- Speakers are anonymous (`Speaker 1`, `Speaker 2`), and the notes prompt gets
+  a roster that says so.
+- A rejected request (HTTP 400 to 403) logs `DeepgramDiarizationFailed` and
+  falls back to per-segment transcription for that source. Any other failure
+  is logged the same way and fails the attempt so it retries. The final
+  attempt, which accepts a partial transcript, skips the provider and uses the
+  per-segment path.
+
+See `docs/adr-20261208-desktop-diarization-deepgram.md`.
+
 ## Langfuse audio attachments
 
 When Langfuse tracing is enabled, each transcription snippet uploads an audio attachment to the trace for debugging.
@@ -249,6 +273,7 @@ All values are set via the config system. For the noise gate, only `enabled`, `a
 - `transcription.noiseGate.minPeakAboveNoiseDb`
 - `transcription.noiseGate.applyToFast`
 - `transcription.noiseGate.applyToSlow`
+- `transcription.diarization.enabled` (global only, default off)
 - `models.transcription`
 - `dictionary.maxChars.transcription` (with `.pro` and `.cap`), the character budget for keyword hints
 

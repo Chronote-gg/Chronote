@@ -1,6 +1,8 @@
 # Desktop recording diarization: bake-off, then integration
 
-- Status: Approved by owner 2026-11-27
+- Status: Implemented in the desktop-diarization branch (pull request pending).
+  Approved by owner 2026-11-27. Decision record:
+  `docs/adr-20261208-desktop-diarization-deepgram.md`
 - Date: 2026-11-27
 - Owner: BASIC
 
@@ -463,6 +465,6 @@ per-source segment audio is retained in production storage.
 - **Language tagging.** In multilingual mode a small number of words in one
   English recording were tagged as another language. Worth watching; English
   only mode is the fallback.
-- **Speaker label quality: owner review pending.** Several recordings put most
-  words on one speaker, which is correct only if one person did most of the
-  talking.
+- **Speaker label quality: passed.** The owner judged the speaker labels good
+  enough to help on 2026-12-08. Several recordings put most words on one
+  speaker, which is correct only if one person did most of the talking.
