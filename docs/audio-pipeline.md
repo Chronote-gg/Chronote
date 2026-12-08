@@ -30,6 +30,8 @@ production incidents. Keep the failure-only probe until production evidence can
 confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
+During `Resuming`, the receiver still tries to authenticate incoming audio. Repeated decrypt failures wait for an eligible packet after the gateway returns to `Ready` before resetting DAVE, because the gateway cannot receive the invalidation and key package during resume. A successful decrypt clears the streak.
+
 Run the focused regression with
 `yarn test --runInBand --runTestsByPath test/audio/daveResume.test.js --coverage=false`.
 
