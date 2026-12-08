@@ -13,26 +13,17 @@ export async function waitForVoiceReceiveReady(
   signal: AbortSignal,
   stableMs = 0,
 ): Promise<boolean> {
-  let since = 0;
-  let lastReady: ReturnType<typeof readyNetwork>;
+  let readiness: ReceiveReadiness | undefined;
   while (!signal.aborted) {
     const state = connection.state;
     if (state.status === VoiceConnectionStatus.Destroyed) return false;
-    const network = readyNetwork(state);
-    const ready =
-      stableMs > 0 && network?.network.code !== NetworkingStatusCode.Ready
-        ? undefined
-        : network;
-    if (ready) {
-      const now = performance.now();
-      if (
-        ready.network !== lastReady?.network ||
-        ready.reset !== lastReady?.reset
-      )
-        since = now;
-      if (now - since >= stableMs) return true;
-    }
-    lastReady = ready;
+    const now = performance.now();
+    readiness = continueReadiness(
+      readiness,
+      readyNetwork(state, stableMs === 0),
+      now,
+    );
+    if (readiness && now - readiness.since >= stableMs) return true;
     // Native receive can become ready before the public transitioned event.
     try {
       await sleep(20, undefined, { signal });
@@ -43,7 +34,7 @@ export async function waitForVoiceReceiveReady(
   return false;
 }
 
-function readyNetwork(state: VoiceConnection["state"]) {
+function readyNetwork(state: VoiceConnection["state"], allowResuming: boolean) {
   if (
     state.status !== VoiceConnectionStatus.Ready &&
     state.status !== VoiceConnectionStatus.Connecting
@@ -52,11 +43,25 @@ function readyNetwork(state: VoiceConnection["state"]) {
   const network = state.networking.state;
   if (
     (network.code === NetworkingStatusCode.Ready ||
-      network.code === NetworkingStatusCode.Resuming) &&
+      (allowResuming && network.code === NetworkingStatusCode.Resuming)) &&
     (!network.dave?.protocolVersion || network.dave.session?.ready)
   ) {
     return { network, reset: network.dave?.resetDiagnostics };
   }
+}
+
+type ReadyNetwork = NonNullable<ReturnType<typeof readyNetwork>>;
+type ReceiveReadiness = ReadyNetwork & { since: number };
+
+function continueReadiness(
+  previous: ReceiveReadiness | undefined,
+  current: ReadyNetwork | undefined,
+  now: number,
+): ReceiveReadiness | undefined {
+  if (!current) return undefined;
+  if (previous?.network === current.network && previous.reset === current.reset)
+    return previous;
+  return { ...current, since: now };
 }
 
 /**
