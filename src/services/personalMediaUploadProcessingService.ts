@@ -816,9 +816,10 @@ const processPersonalRecordingSegmentSource = async (
       );
     } catch (error) {
       signal?.throwIfAborted();
+      // Deepgram is optional here, so a provider failure of any kind falls
+      // back in the same attempt rather than spending the recording's retries.
+      if (!(error instanceof DeepgramRequestError)) throw error;
       logDiarizationFailure(job, source, error);
-      if (!(error instanceof DeepgramRequestError && error.terminal))
-        throw error;
     }
   }
   const processedSegments: Array<{

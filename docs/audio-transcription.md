@@ -178,9 +178,10 @@ microphone source is unchanged.
   attempt reuses it instead of calling the provider again.
 - Speakers are anonymous (`Speaker 1`, `Speaker 2`), and the notes prompt gets
   a roster that says so.
-- A rejected request (HTTP 400 to 403) logs `DeepgramDiarizationFailed` and
-  falls back to per-segment transcription for that source. Any other failure
-  is logged the same way and fails the attempt so it retries. The final
+- Any Deepgram request failure logs `DeepgramDiarizationFailed` and falls
+  back to per-segment transcription for that source in the same attempt.
+  Failures outside the provider (segment download, checkpoint write, a lost
+  claim) do not log that token and fail the attempt so it retries. The final
   attempt, which accepts a partial transcript, skips the provider and uses the
   per-segment path.
 

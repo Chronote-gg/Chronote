@@ -212,18 +212,13 @@ export async function processDiarizedRecordingSource(
 export function logDiarizationFailure(
   job: PersonalMediaUploadJobRecord,
   source: PersonalRecordingSourceRecord,
-  error: unknown,
+  error: DeepgramRequestError,
 ) {
-  const providerError =
-    error instanceof DeepgramRequestError ? error : undefined;
   console.error("DeepgramDiarizationFailed", {
     uploadId: job.uploadId,
     sourceId: source.sourceId,
-    providerStatus: providerError?.providerStatus,
-    terminal: providerError?.terminal,
-    errorClass:
-      error instanceof Error
-        ? error.name.slice(0, ERROR_CLASS_MAX_LENGTH)
-        : "unknown",
+    providerStatus: error.providerStatus,
+    terminal: error.terminal,
+    errorClass: error.name.slice(0, ERROR_CLASS_MAX_LENGTH),
   });
 }

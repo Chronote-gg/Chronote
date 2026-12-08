@@ -25,9 +25,11 @@ timestamps, so a separate diarizer has nothing to align its speaker turns to.
   names are unknown.
 - The global flag `transcription.diarization.enabled` defaults off and has no
   effect without `DEEPGRAM_API_KEY`.
-- A rejected request (HTTP 400 to 403) falls back to the existing per-segment
-  OpenAI path for that source. Other failures retry the attempt, and the final
-  attempt never calls Deepgram.
+- Any Deepgram failure (rejection, 5xx, 429, timeout or unreadable body)
+  falls back to the existing per-segment OpenAI path for that source in the
+  same attempt, so a Deepgram outage does not spend the recording's retries.
+  Other failures, such as a segment download or checkpoint write, fail the
+  attempt as before. The final attempt never calls Deepgram.
 - The result is checkpointed in S3 so a retried attempt does not pay twice.
 
 ## Consequences

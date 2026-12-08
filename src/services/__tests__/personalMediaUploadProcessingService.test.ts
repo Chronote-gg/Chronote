@@ -1538,12 +1538,41 @@ describe("personalMediaUploadProcessingService", () => {
       expect(lines[0][1]).not.toHaveProperty("status");
     });
 
-    test("a transient provider error fails the attempt and requeues", async () => {
+    test("a transient provider error falls back in the same attempt and logs once", async () => {
       mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
       mockRequestDiarization.mockRejectedValue(deepgramError(503, false));
       await runJob(desktopJobWithSystemSource());
+      expect(
+        uploadedTranscript().segments.some(
+          (s) => s.displayName === "System/Other",
+        ),
+      ).toBe(true);
+      expect(lastJobStatus()).not.toBe("queued");
+      const lines = diarizationFailureLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0][1]).toMatchObject({
+        providerStatus: 503,
+        terminal: false,
+      });
+    });
+
+    test("a segment download failure fails the attempt without the provider alarm", async () => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
+      const download = jest.mocked(downloadObjectToFile);
+      const defaultDownload = download.getMockImplementation()!;
+      download.mockImplementation(async (key, destinationPath, signal) =>
+        destinationPath.includes("system_output")
+          ? false
+          : defaultDownload(key, destinationPath, signal),
+      );
+      try {
+        await runJob(desktopJobWithSystemSource());
+      } finally {
+        download.mockImplementation(defaultDownload);
+      }
       expect(lastJobStatus()).toBe("queued");
-      expect(uploadedTranscriptBody()).toBeUndefined();
+      expect(diarizationFailureLines()).toHaveLength(0);
     });
 
     test("the final attempt does not call the provider", async () => {
