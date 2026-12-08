@@ -410,6 +410,40 @@ test("stopping an auto start suppresses readmission before releasing its lease",
   );
 });
 
+test("a queued stop during timeout cleanup still suppresses auto-record", async () => {
+  const world = setup();
+  world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
+    (_connection, signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener("abort", () => resolve(false), { once: true });
+      }),
+  );
+  world.deps.disposeFailedSession.mockImplementationOnce(async () => {
+    world.hooks()?.onEndRequested({
+      endRequestedByUserId: "synthetic-user",
+      endReason: "dismissed",
+    } as ActiveMeetingLease);
+    return true;
+  });
+
+  const result = expect(world.start({ isAutoRecording: true })).rejects.toThrow(
+    "Recording did not start because Discord voice did not become ready.",
+  );
+  await nextTurn();
+  world.deadline.abort(new Error("Start timed out"));
+  await result;
+  expect(world.deps.persistExplicitStop).toHaveBeenCalledWith(
+    expect.objectContaining({ meetingId: MEETING }),
+    "dismissed",
+    expect.any(AbortSignal),
+  );
+  expect(world.transitions.at(-1)?.patch).toMatchObject({
+    status: "cancelled",
+    endReason: "dismissed",
+    capture: { kind: "not_started" },
+  });
+});
+
 test("startup cancellation releases the lease if suppression reaches its deadline", async () => {
   const world = setup();
   const suppressionDeadline = new AbortController();

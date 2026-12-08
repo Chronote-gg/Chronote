@@ -170,29 +170,29 @@ function abandonedStartPatch(
   stop: ActiveMeetingLease | undefined,
   isAutoRecording: boolean,
 ) {
-  if (!(error instanceof RecordingStartStoppedError))
-    return { status: MEETING_STATUS.FAILED };
   const capture = { kind: "not_started" } as const;
-  if (error.channelEmpty)
+  if (stop?.endRequestedByUserId) {
+    const userId = stop.endRequestedByUserId;
+    return {
+      status: MEETING_STATUS.CANCELLED,
+      capture,
+      duration: 0,
+      endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+      endTriggeredByUserId: userId,
+      cancellationReason:
+        isAutoRecording && stop.endReason === MEETING_END_REASONS.DISMISSED
+          ? dismissalCancellationReason(userId)
+          : undefined,
+    };
+  }
+  if (error instanceof RecordingStartStoppedError && error.channelEmpty)
     return {
       status: MEETING_STATUS.CANCELLED,
       capture,
       duration: 0,
       endReason: MEETING_END_REASONS.CHANNEL_EMPTY,
     };
-  const userId = stop?.endRequestedByUserId;
-  if (!userId) return { status: MEETING_STATUS.FAILED };
-  return {
-    status: MEETING_STATUS.CANCELLED,
-    capture,
-    duration: 0,
-    endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
-    endTriggeredByUserId: userId,
-    cancellationReason:
-      isAutoRecording && stop.endReason === MEETING_END_REASONS.DISMISSED
-        ? dismissalCancellationReason(userId)
-        : undefined,
-  };
+  return { status: MEETING_STATUS.FAILED };
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -322,7 +322,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     stillOwned(): boolean;
   }) {
     const { options, reservation, leaseInput, error, stop, stillOwned } = input;
-    if (error instanceof RecordingStartStoppedError && stop && stillOwned()) {
+    if (stop?.endRequestedByUserId && stillOwned()) {
       const suppress = deps.persistExplicitStop ?? persistExplicitMeetingStop;
       await suppress(
         {
@@ -514,7 +514,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         reservation,
         leaseInput,
         error,
-        stop: pendingEndRequest,
+        stop: receiving ? undefined : pendingEndRequest,
         stillOwned,
       });
       retireStartedCapture(meeting ?? initialization.meeting);
