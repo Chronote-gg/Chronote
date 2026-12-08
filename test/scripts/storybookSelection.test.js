@@ -74,4 +74,10 @@ test("uses an explicit skip and keeps Core CI defaults for other callers", () =>
   expect(visual.if).toContain("github.event.pull_request.draft == false");
   expect(core.on.workflow_call.inputs.run_storybook.default).toBe(true);
   expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
+  expect(core.jobs.build.steps).toContainEqual(
+    expect.objectContaining({
+      if: "${{ !inputs.run_e2e }}",
+      run: "yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1",
+    }),
+  );
 });

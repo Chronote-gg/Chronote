@@ -256,6 +256,10 @@ jobs:
             exit 1
           }
 
+      - name: Verify browser test startup when E2E is skipped
+        if: ${{ !inputs.run_e2e }}
+        run: yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1
+
   desktop-check:
     name: Desktop Check
     if: ${{ inputs.run_desktop }}
