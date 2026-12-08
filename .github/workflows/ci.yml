@@ -93,6 +93,14 @@ jobs:
               - '.github/workflows/ci-core.yml'
               - 'docs/engineering/architecture.md'
               - 'src/frontend/**'
+              - 'src/api/**'
+              - 'src/apps/**'
+              - 'src/observability/**'
+              - 'src/index.ts'
+              - 'src/webserver.ts'
+              - 'src/ipv4first.ts'
+              - 'src/voiceUdpGuard.ts'
+              - 'src/services/workerShutdown.ts'
               - 'src/config/**'
               - 'src/types/**'
               - 'src/utils/**'
@@ -131,7 +139,9 @@ jobs:
 
   ci-selection:
     name: Select optional CI checks
-    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@b68d4202b4ab23d431222a63cf31700e6f853056
+    # This pin limits selection to same-repo PRs, allows job failure, and times out after two minutes.
+    # Review pin changes before granting access to the Decisions key. The selector's main is protected.
+    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@42be59e9012f505663511cb786174ebc22e8090d
     permissions:
       contents: read
     with:
@@ -162,12 +172,12 @@ jobs:
         needs.pr-changes.result != 'success' ||
         needs.pr-changes.outputs.storybook != 'false' ||
         needs.ci-selection.result != 'success' ||
-        fromJSON(needs.ci-selection.outputs.decisions || '{}').storybook != 'skip' }}
+        !contains(needs.ci-selection.outputs.skip-list, ',storybook,') }}
       run_e2e: ${{
         needs.pr-changes.result != 'success' ||
         needs.pr-changes.outputs.browser != 'false' ||
         needs.ci-selection.result != 'success' ||
-        fromJSON(needs.ci-selection.outputs.decisions || '{}').e2e != 'skip' }}
+        !contains(needs.ci-selection.outputs.skip-list, ',e2e,') }}
     secrets: inherit
 
   visual-regression:
@@ -182,7 +192,7 @@ jobs:
       needs.pr-changes.outputs.visual_direct != 'false' ||
       (needs.pr-changes.outputs.visual == 'true' &&
       (needs.ci-selection.result != 'success' ||
-      fromJSON(needs.ci-selection.outputs.decisions || '{}').visual != 'skip'))) }}
+      !contains(needs.ci-selection.outputs.skip-list, ',visual,')))) }}
     runs-on: windows-2025
     permissions:
       contents: write

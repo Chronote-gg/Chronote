@@ -37,7 +37,17 @@ test("always runs the affected checks when their direct inputs change", () => {
     );
   }
   expect(filters.storybook).toContain(".storybook/**");
-  expect(filters.browser).toContain("test/e2e/**");
+  expect(filters.browser).toEqual(
+    expect.arrayContaining([
+      "test/e2e/**",
+      "src/api/**",
+      "src/apps/**",
+      "src/observability/**",
+      "src/services/workerShutdown.ts",
+      "src/index.ts",
+      "src/webserver.ts",
+    ]),
+  );
   expect(filters.visual_direct).toContain("scripts/visual/**");
   expect(consumer.run_storybook).toContain(
     "needs.pr-changes.outputs.storybook != 'false'",
@@ -58,10 +68,16 @@ test("uses an explicit skip and keeps Core CI defaults for other callers", () =>
   ]) {
     expect(condition).toContain("needs.ci-selection.result != 'success'");
     expect(condition).toContain(
-      `fromJSON(needs.ci-selection.outputs.decisions || '{}').${id} != 'skip'`,
+      `!contains(needs.ci-selection.outputs.skip-list, ',${id},')`,
     );
   }
   expect(visual.if).toContain("github.event.pull_request.draft == false");
   expect(core.on.workflow_call.inputs.run_storybook.default).toBe(true);
   expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
+  expect(core.jobs.build.steps).toContainEqual(
+    expect.objectContaining({
+      if: "${{ !inputs.run_e2e }}",
+      run: "yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1",
+    }),
+  );
 });
