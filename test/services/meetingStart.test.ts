@@ -227,6 +227,23 @@ test("voice resuming or resetting restarts the stability window", async () => {
   expect(poll).toBe(6);
 });
 
+test("negotiated DAVE with an unready native session cannot satisfy the recording gate", async () => {
+  const connection = {
+    state: {
+      status: VoiceConnectionStatus.Ready,
+      networking: {
+        state: {
+          code: NetworkingStatusCode.Ready,
+          dave: { protocolVersion: 1, session: { ready: false } },
+        },
+      },
+    },
+  } as unknown as VoiceConnection;
+  await expect(
+    waitForVoiceReceiveReady(connection, AbortSignal.timeout(40), 20),
+  ).resolves.toBe(false);
+});
+
 test("row is written with lifecycleVersion 2 before voice", async () => {
   const world = setup();
 
@@ -321,6 +338,8 @@ test.each([
       if (outcome === "stop requested") {
         expect(terminal).toMatchObject({
           status: "cancelled",
+          capture: { kind: "not_started" },
+          duration: 0,
           endReason: "web_ui",
           endTriggeredByUserId: "synthetic-user",
         });

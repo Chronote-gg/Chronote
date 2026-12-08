@@ -131,23 +131,33 @@ async function requireVoiceReadinessAtStart(
   signal: AbortSignal,
 ) {
   const waitStartedAt = performance.now();
+  const readinessDeadline = AbortSignal.timeout(
+    LIFECYCLE.voiceStartReadinessTimeoutMs,
+  );
   const ready = await wait(
     connection,
-    AbortSignal.any([
-      signal,
-      AbortSignal.timeout(LIFECYCLE.voiceStartReadinessTimeoutMs),
-    ]),
+    AbortSignal.any([signal, readinessDeadline]),
     LIFECYCLE.voiceStartStableMs,
   );
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
-      outcome: ready ? "ready" : "start-aborted",
+      outcome: voiceReadinessOutcome(ready, signal, readinessDeadline),
       waitMs: Math.round(performance.now() - waitStartedAt),
     }),
   );
   signal.throwIfAborted();
   if (!ready) throw new RecordingVoiceNotReadyError();
+}
+
+function voiceReadinessOutcome(
+  ready: boolean,
+  start: AbortSignal,
+  readinessDeadline: AbortSignal,
+) {
+  if (ready) return "ready";
+  if (start.aborted) return "start-aborted";
+  return readinessDeadline.aborted ? "not-ready" : "connection-closed";
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -182,17 +192,22 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     reservation: SessionReservation,
     error: unknown,
     stop?: ActiveMeetingLease,
+    isAutoRecording = false,
   ): Promise<void> {
     if (reservation.sessionMode !== "meeting") return;
     const terminal =
       error instanceof RecordingStartStoppedError && stop?.endRequestedByUserId
         ? {
             status: MEETING_STATUS.CANCELLED,
+            duration: 0,
+            capture: { kind: "not_started" } as const,
             endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
             endTriggeredByUserId: stop.endRequestedByUserId,
-            cancellationReason: dismissalCancellationReason(
-              stop.endRequestedByUserId,
-            ),
+            cancellationReason:
+              isAutoRecording &&
+              stop.endReason === MEETING_END_REASONS.DISMISSED
+                ? dismissalCancellationReason(stop.endRequestedByUserId)
+                : undefined,
           }
         : { status: MEETING_STATUS.FAILED };
     for (const expectedStatus of FAILABLE_STATUSES) {
@@ -432,7 +447,12 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         console.warn("Failed start left meeting resources unsettled", {
           meetingId,
         });
-      await markAbandonedStart(reservation, error, pendingEndRequest);
+      await markAbandonedStart(
+        reservation,
+        error,
+        pendingEndRequest,
+        options.isAutoRecording,
+      );
       retireStartedCapture(meeting ?? initialization.meeting);
       await release(reservation, recording);
       throw error;

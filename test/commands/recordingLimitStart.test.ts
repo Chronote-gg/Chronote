@@ -234,8 +234,12 @@ test("auto-record reports that Discord voice readiness prevented a start", async
   mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
   jest
     .mocked(initializeMeeting)
+    .mockRejectedValueOnce(new RecordingVoiceNotReadyError())
     .mockRejectedValueOnce(new RecordingVoiceNotReadyError());
 
+  await expect(
+    handleAutoStartMeeting(client, voiceChannel, textChannel),
+  ).resolves.toBe(false);
   await expect(
     handleAutoStartMeeting(client, voiceChannel, textChannel),
   ).resolves.toBe(false);

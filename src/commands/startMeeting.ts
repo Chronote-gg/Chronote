@@ -698,11 +698,9 @@ export async function handleRequestStartMeeting(
 }
 
 function recordingStartFailureMessage(error: unknown): string {
-  if (
-    error instanceof RecordingVoiceNotReadyError ||
-    error instanceof RecordingStartStoppedError
-  )
-    return error.message;
+  if (error instanceof RecordingVoiceNotReadyError) return error.message;
+  if (error instanceof RecordingStartStoppedError)
+    return "The recording was stopped before it started.";
   return "Recording could not be started. Please try again.";
 }
 
@@ -749,9 +747,24 @@ async function beginAutoCapture(
   } catch (error) {
     if (error instanceof RecordingStartStoppedError) return null;
     if (!(error instanceof RecordingVoiceNotReadyError)) throw error;
-    await sendAutoRecordStartBlockedMessage(options.textChannel, error.message);
+    await notifyAutoVoiceNotReady(options.textChannel, error.message);
     return null;
   }
+}
+
+const autoVoiceNoticeCooldownMs = 60_000;
+const latestAutoVoiceNotice = new WeakMap<TextChannel, number>();
+
+async function notifyAutoVoiceNotReady(
+  textChannel: TextChannel,
+  message: string,
+) {
+  const now = Date.now();
+  const previous = latestAutoVoiceNotice.get(textChannel);
+  if (previous !== undefined && now - previous < autoVoiceNoticeCooldownMs)
+    return;
+  latestAutoVoiceNotice.set(textChannel, now);
+  await sendAutoRecordStartBlockedMessage(textChannel, message);
 }
 
 export async function handleAutoStartMeeting(
