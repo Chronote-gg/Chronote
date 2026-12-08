@@ -28,6 +28,7 @@ import {
 import type { SessionReservation } from "./types/meetingHistoryTransition";
 import type { AcquireSessionLeaseInput } from "./services/meetingLease";
 import { startMeetingSession } from "./services/meetingStart";
+import { RecordingStartStoppedError } from "./services/voiceSession";
 import { AudioSnippet } from "./types/audio";
 import {
   openOutputFile,
@@ -633,7 +634,7 @@ export async function buildMeetingSession(
   );
 
   signal.throwIfAborted();
-  if (meeting.captureAudio) await hooks.beforeCapture?.();
+  if (meeting.captureAudio) await waitForInitialCapture(voiceChannel, hooks);
   signal.throwIfAborted();
   enableVoiceErrorNotices();
   snapshotInitialParticipants(meeting, voiceChannel, attendance);
@@ -775,6 +776,16 @@ function watchConnectionErrors(
   return () => {
     noticesEnabled = true;
   };
+}
+
+async function waitForInitialCapture(
+  voiceChannel: VoiceBasedChannel,
+  hooks: MeetingSessionHooks,
+) {
+  await hooks.beforeCapture?.();
+  const recorderId = voiceChannel.guild.client.user?.id;
+  if (!voiceChannel.members.some((member) => member.user.id !== recorderId))
+    throw new RecordingStartStoppedError(true);
 }
 
 function snapshotInitialParticipants(

@@ -24,6 +24,7 @@ import {
   type MeetingStatus,
 } from "../types/meetingLifecycle";
 import { dismissalCancellationReason } from "../utils/meetingLifecycle";
+import { persistExplicitMeetingStop } from "./autoRecordJoinSuppressionService";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
   acquireSessionLease,
@@ -93,6 +94,7 @@ export type MeetingStartDeps = {
   endMeeting(meeting: MeetingData): void;
   /** Writes the My Meetings pointer, so a meeting that later fails is still listed. */
   indexMeeting(history: MeetingHistory): Promise<void>;
+  persistExplicitStop?: typeof persistExplicitMeetingStop;
   nowMs(): number;
   delay?(ms: number): Promise<void>;
 };
@@ -157,6 +159,36 @@ function voiceReadinessOutcome(
   return ready ? "ready" : "connection-closed";
 }
 
+function abandonedStartPatch(
+  error: unknown,
+  stop: ActiveMeetingLease | undefined,
+  isAutoRecording: boolean,
+) {
+  if (!(error instanceof RecordingStartStoppedError))
+    return { status: MEETING_STATUS.FAILED };
+  const capture = { kind: "not_started" } as const;
+  if (error.channelEmpty)
+    return {
+      status: MEETING_STATUS.CANCELLED,
+      capture,
+      duration: 0,
+      endReason: MEETING_END_REASONS.CHANNEL_EMPTY,
+    };
+  const userId = stop?.endRequestedByUserId;
+  if (!userId) return { status: MEETING_STATUS.FAILED };
+  return {
+    status: MEETING_STATUS.CANCELLED,
+    capture,
+    duration: 0,
+    endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+    endTriggeredByUserId: userId,
+    cancellationReason:
+      isAutoRecording && stop.endReason === MEETING_END_REASONS.DISMISSED
+        ? dismissalCancellationReason(userId)
+        : undefined,
+  };
+}
+
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
 function retireStartedCapture(started: MeetingData | undefined) {
   if (started) {
@@ -190,23 +222,9 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     error: unknown,
     stop?: ActiveMeetingLease,
     isAutoRecording = false,
-  ): Promise<void> {
+  ) {
     if (reservation.sessionMode !== "meeting") return;
-    const terminal =
-      error instanceof RecordingStartStoppedError && stop?.endRequestedByUserId
-        ? {
-            status: MEETING_STATUS.CANCELLED,
-            duration: 0,
-            capture: { kind: "not_started" } as const,
-            endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
-            endTriggeredByUserId: stop.endRequestedByUserId,
-            cancellationReason:
-              isAutoRecording &&
-              stop.endReason === MEETING_END_REASONS.DISMISSED
-                ? dismissalCancellationReason(stop.endRequestedByUserId)
-                : undefined,
-          }
-        : { status: MEETING_STATUS.FAILED };
+    const terminal = abandonedStartPatch(error, stop, isAutoRecording);
     for (const expectedStatus of FAILABLE_STATUSES) {
       try {
         const outcome = await deps.history.transitionMeetingHistory({
@@ -222,7 +240,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
           // The start signal may be the reason for failing, so the write gets its own bound.
           signal: AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
         });
-        if (outcome === "applied") return;
+        if (outcome === "applied") return terminal.status;
       } catch (error) {
         console.warn("Failed start could not write its failed status", {
           meetingId: reservation.meetingId,
@@ -289,16 +307,54 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     if (recording && !otherLeaseLive) deps.releaseCaptureProtection();
   }
 
+  async function recordAbandonedStart(input: {
+    options: MeetingInitOptions;
+    reservation: SessionReservation;
+    leaseInput: AcquireSessionLeaseInput;
+    error: unknown;
+    stop?: ActiveMeetingLease;
+    stillOwned(): boolean;
+  }) {
+    const { options, reservation, leaseInput, error, stop, stillOwned } = input;
+    if (error instanceof RecordingStartStoppedError && stop && stillOwned()) {
+      const suppress = deps.persistExplicitStop ?? persistExplicitMeetingStop;
+      await suppress(
+        {
+          guildId: options.guild.id,
+          voiceChannel: options.voiceChannel,
+          meetingId: reservation.meetingId,
+          isAutoRecording: options.isAutoRecording,
+        },
+        stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+      ).catch((error: unknown) =>
+        console.warn("Auto-record suppression was not saved", {
+          meetingId: reservation.meetingId,
+          error,
+        }),
+      );
+    }
+    const status = await markAbandonedStart(
+      reservation,
+      error,
+      stop,
+      options.isAutoRecording,
+    );
+    if (status === MEETING_STATUS.CANCELLED)
+      indexStartedMeeting(leaseInput, reservation.meetingId);
+  }
+
   /** Written in the background, so a failed index write never fails the start. */
   function indexStartedMeeting(
     leaseInput: AcquireSessionLeaseInput,
-    meeting: MeetingData,
     meetingId: string,
+    meeting?: MeetingData,
   ) {
     if (leaseInput.sessionMode === "meeting") {
       const history: MeetingHistory = {
         ...leaseInput.history,
-        participants: [...meeting.participants.values()],
+        participants: meeting
+          ? [...meeting.participants.values()]
+          : leaseInput.history.participants,
       };
       void deps.indexMeeting(history).catch((error: unknown) =>
         console.warn("Meeting start could not write the user index", {
@@ -445,17 +501,19 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         console.warn("Failed start left meeting resources unsettled", {
           meetingId,
         });
-      await markAbandonedStart(
+      await recordAbandonedStart({
+        options,
         reservation,
+        leaseInput,
         error,
-        pendingEndRequest,
-        options.isAutoRecording,
-      );
+        stop: pendingEndRequest,
+        stillOwned,
+      });
       retireStartedCapture(meeting ?? initialization.meeting);
       await release(reservation, recording);
       throw error;
     }
-    indexStartedMeeting(leaseInput, meeting, meetingId);
+    indexStartedMeeting(leaseInput, meetingId, meeting);
     if (pendingEndRequest) endRequested(pendingEndRequest);
     return meeting;
   }

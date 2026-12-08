@@ -17,8 +17,12 @@ export class RecordingVoiceNotReadyError extends Error {
 }
 
 export class RecordingStartStoppedError extends Error {
-  constructor() {
-    super("Recording start stopped before capture");
+  constructor(readonly channelEmpty = false) {
+    super(
+      channelEmpty
+        ? "Recording did not start because the voice channel became empty."
+        : "Recording start stopped before capture",
+    );
   }
 }
 

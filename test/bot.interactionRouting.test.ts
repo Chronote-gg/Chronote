@@ -40,7 +40,7 @@ describe("interaction routing", () => {
       [GUILD, MEETING, USER, expect.any(String), "leave_command"],
     ]);
     expect(leave.editReply).toHaveBeenCalledWith(
-      "Chronote is still joining. The meeting will end as soon as it has started.",
+      "Chronote is still joining. Your stop request has been queued.",
     );
   });
 

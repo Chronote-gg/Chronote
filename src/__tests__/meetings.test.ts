@@ -532,6 +532,23 @@ describe("initializeMeeting", () => {
     expect((await starting).participants.has("late-user")).toBe(true);
   });
 
+  it("does not open capture when the last participant leaves during voice warmup", async () => {
+    const options = buildMeetingOptions();
+    mockBeforeCapture.mockImplementationOnce(async () => {
+      options.voiceChannel.members.clear();
+    });
+    await expect(
+      initializeMeeting({
+        ...options,
+        transcribeMeeting: true,
+        generateNotes: true,
+      }),
+    ).rejects.toThrow("voice channel became empty");
+    expect(openOutputFile).not.toHaveBeenCalled();
+    expect(subscribeToUserVoice).not.toHaveBeenCalled();
+    expect(getMeeting("guild-1")).toBeUndefined();
+  });
+
   it("an idle voice-only session ends through close and then posts its notice", async () => {
     jest.useFakeTimers();
     mockConfig.chatTts.ttsOnlyIdleTimeoutMs = 1000;

@@ -2,13 +2,14 @@
 /**
  * A /leave pressed while this worker is still starting the meeting goes the
  * whole way: the interaction writes the end request on the real lease, the
- * real renewal reads it, and the start ends the meeting once it exists.
+ * real renewal reads it, and the start cancels before any capture begins.
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import type { VoiceConnection } from "@discordjs/voice";
 import { Collection, type RepliableInteraction } from "discord.js";
 import { stopStartingSession } from "../../src/botStartingSessionStop";
 import type { MeetingInitOptions } from "../../src/meetings";
+import { autoRecordJoinSuppressionService } from "../../src/services/autoRecordJoinSuppressionService";
 import { createMeetingLeaseService } from "../../src/services/meetingLease";
 import { createMeetingStart } from "../../src/services/meetingStart";
 import type { MeetingData } from "../../src/types/meeting-data";
@@ -45,9 +46,13 @@ describeLocalDynamo("a stop pressed during a start", () => {
       ...args: Parameters<DynamoDBClient["send"]>
     ) {
       const input: { TableName?: string } = args[0].input;
-      if (!input.TableName?.endsWith("ActiveMeetingTable"))
+      if (input.TableName?.endsWith("ActiveMeetingTable")) {
+        input.TableName = harness.tables.activeMeeting;
+      } else if (input.TableName?.endsWith("DeploymentControlTable")) {
+        input.TableName = harness.tables.deploymentControl;
+      } else {
         return Reflect.apply(realSend, this, args);
-      input.TableName = harness.tables.activeMeeting;
+      }
       return Reflect.apply(realSend, client, args);
     } as never);
   });
@@ -84,9 +89,10 @@ describeLocalDynamo("a stop pressed during a start", () => {
       onEndMeeting: jest.fn(),
     } as unknown as MeetingData;
     const endMeeting = jest.fn();
+    const transitionMeetingHistory = jest.fn(async () => "applied" as const);
     const start = createMeetingStart({
       lease,
-      history: { transitionMeetingHistory: async () => "applied" },
+      history: { transitionMeetingHistory },
       requestCaptureProtection: async () => undefined,
       releaseCaptureProtection: () => undefined,
       joinVoice: async () => {
@@ -96,7 +102,17 @@ describeLocalDynamo("a stop pressed during a start", () => {
       },
       leaveVoice: () => undefined,
       dropVoiceLocally: () => undefined,
-      buildMeetingSession: async () => meeting,
+      waitForVoiceReceiveReady: async (_connection, signal) => !signal.aborted,
+      buildMeetingSession: async (
+        _options,
+        _reservation,
+        _connection,
+        _signal,
+        hooks,
+      ) => {
+        await hooks?.beforeCapture?.();
+        return meeting;
+      },
       disposeFailedSession: async () => true,
       startDeadline: () => AbortSignal.timeout(START_DEADLINE_MS),
       captureEndHandlers: () => ({
@@ -112,15 +128,26 @@ describeLocalDynamo("a stop pressed during a start", () => {
       sessionMode: "meeting",
       isAutoRecording: session.isAutoRecording,
       guild: { id: session.guildId } as never,
-      voiceChannel: { id: VOICE, name: "Voice" } as never,
+      voiceChannel: {
+        id: VOICE,
+        name: "Voice",
+        members: new Collection([
+          [USER, { id: USER, user: { id: USER, bot: false } }],
+        ]),
+      } as never,
       textChannel: { id: "synthetic-text" } as never,
       creator: { id: USER } as never,
       startTriggeredByUserId: USER,
       transcribeMeeting: true,
       generateNotes: true,
     };
-    await start.startMeetingSession(options as MeetingInitOptions);
-    return { meeting, endMeeting };
+    const outcome = await start
+      .startMeetingSession(options as MeetingInitOptions)
+      .then(
+        () => "started",
+        (error: Error) => error.message,
+      );
+    return { endMeeting, outcome, transitionMeetingHistory };
   }
 
   const responses = () => ({
@@ -128,7 +155,7 @@ describeLocalDynamo("a stop pressed during a start", () => {
     editReply: jest.fn(async () => undefined),
   });
 
-  test("an end request made during a start is applied once the meeting exists", async () => {
+  test("an end request during a start cancels before capture", async () => {
     const leave = {
       user: { id: USER },
       guild: { members: { fetch: async () => null } },
@@ -138,23 +165,32 @@ describeLocalDynamo("a stop pressed during a start", () => {
       isUserContextMenuCommand: () => false,
       ...responses(),
     };
-    const { meeting, endMeeting } = await startInterruptedBy(
-      (guildId, meetingId) =>
-        stopStartingSession(
-          leave as unknown as RepliableInteraction,
-          guildId,
-          meetingId,
-        ),
-      { guildId: GUILD, meetingId: MEETING, isAutoRecording: false },
-    );
+    const { endMeeting, outcome, transitionMeetingHistory } =
+      await startInterruptedBy(
+        (guildId, meetingId) =>
+          stopStartingSession(
+            leave as unknown as RepliableInteraction,
+            guildId,
+            meetingId,
+          ),
+        { guildId: GUILD, meetingId: MEETING, isAutoRecording: false },
+      );
 
     expect(leave.editReply).toHaveBeenCalledWith(
-      "Chronote is still joining. The meeting will end as soon as it has started.",
+      "Chronote is still joining. Your stop request has been queued.",
     );
-    expect(endMeeting).toHaveBeenCalledWith(meeting);
-    expect(meeting.endReason).toBe("leave_command");
-    expect(meeting.endTriggeredByUserId).toBe(USER);
-    expect(meeting.cancelled).toBeUndefined();
+    expect(outcome).toBe("Recording start stopped before capture");
+    expect(endMeeting).not.toHaveBeenCalled();
+    expect(transitionMeetingHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        patch: expect.objectContaining({
+          status: "cancelled",
+          endReason: "leave_command",
+          endTriggeredByUserId: USER,
+          capture: { kind: "not_started" },
+        }),
+      }),
+    );
   });
 
   test("an earlier meeting's End button pressed during a start queues no stop and gets the ended reply", async () => {
@@ -210,23 +246,36 @@ describeLocalDynamo("a stop pressed during a start", () => {
       isUserContextMenuCommand: () => true,
       ...responses(),
     };
-    const { meeting, endMeeting } = await startInterruptedBy(
-      (guildId, meetingId) =>
-        stopStartingSession(
-          dismiss as unknown as RepliableInteraction,
-          guildId,
-          meetingId,
-        ),
-      { guildId: AUTO_GUILD, meetingId: AUTO_MEETING, isAutoRecording: true },
-    );
+    const { endMeeting, outcome, transitionMeetingHistory } =
+      await startInterruptedBy(
+        (guildId, meetingId) =>
+          stopStartingSession(
+            dismiss as unknown as RepliableInteraction,
+            guildId,
+            meetingId,
+          ),
+        { guildId: AUTO_GUILD, meetingId: AUTO_MEETING, isAutoRecording: true },
+      );
 
-    expect(endMeeting).toHaveBeenCalledWith(meeting);
-    // The fields the dismissed auto-record completion rule reads.
-    expect(meeting).toMatchObject({
-      endReason: "dismissed",
-      cancelled: true,
-      cancellationReason: dismissalCancellationReason(USER),
-      endTriggeredByUserId: USER,
+    expect(outcome).toBe("Recording start stopped before capture");
+    expect(endMeeting).not.toHaveBeenCalled();
+    expect(transitionMeetingHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        patch: expect.objectContaining({
+          status: "cancelled",
+          endReason: "dismissed",
+          cancellationReason: dismissalCancellationReason(USER),
+          endTriggeredByUserId: USER,
+          capture: { kind: "not_started" },
+        }),
+      }),
+    );
+    await expect(
+      autoRecordJoinSuppressionService.read(AUTO_GUILD, VOICE),
+    ).resolves.toMatchObject({
+      meetingId: AUTO_MEETING,
+      suppressed: true,
+      reason: "explicit_end",
     });
   });
 });

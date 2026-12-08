@@ -168,6 +168,9 @@ function setup() {
     captureEndHandlers: () => captureEnd,
     endMeeting: jest.fn(),
     indexMeeting: jest.fn(async () => undefined),
+    persistExplicitStop: jest.fn(async () => {
+      calls.push("suppress");
+    }),
     nowMs: () => clock.nowMs,
     delay: jest.fn(async () => undefined),
   };
@@ -344,6 +347,41 @@ test.each([
     }
   },
 );
+
+test("stopping an auto start suppresses readmission before releasing its lease", async () => {
+  const world = setup();
+  world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
+    (_connection, signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener("abort", () => resolve(false), { once: true });
+      }),
+  );
+  const starting = world.start({ isAutoRecording: true });
+  const stopped = expect(starting).rejects.toThrow(
+    "Recording start stopped before capture",
+  );
+  await nextTurn();
+  world.hooks()?.onEndRequested({
+    endRequestedByUserId: "synthetic-user",
+    endReason: "dismissed",
+  } as ActiveMeetingLease);
+  await stopped;
+  expect(world.deps.persistExplicitStop).toHaveBeenCalledWith(
+    expect.objectContaining({ meetingId: MEETING, isAutoRecording: true }),
+    "dismissed",
+  );
+  expect(world.calls.indexOf("suppress")).toBeLessThan(
+    world.calls.indexOf("release"),
+  );
+  expect(world.transitions.at(-1)?.patch).toMatchObject({
+    status: "cancelled",
+    endReason: "dismissed",
+    capture: { kind: "not_started" },
+  });
+  expect(world.deps.indexMeeting).toHaveBeenCalledWith(
+    expect.objectContaining({ meetingId: MEETING, participants: [] }),
+  );
+});
 
 test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {
   const world = setup();

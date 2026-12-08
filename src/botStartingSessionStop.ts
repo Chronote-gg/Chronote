@@ -110,7 +110,7 @@ export async function stopStartingSession(
   );
   await interaction.editReply(
     queued
-      ? "Chronote is still joining. The meeting will end as soon as it has started."
+      ? "Chronote is still joining. Your stop request has been queued."
       : "The meeting could not be stopped. Please try again.",
   );
 }
