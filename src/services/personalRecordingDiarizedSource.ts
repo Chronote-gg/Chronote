@@ -36,6 +36,14 @@ export const buildDiarizationCheckpointKey = (
   sourceId: string,
 ) => `personal/${job.ownerUserId}/${job.uploadId}/diarization/${sourceId}.json`;
 
+const diarizedSpeakerIdPrefix = (job: PersonalMediaUploadJobRecord) =>
+  `system:${job.uploadId}:speaker-`;
+
+export const isDiarizedSpeakerId = (
+  job: PersonalMediaUploadJobRecord,
+  userId: string,
+) => userId.startsWith(diarizedSpeakerIdPrefix(job));
+
 export type DiarizedSourceDeps = {
   downloadAndNormalize(
     segment: PersonalRecordingSegmentRecord,
@@ -190,7 +198,7 @@ export async function processDiarizedRecordingSource(
     segments: checkpoint.turns.map((turn) => {
       const speaker = `Speaker ${turn.speakerIndex}`;
       return {
-        userId: `system:${job.uploadId}:speaker-${turn.speakerIndex}`,
+        userId: `${diarizedSpeakerIdPrefix(job)}${turn.speakerIndex}`,
         username: speaker,
         displayName: speaker,
         startedAt: turn.startedAt,

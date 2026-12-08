@@ -16,6 +16,7 @@ import {
   isDesktopDiarizationEnabled,
 } from "./deepgramDiarizationService";
 import {
+  isDiarizedSpeakerId,
   logDiarizationFailure,
   processDiarizedRecordingSource,
 } from "./personalRecordingDiarizedSource";
@@ -339,11 +340,13 @@ const buildTranscriptArtifactFromSegments = (
 const generateNotesForTranscript = async (
   job: PersonalMediaUploadJobRecord,
   transcript: string,
+  diarized?: boolean,
 ) => {
   if (!transcript.trim()) return "";
   const notes = await generatePersonalUploadNotes({
     transcript,
     title: job.title,
+    diarized,
     signal: processingSignals.get(job),
   });
   if (!notes.trim())
@@ -863,6 +866,7 @@ const finalizePersonalUploadContent = async (
   transcription: MeetingProcessingOutcome["transcription"],
   failedChunks: number,
   includeSegmentProgress: boolean,
+  diarized?: boolean,
 ): Promise<Omit<PersonalUploadProcessingResult, "durationSeconds">> => {
   const processing: MeetingProcessingOutcome = {
     transcription,
@@ -873,6 +877,7 @@ const finalizePersonalUploadContent = async (
     const notes = await generateNotesForTranscript(
       job,
       transcriptArtifact.text,
+      diarized,
     );
     processing.notes = notes ? "generated" : "skipped";
     processing.summary = notes ? "failed" : "skipped";
@@ -979,6 +984,9 @@ const processPersonalRecordingContent = async (
       transcription,
       failedChunks,
       true,
+      transcriptArtifact.segments.some((segment) =>
+        isDiarizedSpeakerId(job, segment.userId),
+      ),
     )),
     durationSeconds: Math.max(
       0,
@@ -1039,10 +1047,17 @@ const processPersonalMediaContent = async (
   };
 };
 
+const UPLOAD_PARTICIPANT_ROSTER =
+  "Uploaded personal media. Speaker identities may be unknown.";
+
+export const DIARIZED_PARTICIPANT_ROSTER =
+  'Recorded with Chronote Desktop. "Me" is the person who made the recording. "Speaker 1", "Speaker 2" and so on are other people on the call, separated automatically by voice. A label is consistent within this recording but may sometimes be attached to the wrong person. Their names are unknown: refer to them by label and do not invent names.';
+
 const generatePersonalUploadNotes = async (input: {
   transcript: string;
   title?: string;
   signal?: AbortSignal;
+  diarized?: boolean;
 }) => {
   const { messages, langfusePrompt } = await getLangfuseChatPrompt({
     name: config.langfuse.notesPromptName,
@@ -1054,8 +1069,9 @@ const generatePersonalUploadNotes = async (input: {
       chatContextInstruction:
         "No participant chat was captured; rely on transcript and provided context.",
       chatContextBlock: "",
-      participantRoster:
-        "Uploaded personal media. Speaker identities may be unknown.",
+      participantRoster: input.diarized
+        ? DIARIZED_PARTICIPANT_ROSTER
+        : UPLOAD_PARTICIPANT_ROSTER,
       serverName: PERSONAL_UPLOAD_SERVER_NAME,
       serverDescription: "Personal Chronote upload.",
       voiceChannelName: PERSONAL_UPLOAD_CHANNEL_NAME,

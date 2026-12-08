@@ -30,8 +30,10 @@ import {
 } from "../personalMediaUploadService";
 import {
   createPersonalMediaProcessingMeeting,
+  DIARIZED_PARTICIPANT_ROSTER,
   processPersonalMediaUpload,
 } from "../personalMediaUploadProcessingService";
+import { getLangfuseChatPrompt } from "../langfusePromptService";
 import {
   downloadObjectToFile,
   fetchJsonFromS3,
@@ -1607,6 +1609,32 @@ describe("personalMediaUploadProcessingService", () => {
       );
       // Segment 1 starts at :01, plus 0.5 seconds into it.
       expect(turn?.startedAt).toBe("2026-01-06T18:00:01.500Z");
+    });
+
+    test("diarized recordings give the notes model the speaker-label roster", async () => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
+      await runJob(desktopJobWithSystemSource());
+      expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: expect.objectContaining({
+            participantRoster: DIARIZED_PARTICIPANT_ROSTER,
+            attendees: "Uploader",
+          }),
+        }),
+      );
+    });
+
+    test("undiarized recordings keep today's roster", async () => {
+      await runJob(desktopJobWithSystemSource());
+      expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: expect.objectContaining({
+            participantRoster:
+              "Uploaded personal media. Speaker identities may be unknown.",
+          }),
+        }),
+      );
     });
   });
 });
