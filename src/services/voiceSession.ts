@@ -68,6 +68,7 @@ function readyNetwork(state: VoiceConnection["state"], allowResuming: boolean) {
   ) {
     return {
       udp: network.udp,
+      // The pinned voice patch assigns a new diagnostics object for each reset.
       reset: network.dave?.resetDiagnostics,
       session: network.dave?.session,
     };

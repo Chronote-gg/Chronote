@@ -29,16 +29,14 @@ export function isExplicitAutoRecordStop(
 export async function persistExplicitMeetingStop(
   meeting: AutoRecordStop,
   endReason: MeetingData["endReason"],
-  signal?: AbortSignal,
 ) {
   if (!isExplicitAutoRecordStop(meeting, endReason)) return;
-  await persistAutoRecordSuppression(meeting, "explicit_end", signal);
+  await persistAutoRecordSuppression(meeting, "explicit_end");
 }
 
 export async function persistAutoRecordSuppression(
   meeting: AutoRecordStop,
   reason: "explicit_end" | "forced_disconnect",
-  signal?: AbortSignal,
 ): Promise<boolean> {
   if (!meeting.isAutoRecording) return false;
   const members = meeting.voiceChannel?.members;
@@ -52,6 +50,5 @@ export async function persistAutoRecordSuppression(
     nonBotMemberIds,
     reason,
     meetingId: meeting.meetingId,
-    signal,
   });
 }

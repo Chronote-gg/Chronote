@@ -317,7 +317,6 @@ test("stopping an auto start suppresses readmission before releasing its lease",
   expect(world.deps.persistExplicitStop).toHaveBeenCalledWith(
     expect.objectContaining({ meetingId: MEETING, isAutoRecording: true }),
     "dismissed",
-    expect.any(AbortSignal),
   );
   expect(world.calls.indexOf("suppress")).toBeLessThan(
     world.calls.indexOf("release"),
@@ -352,7 +351,6 @@ test("a queued stop during timeout cleanup still suppresses auto-record", async 
   expect(world.deps.persistExplicitStop).toHaveBeenCalledWith(
     expect.objectContaining({ meetingId: MEETING }),
     "dismissed",
-    expect.any(AbortSignal),
   );
   expect(world.transitions.at(-1)?.patch).toMatchObject({
     status: "cancelled",
@@ -376,15 +374,14 @@ test("startup cancellation releases the lease if suppression reaches its deadlin
   const suppressionStarted = new Promise<void>((resolve) => {
     onSuppressionAttempted = resolve;
   });
-  world.deps.persistExplicitStop.mockImplementationOnce(
-    (_meeting, _reason, signal) =>
-      new Promise((_resolve, reject) => {
-        signal?.addEventListener("abort", () => reject(signal.reason), {
-          once: true,
-        });
-        onSuppressionAttempted();
-      }),
-  );
+  let finishSuppression!: () => void;
+  const suppression = new Promise<void>((resolve) => {
+    finishSuppression = resolve;
+  });
+  world.deps.persistExplicitStop.mockImplementationOnce(() => {
+    onSuppressionAttempted();
+    return suppression;
+  });
   world.deps.joinVoice.mockImplementationOnce(async () => {
     world.hooks()?.onEndRequested({
       endReason: "dismissed",
@@ -401,6 +398,8 @@ test("startup cancellation releases the lease if suppression reaches its deadlin
   await stopped;
   expect(world.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
   expect(world.transitions.at(-1)?.patch.status).toBe("cancelled");
+  finishSuppression();
+  await expect(suppression).resolves.toBeUndefined();
 });
 
 test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {

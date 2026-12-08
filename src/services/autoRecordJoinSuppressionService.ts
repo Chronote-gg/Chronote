@@ -13,12 +13,10 @@ export class AutoRecordJoinSuppressionService {
   async read(
     guildId: string,
     channelId: string,
-    signal?: AbortSignal,
   ): Promise<SuppressionRecord | undefined> {
     const row = await getDeploymentControlRepository().getRecord(
       `SUPPRESS#${guildId}`,
       `CHANNEL#${channelId}`,
-      signal,
     );
     if (row && row.recordType !== "suppression")
       throw new Error("Invalid suppression record");
@@ -49,7 +47,6 @@ export class AutoRecordJoinSuppressionService {
     nonBotMemberIds: string[];
     reason: AutoRecordJoinSuppressionReason;
     meetingId: string;
-    signal?: AbortSignal;
   }): Promise<boolean> {
     const key = buildChannelKey(options.guildId, options.channelId);
 
@@ -80,16 +77,10 @@ export class AutoRecordJoinSuppressionService {
     channelId: string;
     reason: AutoRecordJoinSuppressionReason;
     meetingId: string;
-    signal?: AbortSignal;
   }): Promise<void> {
     let persisted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
-      options.signal?.throwIfAborted();
-      const previous = await this.read(
-        options.guildId,
-        options.channelId,
-        options.signal,
-      );
+      const previous = await this.read(options.guildId, options.channelId);
       const record: SuppressionRecord = {
         pk: `SUPPRESS#${options.guildId}`,
         sk: `CHANNEL#${options.channelId}`,
@@ -107,7 +98,6 @@ export class AutoRecordJoinSuppressionService {
         (await getDeploymentControlRepository().writeSuppression({
           record,
           expectedVersion: previous?.version,
-          signal: options.signal,
         })) === "applied"
       ) {
         persisted = true;

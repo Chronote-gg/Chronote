@@ -24,6 +24,7 @@ import {
   type MeetingStatus,
 } from "../types/meetingLifecycle";
 import { dismissalCancellationReason } from "../utils/meetingLifecycle";
+import { waitForAbortable } from "../utils/waitForAbortable";
 import { persistExplicitMeetingStop } from "./meetingAutoRecordStop";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
@@ -326,7 +327,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     const stop = input.receiving ? undefined : input.stop;
     if (stop?.endRequestedByUserId && stillOwned()) {
       const suppress = deps.persistExplicitStop ?? persistExplicitMeetingStop;
-      await suppress(
+      const suppression = suppress(
         {
           guildId: options.guild.id,
           voiceChannel: options.voiceChannel,
@@ -334,11 +335,19 @@ export function createMeetingStart(deps: MeetingStartDeps) {
           isAutoRecording: options.isAutoRecording,
         },
         stop.endReason ?? MEETING_END_REASONS.WEB_UI,
-        AbortSignal.timeout(LIFECYCLE.closeSuppressionWaitMs),
       ).catch((error: unknown) =>
         console.warn("Auto-record suppression was not saved", {
           meetingId: reservation.meetingId,
           error,
+        }),
+      );
+      // Keep the suppression live after this worker stops waiting to free the lease.
+      await waitForAbortable(
+        AbortSignal.timeout(LIFECYCLE.closeSuppressionWaitMs),
+        () => suppression,
+      ).catch(() =>
+        console.warn("Startup stop suppression still pending", {
+          meetingId: reservation.meetingId,
         }),
       );
     }
