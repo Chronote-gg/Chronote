@@ -46,6 +46,14 @@ resource "aws_secretsmanager_secret" "openai_api_key" {
   tags        = local.secrets_tags
 }
 
+resource "aws_secretsmanager_secret" "deepgram_api_key" {
+  #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
+  name        = "${local.secrets_prefix}/deepgram-api-key"
+  description = "Deepgram API key (desktop speaker separation)"
+  kms_key_id  = aws_kms_key.app_general.arn
+  tags        = local.secrets_tags
+}
+
 resource "aws_secretsmanager_secret" "langfuse_public_key" {
   #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
   name        = "${local.secrets_prefix}/langfuse-public-key"
@@ -102,6 +110,7 @@ data "aws_iam_policy_document" "ecs_secrets_policy" {
       aws_secretsmanager_secret.oauth_secret.arn,
       aws_secretsmanager_secret.notion_client_secret.arn,
       aws_secretsmanager_secret.openai_api_key.arn,
+      aws_secretsmanager_secret.deepgram_api_key.arn,
       aws_secretsmanager_secret.langfuse_public_key.arn,
       aws_secretsmanager_secret.langfuse_secret_key.arn,
       aws_secretsmanager_secret.stripe_secret_key.arn,
@@ -128,6 +137,7 @@ output "secrets_manager_arns" {
     oauth_secret          = aws_secretsmanager_secret.oauth_secret.arn
     notion_client_secret  = aws_secretsmanager_secret.notion_client_secret.arn
     openai_api_key        = aws_secretsmanager_secret.openai_api_key.arn
+    deepgram_api_key      = aws_secretsmanager_secret.deepgram_api_key.arn
     langfuse_public_key   = aws_secretsmanager_secret.langfuse_public_key.arn
     langfuse_secret_key   = aws_secretsmanager_secret.langfuse_secret_key.arn
     stripe_secret_key     = aws_secretsmanager_secret.stripe_secret_key.arn

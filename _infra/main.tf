@@ -307,6 +307,14 @@ variable "ENABLE_LIVE_MEETING_DESCRIPTION" {
   default     = false
 }
 
+variable "ENABLE_DEEPGRAM" {
+  # A container secret with no value fails every new task at start, so the
+  # Deepgram secret stays unreferenced until the owner has set a value.
+  description = "Pass the Deepgram API key secret to the app container"
+  type        = bool
+  default     = false
+}
+
 variable "FRONTEND_ALLOWED_ORIGINS" {
   description = "Comma-separated list of allowed origins for API CORS"
   type        = string
@@ -2067,7 +2075,7 @@ resource "aws_ecs_task_definition" "app_task" {
           name  = "ENABLE_LIVE_MEETING_DESCRIPTION"
           value = "true"
       }] : [])
-      secrets = [
+      secrets = concat([
         {
           name      = "DISCORD_BOT_TOKEN"
           valueFrom = aws_secretsmanager_secret.discord_bot_token.arn
@@ -2104,7 +2112,10 @@ resource "aws_ecs_task_definition" "app_task" {
           name      = "STRIPE_WEBHOOK_SECRET"
           valueFrom = aws_secretsmanager_secret.stripe_webhook_secret.arn
         },
-      ]
+        ], var.ENABLE_DEEPGRAM ? [{
+          name      = "DEEPGRAM_API_KEY"
+          valueFrom = aws_secretsmanager_secret.deepgram_api_key.arn
+      }] : [])
     }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {})
   ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : []))
 }
