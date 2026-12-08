@@ -180,19 +180,21 @@ export function createMeetingStart(deps: MeetingStartDeps) {
   /** Only while status is starting or in_progress, so a later writer is never overwritten. */
   async function markAbandonedStart(
     reservation: SessionReservation,
+    error: unknown,
     stop?: ActiveMeetingLease,
   ): Promise<void> {
     if (reservation.sessionMode !== "meeting") return;
-    const terminal = stop?.endRequestedByUserId
-      ? {
-          status: MEETING_STATUS.CANCELLED,
-          endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
-          endTriggeredByUserId: stop.endRequestedByUserId,
-          cancellationReason: dismissalCancellationReason(
-            stop.endRequestedByUserId,
-          ),
-        }
-      : { status: MEETING_STATUS.FAILED };
+    const terminal =
+      error instanceof RecordingStartStoppedError && stop?.endRequestedByUserId
+        ? {
+            status: MEETING_STATUS.CANCELLED,
+            endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+            endTriggeredByUserId: stop.endRequestedByUserId,
+            cancellationReason: dismissalCancellationReason(
+              stop.endRequestedByUserId,
+            ),
+          }
+        : { status: MEETING_STATUS.FAILED };
     for (const expectedStatus of FAILABLE_STATUSES) {
       try {
         const outcome = await deps.history.transitionMeetingHistory({
@@ -430,12 +432,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         console.warn("Failed start left meeting resources unsettled", {
           meetingId,
         });
-      await markAbandonedStart(
-        reservation,
-        error instanceof RecordingStartStoppedError
-          ? pendingEndRequest
-          : undefined,
-      );
+      await markAbandonedStart(reservation, error, pendingEndRequest);
       retireStartedCapture(meeting ?? initialization.meeting);
       await release(reservation, recording);
       throw error;

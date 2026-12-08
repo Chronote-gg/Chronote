@@ -640,10 +640,7 @@ export async function handleRequestStartMeeting(
     });
     await replyStartMeetingError(
       interaction,
-      error instanceof RecordingVoiceNotReadyError ||
-        error instanceof RecordingStartStoppedError
-        ? error.message
-        : "Recording could not be started. Please try again.",
+      recordingStartFailureMessage(error),
     );
     return;
   }
@@ -698,6 +695,15 @@ export async function handleRequestStartMeeting(
       error,
     });
   }
+}
+
+function recordingStartFailureMessage(error: unknown): string {
+  if (
+    error instanceof RecordingVoiceNotReadyError ||
+    error instanceof RecordingStartStoppedError
+  )
+    return error.message;
+  return "Recording could not be started. Please try again.";
 }
 
 function guidedDemoStartMention(demo?: boolean, starterId?: string) {
