@@ -24,6 +24,8 @@ jobs:
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
       visual: ${{ steps.filter.outputs.visual }}
+      browser: ${{ steps.filter.outputs.browser }}
+      visual_direct: ${{ steps.filter.outputs.visual_direct }}
       storybook: ${{ steps.filter.outputs.storybook }}
       speech_detector: ${{ steps.filter.outputs.speech_detector }}
     steps:
@@ -67,7 +69,6 @@ jobs:
             storybook:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
-              - '.github/workflows/select-ci.yml'
               - '.storybook/**'
               - 'src/frontend/**'
               - 'src/config/**'
@@ -86,6 +87,31 @@ jobs:
               - 'babel.config.js'
               - 'tsconfig*.json'
               - 'vite.config.mts'
+            # Browser test code and known frontend inputs force a run.
+            browser:
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/ci-core.yml'
+              - 'docs/engineering/architecture.md'
+              - 'src/frontend/**'
+              - 'src/config/**'
+              - 'src/types/**'
+              - 'src/utils/**'
+              - 'src/constants.ts'
+              - 'src/services/meetingUpdateStatus.ts'
+              - 'src/trpc/**'
+              - 'public/**'
+              - 'test/e2e/**'
+              - 'playwright.config.ts'
+              - 'scripts/ci-install-dependencies.sh'
+              - 'package.json'
+              - 'yarn.lock'
+              - '.nvmrc'
+              - 'tsconfig*.json'
+              - 'vite.config.mts'
+            visual_direct:
+              - 'apps/desktop/**'
+              - 'scripts/visual/**'
+              - 'scripts/run-visual-tests.js'
             visual:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
@@ -103,23 +129,25 @@ jobs:
               - 'vite.config.mts'
               - 'yarn.lock'
 
-  storybook-selection:
-    name: Select Storybook coverage
-    uses: ./.github/workflows/select-ci.yml
+  ci-selection:
+    name: Select optional CI checks
+    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@b68d4202b4ab23d431222a63cf31700e6f853056
     permissions:
       contents: read
     with:
-      codemap: docs/engineering/architecture.md
-      check-description: >-
-        Builds Storybook and runs Chromium component state and interaction tests.
-        Consider the frontend, shared code it imports, stories, fixtures, assets,
-        build and test configuration, and dependency changes.
+      context-path: docs/engineering/architecture.md
+      checks: |
+        {
+          "storybook": "Builds Storybook and runs Chromium component state and interaction tests against stories and fixtures. Consider rendered frontend components and their dependencies, Storybook setup, assets, and build and test configuration.",
+          "visual": "Compares rendered portal and desktop screenshots. Consider changes to what those screens render, including shared UI and presentation logic, styles, fonts, assets, fixtures, and screenshot tooling.",
+          "e2e": "Runs Playwright portal journeys against the local app and backend. Consider user flows, API and tRPC contracts, authentication, billing, data or state changes that reach the covered journeys, and changes to their test setup and fixtures."
+        }
     secrets:
       decisions-api-key: ${{ secrets.CI_DECISIONS_API_KEY }}
 
   core-ci:
     name: Core CI
-    needs: [pr-changes, storybook-selection]
+    needs: [pr-changes, ci-selection]
     if: ${{ always() }}
     permissions:
       contents: read
@@ -133,15 +161,28 @@ jobs:
       run_storybook: ${{
         needs.pr-changes.result != 'success' ||
         needs.pr-changes.outputs.storybook != 'false' ||
-        needs.storybook-selection.result != 'success' ||
-        needs.storybook-selection.outputs.decision != 'skip' }}
+        needs.ci-selection.result != 'success' ||
+        fromJSON(needs.ci-selection.outputs.decisions || '{}').storybook != 'skip' }}
+      run_e2e: ${{
+        needs.pr-changes.result != 'success' ||
+        needs.pr-changes.outputs.browser != 'false' ||
+        needs.ci-selection.result != 'success' ||
+        fromJSON(needs.ci-selection.outputs.decisions || '{}').e2e != 'skip' }}
     secrets: inherit
 
   visual-regression:
     name: Visual Regression
-    needs: [pr-changes]
-    # Keep the Windows visual baselines and run this check when a draft is ready.
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.pr-changes.result != 'success' || needs.pr-changes.outputs.visual == 'true') }}
+    needs: [pr-changes, ci-selection]
+    # Keep the ready-PR path gate and force runs for direct inputs.
+    if: ${{
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      (needs.pr-changes.result != 'success' ||
+      needs.pr-changes.outputs.browser != 'false' ||
+      needs.pr-changes.outputs.visual_direct != 'false' ||
+      (needs.pr-changes.outputs.visual == 'true' &&
+      (needs.ci-selection.result != 'success' ||
+      fromJSON(needs.ci-selection.outputs.decisions || '{}').visual != 'skip'))) }}
     runs-on: windows-2025
     permissions:
       contents: write
