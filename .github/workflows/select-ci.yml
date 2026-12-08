@@ -24,9 +24,9 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    continue-on-error: true
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       decision: ${{ steps.decide.outputs.decision }}
     steps:
@@ -48,29 +48,26 @@ jobs:
               return finish("unsure", "No Decisions API key. Running the check.");
             }
 
-            const pr = context.payload.pull_request;
-            const params = { ...context.repo, pull_number: pr.number };
-            const matchesEvent = ({ base, head }) =>
-              base.sha === pr.base.sha && head.sha === pr.head.sha;
-
-            let phase = "read the pull request and its changed paths";
+            const { base, head } = context.payload.pull_request;
+            let phase = "read the changed paths";
             try {
-              const { data: current } = await github.rest.pulls.get(params);
-              if (!matchesEvent(current)) throw new Error("PR changed");
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                ...params,
-                per_page: 100,
+              const { data: { files } } = await github.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
+                ...context.repo,
+                basehead: base.sha + "..." + head.sha,
+                per_page: 1,
+                request: { timeout: 10_000 },
               });
-              const { data: latest } = await github.rest.pulls.get(params);
-              if (!matchesEvent(latest) || !files.length || files.length !== latest.changed_files) {
-                throw new Error("Incomplete or stale changed paths");
+              // GitHub caps the comparison at 300 files. At the cap the list may be incomplete.
+              if (!files?.length || files.length >= 300) {
+                throw new Error("No complete comparison");
               }
 
               phase = "read the codemap";
               const { data: doc } = await github.rest.repos.getContent({
                 ...context.repo,
                 path: process.env.CODEMAP,
-                ref: pr.base.sha,
+                ref: base.sha,
+                request: { timeout: 10_000 },
               });
               if (doc.type !== "file" || doc.encoding !== "base64") {
                 throw new Error("Codemap unavailable");

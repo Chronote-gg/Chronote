@@ -108,7 +108,6 @@ jobs:
     uses: ./.github/workflows/select-ci.yml
     permissions:
       contents: read
-      pull-requests: read
     with:
       codemap: docs/engineering/architecture.md
       check-description: >-

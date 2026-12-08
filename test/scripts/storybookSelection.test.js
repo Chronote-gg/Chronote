@@ -8,8 +8,12 @@ const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
 const script = workflow("select-ci").jobs.select.steps[0].with.script;
 
-async function decide({ key = "test-key", response, stale = "" }) {
-  const pr = { number: 1, base: { sha: "base" }, head: { sha: "head" } };
+async function decide({
+  key = "test-key",
+  response,
+  files = [{ filename: "docs/example.md" }],
+}) {
+  const pr = { base: { sha: "base" }, head: { sha: "head" } };
   const content = Buffer.from("Codemap").toString("base64");
   const outputs = new Map();
   const warnings = [];
@@ -20,25 +24,19 @@ async function decide({ key = "test-key", response, stale = "" }) {
     warning: (message) => warnings.push(message),
   };
   const github = {
+    request: async (route, { basehead }) => {
+      expect(route).toBe("GET /repos/{owner}/{repo}/compare/{basehead}");
+      expect(basehead).toBe("base...head");
+      return { data: { files } };
+    },
     rest: {
-      pulls: {
-        get: async () => ({
-          data: {
-            ...pr,
-            base: { sha: stale === "base" ? "new" : "base" },
-            head: { sha: stale === "head" ? "new" : "head" },
-            changed_files: 1,
-          },
-        }),
-        listFiles() {},
-      },
       repos: {
-        getContent: async () => ({
-          data: { type: "file", encoding: "base64", content },
-        }),
+        getContent: async ({ ref }) => {
+          expect(ref).toBe("base");
+          return { data: { type: "file", encoding: "base64", content } };
+        },
       },
     },
-    paginate: async () => [{ filename: "docs/example.md" }],
   };
 
   await runInNewContext(`(async () => {\n${script}\n})()`, {
@@ -92,8 +90,8 @@ test.each([
 
 test.each([
   ["missing key", { key: "" }],
-  ["changed PR head", { stale: "head" }],
-  ["changed PR base", { stale: "base" }],
+  ["empty comparison", { files: [] }],
+  ["comparison at GitHub's limit", { files: Array(300).fill({}) }],
 ])("runs the check without calling Luna on %s", async (_name, options) => {
   const result = await decide(options);
   expect(result.decision).toBe("unsure");
