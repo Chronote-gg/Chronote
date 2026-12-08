@@ -41,6 +41,9 @@ test("always runs the affected checks when their direct inputs change", () => {
     expect.arrayContaining([
       "test/e2e/**",
       "src/api/**",
+      "src/apps/**",
+      "src/observability/**",
+      "src/services/workerShutdown.ts",
       "src/index.ts",
       "src/webserver.ts",
     ]),

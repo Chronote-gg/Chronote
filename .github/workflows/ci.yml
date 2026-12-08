@@ -94,8 +94,13 @@ jobs:
               - 'docs/engineering/architecture.md'
               - 'src/frontend/**'
               - 'src/api/**'
+              - 'src/apps/**'
+              - 'src/observability/**'
               - 'src/index.ts'
               - 'src/webserver.ts'
+              - 'src/ipv4first.ts'
+              - 'src/voiceUdpGuard.ts'
+              - 'src/services/workerShutdown.ts'
               - 'src/config/**'
               - 'src/types/**'
               - 'src/utils/**'
@@ -134,6 +139,8 @@ jobs:
 
   ci-selection:
     name: Select optional CI checks
+    # This pin limits selection to same-repo PRs, allows job failure, and times out after two minutes.
+    # Review pin changes before granting access to the Decisions key. The selector's main is protected.
     uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@42be59e9012f505663511cb786174ebc22e8090d
     permissions:
       contents: read
