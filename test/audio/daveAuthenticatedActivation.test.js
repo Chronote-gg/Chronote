@@ -181,6 +181,13 @@ test("requests DAVE recovery after repeated failures following an initial welcom
     expect(invalidation).toHaveBeenCalledWith(0, bob.resetDiagnostics);
     expect(bob.resetDiagnostics.reason).toBe("decrypt-failures");
     expect(bob.session.ready).toBe(false);
+
+    alice.prepareEpoch({ epoch: 1, protocol_version: 1 });
+    expect(
+      bob.processWelcome(prepareWelcome(alice, bob, external, 1)).success,
+    ).toBe(true);
+    expect(bob.executeTransition(1)).toBe(true);
+    expect(bob.decrypt(alice.session.encryptOpus(opus), ALICE)).toEqual(opus);
   } finally {
     alice.destroy();
     bob.destroy();
