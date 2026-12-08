@@ -708,6 +708,7 @@ test("RTP-proven continuous PCM stays adjacent while uncertain gaps retain obser
     receivedAtMs: 0,
   };
   f.capture.push("user", pcm(), 0, undefined, first);
+  f.capture.push("bot-playback", pcm(), 13);
   f.capture.push("user", pcm(), 27, undefined, {
     ...first,
     sequence: 0,
@@ -721,6 +722,7 @@ test("RTP-proven continuous PCM stays adjacent while uncertain gaps retain obser
     marker: true,
     receivedAtMs: 58,
   });
+  f.capture.push("bot-playback", pcm(), 67);
   f.capture.push("user", pcm(), 85);
   f.capture.push("user", pcm(), 112, undefined, {
     ...first,
@@ -729,7 +731,16 @@ test("RTP-proven continuous PCM stays adjacent while uncertain gaps retain obser
     receivedAtMs: 112,
   });
   expect(await f.capture.finish()).toBe(true);
-  const artifact = f.commit.mock.calls.flatMap(([items]) => items)[0];
+  const artifacts = f.commit.mock.calls.flatMap(([items]) => items);
+  const artifact = artifacts.find((item) => item.sourceId === "user")!;
+  const playback = artifacts.find((item) => item.sourceId === "bot-playback");
+  expect(playback?.coverage).toEqual({
+    kind: "known",
+    intervals: [
+      { sourceId: "bot-playback", startOffsetMs: 13, durationMs: 20 },
+      { sourceId: "bot-playback", startOffsetMs: 67, durationMs: 20 },
+    ],
+  });
   expect(artifact.coverage).toEqual({
     kind: "known",
     intervals: [

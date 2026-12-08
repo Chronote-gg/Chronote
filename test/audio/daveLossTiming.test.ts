@@ -25,6 +25,10 @@ test.each([
   ["a missing sequence", packet(3, 960)],
   ["a reordered sequence", packet(0, 960)],
   ["a long wait", packet(2, 960, { receivedAtMs: 1200 })],
+  [
+    "a stall inside the loss-estimation window",
+    packet(2, 960, { receivedAtMs: 181 }),
+  ],
   ["a changed stream", packet(2, 960, { ssrc: 8 })],
 ])("does not close an apparent capture gap across %s", (_reason, next) => {
   expect(hasContinuousDecodedRtp(packet(1, 0), 960, next)).toBe(false);
