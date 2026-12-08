@@ -120,7 +120,7 @@ test("no-drop coverage is emitted once for a captured meeting", async () => {
   }
 });
 
-test("receiver stop reports RTP estimates alongside unknown DAVE packets", async () => {
+test("receiver stop reports RTP estimates and counts drops left by replacement and stop", async () => {
   const streams: PassThrough[] = [];
   const { meeting, receiver } = createMeeting(streams);
   const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -131,10 +131,10 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     marker: false,
     receivedAtMs: 100,
   });
-  function decode(sequence: number) {
+  function decode(sequence: number, stream = streams[0]) {
     const packet = Buffer.from([0xf8, 0xff, 0xfe]);
     receiver.packetDiagnostics.set(packet, { rtp: rtp(sequence) });
-    streams[0].write(packet);
+    stream.write(packet);
   }
   try {
     await subscribeToUserVoice(meeting, "user-1");
@@ -145,6 +145,8 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     streams[0].emit("daveDecryptDrop", rtp(5));
     await subscribeToUserVoice(meeting, "user-1");
     expect(streams).toHaveLength(2);
+    decode(10, streams[1]);
+    streams[1].emit("daveDecryptDrop", rtp(11));
     stopRecordingCapture(meeting);
     const prefix = "DAVE receive loss summary ";
     const summary = warn.mock.calls
@@ -153,13 +155,13 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     expect(summary).toBeDefined();
     expect(JSON.parse(summary!.slice(prefix.length))).toMatchObject({
       pendingPackets: 1,
-      decryptFailedPackets: 1,
-      audioUpperBoundMs: 240,
-      adjacentDecodedPacketDurationCounts: { 20: 3 },
+      decryptFailedPackets: 2,
+      audioUpperBoundMs: 360,
+      adjacentDecodedPacketDurationCounts: { 20: 4 },
       rtpEstimateMs: 20,
       rtpEstimatedPackets: 1,
-      rtpUnknownPackets: 1,
-      rtpUnestimatedPacketCounts: { missingTrailingDecode: 1 },
+      rtpUnknownPackets: 2,
+      rtpUnestimatedPacketCounts: { missingTrailingDecode: 2 },
     });
   } finally {
     stopRecordingCapture(meeting);

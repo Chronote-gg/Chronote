@@ -114,14 +114,14 @@ export class DaveLossTiming {
   private startBurst(
     timing?: VoicePacketTiming,
   ): RtpUnestimatedReason | undefined {
+    const decodedTicks = this.previousDecodedTicks;
+    this.leadingDecodedTicks = decodedTicks ?? 0;
     if (!timing) return "missingRtp";
     const previous = this.previous;
-    const decodedTicks = this.previousDecodedTicks;
     if (decodedTicks === undefined) return "missingLeadingDecode";
     const issue = adjacencyIssue(previous, timing);
     if (issue || !previous) return issue ?? "missingRtp";
     this.sample(decodedTicks);
-    this.leadingDecodedTicks = decodedTicks;
     if (timing.marker) return "talkspurtMarker";
     if (ticksBetween(previous, timing) !== decodedTicks)
       return "timestampCadence";
