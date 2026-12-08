@@ -2,6 +2,7 @@ import type { VoiceConnection } from "@discordjs/voice";
 import { setTimeout as sleep } from "node:timers/promises";
 import { v4 as uuidv4 } from "uuid";
 import { MAXIMUM_MEETING_DURATION } from "../constants";
+import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import {
   buildMeetingSession,
   disposeFailedInitialization,
@@ -154,16 +155,21 @@ async function requireVoiceReadinessAtStart(
   );
   const timedOut =
     startDeadline.aborted && signal.reason === startDeadline.reason;
+  const outcome = voiceReadinessOutcome(ready, signal, timedOut);
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
-      outcome: voiceReadinessOutcome(ready, signal, timedOut),
+      outcome,
       waitMs: Math.round(performance.now() - waitStartedAt),
     }),
   );
-  if (timedOut) throw new RecordingVoiceNotReadyError();
+  if (outcome === "not-ready" || outcome === "connection-closed") {
+    emitMetric(LIFECYCLE_METRICS.recordingVoiceStartFailed, {
+      Outcome: outcome,
+    });
+    throw new RecordingVoiceNotReadyError();
+  }
   signal.throwIfAborted();
-  if (!ready) throw new RecordingVoiceNotReadyError();
 }
 
 function voiceReadinessOutcome(

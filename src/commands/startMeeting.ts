@@ -771,6 +771,7 @@ async function beginAutoCapture(
   }
 }
 
+// Best-effort throttles on the current worker. Lease admission remains durable.
 const autoVoiceRetryCooldown = new Set<string>();
 const autoVoiceNoticeCooldown = new Set<string>();
 

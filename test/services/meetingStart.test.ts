@@ -4,6 +4,7 @@ jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 import { getVoiceConnection, type VoiceConnection } from "@discordjs/voice";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { FOUR_HOUR_MEETING_DURATION_MS } from "../../src/constants";
+import * as lifecycleMetrics from "../../src/lifecycleMetrics";
 import type { MeetingInitOptions } from "../../src/meetings";
 import {
   createMeetingStart,
@@ -225,6 +226,7 @@ test.each([
   "capture and in-progress state wait for stable voice (%s)",
   async (outcome) => {
     const world = setup();
+    const emit = jest.spyOn(lifecycleMetrics, "emitMetric");
     let releaseReady = () => {};
     world.deps.waitForVoiceReceiveReady.mockImplementationOnce(
       (_connection, signal) =>
@@ -268,6 +270,14 @@ test.each([
         "voice never ready":
           "Recording did not start because Discord voice did not become ready.",
       }[outcome],
+    );
+    const metric = lifecycleMetrics.LIFECYCLE_METRICS.recordingVoiceStartFailed;
+    const failures: Partial<Record<typeof outcome, string>> = {
+      "voice never ready": "not-ready",
+      "voice closed": "connection-closed",
+    };
+    expect(emit.mock.calls.filter(([name]) => name === metric)).toEqual(
+      failures[outcome] ? [[metric, { Outcome: failures[outcome] }]] : [],
     );
     if (outcome === "ready") {
       expect(world.calls).toContain("build");
