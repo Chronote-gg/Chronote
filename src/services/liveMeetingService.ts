@@ -32,7 +32,9 @@ export function buildLiveMeetingMeta(meeting: MeetingData): LiveMeetingMeta {
     isAutoRecording: meeting.isAutoRecording,
     status,
     liveDescription:
-      status === "in_progress" ? meeting.liveDescription : undefined,
+      status === "in_progress"
+        ? (meeting.liveDescription ?? undefined)
+        : undefined,
     ...projectMeetingCapture({
       capture: meeting.recordingCaptureState,
       processing: meeting.processing,

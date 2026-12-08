@@ -88,6 +88,10 @@ test("edits only the embeds, waits for the PATCH at stop, and restores the start
   await stop;
   expect(write.mock.calls.map((call) => call[1])).toEqual(["", "456"]);
   expect(settled).toHaveBeenCalledTimes(1);
+  expect(write.mock.calls[1][3]).not.toBe(write.mock.calls[0][3]);
+  expect(write.mock.calls[1][3]).not.toBe(
+    updateMessage.mock.calls[0][0].signal,
+  );
 });
 
 test("an ambiguous preview leaves recording controls and later previews active but retires the delivery destination", async () => {
@@ -123,4 +127,31 @@ test("a transcript restriction prevents Discord publishing", async () => {
   await waitForPatch();
   expect(getMessage).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
+});
+
+test("a cleared preview removes its field after an earlier publication finishes", async () => {
+  const current = meeting();
+  let acknowledge!: (confirmed: boolean) => void;
+  updateMessage
+    .mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          acknowledge = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(true);
+  publishLiveMeetingDescription(current, "Initial preview.");
+  await waitForPatch();
+  const [{ payload }] = updateMessage.mock.calls[0];
+  getMessage.mockResolvedValueOnce({
+    ...(await getMessage()),
+    embeds: payload.embeds,
+  });
+  publishLiveMeetingDescription(current, undefined);
+  expect(updateMessage).toHaveBeenCalledTimes(1);
+  acknowledge(true);
+  await waitForPatch();
+  expect(updateMessage.mock.calls[1][0].payload.embeds[0].fields).toEqual([
+    { name: "Tip", value: "Existing controls" },
+  ]);
 });

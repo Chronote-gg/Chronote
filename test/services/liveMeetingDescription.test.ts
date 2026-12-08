@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { publishLiveMeetingDescription } from "../../src/services/liveMeetingDescriptionMessage";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { generateOpenAIText } from "../../src/services/openaiTextService";
 import {
@@ -112,4 +113,22 @@ test("stop aborts an outstanding preview and ignores its late result", async () 
   complete(JSON.stringify({ description: "Stale preview.", entries: [] }));
   await jest.advanceTimersByTimeAsync(halfHour);
   expect(meeting.liveDescription).toBeUndefined();
+});
+
+test("an overflow removes the previous description on both surfaces", async () => {
+  const meeting = makeMeeting();
+  generate.mockResolvedValueOnce(
+    JSON.stringify({ description: "Cedar Ramp is the plan." }),
+  );
+  recordLiveDescriptionSpeech(meeting, [voice("Cedar Ramp.", start)]);
+  await jest.advanceTimersByTimeAsync(halfHour);
+  expect(meeting.liveDescription?.sentence).toBe("Cedar Ramp is the plan.");
+  recordLiveDescriptionSpeech(meeting, [
+    voice("a".repeat(80_001), start + halfHour),
+  ]);
+  expect(meeting.liveDescription).toBeNull();
+  expect(publishLiveMeetingDescription).toHaveBeenLastCalledWith(
+    meeting,
+    undefined,
+  );
 });

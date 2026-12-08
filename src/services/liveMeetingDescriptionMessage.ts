@@ -1,7 +1,6 @@
 import { EmbedBuilder, escapeMarkdown, type APIEmbed } from "discord.js";
 import type { MeetingData } from "../types/meeting-data";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
-import { LIFECYCLE } from "./lifecycleTiming";
 import { config } from "./configService";
 import {
   createDiscordMessageTransport,
@@ -13,6 +12,7 @@ import { writeStartMessageId } from "./meetingStartMessage";
 
 const fieldName = "Meeting so far";
 const requestTimeoutMs = 1_500;
+const publishJobs = new WeakMap<MeetingData, Promise<void>>();
 const active = (meeting: MeetingData, messageId: string) =>
   !meeting.finishing &&
   !meeting.finished &&
@@ -34,8 +34,9 @@ function hasEndButton(components: Record<string, unknown>[]): boolean {
 async function editPreview(
   meeting: MeetingData,
   messageId: string,
-  sentence: string,
+  sentence: string | undefined,
 ) {
+  if (!active(meeting, messageId)) return;
   const access = await resolveServerMeetingArtifactAccess(meeting.guildId);
   if (!access.transcriptAccessEnabled || !active(meeting, messageId)) return;
   const transport = createDiscordMessageTransport({
@@ -57,13 +58,17 @@ async function editPreview(
   const [first, ...extras] = received.data.embeds;
   if (!first || meeting.liveDescriptionEdit) return;
   const embed = new EmbedBuilder(first as APIEmbed);
-  const fields = (embed.data.fields ?? []).filter(
-    ({ name }) => name !== fieldName,
-  );
-  embed.setFields(...fields, {
-    name: fieldName,
-    value: escapeMarkdown(sentence).replaceAll("@", "@\u200b"),
-  });
+  const originalFields = embed.data.fields ?? [];
+  const fields = originalFields.filter(({ name }) => name !== fieldName);
+  if (sentence) {
+    fields.push({
+      name: fieldName,
+      value: escapeMarkdown(sentence).replaceAll("@", "@\u200b"),
+    });
+  } else if (fields.length === originalFields.length) {
+    return;
+  }
+  embed.setFields(fields);
   const payload = {
     embeds: [embed.toJSON(), ...extras],
     allowed_mentions: { parse: [] },
@@ -71,7 +76,6 @@ async function editPreview(
 
   // Retire the delivery destination before PATCH. A late PATCH may still
   // reach the recording card, whose ID stays valid for its active controls.
-  const signal = AbortSignal.timeout(LIFECYCLE.liveDescriptionEditMs);
   const editRetired = async () => {
     const alreadyRetired = meeting.retiredStartMessageId === messageId;
     if (
@@ -80,18 +84,17 @@ async function editPreview(
         meeting,
         "",
         MEETING_STATUS.IN_PROGRESS,
-        signal,
+        AbortSignal.timeout(requestTimeoutMs),
       ))
     )
       return;
     meeting.retiredStartMessageId = messageId;
-    signal.throwIfAborted();
     if (active(meeting, messageId)) {
       await transport
         .updateMessage({
           ...target,
           payload,
-          signal: signal,
+          signal: AbortSignal.timeout(requestTimeoutMs),
         })
         .catch((error: unknown) => {
           if (!(
@@ -102,7 +105,6 @@ async function editPreview(
             throw error;
         });
     }
-    signal.throwIfAborted();
     // A later successful preview cannot resolve an earlier ambiguous PATCH.
     if (
       !alreadyRetired &&
@@ -110,7 +112,7 @@ async function editPreview(
         meeting,
         messageId,
         MEETING_STATUS.IN_PROGRESS,
-        signal,
+        AbortSignal.timeout(requestTimeoutMs),
       ))
     ) {
       meeting.retiredStartMessageId = undefined;
@@ -127,13 +129,20 @@ async function editPreview(
 
 export function publishLiveMeetingDescription(
   meeting: MeetingData,
-  sentence: string,
+  sentence: string | undefined,
 ): void {
   const messageId = meeting.startMessageId;
   if (!messageId) return;
-  void editPreview(meeting, messageId, sentence).catch(() => {
-    console.warn("Live description recording card update failed", {
-      meetingId: meeting.meetingId,
+  const previous = publishJobs.get(meeting) ?? Promise.resolve();
+  const job = previous
+    .then(() => editPreview(meeting, messageId, sentence))
+    .catch(() => {
+      console.warn("Live description recording card update failed", {
+        meetingId: meeting.meetingId,
+      });
     });
+  publishJobs.set(meeting, job);
+  void job.then(() => {
+    if (publishJobs.get(meeting) === job) publishJobs.delete(meeting);
   });
 }

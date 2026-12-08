@@ -30,7 +30,7 @@ type State = {
 };
 const states = new WeakMap<MeetingData, State>();
 const responseSchema = z.object({
-  entries: z.array(z.string().trim().min(1).max(400)).max(16),
+  entries: z.array(z.string().trim().min(1).max(400)).max(16).default([]),
   description: z.string().trim().max(maxDescriptionChars),
 });
 
@@ -80,7 +80,7 @@ function applyDescriptionResult(
     (line, index) => `W${time(current.from) / 1800 + 1}-${index + 1}: ${line}`,
   );
   if ([...state.log, ...nextEntries].join("\n").length > maxLogChars) {
-    stopLiveMeetingDescription(meeting);
+    retireLiveDescription(meeting);
     return;
   }
   state.log.push(...nextEntries);
@@ -156,7 +156,7 @@ async function updateDescription(meeting: MeetingData, state: State) {
   } catch {
     if (!request.signal.aborted && active(meeting) && !state.stopped) {
       if (current.chars + state.window.chars > maxPendingChars) {
-        stopLiveMeetingDescription(meeting);
+        retireLiveDescription(meeting);
       } else {
         state.window.lines = [...current.lines, ...state.window.lines];
         state.window.chars += current.chars;
@@ -215,13 +215,20 @@ export function recordLiveDescriptionSpeech(
   for (const entry of speech) {
     const text = `${entry.speakerLabel}: ${entry.text}`;
     if (state.window.chars + text.length > maxPendingChars) {
-      stopLiveMeetingDescription(meeting);
+      retireLiveDescription(meeting);
       return;
     }
     state.window.lines.push({ timestamp: entry.timestamp, text });
     state.window.chars += text.length;
   }
   schedule(meeting, state);
+}
+
+function retireLiveDescription(meeting: MeetingData) {
+  stopLiveMeetingDescription(meeting);
+  if (!meeting.liveDescription) return;
+  meeting.liveDescription = null;
+  publishLiveMeetingDescription(meeting, undefined);
 }
 
 export function stopLiveMeetingDescription(meeting: MeetingData): void {

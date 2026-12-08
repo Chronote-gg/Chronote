@@ -97,7 +97,7 @@ export type MeetingStartDeps = {
 function clearPublishedDescription(
   description: MeetingData["liveDescription"],
 ) {
-  return description ? null : undefined;
+  return description === undefined ? undefined : null;
 }
 
 function leaseSnapshot(meeting: MeetingData | undefined): LeaseSnapshot {
