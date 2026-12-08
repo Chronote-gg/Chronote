@@ -54,6 +54,7 @@ import {
   logDaveReceiveSummary,
   recordDaveDrop,
   startDaveReceiveTiming,
+  type DaveLossTiming,
   type VoicePacketTiming,
   type VoiceReceiverDiagnostics,
 } from "./utils/daveLossTiming";
@@ -96,6 +97,7 @@ type VoiceSubscriptionState = {
   opusStream: Readable;
   decoder: OpusDecoder;
   decodedStream: Readable;
+  lossTiming: DaveLossTiming;
   ownedListenerCleanups: Map<Readable, (() => void)[]>;
   lastPcmAt?: number;
   decoderErrorCount: number;
@@ -151,6 +153,7 @@ function clearVoiceSubscription(
   if (!existing) return;
 
   existing.suppressResubscribe = true;
+  existing.lossTiming.close();
   if (existing.resubscribeTimer) clearTimeout(existing.resubscribeTimer);
   existing.resubscribeTimer = undefined;
   if (subscriptions.get(userId) === existing) subscriptions.delete(userId);
@@ -589,6 +592,7 @@ export async function subscribeToUserVoice(
       opusStream,
       decoder: opusDecoder,
       decodedStream: opusStream,
+      lossTiming,
       ownedListenerCleanups: new Map(),
       decoderErrorCount: 0,
       consecutiveNoPcmEvents: 0,
