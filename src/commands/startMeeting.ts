@@ -455,12 +455,6 @@ export async function startManualMeetingFromChannels({
   };
 }
 
-function withVoiceStartReadiness(meeting: MeetingData, message: string) {
-  return meeting.voiceReadinessUnconfirmedAtStart
-    ? `${message}\nChronote could not confirm audio was ready when the recording started.`
-    : message;
-}
-
 export function buildManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
@@ -468,14 +462,11 @@ export function buildManualMeetingStartedMessage(
   const embed = new EmbedBuilder()
     .setTitle("Meeting Started")
     .setDescription(
-      withVoiceStartReadiness(
-        meeting,
-        `The meeting has started in **${meeting.voiceChannel.name}**.`,
-      ),
+      `The meeting has started in **${meeting.voiceChannel.name}**.`,
     )
     .addFields({
       name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
+      value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
     })
     .addFields({
       name: "Tip",
@@ -711,24 +702,16 @@ function guidedDemoStartMention(demo?: boolean, starterId?: string) {
 }
 
 function manualStartAcknowledgement(meeting: MeetingData) {
-  return withVoiceStartReadiness(
-    meeting,
-    `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
-  );
+  return `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`;
 }
 
 function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
   return new EmbedBuilder()
     .setTitle("🔴 Auto-Recording Started")
-    .setDescription(
-      withVoiceStartReadiness(
-        meeting,
-        `Auto-recording has started in **${channelName}**.`,
-      ),
-    )
+    .setDescription(`Auto-recording has started in **${channelName}**.`)
     .addFields({
       name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
+      value: `<t:${Math.floor((meeting.captureStartedAt ?? meeting.startTime).getTime() / 1000)}:F>`,
     })
     .addFields({
       name: "Tip",

@@ -1,4 +1,4 @@
-import { VoiceConnectionStatus, type VoiceConnection } from "@discordjs/voice";
+import type { VoiceConnection } from "@discordjs/voice";
 import { setTimeout as sleep } from "node:timers/promises";
 import { v4 as uuidv4 } from "uuid";
 import { MAXIMUM_MEETING_DURATION } from "../constants";
@@ -77,6 +77,7 @@ export type MeetingStartDeps = {
   requestCaptureProtection(): Promise<void>;
   releaseCaptureProtection(): void;
   joinVoice: typeof joinVoice;
+  waitForVoiceReceiveReady: typeof waitForVoiceReceiveReady;
   leaveVoice(connection: VoiceConnection): void;
   /** Without a voice state update, so a start that lost its lease cannot pull the new owner out. */
   dropVoiceLocally(connection: VoiceConnection): void;
@@ -122,34 +123,23 @@ function callerSignals(options: MeetingInitOptions): AbortSignal[] {
   return options.startSignal ? [options.startSignal] : [];
 }
 
-async function checkVoiceReadinessAtStart(
-  meeting: MeetingData,
+async function requireVoiceReadinessAtStart(
+  wait: typeof waitForVoiceReceiveReady,
   connection: VoiceConnection,
   signal: AbortSignal,
-  ownershipSignal: AbortSignal,
 ) {
-  if (!meeting.captureAudio || meeting.finishing || meeting.finished) return;
-  // The receiver is already active. Only hold the confirmation while DAVE initializes.
   const waitStartedAt = performance.now();
-  const grace = AbortSignal.timeout(LIFECYCLE.voiceStartNoticeGraceMs);
-  const ready = await waitForVoiceReceiveReady(
-    connection,
-    AbortSignal.any([signal, ownershipSignal, grace]),
-  );
-  if (meeting.finishing || meeting.finished) return;
-  signal.throwIfAborted();
-  ownershipSignal.throwIfAborted();
-  if (connection.state.status === VoiceConnectionStatus.Destroyed) {
-    throw new Error("Voice connection closed during recording start");
-  }
-  if (!ready) meeting.voiceReadinessUnconfirmedAtStart = true;
+  const ready = await wait(connection, signal, LIFECYCLE.voiceStartStableMs);
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
-      outcome: ready ? "ready" : "grace-expired",
+      outcome: ready ? "ready" : "start-aborted",
       waitMs: Math.round(performance.now() - waitStartedAt),
     }),
   );
+  signal.throwIfAborted();
+  if (!ready)
+    throw new Error("Voice connection closed before recording could start");
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -293,6 +283,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     const deadline = deps.startDeadline();
     const untilReceiving = new AbortController();
     let receiving = false;
+    const stopBeforeCapture = new AbortController();
     deadline.addEventListener(
       "abort",
       () => {
@@ -321,6 +312,9 @@ export function createMeetingStart(deps: MeetingStartDeps) {
       if (!lease.endRequestedByUserId) return;
       if (!meeting) {
         pendingEndRequest = lease;
+        stopBeforeCapture.abort(
+          new Error("Recording start stopped before capture"),
+        );
         return;
       }
       if (meeting.finished || !meeting.onEndMeeting) return;
@@ -372,6 +366,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         signal: AbortSignal.any([signal, ownership.signal]),
         stillOwned,
       });
+      const joined = connection;
       meeting = await deps.buildMeetingSession(
         { ...options, meetingId },
         reservation,
@@ -380,6 +375,16 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         {
           initialization,
           ownershipSignal: ownership.signal,
+          beforeCapture: () =>
+            requireVoiceReadinessAtStart(
+              deps.waitForVoiceReceiveReady,
+              joined,
+              AbortSignal.any([
+                signal,
+                ownership.signal,
+                stopBeforeCapture.signal,
+              ]),
+            ),
           onReceiving: () => {
             receiving = true;
           },
@@ -394,14 +399,6 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         );
         if (outcome !== "applied")
           throw new Error("Meeting start lost its history row");
-      }
-      if (!pendingEndRequest) {
-        await checkVoiceReadinessAtStart(
-          meeting,
-          connection,
-          signal,
-          ownership.signal,
-        );
       }
     } catch (error) {
       // Leave first: disposing can take seconds, and the bot should not linger in voice meanwhile.
@@ -475,6 +472,7 @@ function start() {
     requestCaptureProtection,
     releaseCaptureProtection,
     joinVoice,
+    waitForVoiceReceiveReady,
     leaveVoice,
     dropVoiceLocally,
     buildMeetingSession,

@@ -11,23 +11,28 @@ import { setTimeout as sleep } from "node:timers/promises";
 export async function waitForVoiceReceiveReady(
   connection: VoiceConnection,
   signal: AbortSignal,
+  stableMs = 0,
 ): Promise<boolean> {
+  let since = 0;
+  let lastReady: ReturnType<typeof readyNetwork>;
   while (!signal.aborted) {
     const state = connection.state;
     if (state.status === VoiceConnectionStatus.Destroyed) return false;
-    if (
-      state.status === VoiceConnectionStatus.Ready ||
-      state.status === VoiceConnectionStatus.Connecting
-    ) {
-      const network = state.networking.state;
+    const network = readyNetwork(state);
+    const ready =
+      stableMs > 0 && network?.network.code !== NetworkingStatusCode.Ready
+        ? undefined
+        : network;
+    if (ready) {
+      const now = performance.now();
       if (
-        (network.code === NetworkingStatusCode.Ready ||
-          network.code === NetworkingStatusCode.Resuming) &&
-        (!network.dave?.protocolVersion || network.dave.session?.ready)
-      ) {
-        return true;
-      }
+        ready.network !== lastReady?.network ||
+        ready.reset !== lastReady?.reset
+      )
+        since = now;
+      if (now - since >= stableMs) return true;
     }
+    lastReady = ready;
     // Native receive can become ready before the public transitioned event.
     try {
       await sleep(20, undefined, { signal });
@@ -36,6 +41,22 @@ export async function waitForVoiceReceiveReady(
     }
   }
   return false;
+}
+
+function readyNetwork(state: VoiceConnection["state"]) {
+  if (
+    state.status !== VoiceConnectionStatus.Ready &&
+    state.status !== VoiceConnectionStatus.Connecting
+  )
+    return undefined;
+  const network = state.networking.state;
+  if (
+    (network.code === NetworkingStatusCode.Ready ||
+      network.code === NetworkingStatusCode.Resuming) &&
+    (!network.dave?.protocolVersion || network.dave.session?.ready)
+  ) {
+    return { network, reset: network.dave?.resetDiagnostics };
+  }
 }
 
 /**

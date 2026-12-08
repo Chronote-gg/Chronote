@@ -43,11 +43,15 @@ jest.mock("../services/meetingStart", () => ({
         reservation,
         connection,
         options.startSignal ?? new AbortController().signal,
-        { ownershipSignal: new AbortController().signal },
+        {
+          ownershipSignal: new AbortController().signal,
+          beforeCapture: mockBeforeCapture,
+        },
       );
     },
   ),
 }));
+const mockBeforeCapture = jest.fn(async () => {});
 jest.mock("../services/meetingClose", () => ({
   closeMeeting: jest.fn(async () => undefined),
 }));
@@ -477,6 +481,34 @@ describe("initializeMeeting", () => {
     ).rejects.toThrow("original config unavailable");
     expect(openOutputFile).not.toHaveBeenCalled();
     expect(subscribeToUserVoice).not.toHaveBeenCalled();
+  });
+
+  it("waits to open outputs, subscribe and publish the live meeting until the capture gate clears", async () => {
+    let passed!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      mockBeforeCapture.mockImplementationOnce(
+        () =>
+          new Promise<void>((release) => {
+            passed = release;
+            resolve();
+          }),
+      );
+    });
+    const starting = initializeMeeting({
+      ...buildMeetingOptions(),
+      transcribeMeeting: true,
+      generateNotes: true,
+    });
+    await entered;
+    try {
+      expect(openOutputFile).not.toHaveBeenCalled();
+      expect(subscribeToUserVoice).not.toHaveBeenCalled();
+      expect(getMeeting("guild-1")).toBeUndefined();
+    } finally {
+      passed();
+      await starting;
+    }
+    expect(subscribeToUserVoice).toHaveBeenCalledTimes(1);
   });
 
   it("an idle voice-only session ends through close and then posts its notice", async () => {

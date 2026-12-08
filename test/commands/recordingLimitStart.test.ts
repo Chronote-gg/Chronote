@@ -182,17 +182,22 @@ test.each([
     }
   },
 );
-test("a manual start with unconfirmed audio readiness retains its confirmation and controls", () => {
+test("a manual start shows the capture time and controls", () => {
   const pending = {
-    voiceReadinessUnconfirmedAtStart: true,
+    captureStartedAt: new Date("2026-10-16T00:00:03Z"),
     voiceChannel,
     startTime: new Date("2026-10-16T00:00:00Z"),
   } as MeetingData;
   const message = buildManualMeetingStartedMessage(pending, null);
   expect(message.embeds[0].toJSON()).toMatchObject({
     title: "Meeting Started",
-    description:
-      "The meeting has started in **Voice**.\nChronote could not confirm audio was ready when the recording started.",
+    description: "The meeting has started in **Voice**.",
+    fields: expect.arrayContaining([
+      {
+        name: "Start Time",
+        value: `<t:${Date.parse("2026-10-16T00:00:03Z") / 1000}:F>`,
+      },
+    ]),
   });
   expect(message.components[0].components[0].toJSON()).toMatchObject({
     custom_id: "end_meeting",
@@ -223,13 +228,9 @@ test("auto-record skips the start notice if the meeting ends during the artifact
   expect(textChannel.send).not.toHaveBeenCalled();
 });
 
-test.each([
-  [false, undefined],
-  [true, undefined],
-  [true, true],
-] as const)(
-  "an auto start enforces the tier cap and only pings the demo starter (demo=%s, pending=%s)",
-  async (guidedDemo, voiceReadinessUnconfirmedAtStart) => {
+test.each([false, true])(
+  "an auto start enforces the tier cap and only pings the demo starter (demo=%s)",
+  async (guidedDemo) => {
     const starter = "200000000000000001";
     const freeLimits = getLimitsForTier("free");
     mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
@@ -239,7 +240,6 @@ test.each([
       voiceChannel,
       textChannel,
       startTime: new Date("2026-10-16T00:00:00Z"),
-      voiceReadinessUnconfirmedAtStart,
     } as never);
     jest
       .mocked(textChannel.send)
@@ -279,9 +279,7 @@ test.each([
         expect.objectContaining({
           data: expect.objectContaining({
             title: "🔴 Auto-Recording Started",
-            description: voiceReadinessUnconfirmedAtStart
-              ? "Auto-recording has started in **Voice**.\nChronote could not confirm audio was ready when the recording started."
-              : "Auto-recording has started in **Voice**.",
+            description: "Auto-recording has started in **Voice**.",
           }),
         }),
       ],

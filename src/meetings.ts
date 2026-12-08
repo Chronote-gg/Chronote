@@ -503,6 +503,8 @@ export type MeetingSessionHooks = {
   initialization?: MeetingInitialization;
   /** Aborted when the lease is lost; set before capture can begin. */
   ownershipSignal?: AbortSignal;
+  /** Waits for a usable voice connection before capture writes or subscriptions. */
+  beforeCapture?(): Promise<void>;
   /** Called once the receiver is subscribed, which is where a start ends. */
   onReceiving?(): void;
 };
@@ -628,12 +630,13 @@ export async function buildMeetingSession(
   if (options.skipAutoRecordCancellation) {
     meeting.runtimeConfig.autoRecordCancellation.enabled = false;
   }
-  signal.throwIfAborted();
-  prepareMeetingOutputs(meeting, liveAudioPlayer);
   watchConnectionErrors(meeting, connection, textChannel, isAutoRecording);
   await snapshotInitialParticipants(meeting, voiceChannel, attendance);
 
   signal.throwIfAborted();
+  if (meeting.captureAudio) await hooks.beforeCapture?.();
+  signal.throwIfAborted();
+  prepareMeetingOutputs(meeting, liveAudioPlayer);
   if (meeting.captureAudio) {
     await subscribeInitialMembers(meeting, voiceChannel);
     listenForSpeaking(meeting, receiver);
