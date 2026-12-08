@@ -625,11 +625,17 @@ export async function buildMeetingSession(
   if (options.skipAutoRecordCancellation) {
     meeting.runtimeConfig.autoRecordCancellation.enabled = false;
   }
-  watchConnectionErrors(meeting, connection, textChannel, isAutoRecording);
+  const enableVoiceErrorNotices = watchConnectionErrors(
+    meeting,
+    connection,
+    textChannel,
+    isAutoRecording,
+  );
 
   signal.throwIfAborted();
   if (meeting.captureAudio) await hooks.beforeCapture?.();
   signal.throwIfAborted();
+  enableVoiceErrorNotices();
   snapshotInitialParticipants(meeting, voiceChannel, attendance);
   prepareMeetingOutputs(meeting, liveAudioPlayer);
   if (meeting.captureAudio) {
@@ -744,9 +750,11 @@ function watchConnectionErrors(
   textChannel: TextChannel,
   isAutoRecording: boolean,
 ) {
+  let noticesEnabled = false;
   connection.on("error", (error) => {
     if (meeting.finishing || meeting.finished) return;
     console.error("Voice connection error:", error);
+    if (!noticesEnabled) return;
     void runMeetingNoticeMutation(
       meeting,
       () =>
@@ -764,6 +772,9 @@ function watchConnectionErrors(
       });
     });
   });
+  return () => {
+    noticesEnabled = true;
+  };
 }
 
 function snapshotInitialParticipants(

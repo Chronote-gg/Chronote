@@ -506,6 +506,21 @@ describe("initializeMeeting", () => {
       expect(openOutputFile).not.toHaveBeenCalled();
       expect(subscribeToUserVoice).not.toHaveBeenCalled();
       expect(getMeeting("guild-1")).toBeUndefined();
+      const connection = jest.mocked(joinVoiceChannel).mock.results[0].value;
+      const [, reportError] = jest
+        .mocked(connection.on)
+        .mock.calls.find(([event]: [string]) => event === "error")!;
+      const errorLog = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      try {
+        (reportError as (error: Error) => void)(
+          new Error("synthetic warmup fault"),
+        );
+        expect(options.textChannel.send).not.toHaveBeenCalled();
+      } finally {
+        errorLog.mockRestore();
+      }
       options.voiceChannel.members.set("late-user", {
         user: { id: "late-user", username: "late-user" },
       } as never);
