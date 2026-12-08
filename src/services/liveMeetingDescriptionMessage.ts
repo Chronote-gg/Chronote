@@ -68,42 +68,51 @@ async function editPreview(
     allowed_mentions: { parse: [] },
   };
 
-  // Retire the destination durably before PATCH. A crash or ambiguous response
-  // leaves final delivery free to post elsewhere while a late PATCH can only
-  // touch the recording card. Reattach it after a definite response.
-  const reserved = writeStartMessageId(
-    meeting,
-    "",
-    MEETING_STATUS.IN_PROGRESS,
-    AbortSignal.timeout(requestTimeoutMs),
-  ).then(async (fenced) => {
-    if (!fenced) return;
-    try {
-      if (active(meeting, messageId)) {
-        await transport.updateMessage({
+  // Retire the delivery destination before PATCH. A late PATCH may still
+  // reach the recording card, whose ID stays valid for its active controls.
+  const editRetired = async () => {
+    const alreadyRetired = meeting.retiredStartMessageId === messageId;
+    if (
+      !alreadyRetired &&
+      !(await writeStartMessageId(
+        meeting,
+        "",
+        MEETING_STATUS.IN_PROGRESS,
+        AbortSignal.timeout(requestTimeoutMs),
+      ))
+    )
+      return;
+    meeting.retiredStartMessageId = messageId;
+    if (active(meeting, messageId)) {
+      await transport
+        .updateMessage({
           ...target,
           payload,
           signal: AbortSignal.timeout(requestTimeoutMs),
+        })
+        .catch((error: unknown) => {
+          if (!(
+            error instanceof DiscordMessageHttpError &&
+            error.status >= 400 &&
+            error.status < 500
+          ))
+            throw error;
         });
-      }
-    } catch (error) {
-      if (!(
-        error instanceof DiscordMessageHttpError &&
-        error.status >= 400 &&
-        error.status < 500
-      )) {
-        if (meeting.startMessageId === messageId)
-          meeting.startMessageId = undefined;
-        throw error;
-      }
     }
-    await writeStartMessageId(
-      meeting,
-      messageId,
-      MEETING_STATUS.IN_PROGRESS,
-      AbortSignal.timeout(requestTimeoutMs),
-    );
-  });
+    // A later successful preview cannot resolve an earlier ambiguous PATCH.
+    if (
+      !alreadyRetired &&
+      (await writeStartMessageId(
+        meeting,
+        messageId,
+        MEETING_STATUS.IN_PROGRESS,
+        AbortSignal.timeout(requestTimeoutMs),
+      ))
+    ) {
+      meeting.retiredStartMessageId = undefined;
+    }
+  };
+  const reserved = editRetired();
   meeting.liveDescriptionEdit = reserved.catch(() => undefined);
   try {
     await reserved;

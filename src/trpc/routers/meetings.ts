@@ -55,7 +55,6 @@ import {
   projectMeetingCapture,
   resolveCaptureStatus,
 } from "../../utils/meetingCaptureNotice";
-
 import { getLangfuseChatPrompt } from "../../services/langfusePromptService";
 import { generateMeetingSummaries } from "../../services/meetingSummaryService";
 import { resolveModelChoicesForContext } from "../../services/modelChoiceService";
@@ -75,10 +74,8 @@ import type {
   SuggestionHistoryEntry,
 } from "../../types/db";
 import type { MeetingEvent } from "../../types/meetingTimeline";
-
 import { MEETING_STATUS } from "../../types/meetingLifecycle";
 import type { TranscriptPayload } from "../../types/transcript";
-
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import {
   ensureUserCanAccessMeeting,

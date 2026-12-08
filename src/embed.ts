@@ -370,7 +370,10 @@ async function updateMeetingMessage(
 ): Promise<DeliveryResult> {
   const channel = meeting.textChannel;
   const errors: DeliveryResult["errors"] = [];
-  if (meeting.startMessageId) {
+  if (
+    meeting.startMessageId &&
+    meeting.startMessageId !== meeting.retiredStartMessageId
+  ) {
     try {
       const message = await channel.messages.fetch(meeting.startMessageId);
       await message.edit(payload);

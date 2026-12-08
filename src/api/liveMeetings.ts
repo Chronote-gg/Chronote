@@ -71,6 +71,15 @@ export function resolveRemoteLeaseStatus(
   return lease.status ?? MEETING_STATUS.IN_PROGRESS;
 }
 
+function resolveRemoteEndedAt(
+  status: LiveMeetingStatusPayload["status"],
+  lease?: ActiveMeetingLease | null,
+) {
+  if (["interrupted", "failed", "unavailable"].includes(status))
+    return undefined;
+  return lease?.endedAt;
+}
+
 function activeDescription(
   status: LiveMeetingStatusPayload["status"],
   preview?: MeetingLiveDescription,
@@ -458,11 +467,7 @@ export function registerLiveMeetingRoutes(app: express.Express) {
           } else {
             nextStatus = await resolveRemoteMeetingStatus();
             description = cachedRemoteLease?.liveDescription;
-            endedAt = ["interrupted", "failed", "unavailable"].includes(
-              nextStatus,
-            )
-              ? undefined
-              : cachedRemoteLease?.endedAt;
+            endedAt = resolveRemoteEndedAt(nextStatus, cachedRemoteLease);
           }
 
           emitDescription(nextStatus, description);

@@ -155,6 +155,7 @@ export interface MeetingData {
   tags?: string[];
   dictionaryEntries?: DictionaryEntry[];
   startMessageId?: string;
+  retiredStartMessageId?: string;
   summaryMessageId?: string;
   delivery?: MeetingDelivery;
   notesDeliveryTiming?: NotesDeliveryTiming;

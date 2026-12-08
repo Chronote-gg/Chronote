@@ -90,16 +90,25 @@ test("edits only the embeds, waits for the PATCH at stop, and restores the start
   expect(settled).toHaveBeenCalledTimes(1);
 });
 
-test("a lost PATCH acknowledgement keeps the old card retired", async () => {
+test("an ambiguous preview leaves recording controls and later previews active but retires the delivery destination", async () => {
   const current = meeting();
   const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    updateMessage.mockRejectedValue(new Error("Connection lost"));
+    updateMessage.mockRejectedValueOnce(new Error("Connection lost"));
     publishLiveMeetingDescription(current, "New preview.");
     await waitForPatch();
     await current.liveDescriptionEdit;
     expect(write.mock.calls.map((call) => call[1])).toEqual([""]);
-    expect(current.startMessageId).toBeUndefined();
+    expect(current.startMessageId).toBe("456");
+    expect(current.retiredStartMessageId).toBe("456");
+
+    updateMessage.mockResolvedValue(true);
+    publishLiveMeetingDescription(current, "Later preview.");
+    await waitForPatch();
+    await current.liveDescriptionEdit;
+    expect(updateMessage).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls.map((call) => call[1])).toEqual([""]);
+    expect(current.retiredStartMessageId).toBe("456");
   } finally {
     warning.mockRestore();
   }
