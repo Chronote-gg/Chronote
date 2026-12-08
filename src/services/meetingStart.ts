@@ -319,9 +319,11 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     leaseInput: AcquireSessionLeaseInput;
     error: unknown;
     stop?: ActiveMeetingLease;
+    receiving: boolean;
     stillOwned(): boolean;
   }) {
-    const { options, reservation, leaseInput, error, stop, stillOwned } = input;
+    const { options, reservation, leaseInput, error, stillOwned } = input;
+    const stop = input.receiving ? undefined : input.stop;
     if (stop?.endRequestedByUserId && stillOwned()) {
       const suppress = deps.persistExplicitStop ?? persistExplicitMeetingStop;
       await suppress(
@@ -514,7 +516,8 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         reservation,
         leaseInput,
         error,
-        stop: receiving ? undefined : pendingEndRequest,
+        stop: pendingEndRequest,
+        receiving,
         stillOwned,
       });
       retireStartedCapture(meeting ?? initialization.meeting);
