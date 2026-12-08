@@ -30,6 +30,7 @@ function fixture({
   failDryRun,
   failUpdate,
   staleRead,
+  rotatedRevision,
   wrongDigest,
   imageTags = ["finish-" + env.GITHUB_SHA],
 } = {}) {
@@ -40,6 +41,8 @@ function fixture({
   const states = new Map();
   const revisions = new Map();
   const stale = new Map();
+  const updateReceiptRevision = (name, revision) =>
+    rotatedRevision === name ? name + "-accepted" : revision;
   const commands = {
     sleep: jest.fn(async () => {
       await Promise.resolve();
@@ -90,7 +93,9 @@ function fixture({
         revisions.set(name, revision);
         if (wrongDigest !== name)
           images.set(name, args[args.indexOf("--image-uri") + 1]);
-        return JSON.stringify({ revision });
+        return JSON.stringify({
+          revision: updateReceiptRevision(name, revision),
+        });
       }
     },
   };
@@ -291,13 +296,19 @@ test("worker rollback digests are recorded even when promotion fails partway", a
   }
 });
 
-test("a stale ready response cannot verify an update until the new revision appears", async () => {
-  const { commands, images } = fixture({ staleRead: notes });
-  await deployFinishWorkers(env, commands);
-  assert.deepEqual([...images.values()], [desired, desired]);
-  assert.equal(commands.sleep.mock.calls.length, 1);
-  assert.equal(commands.sleep.mock.calls[0][0], 5000);
-});
+test.each([false, true])(
+  "a stale ready response cannot verify an update (AWS rotates the receipt revision: %s)",
+  async (rotates) => {
+    const { commands, images } = fixture({
+      staleRead: notes,
+      rotatedRevision: rotates ? notes : undefined,
+    });
+    await deployFinishWorkers(env, commands);
+    assert.deepEqual([...images.values()], [desired, desired]);
+    assert.equal(commands.sleep.mock.calls.length, 1);
+    assert.equal(commands.sleep.mock.calls[0][0], 5000);
+  },
+);
 
 test("the release deadline caps CLI timeouts and prevents new writes", async () => {
   const { calls, commands } = fixture();
