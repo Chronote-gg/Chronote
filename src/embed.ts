@@ -1,3 +1,5 @@
+import { waitForAbortable } from "./utils/waitForAbortable";
+import { LIFECYCLE } from "./services/lifecycleTiming";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -410,7 +412,13 @@ async function updateMeetingMessage(
 export async function updateMeetingProcessingMessage(
   meeting: MeetingData,
 ): Promise<DeliveryResult> {
-  await meeting.liveDescriptionEdit;
+  const previewEdit = meeting.liveDescriptionEdit;
+  if (previewEdit) {
+    await waitForAbortable(
+      AbortSignal.timeout(LIFECYCLE.liveDescriptionEditMs),
+      () => previewEdit,
+    ).catch(() => undefined);
+  }
   return updateMeetingMessage(
     meeting,
     {

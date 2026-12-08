@@ -529,7 +529,6 @@ function queueTranscriptDelta(
   });
   checkpointRecordingContext(meeting);
   if (!enqueue(meeting, frozen, "transcription_delta", payload)) return;
-  recordLiveDescriptionSpeech(meeting, payload.entries);
   for (const { file } of pending) {
     frozen.checkpointedFiles.add(file);
     frozen.pendingFiles.delete(file);
@@ -540,6 +539,20 @@ function queueTranscriptDelta(
   frozen.checkpointedRejectionEvidenceIncomplete =
     payload.speechRejectionEvidenceIncomplete ??
     frozen.checkpointedRejectionEvidenceIncomplete;
+  queueLiveDescriptionSpeech(meeting, payload.entries);
+}
+
+function queueLiveDescriptionSpeech(
+  meeting: MeetingData,
+  entries: Parameters<typeof recordLiveDescriptionSpeech>[1],
+) {
+  try {
+    recordLiveDescriptionSpeech(meeting, entries);
+  } catch {
+    console.warn("Live meeting description buffering failed", {
+      meetingId: meeting.meetingId,
+    });
+  }
 }
 
 export function checkpointCompletedTranscription(

@@ -1,6 +1,7 @@
 import { EmbedBuilder, escapeMarkdown, type APIEmbed } from "discord.js";
 import type { MeetingData } from "../types/meeting-data";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
+import { LIFECYCLE } from "./lifecycleTiming";
 import { config } from "./configService";
 import {
   createDiscordMessageTransport,
@@ -70,6 +71,7 @@ async function editPreview(
 
   // Retire the delivery destination before PATCH. A late PATCH may still
   // reach the recording card, whose ID stays valid for its active controls.
+  const signal = AbortSignal.timeout(LIFECYCLE.liveDescriptionEditMs);
   const editRetired = async () => {
     const alreadyRetired = meeting.retiredStartMessageId === messageId;
     if (
@@ -78,17 +80,18 @@ async function editPreview(
         meeting,
         "",
         MEETING_STATUS.IN_PROGRESS,
-        AbortSignal.timeout(requestTimeoutMs),
+        signal,
       ))
     )
       return;
     meeting.retiredStartMessageId = messageId;
+    signal.throwIfAborted();
     if (active(meeting, messageId)) {
       await transport
         .updateMessage({
           ...target,
           payload,
-          signal: AbortSignal.timeout(requestTimeoutMs),
+          signal: signal,
         })
         .catch((error: unknown) => {
           if (!(
@@ -99,6 +102,7 @@ async function editPreview(
             throw error;
         });
     }
+    signal.throwIfAborted();
     // A later successful preview cannot resolve an earlier ambiguous PATCH.
     if (
       !alreadyRetired &&
@@ -106,7 +110,7 @@ async function editPreview(
         meeting,
         messageId,
         MEETING_STATUS.IN_PROGRESS,
-        AbortSignal.timeout(requestTimeoutMs),
+        signal,
       ))
     ) {
       meeting.retiredStartMessageId = undefined;

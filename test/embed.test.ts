@@ -315,6 +315,33 @@ describe("meeting result messages", () => {
     expect(value.startMessageId).toBe("replacement");
   });
 
+  it("continues processing when a retired preview request outlives its deadline", async () => {
+    const current = fixture();
+    const abort = new AbortController();
+    const timeout = jest
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(abort.signal);
+    const value = {
+      ...current,
+      retiredStartMessageId: current.startMessageId,
+      liveDescriptionEdit: new Promise<void>(() => {}),
+    };
+    value.textChannel.send.mockResolvedValue({ id: "replacement" });
+    try {
+      const processing = updateMeetingProcessingMessage(
+        value as unknown as MeetingData,
+      );
+      expect(value.textChannel.send).not.toHaveBeenCalled();
+      abort.abort();
+      await expect(processing).resolves.toMatchObject({
+        outcome: "sent_fallback",
+      });
+      expect(value.textChannel.messages.fetch).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("reports a successful fallback with sanitized evidence of the failed edit", async () => {
     const value = fixture();
     value.textChannel.messages.fetch.mockRejectedValue(denied());

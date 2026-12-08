@@ -1,5 +1,6 @@
 import { publishLiveMeetingDescription } from "./liveMeetingDescriptionMessage";
 import { z } from "zod";
+import { stripUnknownMentions } from "../utils/mentionSanitizer";
 import type { MeetingData } from "../types/meeting-data";
 import type { CompletedTranscriptionCheckpoint } from "../types/recordingContent";
 import { config } from "./configService";
@@ -83,7 +84,10 @@ function applyDescriptionResult(
     return;
   }
   state.log.push(...nextEntries);
-  const sentence = output.description;
+  const sentence = stripUnknownMentions(output.description, {
+    userIds: [],
+    roleIds: [],
+  }).trim();
   if (sentence) {
     // The latest included snippet can arrive out of order.
     meeting.liveDescription = {

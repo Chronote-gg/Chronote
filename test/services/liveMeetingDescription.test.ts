@@ -61,7 +61,8 @@ test("appends new records, skips silent windows, and carries prior IDs for late 
     )
     .mockResolvedValueOnce(
       JSON.stringify({
-        description: "Oak Lift is now the confirmed entrance.",
+        description:
+          "Oak Lift is now the confirmed entrance. <@12345> <@&67890>",
         entries: ["Supersedes W1-1: Oak Lift is the confirmed entrance."],
       }),
     );

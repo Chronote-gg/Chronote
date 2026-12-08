@@ -38,9 +38,30 @@ export function isEditTagsHistoryModal(customId: string) {
   return customId.startsWith(`${TAG_HISTORY_PREFIX}_modal:`);
 }
 
+const inactiveTagsControl = {
+  content: "This meeting control is no longer active.",
+  ephemeral: true,
+} as const;
+
+function meetingForTagControl(guildId: string | null, messageId: string) {
+  const meeting = guildId ? getMeeting(guildId) : null;
+  return meeting?.startMessageId === messageId &&
+    !meeting.finishing &&
+    !meeting.finished
+    ? meeting
+    : null;
+}
+
 export async function handleEditTagsButton(interaction: ButtonInteraction) {
-  const meeting = interaction.guildId ? getMeeting(interaction.guildId) : null;
-  const currentTags = meeting?.tags?.join(", ") ?? "";
+  const meeting = meetingForTagControl(
+    interaction.guildId,
+    interaction.message.id,
+  );
+  if (!meeting) {
+    await interaction.reply(inactiveTagsControl);
+    return;
+  }
+  const currentTags = meeting.tags?.join(", ") ?? "";
   const basePlaceholder = currentTags.length
     ? currentTags
     : "e.g., sprint, ttrpg, Q1-planning";
@@ -82,12 +103,11 @@ export async function handleEditTagsButton(interaction: ButtonInteraction) {
 export async function handleEditTagsModal(
   interaction: ModalSubmitInteraction,
 ): Promise<void> {
-  const meeting = interaction.guildId ? getMeeting(interaction.guildId) : null;
+  const meeting = interaction.isFromMessage()
+    ? meetingForTagControl(interaction.guildId, interaction.message.id)
+    : null;
   if (!meeting) {
-    await interaction.reply({
-      content: "No active meeting found.",
-      ephemeral: true,
-    });
+    await interaction.reply(inactiveTagsControl);
     return;
   }
 

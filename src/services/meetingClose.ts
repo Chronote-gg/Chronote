@@ -468,7 +468,11 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     cause: CloseCause,
     lost: boolean,
   ) {
-    await meeting.liveDescriptionEdit;
+    const previewEdit = meeting.liveDescriptionEdit;
+    if (previewEdit)
+      await within(previewEdit, LIFECYCLE.liveDescriptionEditMs).catch(
+        () => undefined,
+      );
     if (config.storage.notesFinishFunction && meeting.processingMessageShown)
       await within(
         meeting.processingMessageShown,

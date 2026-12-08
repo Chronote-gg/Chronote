@@ -82,9 +82,11 @@ function resolveRemoteEndedAt(
 
 function activeDescription(
   status: LiveMeetingStatusPayload["status"],
-  preview?: MeetingLiveDescription,
+  preview?: MeetingLiveDescription | null,
 ) {
-  return status === MEETING_STATUS.IN_PROGRESS ? preview : undefined;
+  return status === MEETING_STATUS.IN_PROGRESS
+    ? (preview ?? undefined)
+    : undefined;
 }
 
 function createDescriptionEmitter(
@@ -94,7 +96,7 @@ function createDescriptionEmitter(
   let last = JSON.stringify(initial ?? null);
   return (
     status: LiveMeetingStatusPayload["status"],
-    description?: MeetingLiveDescription,
+    description?: MeetingLiveDescription | null,
   ) => {
     const preview = activeDescription(status, description) ?? null;
     const key = JSON.stringify(preview);
@@ -449,7 +451,7 @@ export function registerLiveMeetingRoutes(app: express.Express) {
 
           let nextStatus: LiveMeetingStatusPayload["status"];
           let endedAt: string | undefined;
-          let description: MeetingLiveDescription | undefined;
+          let description: MeetingLiveDescription | null | undefined;
           if (meeting) {
             description = meeting.liveDescription;
             nextStatus = resolveCaptureStatus({
