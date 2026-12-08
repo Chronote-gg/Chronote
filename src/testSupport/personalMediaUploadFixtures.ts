@@ -44,24 +44,28 @@ export const buildDesktopJob = (): PersonalMediaUploadJobRecord => ({
   processingOwnerInstanceId: "instance-1",
 });
 
+const segmentSecond = (second: number) =>
+  new Date(Date.UTC(2026, 0, 6, 18, 0, second)).toISOString();
+
 export const buildSegment = (
   sequence: number,
   status: PersonalRecordingSegmentRecord["status"] = "submitted",
+  source: "owner_mic" | "system_output" = "owner_mic",
 ): PersonalRecordingSegmentRecord => ({
   uploadId: "upload-1",
-  segmentKey: `owner_mic#${String(sequence).padStart(6, "0")}`,
+  segmentKey: `${source}#${String(sequence).padStart(6, "0")}`,
   ownerUserId: "user-1",
-  sourceId: "owner_mic",
+  sourceId: source,
   sequence,
-  kind: "owner_mic",
-  label: "Me",
-  sourceS3Key: `personal-media-uploads/user-1/upload-1/segments/owner_mic-${String(sequence).padStart(6, "0")}.wav`,
+  kind: source,
+  label: source === "owner_mic" ? "Me" : "System/Other",
+  sourceS3Key: `personal-media-uploads/user-1/upload-1/segments/${source}-${String(sequence).padStart(6, "0")}.wav`,
   contentType: "audio/wav",
   fileSize: 1000,
   checksumSha256: "a".repeat(64),
   durationMillis: 1000,
-  startedAt: `2026-01-06T18:00:0${sequence}.000Z`,
-  endedAt: `2026-01-06T18:00:0${sequence + 1}.000Z`,
+  startedAt: segmentSecond(sequence),
+  endedAt: segmentSecond(sequence + 1),
   status,
   createdAt: "2026-01-06T18:00:00.000Z",
   updatedAt: "2026-01-06T18:00:00.000Z",

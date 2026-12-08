@@ -6,8 +6,19 @@ import {
   buildPersonalUploadParticipants,
   PERSONAL_UPLOAD_CHANNEL_ID,
 } from "./personalUploadMeetingIdentity";
-import { runFfmpegCommand } from "../audio/ffmpegLifecycle";
+import {
+  quoteFfmpegConcatPath,
+  runFfmpegCommand,
+} from "../audio/ffmpegLifecycle";
 import { withTranscriptionInput } from "./transcriptionInput";
+import {
+  DeepgramRequestError,
+  isDesktopDiarizationEnabled,
+} from "./deepgramDiarizationService";
+import {
+  logDiarizationFailure,
+  processDiarizedRecordingSource,
+} from "./personalRecordingDiarizedSource";
 import { assertNotionOutcomeKnown } from "./notionOperationLifetime";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -531,9 +542,6 @@ const downloadAndNormalizeRecordingSource = async (
   return { audioPath, durationSeconds };
 };
 
-const quoteFfmpegConcatPath = (filePath: string) =>
-  filePath.replace(/'/g, "'\\''");
-
 const concatAudioFiles = async (
   inputPaths: string[],
   outputPath: string,
@@ -779,6 +787,37 @@ const processPersonalRecordingSegmentSource = async (
 ): Promise<ProcessedPersonalRecordingSource> => {
   const sourceDir = path.join(workDir, source.sourceId);
   await fs.mkdir(sourceDir, { recursive: true });
+  const signal = processingSignals.get(job);
+  // The final attempt never calls the provider, so a slow or failing provider
+  // cannot cost the recording its last try.
+  if (
+    source.kind === "system_output" &&
+    !acceptsPartialTranscription(job) &&
+    (await isDesktopDiarizationEnabled())
+  ) {
+    try {
+      return await processDiarizedRecordingSource(
+        { job, source, segments, sourceDir, signal },
+        {
+          downloadAndNormalize: downloadAndNormalizeRecordingSegment,
+          concatForPlayback: concatAudioFiles,
+          probeDurationSeconds: probeMediaDurationSeconds,
+          updateProgress: async () => {
+            await updatePersonalRecordingProcessingProgress(job, instanceId);
+          },
+          // A getter keeps the claim's timestamp current at each write.
+          get claim() {
+            return personalMediaClaimForJob(job, instanceId);
+          },
+        },
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
+      logDiarizationFailure(job, source, error);
+      if (!(error instanceof DeepgramRequestError && error.terminal))
+        throw error;
+    }
+  }
   const processedSegments: Array<{
     audioPath: string;
     durationSeconds: number;
