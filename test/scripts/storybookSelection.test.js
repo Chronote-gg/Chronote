@@ -8,7 +8,7 @@ const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
 const script = workflow("select-ci").jobs.select.steps[0].with.script;
 
-async function decide({ key = "test-key", response, stale = false }) {
+async function decide({ key = "test-key", response, stale = "" }) {
   const pr = { number: 1, base: { sha: "base" }, head: { sha: "head" } };
   const content = Buffer.from("Codemap").toString("base64");
   const outputs = new Map();
@@ -25,7 +25,8 @@ async function decide({ key = "test-key", response, stale = false }) {
         get: async () => ({
           data: {
             ...pr,
-            head: { sha: stale ? "new" : "head" },
+            base: { sha: stale === "base" ? "new" : "base" },
+            head: { sha: stale === "head" ? "new" : "head" },
             changed_files: 1,
           },
         }),
@@ -91,7 +92,8 @@ test.each([
 
 test.each([
   ["missing key", { key: "" }],
-  ["stale PR", { stale: true }],
+  ["changed PR head", { stale: "head" }],
+  ["changed PR base", { stale: "base" }],
 ])("runs the check without calling Luna on %s", async (_name, options) => {
   const result = await decide(options);
   expect(result.decision).toBe("unsure");
@@ -108,6 +110,8 @@ test("direct changes override a skip decision", () => {
       ".github/workflows/select-ci.yml",
       ".storybook/**",
       "src/frontend/**",
+      "src/utils/**",
+      "src/services/meetingUpdateStatus.ts",
     ]),
   );
   expect(jobs["core-ci"].with.run_storybook).toContain(
