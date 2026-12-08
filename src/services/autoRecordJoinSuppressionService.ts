@@ -1,7 +1,5 @@
 import { getDeploymentControlRepository } from "../db";
 import type { SuppressionRecord } from "../types/deploymentControl";
-import type { MeetingData } from "../types/meeting-data";
-import { MEETING_END_REASONS } from "../types/meetingLifecycle";
 
 export type AutoRecordJoinSuppressionReason =
   "explicit_end" | "forced_disconnect";
@@ -15,10 +13,12 @@ export class AutoRecordJoinSuppressionService {
   async read(
     guildId: string,
     channelId: string,
+    signal?: AbortSignal,
   ): Promise<SuppressionRecord | undefined> {
     const row = await getDeploymentControlRepository().getRecord(
       `SUPPRESS#${guildId}`,
       `CHANNEL#${channelId}`,
+      signal,
     );
     if (row && row.recordType !== "suppression")
       throw new Error("Invalid suppression record");
@@ -49,6 +49,7 @@ export class AutoRecordJoinSuppressionService {
     nonBotMemberIds: string[];
     reason: AutoRecordJoinSuppressionReason;
     meetingId: string;
+    signal?: AbortSignal;
   }): Promise<boolean> {
     const key = buildChannelKey(options.guildId, options.channelId);
 
@@ -79,10 +80,16 @@ export class AutoRecordJoinSuppressionService {
     channelId: string;
     reason: AutoRecordJoinSuppressionReason;
     meetingId: string;
+    signal?: AbortSignal;
   }): Promise<void> {
     let persisted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const previous = await this.read(options.guildId, options.channelId);
+      options.signal?.throwIfAborted();
+      const previous = await this.read(
+        options.guildId,
+        options.channelId,
+        options.signal,
+      );
       const record: SuppressionRecord = {
         pk: `SUPPRESS#${options.guildId}`,
         sk: `CHANNEL#${options.channelId}`,
@@ -100,6 +107,7 @@ export class AutoRecordJoinSuppressionService {
         (await getDeploymentControlRepository().writeSuppression({
           record,
           expectedVersion: previous?.version,
+          signal: options.signal,
         })) === "applied"
       ) {
         persisted = true;
@@ -194,54 +202,3 @@ export class AutoRecordJoinSuppressionService {
 
 export const autoRecordJoinSuppressionService =
   new AutoRecordJoinSuppressionService();
-
-const EXPLICIT_STOP_REASONS: ReadonlyArray<MeetingData["endReason"]> = [
-  MEETING_END_REASONS.BUTTON,
-  MEETING_END_REASONS.WEB_UI,
-  MEETING_END_REASONS.MCP,
-  MEETING_END_REASONS.LIVE_VOICE,
-  MEETING_END_REASONS.LEAVE_COMMAND,
-  MEETING_END_REASONS.DISMISSED,
-];
-
-type AutoRecordStop = Pick<
-  MeetingData,
-  "guildId" | "voiceChannel" | "meetingId"
-> & { isAutoRecording?: boolean };
-
-export function isExplicitAutoRecordStop(
-  meeting: AutoRecordStop,
-  endReason: MeetingData["endReason"],
-): boolean {
-  return Boolean(
-    meeting.isAutoRecording && EXPLICIT_STOP_REASONS.includes(endReason),
-  );
-}
-
-/** An explicit stop of an auto-recording keeps the bot out of the channel until it empties. */
-export async function persistExplicitMeetingStop(
-  meeting: AutoRecordStop,
-  endReason: MeetingData["endReason"],
-) {
-  if (!isExplicitAutoRecordStop(meeting, endReason)) return;
-  await persistAutoRecordSuppression(meeting, "explicit_end");
-}
-
-export async function persistAutoRecordSuppression(
-  meeting: AutoRecordStop,
-  reason: "explicit_end" | "forced_disconnect",
-): Promise<boolean> {
-  if (!meeting.isAutoRecording) return false;
-  const members = meeting.voiceChannel?.members;
-  if (!members) return false;
-  const nonBotMemberIds = members
-    .filter((member) => !member.user.bot)
-    .map((member) => member.id);
-  return autoRecordJoinSuppressionService.suppressUntilEmpty({
-    guildId: meeting.guildId,
-    channelId: meeting.voiceChannel.id,
-    nonBotMemberIds,
-    reason,
-    meetingId: meeting.meetingId,
-  });
-}

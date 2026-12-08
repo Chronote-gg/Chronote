@@ -24,10 +24,12 @@ export type DeploymentControlRepository = {
   writeSuppression(input: {
     record: SuppressionRecord;
     expectedVersion?: number;
+    signal?: AbortSignal;
   }): Promise<ConditionalResult>;
   getRecord(
     pk: string,
     sk: string,
+    signal?: AbortSignal,
   ): Promise<DeploymentControlRecord | undefined>;
 };
 
@@ -45,19 +47,20 @@ export function createDynamoDeploymentControlRepository(
   tables: ControlTableNames,
 ): DeploymentControlRepository {
   return {
-    async getRecord(pk, sk) {
+    async getRecord(pk, sk, signal) {
       const result = await client.send(
         new GetItemCommand({
           TableName: tables.deploymentControl,
           Key: marshall({ pk, sk }),
           ConsistentRead: true,
         }),
+        { abortSignal: signal },
       );
       return result.Item
         ? parseDeploymentControlRecord(unmarshall(result.Item))
         : undefined;
     },
-    writeSuppression({ record, expectedVersion }) {
+    writeSuppression({ record, expectedVersion, signal }) {
       assertSuppressionVersion(record, expectedVersion);
       return conditional(() =>
         client.send(
@@ -77,6 +80,7 @@ export function createDynamoDeploymentControlRepository(
                   }),
                 }),
           }),
+          { abortSignal: signal },
         ),
       );
     },

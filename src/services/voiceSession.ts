@@ -30,9 +30,11 @@ export async function waitForVoiceReceiveReady(
   connection: VoiceConnection,
   signal: AbortSignal,
   stableMs = 0,
+  assertOccupied?: () => void,
 ): Promise<boolean> {
   let readiness: ReceiveReadiness | undefined;
   while (!signal.aborted) {
+    assertOccupied?.();
     const state = connection.state;
     if (state.status === VoiceConnectionStatus.Destroyed) return false;
     const now = performance.now();

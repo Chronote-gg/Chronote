@@ -70,10 +70,9 @@ async function stopRefusal(
 
 /**
  * A stop pressed while this process is still building the session has no
- * meeting to end yet. It is recorded on the lease, and the start applies it
- * the moment the meeting exists, as it does for a portal stop. A dismissed
- * auto-recording therefore ends with reason `dismissed` but without the
- * live handler's cancellation flag; it has recorded almost nothing by then.
+ * meeting to end yet. The lease carries the request to the owner so it can
+ * cancel a recording before capture or close its live session if it already
+ * started. A dismissed auto-recording uses the normal dismissal reason.
  */
 export async function stopStartingSession(
   interaction: RepliableInteraction,

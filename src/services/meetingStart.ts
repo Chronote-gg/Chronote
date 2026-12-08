@@ -24,7 +24,7 @@ import {
   type MeetingStatus,
 } from "../types/meetingLifecycle";
 import { dismissalCancellationReason } from "../utils/meetingLifecycle";
-import { persistExplicitMeetingStop } from "./autoRecordJoinSuppressionService";
+import { persistExplicitMeetingStop } from "./meetingAutoRecordStop";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
   acquireSessionLease,
@@ -132,9 +132,15 @@ async function requireVoiceReadinessAtStart(
   connection: VoiceConnection,
   signal: AbortSignal,
   startDeadline: AbortSignal,
+  assertOccupied: () => void,
 ) {
   const waitStartedAt = performance.now();
-  const ready = await wait(connection, signal, LIFECYCLE.voiceStartStableMs);
+  const ready = await wait(
+    connection,
+    signal,
+    LIFECYCLE.voiceStartStableMs,
+    assertOccupied,
+  );
   const timedOut =
     startDeadline.aborted && signal.reason === startDeadline.reason;
   console.info(
@@ -326,6 +332,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
           isAutoRecording: options.isAutoRecording,
         },
         stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+        AbortSignal.timeout(LIFECYCLE.closeSuppressionWaitMs),
       ).catch((error: unknown) =>
         console.warn("Auto-record suppression was not saved", {
           meetingId: reservation.meetingId,
@@ -464,7 +471,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         {
           initialization,
           ownershipSignal: ownership.signal,
-          beforeCapture: () =>
+          beforeCapture: (assertOccupied) =>
             requireVoiceReadinessAtStart(
               deps.waitForVoiceReceiveReady,
               joined,
@@ -474,6 +481,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
                 stopBeforeCapture.signal,
               ]),
               deadline,
+              assertOccupied,
             ),
           onReceiving: () => {
             receiving = true;

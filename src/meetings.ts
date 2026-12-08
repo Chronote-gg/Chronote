@@ -500,7 +500,7 @@ export type MeetingSessionHooks = {
   /** Aborted when the lease is lost; set before capture can begin. */
   ownershipSignal?: AbortSignal;
   /** Waits for a usable voice connection before capture writes or subscriptions. */
-  beforeCapture?(): Promise<void>;
+  beforeCapture?(assertOccupied: () => void): Promise<void>;
   /** Called once the receiver is subscribed, which is where a start ends. */
   onReceiving?(): void;
 };
@@ -782,10 +782,13 @@ async function waitForInitialCapture(
   voiceChannel: VoiceBasedChannel,
   hooks: MeetingSessionHooks,
 ) {
-  await hooks.beforeCapture?.();
-  const recorderId = voiceChannel.guild.client.user?.id;
-  if (!voiceChannel.members.some((member) => member.user.id !== recorderId))
-    throw new RecordingStartStoppedError(true);
+  const assertOccupied = () => {
+    const recorderId = voiceChannel.guild.client.user?.id;
+    if (!voiceChannel.members.some((member) => member.user.id !== recorderId))
+      throw new RecordingStartStoppedError(true);
+  };
+  await hooks.beforeCapture?.(assertOccupied);
+  assertOccupied();
 }
 
 function snapshotInitialParticipants(

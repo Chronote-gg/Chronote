@@ -696,7 +696,10 @@ export async function handleRequestStartMeeting(
 
 function recordingStartFailureMessage(error: unknown): string {
   if (error instanceof RecordingVoiceNotReadyError) return error.message;
-  if (error instanceof RecordingStartStoppedError) return error.message;
+  if (error instanceof RecordingStartStoppedError)
+    return error.channelEmpty
+      ? error.message
+      : "The recording was stopped before it started.";
   return "Recording could not be started. Please try again.";
 }
 

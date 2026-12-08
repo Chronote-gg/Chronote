@@ -110,7 +110,7 @@ describeLocalDynamo("a stop pressed during a start", () => {
         _signal,
         hooks,
       ) => {
-        await hooks?.beforeCapture?.();
+        await hooks?.beforeCapture?.(() => {});
         return meeting;
       },
       disposeFailedSession: async () => true,

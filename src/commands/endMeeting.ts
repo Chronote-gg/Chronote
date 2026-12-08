@@ -4,7 +4,7 @@ import { getMeeting } from "../meetings";
 import {
   isExplicitAutoRecordStop,
   persistAutoRecordSuppression,
-} from "../services/autoRecordJoinSuppressionService";
+} from "../services/meetingAutoRecordStop";
 import { deferInteractionUpdate } from "../services/interactionResponseService";
 import { closeMeeting } from "../services/meetingClose";
 import { saveReplacementStartMessageId } from "../services/meetingStartMessage";
@@ -15,7 +15,7 @@ import { canUserEndMeeting } from "../utils/meetingPermissions";
 export {
   persistAutoRecordSuppression,
   persistExplicitMeetingStop,
-} from "../services/autoRecordJoinSuppressionService";
+} from "../services/meetingAutoRecordStop";
 
 export type EndMeetingFlowOptions = {
   meeting: MeetingData;

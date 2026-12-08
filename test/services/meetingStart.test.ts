@@ -20,6 +20,7 @@ import type { AcquireSessionLeaseInput } from "../../src/services/meetingLease";
 import type { LeaseRenewalHooks } from "../../src/services/meetingLease";
 import {
   joinVoice,
+  RecordingStartStoppedError,
   waitForVoiceReceiveReady,
 } from "../../src/services/voiceSession";
 import { fakeVoiceGuild } from "./voiceSession.fixture";
@@ -147,7 +148,7 @@ function setup() {
         _connection: VoiceConnection,
         _signal: AbortSignal,
         sessionHooks?: {
-          beforeCapture?(): Promise<void>;
+          beforeCapture?(assertOccupied: () => void): Promise<void>;
           onReceiving?(): void;
           ownershipSignal?: AbortSignal;
         },
@@ -156,7 +157,7 @@ function setup() {
           options.captureAudio !== false &&
           options.sessionMode !== "tts_only"
         )
-          await sessionHooks?.beforeCapture?.();
+          await sessionHooks?.beforeCapture?.(() => {});
         calls.push("build");
         ownershipSignal = sessionHooks?.ownershipSignal;
         sessionHooks?.onReceiving?.();
@@ -168,7 +169,9 @@ function setup() {
     captureEndHandlers: () => captureEnd,
     endMeeting: jest.fn(),
     indexMeeting: jest.fn(async () => undefined),
-    persistExplicitStop: jest.fn(async () => {
+    persistExplicitStop: jest.fn<
+      NonNullable<MeetingStartDeps["persistExplicitStop"]>
+    >(async () => {
       calls.push("suppress");
     }),
     nowMs: () => clock.nowMs,
@@ -252,6 +255,28 @@ test("negotiated DAVE with an unready native session cannot satisfy the recordin
   ).resolves.toBe(false);
 });
 
+test("checking occupancy interrupts an unready voice wait promptly", async () => {
+  const connection = {
+    state: { status: VoiceConnectionStatus.Signalling },
+  } as VoiceConnection;
+  const signal = new AbortController().signal;
+  const assertOccupied = jest
+    .fn()
+    .mockImplementationOnce(() => {})
+    .mockImplementation(() => {
+      throw new RecordingStartStoppedError(true);
+    });
+  await expect(
+    waitForVoiceReceiveReady(
+      connection,
+      signal,
+      LIFECYCLE.voiceStartStableMs,
+      assertOccupied,
+    ),
+  ).rejects.toMatchObject({ channelEmpty: true });
+  expect(assertOccupied).toHaveBeenCalledTimes(2);
+});
+
 test("row is written with lifecycleVersion 2 before voice", async () => {
   const world = setup();
 
@@ -304,6 +329,7 @@ test.each([
       world.connection,
       expect.any(AbortSignal),
       LIFECYCLE.voiceStartStableMs,
+      expect.any(Function),
     );
     if (outcome === "voice never ready")
       world.deadline.abort(new Error("Start timed out"));
@@ -369,6 +395,7 @@ test("stopping an auto start suppresses readmission before releasing its lease",
   expect(world.deps.persistExplicitStop).toHaveBeenCalledWith(
     expect.objectContaining({ meetingId: MEETING, isAutoRecording: true }),
     "dismissed",
+    expect.any(AbortSignal),
   );
   expect(world.calls.indexOf("suppress")).toBeLessThan(
     world.calls.indexOf("release"),
@@ -381,6 +408,48 @@ test("stopping an auto start suppresses readmission before releasing its lease",
   expect(world.deps.indexMeeting).toHaveBeenCalledWith(
     expect.objectContaining({ meetingId: MEETING, participants: [] }),
   );
+});
+
+test("startup cancellation releases the lease if suppression reaches its deadline", async () => {
+  const world = setup();
+  const suppressionDeadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  jest
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) =>
+      ms === LIFECYCLE.closeSuppressionWaitMs
+        ? suppressionDeadline.signal
+        : timeout(ms),
+    );
+  let onSuppressionAttempted!: () => void;
+  const suppressionStarted = new Promise<void>((resolve) => {
+    onSuppressionAttempted = resolve;
+  });
+  world.deps.persistExplicitStop.mockImplementationOnce(
+    (_meeting, _reason, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+        onSuppressionAttempted();
+      }),
+  );
+  world.deps.joinVoice.mockImplementationOnce(async () => {
+    world.hooks()?.onEndRequested({
+      endReason: "dismissed",
+      endRequestedByUserId: "synthetic-user",
+    } as ActiveMeetingLease);
+    return world.connection;
+  });
+  const stopped = expect(
+    world.start({ isAutoRecording: true }),
+  ).rejects.toThrow("Recording start stopped before capture");
+  await suppressionStarted;
+  expect(world.deps.lease.releaseSessionLease).not.toHaveBeenCalled();
+  suppressionDeadline.abort(new Error("Suppression timed out"));
+  await stopped;
+  expect(world.deps.lease.releaseSessionLease).toHaveBeenCalledTimes(1);
+  expect(world.transitions.at(-1)?.patch.status).toBe("cancelled");
 });
 
 test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {
