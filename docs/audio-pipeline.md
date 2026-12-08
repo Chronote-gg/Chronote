@@ -40,8 +40,9 @@ sequence, stream, and timestamps agree with the previous packet's PCM duration.
 This prevents arrival jitter from inserting silence into the finished mix.
 Talkspurt boundaries, longer arrival stalls, missing or discontinuous RTP
 timing, and stream changes retain the observed arrival-based timing. RTP headers stay in memory and are
-not written to recording manifests. Exact wall-clock alignment remains unknown
-when the sample cursor is adjusted.
+not written to recording manifests. RTP can establish sample continuity from an
+observed capture time. Unproven cursor corrections still make exact wall-clock
+alignment unknown.
 
 ## File types and naming
 

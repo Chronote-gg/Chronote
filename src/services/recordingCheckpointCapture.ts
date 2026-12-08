@@ -75,20 +75,21 @@ type SampleEnd = {
   decodedTicks: number;
 };
 
-function startSampleAt(
+function placeCheckpointSample(
   receivedAt: number,
   captureStartedAt: number,
   previous?: SampleEnd,
   rtp?: VoicePacketTiming,
-): number {
+): { sampleAt: number; unprovenAdjustmentMs: number } {
   if (
     previous?.rtp &&
     rtp &&
     hasContinuousDecodedRtp(previous.rtp, previous.decodedTicks, rtp)
   ) {
-    return previous.end;
+    return { sampleAt: previous.end, unprovenAdjustmentMs: 0 };
   }
-  return Math.max(receivedAt, previous?.end ?? captureStartedAt);
+  const sampleAt = Math.max(receivedAt, previous?.end ?? captureStartedAt);
+  return { sampleAt, unprovenAdjustmentMs: sampleAt - receivedAt };
 }
 
 type Piece = {
@@ -330,7 +331,7 @@ export function createRecordingCheckpointCapture(input: Input) {
       interrupt(refused, chunk.length);
       return false;
     }
-    const sampleAt = startSampleAt(
+    const { sampleAt, unprovenAdjustmentMs } = placeCheckpointSample(
       at,
       input.startedAt,
       sampleEnds.get(sourceId),
@@ -364,7 +365,7 @@ export function createRecordingCheckpointCapture(input: Input) {
     piece.observedLastOffsetMs = at - input.startedAt;
     piece.maxCursorAdjustmentMs = Math.max(
       piece.maxCursorAdjustmentMs,
-      Math.abs(sampleAt - at),
+      unprovenAdjustmentMs,
     );
     const startByte = piece.bytes;
     piece.chunks.push(Buffer.from(chunk));
