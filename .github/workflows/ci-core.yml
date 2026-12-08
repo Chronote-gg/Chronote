@@ -10,6 +10,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_storybook:
+        description: Build Storybook and run component tests
+        required: false
+        type: boolean
+        default: true
       run_speech_detector_eval:
         description: Run the provider-free detector regression on affected pull requests
         required: false
@@ -299,6 +304,7 @@ jobs:
 
   storybook-build:
     name: Storybook Build
+    if: inputs.run_storybook
     continue-on-error: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
