@@ -1,0 +1,339 @@
+/** @jest-environment node */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { jest } from "@jest/globals";
+import {
+  buildDesktopJob,
+  buildSegment,
+  twoSpeakerDiarizationResult,
+} from "../../testSupport/personalMediaUploadFixtures";
+import type {
+  PersonalRecordingSegmentRecord,
+  PersonalRecordingSourceRecord,
+} from "../../types/db";
+import {
+  DeepgramRequestError,
+  type DiarizationResult,
+} from "../deepgramDiarizationService";
+import { markPersonalRecordingUploadSegmentProcessed } from "../personalMediaUploadService";
+import {
+  diarizeRecordingSourceIfEnabled,
+  type DiarizationCheckpoint,
+  type DiarizedSourceDeps,
+} from "../personalRecordingDiarizedSource";
+import type { FfmpegFakeRun } from "../testFixtures/personalMediaUploadFfmpeg.fixture";
+import {
+  mockIsDesktopDiarizationEnabled,
+  mockRequestDiarization,
+} from "../../testSupport/deepgramDiarizationMock";
+
+const mockStoredObjects = new Map<string, string>();
+let mockCheckpointWriteFails = false;
+const mockFfmpegRuns: FfmpegFakeRun[] = [];
+
+jest.mock("../deepgramDiarizationService", () =>
+  jest
+    .requireActual<typeof import("../../testSupport/deepgramDiarizationMock")>(
+      "../../testSupport/deepgramDiarizationMock",
+    )
+    .deepgramDiarizationModuleMock(),
+);
+jest.mock("../storageService", () => ({
+  fetchJsonFromS3: async (key: string) => {
+    const raw = mockStoredObjects.get(key);
+    return raw === undefined ? undefined : JSON.parse(raw);
+  },
+  uploadObjectToS3: async (key: string, body: string) => {
+    if (mockCheckpointWriteFails) return undefined;
+    mockStoredObjects.set(key, body);
+    return key;
+  },
+}));
+jest.mock("../personalMediaUploadService", () => ({
+  markPersonalRecordingUploadSegmentProcessed: jest.fn(
+    async (segment: unknown) => segment,
+  ),
+}));
+jest.mock("fluent-ffmpeg", () =>
+  jest
+    .requireActual<
+      typeof import("../testFixtures/personalMediaUploadFfmpeg.fixture")
+    >("../testFixtures/personalMediaUploadFfmpeg.fixture")
+    .createPersonalUploadFfmpegFake({
+      getConcatLists: () => [],
+      isHeld: () => false,
+      captureEnd: () => undefined,
+      getKill: () => jest.fn(),
+      getRuns: () => mockFfmpegRuns,
+    }),
+);
+
+const CHECKPOINT_KEY =
+  "personal/user-1/upload-1/diarization/system_output.json";
+const SYSTEM_SOURCE: PersonalRecordingSourceRecord = {
+  sourceId: "system_output",
+  kind: "system_output",
+  label: "System/Other",
+};
+const CLAIM = {
+  uploadId: "upload-1",
+  instanceId: "instance-1",
+  attempt: 1,
+  claimId: "synthetic-claim",
+  nowEpochSeconds: 1,
+};
+
+let sourceDir: string;
+let probedSeconds: number;
+let errorSpy: jest.SpiedFunction<typeof console.error>;
+
+const segmentDir = (segment: PersonalRecordingSegmentRecord) =>
+  path.join(sourceDir, `segment-${segment.sequence}`);
+
+const buildDeps = () =>
+  ({
+    downloadAndNormalize: jest.fn(
+      async (segment: PersonalRecordingSegmentRecord) => ({
+        audioPath: path.join(segmentDir(segment), "audio.mp3"),
+        durationSeconds: segment.durationMillis / 1000,
+      }),
+    ),
+    concatForPlayback: jest.fn(async () => undefined),
+    probeDurationSeconds: jest.fn(async () => probedSeconds),
+    updateProgress: jest.fn(async () => undefined),
+    claim: CLAIM,
+  }) satisfies DiarizedSourceDeps;
+
+const runSource = (
+  overrides: {
+    source?: PersonalRecordingSourceRecord;
+    allowProviderCall?: boolean;
+    signal?: AbortSignal;
+    deps?: DiarizedSourceDeps;
+  } = {},
+) =>
+  diarizeRecordingSourceIfEnabled(
+    {
+      job: buildDesktopJob(),
+      source: overrides.source ?? SYSTEM_SOURCE,
+      segments: [
+        buildSegment(0, "submitted", "system_output"),
+        buildSegment(1, "submitted", "system_output"),
+      ],
+      sourceDir,
+      signal: overrides.signal,
+      allowProviderCall: overrides.allowProviderCall ?? true,
+    },
+    overrides.deps ?? buildDeps(),
+  );
+
+const failureLines = () =>
+  errorSpy.mock.calls.filter(
+    ([token]) => token === "DeepgramDiarizationFailed",
+  );
+
+const wordAt = (startSeconds: number): DiarizationResult => ({
+  words: [
+    { text: "Hello", startSeconds, endSeconds: startSeconds + 0.3, speaker: 0 },
+  ],
+  requestId: "request-1",
+  audioSeconds: 2,
+});
+
+const savedCheckpoint = (): DiarizationCheckpoint => ({
+  version: 1,
+  provider: "deepgram",
+  model: "nova-3",
+  requestId: "request-1",
+  audioSeconds: 2,
+  turns: [
+    { speakerIndex: 1, startedAt: "2026-01-06T18:00:00.100Z", text: "Hello" },
+  ],
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  sourceDir = mkdtempSync(path.join(tmpdir(), "diarized-source-"));
+  probedSeconds = 1;
+  mockStoredObjects.clear();
+  mockCheckpointWriteFails = false;
+  mockFfmpegRuns.length = 0;
+  mockRequestDiarization.mockReset();
+  mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+  errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  errorSpy.mockRestore();
+});
+
+test("the system source becomes speaker turns and its segments are marked processed", async () => {
+  mockRequestDiarization.mockResolvedValue(twoSpeakerDiarizationResult());
+  const deps = buildDeps();
+  const result = await runSource({ deps });
+  expect(result?.segments.map((s) => [s.userId, s.displayName])).toEqual([
+    ["system:upload-1:speaker-1", "Speaker 1"],
+    ["system:upload-1:speaker-2", "Speaker 2"],
+  ]);
+  expect(result).toMatchObject({
+    audioPath: path.join(sourceDir, "audio.mp3"),
+    durationSeconds: 2,
+    failedChunks: 0,
+  });
+  expect(markPersonalRecordingUploadSegmentProcessed).toHaveBeenCalledTimes(2);
+  expect(markPersonalRecordingUploadSegmentProcessed).toHaveBeenCalledWith(
+    expect.objectContaining({ sequence: 1 }),
+    {},
+    CLAIM,
+  );
+  expect(deps.updateProgress).toHaveBeenCalledTimes(1);
+  const saved: DiarizationCheckpoint = JSON.parse(
+    mockStoredObjects.get(CHECKPOINT_KEY) ?? "{}",
+  );
+  expect(saved).toMatchObject({ version: 1, requestId: "request-1" });
+});
+
+test("a saved checkpoint is reused without calling the provider", async () => {
+  mockStoredObjects.set(CHECKPOINT_KEY, JSON.stringify(savedCheckpoint()));
+  const result = await runSource();
+  expect(mockRequestDiarization).not.toHaveBeenCalled();
+  expect(result?.segments.map((s) => s.displayName)).toEqual(["Speaker 1"]);
+});
+
+test.each([
+  [401, true],
+  [503, false],
+])(
+  "provider status %i (terminal %s) falls back and logs exactly once",
+  async (providerStatus, terminal) => {
+    const error = new DeepgramRequestError({ providerStatus });
+    expect(error.terminal).toBe(terminal);
+    mockRequestDiarization.mockRejectedValue(error);
+    await expect(runSource()).resolves.toBeUndefined();
+    const lines = failureLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0][1]).toMatchObject({
+      providerStatus,
+      terminal,
+      sourceId: "system_output",
+    });
+    expect(lines[0][1]).not.toHaveProperty("status");
+  },
+);
+
+test.each([
+  [
+    "a segment download failure",
+    () => {
+      const deps = buildDeps();
+      deps.downloadAndNormalize.mockRejectedValue(
+        new Error("Uploaded recording segment could not be downloaded."),
+      );
+      return deps;
+    },
+  ],
+  [
+    "a failed checkpoint write",
+    () => {
+      mockCheckpointWriteFails = true;
+      return buildDeps();
+    },
+  ],
+])("%s rejects without the provider failure log", async (_name, setup) => {
+  mockRequestDiarization.mockResolvedValue(twoSpeakerDiarizationResult());
+  await expect(runSource({ deps: setup() })).rejects.toThrow(Error);
+  expect(failureLines()).toHaveLength(0);
+});
+
+test("a caller abort propagates and is not logged as a provider failure", async () => {
+  const controller = new AbortController();
+  mockRequestDiarization.mockImplementation(async () => {
+    controller.abort();
+    throw controller.signal.reason;
+  });
+  const outcome = await runSource({ signal: controller.signal }).catch(
+    (error: unknown) => error,
+  );
+  expect(outcome).toBe(controller.signal.reason);
+  expect(controller.signal.aborted).toBe(true);
+  expect(failureLines()).toHaveLength(0);
+});
+
+test("a silent source yields no turns and still marks its segments processed", async () => {
+  mockRequestDiarization.mockResolvedValue({
+    words: [],
+    requestId: "request-1",
+    audioSeconds: 2,
+  });
+  const result = await runSource();
+  expect(result?.segments).toEqual([]);
+  expect(markPersonalRecordingUploadSegmentProcessed).toHaveBeenCalledTimes(2);
+  expect(failureLines()).toHaveLength(0);
+});
+
+test("the final attempt without a checkpoint leaves the source to the per-segment path", async () => {
+  const deps = buildDeps();
+  await expect(
+    runSource({ allowProviderCall: false, deps }),
+  ).resolves.toBeUndefined();
+  expect(mockRequestDiarization).not.toHaveBeenCalled();
+  expect(deps.downloadAndNormalize).not.toHaveBeenCalled();
+  expect(markPersonalRecordingUploadSegmentProcessed).not.toHaveBeenCalled();
+});
+
+test("the final attempt reuses a saved checkpoint without calling the provider", async () => {
+  mockStoredObjects.set(CHECKPOINT_KEY, JSON.stringify(savedCheckpoint()));
+  const result = await runSource({ allowProviderCall: false });
+  expect(mockRequestDiarization).not.toHaveBeenCalled();
+  expect(result?.segments.map((s) => s.displayName)).toEqual(["Speaker 1"]);
+  expect(failureLines()).toHaveLength(0);
+});
+
+// Each segment declares 1000 ms; boundaries must come from the probed originals.
+test.each([
+  [1, "2026-01-06T18:00:01.500Z"],
+  [1.2, "2026-01-06T18:00:01.300Z"],
+])(
+  "with originals probing at %f s, a word at 1.5 s maps to %s",
+  async (seconds, expected) => {
+    probedSeconds = seconds;
+    mockRequestDiarization.mockResolvedValue(wordAt(1.5));
+    const result = await runSource();
+    expect(result?.segments[0]?.startedAt).toBe(expected);
+  },
+);
+
+test("the provider input re-encodes the original uploads, not the playback MP3s", async () => {
+  mockRequestDiarization.mockResolvedValue(twoSpeakerDiarizationResult());
+  const deps = buildDeps();
+  await runSource({ deps });
+  const run = mockFfmpegRuns.find((r) =>
+    r.outputPath.endsWith("diarization-input.mp3"),
+  );
+  const listed = run?.concatList?.split("\n") ?? [];
+  expect(listed).toHaveLength(2);
+  expect(listed[0]).toMatch(/segment-0[\\/]source'$/);
+  expect(listed[1]).toMatch(/segment-1[\\/]source'$/);
+  expect(run?.concatList).not.toContain("audio.mp3");
+  expect(run?.outputOptions).not.toContain("copy");
+  expect(deps.probeDurationSeconds).toHaveBeenCalledWith(
+    path.join(sourceDir, "segment-0", "source"),
+    undefined,
+  );
+});
+
+test.each([
+  ["a non-system source", { kind: "owner_mic" as const }, true],
+  ["the flag off", {}, false],
+])(
+  "%s returns undefined without calling the provider",
+  async (_name, sourceOverride, enabled) => {
+    mockIsDesktopDiarizationEnabled.mockResolvedValue(enabled);
+    const deps = buildDeps();
+    await expect(
+      runSource({ source: { ...SYSTEM_SOURCE, ...sourceOverride }, deps }),
+    ).resolves.toBeUndefined();
+    expect(mockRequestDiarization).not.toHaveBeenCalled();
+    expect(deps.downloadAndNormalize).not.toHaveBeenCalled();
+  },
+);

@@ -10,6 +10,10 @@ import {
   requestDiarization,
   type DiarizedWord,
 } from "../deepgramDiarizationService";
+import {
+  mockObservationEnd as mockEnd,
+  mockObservationUpdate as mockUpdate,
+} from "../../testSupport/langfuseTracingMock";
 
 jest.mock("../configService", () => ({
   config: { deepgram: { apiKey: "test-key" } },
@@ -18,14 +22,20 @@ jest.mock("../unifiedConfigService", () => ({
   resolveConfigValue: jest.fn(),
   resolveBooleanValue: jest.fn(),
 }));
-const mockUpdate = jest.fn();
-const mockEnd = jest.fn();
-jest.mock("@langfuse/tracing", () => ({
-  startObservation: jest.fn(() => ({ update: mockUpdate, end: mockEnd })),
-}));
-jest.mock("../langfuseClient", () => ({
-  isLangfuseTracingEnabled: jest.fn(() => true),
-}));
+jest.mock(
+  "../langfuseClient",
+  () =>
+    jest.requireActual<typeof import("../../testSupport/langfuseTracingMock")>(
+      "../../testSupport/langfuseTracingMock",
+    ).langfuseClientModuleMock,
+);
+jest.mock(
+  "@langfuse/tracing",
+  () =>
+    jest.requireActual<typeof import("../../testSupport/langfuseTracingMock")>(
+      "../../testSupport/langfuseTracingMock",
+    ).langfuseTracingModuleMock,
+);
 const mockStartObservation = jest.mocked(startObservation);
 
 const audioPath = join(

@@ -14,7 +14,6 @@ export function createPersonalUploadFfmpegFake(state: {
   captureEnd: (handler: (() => void) | undefined) => void;
   getKill: () => ReturnType<typeof jest.fn>;
   getRuns?: () => FfmpegFakeRun[];
-  probeDurationSeconds?: (filePath: string) => number;
 }) {
   const ffmpeg = jest.fn(() => {
     const handlers: { endHandler: (() => void) | undefined } = {
@@ -89,15 +88,12 @@ export function createPersonalUploadFfmpegFake(state: {
   Object.assign(ffmpeg, {
     ffprobe: jest.fn(
       (
-        filePath: string,
+        _filePath: string,
         callback: (
           error: null,
           metadata: { format: { duration: number } },
         ) => void,
-      ) =>
-        callback(null, {
-          format: { duration: state.probeDurationSeconds?.(filePath) ?? 1 },
-        }),
+      ) => callback(null, { format: { duration: 1 } }),
     ),
   });
   return ffmpeg;

@@ -1,6 +1,7 @@
 # Desktop recording diarization: bake-off, then integration
 
-- Status: Implemented in the desktop-diarization branch (pull request pending).
+- Status: Implemented in the desktop-diarization branch (pull request
+  [#704](https://github.com/Chronote-gg/Chronote/pull/704)).
   Approved by owner 2026-11-27. Decision record:
   `docs/adr-20261208-desktop-diarization-deepgram.md`
 - Date: 2026-11-27

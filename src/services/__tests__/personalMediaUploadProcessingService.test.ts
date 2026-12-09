@@ -5,12 +5,27 @@ import { UnresolvedNotionMutation } from "../notionOperationLifetime";
 import { maybeAutoExportCompletedMeeting } from "../notionAutomationService";
 import { jest } from "@jest/globals";
 import { completedTextResponse } from "../../testSupport/openaiResponse";
+import {
+  expectEmptyUploadWithoutNotes,
+  installPersonalMediaUploadServiceFake,
+  mockCreateResponse,
+  mockGenerateSummaries,
+  mockTranscribe,
+  resetModelMocks,
+} from "../../testSupport/personalMediaUploadPipelineMocks";
+import {
+  mockIsDesktopDiarizationEnabled,
+  mockRequestDiarization,
+} from "../../testSupport/deepgramDiarizationMock";
 import { getModelChoice } from "../modelFactory";
 import {
   buildJob,
   buildDesktopJob,
   buildSegment,
+  buildDesktopJobWithSystemSource,
+  buildMicAndSystemSegments,
   heldOperation,
+  twoSpeakerDiarizationResult,
 } from "../../testSupport/personalMediaUploadFixtures";
 import type {
   PersonalMediaUploadJobRecord,
@@ -39,7 +54,6 @@ import {
   uploadObjectToS3,
 } from "../storageService";
 import { TRANSCRIPTION_FAILURE_PLACEHOLDER } from "../../constants";
-import type { MeetingSummaries } from "../meetingSummaryService";
 import { resolveMeetingNameFromSummary } from "../meetingNameService";
 import { recordPersonalUploadTerminal } from "../../observability/personalUploadTrace";
 import { writeMeetingUserIndexForMeetingService } from "../meetingUserIndexService";
@@ -50,11 +64,7 @@ import {
   DeepgramRequestError,
   type DiarizationResult,
 } from "../deepgramDiarizationService";
-import {
-  DIARIZED_PARTICIPANT_ROSTER,
-  type DiarizationCheckpoint,
-} from "../personalRecordingDiarizedSource";
-import type { FfmpegFakeRun } from "../testFixtures/personalMediaUploadFfmpeg.fixture";
+import { DIARIZED_PARTICIPANT_ROSTER } from "../personalRecordingDiarizedSource";
 import type { TranscriptSegment } from "../../types/transcript";
 
 let mockWorkerJob: PersonalMediaUploadJobRecord | undefined;
@@ -73,40 +83,17 @@ jest.mock("../../observability/personalUploadTrace", () => ({
 }));
 
 const mockUploadedObjects = new Map<string, string | Buffer>();
-let mockFailingUploadPattern: RegExp | undefined;
-const mockRequestDiarization =
-  jest.fn<(input: { audioPath: string }) => Promise<DiarizationResult>>();
-const mockIsDesktopDiarizationEnabled = jest.fn<() => Promise<boolean>>();
-
-jest.mock("../deepgramDiarizationService", () => ({
-  ...jest.requireActual<typeof import("../deepgramDiarizationService")>(
-    "../deepgramDiarizationService",
-  ),
-  requestDiarization: (input: { audioPath: string }) =>
-    mockRequestDiarization(input),
-  isDesktopDiarizationEnabled: () => mockIsDesktopDiarizationEnabled(),
-}));
+jest.mock("../deepgramDiarizationService", () =>
+  jest
+    .requireActual<typeof import("../../testSupport/deepgramDiarizationMock")>(
+      "../../testSupport/deepgramDiarizationMock",
+    )
+    .deepgramDiarizationModuleMock(),
+);
 const mockConcatLists: string[] = [];
-const mockFfmpegRuns: FfmpegFakeRun[] = [];
-let mockProbeDuration: ((filePath: string) => number) | undefined;
 let mockHoldConversion = false;
 let mockConversionEnd: (() => void) | undefined;
 const mockConversionKill = jest.fn();
-const mockTranscribe = jest.fn<
-  (
-    request?: unknown,
-    options?: { signal?: AbortSignal },
-  ) => Promise<{ text: string }>
->(async () => ({ text: "segment transcript" }));
-const mockCreateResponse = jest.fn<
-  () => Promise<ReturnType<typeof completedTextResponse>>
->(async () => completedTextResponse("Generated notes"));
-const mockGenerateSummaries = jest.fn<() => Promise<MeetingSummaries>>(
-  async () => ({
-    summarySentence: "Summary",
-    summaryLabel: "Label",
-  }),
-);
 
 jest.mock("fluent-ffmpeg", () => {
   const { createPersonalUploadFfmpegFake } = jest.requireActual<
@@ -119,8 +106,6 @@ jest.mock("fluent-ffmpeg", () => {
       mockConversionEnd = handler;
     },
     getKill: () => mockConversionKill,
-    getRuns: () => mockFfmpegRuns,
-    probeDurationSeconds: (filePath) => mockProbeDuration?.(filePath) ?? 1,
   });
 });
 
@@ -132,88 +117,38 @@ jest.mock("../meetingHistoryService", () => ({
 jest.mock("../meetingUserIndexService", () => ({
   writeMeetingUserIndexForMeetingService: jest.fn(async () => undefined),
 }));
-jest.mock("../../repositories/personalMediaUploadRepository", () => ({
-  getPersonalMediaUploadRepository: () => ({
-    claim: mockWorkerClaim,
-    renewClaim: mockWorkerRenew,
-    get: async () => mockWorkerJob,
-    writeHistory: async (
-      history: import("../../types/db").MeetingHistory,
-      claim: import("../../types/db").PersonalMediaClaim,
-      terminal?: PersonalMediaUploadJobRecord,
-    ) => {
-      await writeMeetingHistoryService(history);
-      if (terminal) {
-        if (mockWorkerJob) mockWorkerJob = terminal;
-        const saved = await updateClaimedPersonalMediaUploadJobRecord(
-          terminal,
-          claim.instanceId,
-        );
-        if (!saved) return { kind: "stale" as const };
-      }
-      return {
-        kind: "committed" as const,
-        history:
-          mockCanonicalCompletion && terminal?.status === "complete"
-            ? {
-                ...history,
-                notes: "Manual canonical notes",
-                notesVersion: 2,
-                notesLastEditedBy: "synthetic-editor",
-                notesHistory: [
-                  {
-                    version: 2,
-                    notes: "Manual canonical notes",
-                    editedBy: "synthetic-editor",
-                    editedAt: history.timestamp,
-                  },
-                ],
-                recovery: {
-                  disposition: "needs_reconciliation",
-                  stage: "delivery",
-                  reason: "delivery_uncertain",
-                },
-              }
-            : history,
-      };
-    },
-  }),
-}));
-
-jest.mock("../personalMediaUploadService", () => ({
-  listPersonalRecordingUploadSegments: jest.fn(async () => []),
-  markPersonalRecordingUploadSegmentFailed: jest.fn(
-    async (segment: unknown) => segment,
-  ),
-  markPersonalRecordingUploadSegmentProcessed: jest.fn(
-    async (segment: unknown) => segment,
-  ),
-  markPersonalRecordingUploadSegmentProcessing: jest.fn(
-    async (segment: unknown) => segment,
-  ),
-  markPersonalRecordingUploadSegmentsFailed: jest.fn(async () => undefined),
-  updateClaimedPersonalMediaUploadJobProgress: jest.fn(async () => false),
-  updateClaimedPersonalMediaUploadJobRecord: jest.fn(async () => false),
-}));
-
-jest.mock("../storageService", () => ({
-  downloadObjectToFile: jest.fn(
-    async (_key: string, destinationPath: string) => {
-      const fs = await import("node:fs/promises");
-      await fs.writeFile(destinationPath, Buffer.from("source"));
-      return true;
-    },
-  ),
-  fetchJsonFromS3: jest.fn(async (key: string) => {
-    const raw = mockUploadedObjects.get(key);
-    return typeof raw === "string" ? JSON.parse(raw) : undefined;
-  }),
-  uploadObjectToS3: jest.fn(async (key: string, body: string | Buffer) => {
-    if (mockFailingUploadPattern?.test(key)) return undefined;
-    mockUploadedObjects.set(key, body);
-    return key;
-  }),
-}));
+jest.mock("../../repositories/personalMediaUploadRepository", () =>
+  jest
+    .requireActual<
+      typeof import("../../testSupport/personalMediaUploadPipelineMocks")
+    >("../../testSupport/personalMediaUploadPipelineMocks")
+    .createPersonalMediaUploadRepositoryFake({
+      claim: (input) => mockWorkerClaim(input),
+      renewClaim: (input) => mockWorkerRenew(input),
+      getJob: () => mockWorkerJob,
+      setJob: (job) => {
+        mockWorkerJob = job;
+      },
+      isCanonicalCompletion: () => mockCanonicalCompletion,
+      writeHistory: (history) => writeMeetingHistoryService(history),
+      saveTerminal: (job, instanceId) =>
+        updateClaimedPersonalMediaUploadJobRecord(job, instanceId),
+    }),
+);
+jest.mock("../personalMediaUploadService", () =>
+  jest
+    .requireActual<
+      typeof import("../../testSupport/personalMediaUploadPipelineMocks")
+    >("../../testSupport/personalMediaUploadPipelineMocks")
+    .personalMediaUploadServiceModuleMock(),
+);
+jest.mock("../storageService", () =>
+  jest
+    .requireActual<
+      typeof import("../../testSupport/personalMediaUploadPipelineMocks")
+    >("../../testSupport/personalMediaUploadPipelineMocks")
+    .createStorageServiceFake(() => mockUploadedObjects),
+);
 
 jest.mock("../tempFileService", () => ({
   ensureTempBaseDir: jest.fn(async () => "tmp/personal-upload-tests"),
@@ -255,28 +190,7 @@ jest.mock("../notionAutomationService", () => ({
 
 let recordingSegments: PersonalRecordingSegmentRecord[] = [];
 
-const replaceSegment = (next: PersonalRecordingSegmentRecord) => {
-  recordingSegments = recordingSegments.map((segment) =>
-    segment.segmentKey === next.segmentKey ? next : segment,
-  );
-  return next;
-};
-
 expectNoSpeechComparisonMetrics(metricsRegistry);
-
-function expectEmptyUploadWithoutNotes() {
-  expect(mockCreateResponse).not.toHaveBeenCalled();
-  expect(writeMeetingHistoryService).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      notes: "",
-      processing: {
-        transcription: "empty",
-        notes: "skipped",
-        summary: "skipped",
-      },
-    }),
-  );
-}
 
 describe("personalMediaUploadProcessingService", () => {
   beforeEach(() => {
@@ -286,56 +200,30 @@ describe("personalMediaUploadProcessingService", () => {
       model: "mock-model",
     });
     mockUploadedObjects.clear();
-    mockFailingUploadPattern = undefined;
     mockRequestDiarization.mockReset();
     mockIsDesktopDiarizationEnabled.mockResolvedValue(false);
     mockConcatLists.length = 0;
-    mockFfmpegRuns.length = 0;
-    mockProbeDuration = undefined;
     recordingSegments = [];
     mockWorkerJob = undefined;
     mockCanonicalCompletion = false;
-    mockTranscribe.mockResolvedValue({ text: "segment transcript" });
-    mockCreateResponse.mockResolvedValue(
-      completedTextResponse("Generated notes"),
-    );
-    mockGenerateSummaries.mockResolvedValue({
-      summarySentence: "Summary",
-      summaryLabel: "Label",
-    });
+    resetModelMocks();
     jest.mocked(getMeetingHistoryService).mockResolvedValue(undefined);
-    jest
-      .mocked(listPersonalRecordingUploadSegments)
-      .mockImplementation(async () => recordingSegments);
-    jest
-      .mocked(markPersonalRecordingUploadSegmentProcessing)
-      .mockImplementation(async (segment) =>
-        replaceSegment({ ...segment, status: "processing" }),
-      );
-    jest
-      .mocked(markPersonalRecordingUploadSegmentProcessed)
-      .mockImplementation(async (segment, options) =>
-        replaceSegment({
-          ...segment,
-          status: "processed",
-          transcriptS3Key: options?.transcriptS3Key,
-        }),
-      );
-    jest
-      .mocked(markPersonalRecordingUploadSegmentFailed)
-      .mockImplementation(async (segment, error) =>
-        replaceSegment({
-          ...segment,
-          status: "failed",
-          errorMessage: error instanceof Error ? error.message : "failed",
-        }),
-      );
-    jest
-      .mocked(updateClaimedPersonalMediaUploadJobProgress)
-      .mockResolvedValue(true);
-    jest
-      .mocked(updateClaimedPersonalMediaUploadJobRecord)
-      .mockResolvedValue(true);
+    installPersonalMediaUploadServiceFake(
+      {
+        list: listPersonalRecordingUploadSegments,
+        markProcessing: markPersonalRecordingUploadSegmentProcessing,
+        markProcessed: markPersonalRecordingUploadSegmentProcessed,
+        markFailed: markPersonalRecordingUploadSegmentFailed,
+        updateProgress: updateClaimedPersonalMediaUploadJobProgress,
+        updateRecord: updateClaimedPersonalMediaUploadJobRecord,
+      },
+      {
+        get: () => recordingSegments,
+        set: (segments) => {
+          recordingSegments = segments;
+        },
+      },
+    );
   });
 
   it("first personal export consumes acknowledged canonical content and original completion authority", async () => {
@@ -1000,7 +888,7 @@ describe("personalMediaUploadProcessingService", () => {
 
     await processPersonalMediaUpload(buildDesktopJob(), "instance-1");
 
-    expectEmptyUploadWithoutNotes();
+    expectEmptyUploadWithoutNotes(writeMeetingHistoryService);
   });
 
   it("records an empty ordinary upload without generating notes", async () => {
@@ -1008,7 +896,7 @@ describe("personalMediaUploadProcessingService", () => {
 
     await processPersonalMediaUpload(buildJob(), "instance-1");
 
-    expectEmptyUploadWithoutNotes();
+    expectEmptyUploadWithoutNotes(writeMeetingHistoryService);
   });
 
   it("salvages cached text on the last attempt and leaves the failed segment failed", async () => {
@@ -1384,114 +1272,47 @@ describe("personalMediaUploadProcessingService", () => {
     );
   });
 
+  // Source-level diarization behaviour is covered in
+  // personalRecordingDiarizedSource.test.ts; these check the whole pipeline.
   describe("desktop diarization", () => {
-    const CHECKPOINT_KEY =
-      "personal/user-1/upload-1/diarization/system_output.json";
-    let errorSpy: jest.SpiedFunction<typeof console.error>;
-
-    beforeEach(() => {
-      errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-    });
-    afterEach(() => {
-      errorSpy.mockRestore();
-    });
-
-    const runJob = (job: PersonalMediaUploadJobRecord, signal?: AbortSignal) =>
-      processPersonalMediaUpload(job, "instance-1", signal);
-    const uploadedTranscriptBody = () =>
-      [...mockUploadedObjects].find(([key]) =>
+    const runDesktopJob = async (
+      diarization: () => Promise<DiarizationResult>,
+    ) => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      mockRequestDiarization.mockImplementation(diarization);
+      recordingSegments = buildMicAndSystemSegments();
+      await processPersonalMediaUpload(
+        buildDesktopJobWithSystemSource(),
+        "instance-1",
+      );
+      const body = [...mockUploadedObjects].find(([key]) =>
         /\/attempt-\d+\/transcript\.json$/.test(key),
       )?.[1];
-    const uploadedTranscript = (): {
-      text: string;
-      segments: TranscriptSegment[];
-    } => JSON.parse(String(uploadedTranscriptBody()));
-    const lastJobStatus = () =>
-      jest
-        .mocked(updateClaimedPersonalMediaUploadJobRecord)
-        .mock.calls.at(-1)?.[0].status;
-    const failUploadsMatching = (pattern: RegExp) => {
-      mockFailingUploadPattern = pattern;
-    };
-    const diarizationFailureLines = () =>
-      errorSpy.mock.calls.filter(
-        ([token]) => token === "DeepgramDiarizationFailed",
-      );
-    const desktopJobWithSystemSource = () => {
-      recordingSegments = [
-        buildSegment(0),
-        buildSegment(1),
-        buildSegment(0, "submitted", "system_output"),
-        buildSegment(1, "submitted", "system_output"),
-      ];
+      const transcript: { text: string; segments: TranscriptSegment[] } =
+        JSON.parse(String(body));
       return {
-        ...buildDesktopJob(),
-        sourceManifest: [
-          { sourceId: "owner_mic", kind: "owner_mic", label: "Me" },
-          {
-            sourceId: "system_output",
-            kind: "system_output",
-            label: "System/Other",
-          },
-        ],
-      } satisfies PersonalMediaUploadJobRecord;
+        text: transcript.text,
+        speakers: transcript.segments.map((s) => [s.userId, s.displayName]),
+      };
     };
-    const twoSpeakerResult = (): DiarizationResult => ({
-      words: [
-        { text: "Hello", startSeconds: 0.1, endSeconds: 0.4, speaker: 0 },
-        { text: "Hi", startSeconds: 1.2, endSeconds: 1.5, speaker: 1 },
-      ],
-      requestId: "request-1",
-      audioSeconds: 2,
-    });
-    const resultWithWordAt = (startSeconds: number): DiarizationResult => ({
-      words: [
-        {
-          text: "Hello",
-          startSeconds,
-          endSeconds: startSeconds + 0.3,
-          speaker: 0,
-        },
-      ],
-      requestId: "request-1",
-      audioSeconds: 2,
-    });
-    const checkpointFixture = (): DiarizationCheckpoint => ({
-      version: 1,
-      provider: "deepgram",
-      model: "nova-3",
-      requestId: "request-1",
-      audioSeconds: 2,
-      turns: [
-        {
-          speakerIndex: 1,
-          startedAt: "2026-01-06T18:00:00.100Z",
-          text: "Hello",
-        },
-      ],
-    });
-    const deepgramError = (providerStatus: number, terminal: boolean) => {
-      const error = new DeepgramRequestError({ providerStatus });
-      expect(error.terminal).toBe(terminal);
-      return error;
-    };
+    const expectRoster = (participantRoster: string) =>
+      expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: expect.objectContaining({
+            participantRoster,
+            attendees: "Uploader",
+          }),
+        }),
+      );
 
-    test("flag on: the system source becomes speaker turns and the mic is untouched", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
-      await runJob(desktopJobWithSystemSource());
-      const transcript = uploadedTranscript();
-      expect(
-        transcript.segments
-          .filter((s) => s.userId === "user-1")
-          .map((s) => s.displayName),
-      ).toEqual(["Me", "Me"]);
-      expect(
-        transcript.segments
-          .filter((s) => s.userId.startsWith("system:"))
-          .map((s) => [s.userId, s.displayName]),
-      ).toEqual([
+    test("flag on: system audio becomes speaker turns, only mic segments are transcribed, and notes get the speaker roster", async () => {
+      const transcript = await runDesktopJob(async () =>
+        twoSpeakerDiarizationResult(),
+      );
+      expect(transcript.speakers).toEqual([
+        ["user-1", "Me"],
         ["system:upload-1:speaker-1", "Speaker 1"],
+        ["user-1", "Me"],
         ["system:upload-1:speaker-2", "Speaker 2"],
       ]);
       expect(transcript.text).toContain("[Speaker 1 @ ");
@@ -1499,228 +1320,29 @@ describe("personalMediaUploadProcessingService", () => {
       expect(recordingSegments.every((s) => s.status === "processed")).toBe(
         true,
       );
-      expect(mockUploadedObjects.has(CHECKPOINT_KEY)).toBe(true);
+      expectRoster(DIARIZED_PARTICIPANT_ROSTER);
     });
 
-    test("flag off: output is identical to today", async () => {
-      await runJob(desktopJobWithSystemSource());
-      expect(mockRequestDiarization).not.toHaveBeenCalled();
-      expect(
-        uploadedTranscript().segments.some(
-          (s) => s.displayName === "System/Other",
-        ),
-      ).toBe(true);
+    test("a Deepgram failure falls back to System/Other with today's roster and the job completes", async () => {
+      const errorSpy = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const transcript = await runDesktopJob(async () => {
+        throw new DeepgramRequestError({ providerStatus: 503 });
+      });
+      errorSpy.mockRestore();
+      expect(transcript.speakers).toContainEqual([
+        "system:upload-1",
+        "System/Other",
+      ]);
       expect(mockTranscribe).toHaveBeenCalledTimes(4);
-    });
-
-    test("a saved checkpoint is reused without calling the provider", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockUploadedObjects.set(
-        CHECKPOINT_KEY,
-        JSON.stringify(checkpointFixture()),
-      );
-      await runJob({ ...desktopJobWithSystemSource(), attempts: 2 });
-      expect(mockRequestDiarization).not.toHaveBeenCalled();
       expect(
-        uploadedTranscript().segments.some(
-          (s) => s.displayName === "Speaker 1",
-        ),
-      ).toBe(true);
-    });
-
-    test("a terminal provider error falls back to the per-segment transcript and logs once", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockRejectedValue(deepgramError(401, true));
-      await runJob(desktopJobWithSystemSource());
-      expect(
-        uploadedTranscript().segments.some(
-          (s) => s.displayName === "System/Other",
-        ),
-      ).toBe(true);
-      const lines = diarizationFailureLines();
-      expect(lines).toHaveLength(1);
-      expect(lines[0][1]).toMatchObject({
-        providerStatus: 401,
-        terminal: true,
-        sourceId: "system_output",
-      });
-      expect(lines[0][1]).not.toHaveProperty("status");
-    });
-
-    test("a transient provider error falls back in the same attempt and logs once", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockRejectedValue(deepgramError(503, false));
-      await runJob(desktopJobWithSystemSource());
-      expect(
-        uploadedTranscript().segments.some(
-          (s) => s.displayName === "System/Other",
-        ),
-      ).toBe(true);
-      expect(lastJobStatus()).not.toBe("queued");
-      const lines = diarizationFailureLines();
-      expect(lines).toHaveLength(1);
-      expect(lines[0][1]).toMatchObject({
-        providerStatus: 503,
-        terminal: false,
-      });
-    });
-
-    test("a segment download failure fails the attempt without the provider alarm", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
-      const download = jest.mocked(downloadObjectToFile);
-      const defaultDownload = download.getMockImplementation()!;
-      download.mockImplementation(async (key, destinationPath, signal) =>
-        destinationPath.includes("system_output")
-          ? false
-          : defaultDownload(key, destinationPath, signal),
-      );
-      try {
-        await runJob(desktopJobWithSystemSource());
-      } finally {
-        download.mockImplementation(defaultDownload);
-      }
-      expect(lastJobStatus()).toBe("queued");
-      expect(diarizationFailureLines()).toHaveLength(0);
-    });
-
-    test("the final attempt does not call the provider", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      await runJob({ ...desktopJobWithSystemSource(), attempts: 3 });
-      expect(mockRequestDiarization).not.toHaveBeenCalled();
-      expect(
-        uploadedTranscript().segments.some(
-          (s) => s.displayName === "System/Other",
-        ),
-      ).toBe(true);
-    });
-
-    test("the final attempt reuses a saved checkpoint without calling the provider", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockUploadedObjects.set(
-        CHECKPOINT_KEY,
-        JSON.stringify(checkpointFixture()),
-      );
-      await runJob({ ...desktopJobWithSystemSource(), attempts: 3 });
-      expect(mockRequestDiarization).not.toHaveBeenCalled();
-      const names = uploadedTranscript().segments.map((s) => s.displayName);
-      expect(names).toContain("Speaker 1");
-      expect(names).not.toContain("System/Other");
-      // Only the two mic segments reach the per-segment transcriber.
-      expect(mockTranscribe).toHaveBeenCalledTimes(2);
-      expect(diarizationFailureLines()).toHaveLength(0);
-    });
-
-    test("a silent system source completes with no system lines", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue({
-        words: [],
-        requestId: "r",
-        audioSeconds: 2,
-      });
-      await runJob(desktopJobWithSystemSource());
-      expect(
-        uploadedTranscript().segments.every((s) => s.userId === "user-1"),
-      ).toBe(true);
-      expect(recordingSegments.every((s) => s.status === "processed")).toBe(
-        true,
-      );
-      expect(diarizationFailureLines()).toHaveLength(0);
-    });
-
-    test("a failed checkpoint write fails the attempt", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
-      failUploadsMatching(/diarization\/system_output\.json$/);
-      await runJob(desktopJobWithSystemSource());
-      expect(lastJobStatus()).toBe("queued");
-    });
-
-    test("an abort during the request is not a diarization failure", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      const controller = new AbortController();
-      mockRequestDiarization.mockImplementation(async () => {
-        controller.abort();
-        throw controller.signal.reason;
-      });
-      const outcome = await runJob(
-        desktopJobWithSystemSource(),
-        controller.signal,
-      ).catch((error: unknown) => error);
-      expect(outcome).toBe(controller.signal.reason);
-      expect(diarizationFailureLines()).toHaveLength(0);
-      // Only the two mic segments reach the per-segment transcriber.
-      expect(mockTranscribe).toHaveBeenCalledTimes(2);
-    });
-
-    test("turn times are wall clock, offset from the segment that contains them", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      // The ffprobe fake reports 1 second for every segment.
-      mockRequestDiarization.mockResolvedValue(resultWithWordAt(1.5));
-      await runJob(desktopJobWithSystemSource());
-      const turn = uploadedTranscript().segments.find((s) =>
-        s.userId.startsWith("system:"),
-      );
-      // Segment 1 starts at :01, plus 0.5 seconds into it.
-      expect(turn?.startedAt).toBe("2026-01-06T18:00:01.500Z");
-    });
-
-    test("turn times follow the probed original durations, not the declared ones", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      // Each system segment declares 1000 ms but its original probes at 1.2 s.
-      mockProbeDuration = (filePath) =>
-        /system_output[\\/]segment-\d+[\\/]source$/.test(filePath) ? 1.2 : 1;
-      mockRequestDiarization.mockResolvedValue(resultWithWordAt(1.5));
-      await runJob(desktopJobWithSystemSource());
-      const turn = uploadedTranscript().segments.find((s) =>
-        s.userId.startsWith("system:"),
-      );
-      // Segment 1 begins 1.2 s into the provider audio, so 1.5 s is 0.3 s in.
-      expect(turn?.startedAt).toBe("2026-01-06T18:00:01.300Z");
-    });
-
-    test("the provider input re-encodes the original uploads, not the playback MP3s", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
-      await runJob(desktopJobWithSystemSource());
-      const run = mockFfmpegRuns.find((r) =>
-        r.outputPath.endsWith("diarization-input.mp3"),
-      );
-      const listed = run?.concatList?.split("\n") ?? [];
-      expect(listed).toHaveLength(2);
-      expect(listed[0]).toMatch(
-        /system_output[\\/]segment-000000[\\/]source'$/,
-      );
-      expect(listed[1]).toMatch(
-        /system_output[\\/]segment-000001[\\/]source'$/,
-      );
-      expect(run?.concatList).not.toContain("audio.mp3");
-      expect(run?.outputOptions).not.toContain("copy");
-    });
-
-    test("diarized recordings give the notes model the speaker-label roster", async () => {
-      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
-      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
-      await runJob(desktopJobWithSystemSource());
-      expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variables: expect.objectContaining({
-            participantRoster: DIARIZED_PARTICIPANT_ROSTER,
-            attendees: "Uploader",
-          }),
-        }),
-      );
-    });
-
-    test("undiarized recordings keep today's roster", async () => {
-      await runJob(desktopJobWithSystemSource());
-      expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variables: expect.objectContaining({
-            participantRoster:
-              "Uploaded personal media. Speaker identities may be unknown.",
-          }),
-        }),
+        jest
+          .mocked(updateClaimedPersonalMediaUploadJobRecord)
+          .mock.calls.at(-1)?.[0].status,
+      ).toBe("complete");
+      expectRoster(
+        "Uploaded personal media. Speaker identities may be unknown.",
       );
     });
   });

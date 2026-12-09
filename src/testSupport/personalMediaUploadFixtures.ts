@@ -1,3 +1,4 @@
+import type { DiarizationResult } from "../services/deepgramDiarizationService";
 import type { PausedDesktopDraftRecord } from "../types/deploymentControl";
 import type {
   PersonalMediaUploadJobRecord,
@@ -69,6 +70,35 @@ export const buildSegment = (
   status,
   createdAt: "2026-01-06T18:00:00.000Z",
   updatedAt: "2026-01-06T18:00:00.000Z",
+});
+
+export const buildDesktopJobWithSystemSource =
+  (): PersonalMediaUploadJobRecord => ({
+    ...buildDesktopJob(),
+    sourceManifest: [
+      { sourceId: "owner_mic", kind: "owner_mic", label: "Me" },
+      {
+        sourceId: "system_output",
+        kind: "system_output",
+        label: "System/Other",
+      },
+    ],
+  });
+
+export const buildMicAndSystemSegments = () => [
+  buildSegment(0),
+  buildSegment(1),
+  buildSegment(0, "submitted", "system_output"),
+  buildSegment(1, "submitted", "system_output"),
+];
+
+export const twoSpeakerDiarizationResult = (): DiarizationResult => ({
+  words: [
+    { text: "Hello", startSeconds: 0.1, endSeconds: 0.4, speaker: 0 },
+    { text: "Hi", startSeconds: 1.2, endSeconds: 1.5, speaker: 1 },
+  ],
+  requestId: "request-1",
+  audioSeconds: 2,
 });
 
 export const buildPausedDesktopDraftMarker = (

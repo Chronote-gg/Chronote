@@ -11,8 +11,10 @@ jest.mock("../../src/services/storageService", () => ({
   ...jest.requireActual("../../src/services/storageService"),
   downloadObjectToFile: jest.fn(async () => true),
 }));
-jest.mock("../../src/services/personalMediaUploadProcessingService", () => ({
+jest.mock("../../src/services/personalUploadAudio", () => ({
   runFfmpeg: jest.fn(async () => undefined),
+}));
+jest.mock("../../src/services/personalMediaUploadProcessingService", () => ({
   resolveTranscriptionInputs: jest.fn(async () => ["chunk-0.mp3"]),
   transcribeAudioFiles: jest.fn(async () => ({
     text: "Mixed words.",
