@@ -29,8 +29,11 @@ timestamps, so a separate diarizer has nothing to align its speaker turns to.
   falls back to the existing per-segment OpenAI path for that source in the
   same attempt, so a Deepgram outage does not spend the recording's retries.
   Other failures, such as a segment download or checkpoint write, fail the
-  attempt as before. The final attempt never calls Deepgram.
+  attempt as before. Only Deepgram request failures log the
+  `DeepgramDiarizationFailed` alarm token.
 - The result is checkpointed in S3 so a retried attempt does not pay twice.
+  The final attempt never calls Deepgram: it reuses a saved checkpoint when one
+  exists and otherwise uses the per-segment path.
 
 ## Consequences
 

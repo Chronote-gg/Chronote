@@ -1200,3 +1200,15 @@ of a misattributed speaker. Turning it off needs no migration.
 - Re-processing existing recordings.
 - A `processing.diarization` outcome field or a user-visible notice when a
   recording falls back.
+
+## Changes during implementation (2026-12-08)
+
+- Any Deepgram request error, transient or terminal, now falls back to the
+  per-segment OpenAI path for that source in the same attempt instead of
+  failing the attempt for transient errors, so a Deepgram outage never costs a
+  recording a retry.
+- Only Deepgram request errors log the `DeepgramDiarizationFailed` alarm
+  token. Other failures, such as a segment download or checkpoint write, fail
+  the attempt without it.
+- The final attempt reuses a saved checkpoint when one exists but never calls
+  the provider; without a checkpoint it uses the per-segment path.

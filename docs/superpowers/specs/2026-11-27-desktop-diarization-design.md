@@ -55,6 +55,16 @@ rebuild. Its scoring, labelling and AssemblyAI code is simply unused.
   successful upload.
 - No diarization or Deepgram work exists upstream.
 
+**Failure handling as implemented (2026-12-08).** Any Deepgram request error,
+including a transient one (5xx, 429, timeout, network error or unreadable
+body), falls back to the per-segment OpenAI path for that source in the same
+attempt instead of failing the attempt, so a Deepgram outage never costs a
+recording a retry. Only Deepgram request errors log the
+`DeepgramDiarizationFailed` alarm token; other failures, such as a segment
+download or checkpoint write, fail the attempt as before. The final attempt
+reuses a saved checkpoint when one exists but never calls the provider.
+Where earlier text in this document says otherwise, this paragraph wins.
+
 ## Intent
 
 A desktop recording captures two sources: the owner's microphone ("Me") and

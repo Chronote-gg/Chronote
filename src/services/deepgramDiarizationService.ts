@@ -34,7 +34,7 @@ export const DEEPGRAM_REQUEST_TIMEOUT_MS = 240_000;
 export const TURN_PAUSE_SPLIT_SECONDS = 2;
 export const TURN_MAX_SECONDS = 60;
 
-const DEEPGRAM_MODEL = "nova-3";
+export const DEEPGRAM_MODEL = "nova-3";
 const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
 // The legacy `diarize` flag is never sent: `diarize_model` selects the current
 // diarizer, and mip_opt_out keeps recordings out of Deepgram's model training.
@@ -110,6 +110,8 @@ async function fetchDiarization(input: {
   fetchImpl: typeof fetch;
 }): Promise<DiarizationResult> {
   const timeout = AbortSignal.timeout(DEEPGRAM_REQUEST_TIMEOUT_MS);
+  // Opened outside the try so a local file error is not blamed on Deepgram.
+  const audio = await openAsBlob(input.audioPath);
   let body: unknown;
   try {
     const response = await input.fetchImpl(
@@ -120,13 +122,15 @@ async function fetchDiarization(input: {
           Authorization: `Token ${config.deepgram.apiKey}`,
           "Content-Type": "audio/mpeg",
         },
-        body: await openAsBlob(input.audioPath),
+        body: audio,
         signal: input.signal
           ? AbortSignal.any([input.signal, timeout])
           : timeout,
       },
     );
     if (!response.ok) {
+      // The body is discarded unread so provider error text never reaches logs.
+      await response.body?.cancel();
       throw new DeepgramRequestError({ providerStatus: response.status });
     }
     body = await response.json();

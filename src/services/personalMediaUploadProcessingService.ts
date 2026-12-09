@@ -12,13 +12,9 @@ import {
 } from "../audio/ffmpegLifecycle";
 import { withTranscriptionInput } from "./transcriptionInput";
 import {
-  DeepgramRequestError,
-  isDesktopDiarizationEnabled,
-} from "./deepgramDiarizationService";
-import {
-  isDiarizedSpeakerId,
-  logDiarizationFailure,
-  processDiarizedRecordingSource,
+  diarizeRecordingSourceIfEnabled,
+  isDiarizedTranscript,
+  participantRosterFor,
 } from "./personalRecordingDiarizedSource";
 import { assertNotionOutcomeKnown } from "./notionOperationLifetime";
 import { promises as fs } from "node:fs";
@@ -790,38 +786,30 @@ const processPersonalRecordingSegmentSource = async (
 ): Promise<ProcessedPersonalRecordingSource> => {
   const sourceDir = path.join(workDir, source.sourceId);
   await fs.mkdir(sourceDir, { recursive: true });
-  const signal = processingSignals.get(job);
-  // The final attempt never calls the provider, so a slow or failing provider
-  // cannot cost the recording its last try.
-  if (
-    source.kind === "system_output" &&
-    !acceptsPartialTranscription(job) &&
-    (await isDesktopDiarizationEnabled())
-  ) {
-    try {
-      return await processDiarizedRecordingSource(
-        { job, source, segments, sourceDir, signal },
-        {
-          downloadAndNormalize: downloadAndNormalizeRecordingSegment,
-          concatForPlayback: concatAudioFiles,
-          probeDurationSeconds: probeMediaDurationSeconds,
-          updateProgress: async () => {
-            await updatePersonalRecordingProcessingProgress(job, instanceId);
-          },
-          // A getter keeps the claim's timestamp current at each write.
-          get claim() {
-            return personalMediaClaimForJob(job, instanceId);
-          },
-        },
-      );
-    } catch (error) {
-      signal?.throwIfAborted();
-      // Deepgram is optional here, so a provider failure of any kind falls
-      // back in the same attempt rather than spending the recording's retries.
-      if (!(error instanceof DeepgramRequestError)) throw error;
-      logDiarizationFailure(job, source, error);
-    }
-  }
+  const diarized = await diarizeRecordingSourceIfEnabled(
+    {
+      job,
+      source,
+      segments,
+      sourceDir,
+      signal: processingSignals.get(job),
+      // The final attempt only reuses a saved checkpoint, so a slow or failing
+      // provider cannot cost the recording its last try.
+      allowProviderCall: !acceptsPartialTranscription(job),
+    },
+    {
+      downloadAndNormalize: downloadAndNormalizeRecordingSegment,
+      concatForPlayback: concatAudioFiles,
+      probeDurationSeconds: probeMediaDurationSeconds,
+      updateProgress: () =>
+        updatePersonalRecordingProcessingProgress(job, instanceId),
+      // A getter keeps the claim's timestamp current at each write.
+      get claim() {
+        return personalMediaClaimForJob(job, instanceId);
+      },
+    },
+  );
+  if (diarized) return diarized;
   const processedSegments: Array<{
     audioPath: string;
     durationSeconds: number;
@@ -985,9 +973,7 @@ const processPersonalRecordingContent = async (
       transcription,
       failedChunks,
       true,
-      transcriptArtifact.segments.some((segment) =>
-        isDiarizedSpeakerId(job, segment.userId),
-      ),
+      isDiarizedTranscript(job, transcriptArtifact.segments),
     )),
     durationSeconds: Math.max(
       0,
@@ -1048,12 +1034,6 @@ const processPersonalMediaContent = async (
   };
 };
 
-const UPLOAD_PARTICIPANT_ROSTER =
-  "Uploaded personal media. Speaker identities may be unknown.";
-
-export const DIARIZED_PARTICIPANT_ROSTER =
-  'Recorded with Chronote Desktop. "Me" is the person who made the recording. "Speaker 1", "Speaker 2" and so on are other people on the call, separated automatically by voice. A label is consistent within this recording but may sometimes be attached to the wrong person. Their names are unknown: refer to them by label and do not invent names.';
-
 const generatePersonalUploadNotes = async (input: {
   transcript: string;
   title?: string;
@@ -1070,9 +1050,7 @@ const generatePersonalUploadNotes = async (input: {
       chatContextInstruction:
         "No participant chat was captured; rely on transcript and provided context.",
       chatContextBlock: "",
-      participantRoster: input.diarized
-        ? DIARIZED_PARTICIPANT_ROSTER
-        : UPLOAD_PARTICIPANT_ROSTER,
+      participantRoster: participantRosterFor(input.diarized),
       serverName: PERSONAL_UPLOAD_SERVER_NAME,
       serverDescription: "Personal Chronote upload.",
       voiceChannelName: PERSONAL_UPLOAD_CHANNEL_NAME,

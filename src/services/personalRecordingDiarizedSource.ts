@@ -14,7 +14,9 @@ import type {
 import type { TranscriptSegment } from "../types/transcript";
 import {
   buildSpeakerTurns,
+  DEEPGRAM_MODEL,
   DeepgramRequestError,
+  isDesktopDiarizationEnabled,
   mapOffsetToWallClock,
   requestDiarization,
 } from "./deepgramDiarizationService";
@@ -56,7 +58,7 @@ export type DiarizedSourceDeps = {
     signal?: AbortSignal,
   ): Promise<void>;
   probeDurationSeconds(filePath: string, signal?: AbortSignal): Promise<number>;
-  updateProgress(): Promise<void>;
+  updateProgress(): Promise<unknown>;
   claim: PersonalMediaClaim;
 };
 
@@ -66,6 +68,14 @@ type DiarizedSourceInput = {
   segments: PersonalRecordingSegmentRecord[];
   sourceDir: string;
   signal?: AbortSignal;
+  allowProviderCall: boolean;
+};
+
+type DiarizedSourceResult = {
+  audioPath: string;
+  durationSeconds: number;
+  failedChunks: 0;
+  segments: TranscriptSegment[];
 };
 
 const CHECKPOINT_VERSION = 1;
@@ -125,7 +135,7 @@ async function diarizeSource(
   return {
     version: CHECKPOINT_VERSION,
     provider: "deepgram",
-    model: "nova-3",
+    model: DEEPGRAM_MODEL,
     requestId: result.requestId,
     audioSeconds: result.audioSeconds,
     diarizerArch: result.diarizerArch,
@@ -141,16 +151,19 @@ async function diarizeSource(
   };
 }
 
+/**
+ * Resolves to undefined when there is no saved checkpoint and the provider may
+ * not be called, so the caller uses the per-segment path instead.
+ */
 export async function processDiarizedRecordingSource(
   input: DiarizedSourceInput,
   deps: DiarizedSourceDeps,
-): Promise<{
-  audioPath: string;
-  durationSeconds: number;
-  failedChunks: 0;
-  segments: TranscriptSegment[];
-}> {
+): Promise<DiarizedSourceResult | undefined> {
   const { job, source, segments, sourceDir, signal } = input;
+  const key = buildDiarizationCheckpointKey(job, source.sourceId);
+  let checkpoint = await fetchJsonFromS3<DiarizationCheckpoint>(key, signal);
+  if (checkpoint?.version !== CHECKPOINT_VERSION) checkpoint = undefined;
+  if (!checkpoint && !input.allowProviderCall) return undefined;
   const normalized: Array<{ audioPath: string; durationSeconds: number }> = [];
   for (const segment of segments) {
     normalized.push(
@@ -163,9 +176,7 @@ export async function processDiarizedRecordingSource(
     audioPath,
     signal,
   );
-  const key = buildDiarizationCheckpointKey(job, source.sourceId);
-  let checkpoint = await fetchJsonFromS3<DiarizationCheckpoint>(key, signal);
-  if (checkpoint?.version !== CHECKPOINT_VERSION) {
+  if (!checkpoint) {
     // The normalizer leaves each original upload as `source` beside its MP3.
     const sourcePaths = normalized.map((n) =>
       path.join(path.dirname(n.audioPath), "source"),
@@ -209,7 +220,7 @@ export async function processDiarizedRecordingSource(
   };
 }
 
-export function logDiarizationFailure(
+function logDiarizationFailure(
   job: PersonalMediaUploadJobRecord,
   source: PersonalRecordingSourceRecord,
   error: DeepgramRequestError,
@@ -222,3 +233,39 @@ export function logDiarizationFailure(
     errorClass: error.name.slice(0, ERROR_CLASS_MAX_LENGTH),
   });
 }
+
+const UPLOAD_PARTICIPANT_ROSTER =
+  "Uploaded personal media. Speaker identities may be unknown.";
+
+export const DIARIZED_PARTICIPANT_ROSTER =
+  'Recorded with Chronote Desktop. "Me" is the person who made the recording. "Speaker 1", "Speaker 2" and so on are other people on the call, separated automatically by voice. A label is consistent within this recording but may sometimes be attached to the wrong person. Their names are unknown: refer to them by label and do not invent names. Lines from "Me" cover up to a minute of speech each and are stamped at the start of that minute, so within a minute the order of "Me" and other speakers is approximate.';
+
+export const participantRosterFor = (diarized?: boolean) =>
+  diarized ? DIARIZED_PARTICIPANT_ROSTER : UPLOAD_PARTICIPANT_ROSTER;
+
+/**
+ * Resolves to undefined when the per-segment path should handle the source:
+ * diarization is off, the source is not system audio, the final attempt has no
+ * checkpoint, or Deepgram failed. Deepgram is optional, so a provider failure
+ * of any kind falls back in the same attempt rather than spending a retry.
+ */
+export async function diarizeRecordingSourceIfEnabled(
+  input: DiarizedSourceInput,
+  deps: DiarizedSourceDeps,
+): Promise<DiarizedSourceResult | undefined> {
+  if (input.source.kind !== "system_output") return undefined;
+  if (!(await isDesktopDiarizationEnabled())) return undefined;
+  try {
+    return await processDiarizedRecordingSource(input, deps);
+  } catch (error) {
+    input.signal?.throwIfAborted();
+    if (!(error instanceof DeepgramRequestError)) throw error;
+    logDiarizationFailure(input.job, input.source, error);
+    return undefined;
+  }
+}
+
+export const isDiarizedTranscript = (
+  job: PersonalMediaUploadJobRecord,
+  segments: TranscriptSegment[],
+) => segments.some((segment) => isDiarizedSpeakerId(job, segment.userId));

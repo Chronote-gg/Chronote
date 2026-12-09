@@ -182,8 +182,9 @@ microphone source is unchanged.
   back to per-segment transcription for that source in the same attempt.
   Failures outside the provider (segment download, checkpoint write, a lost
   claim) do not log that token and fail the attempt so it retries. The final
-  attempt, which accepts a partial transcript, skips the provider and uses the
-  per-segment path.
+  attempt, which accepts a partial transcript, never calls the provider: it
+  reuses a saved checkpoint when one exists and otherwise uses the per-segment
+  path.
 
 See `docs/adr-20261208-desktop-diarization-deepgram.md`.
 

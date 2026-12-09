@@ -30,7 +30,6 @@ import {
 } from "../personalMediaUploadService";
 import {
   createPersonalMediaProcessingMeeting,
-  DIARIZED_PARTICIPANT_ROSTER,
   processPersonalMediaUpload,
 } from "../personalMediaUploadProcessingService";
 import { getLangfuseChatPrompt } from "../langfusePromptService";
@@ -51,7 +50,11 @@ import {
   DeepgramRequestError,
   type DiarizationResult,
 } from "../deepgramDiarizationService";
-import type { DiarizationCheckpoint } from "../personalRecordingDiarizedSource";
+import {
+  DIARIZED_PARTICIPANT_ROSTER,
+  type DiarizationCheckpoint,
+} from "../personalRecordingDiarizedSource";
+import type { FfmpegFakeRun } from "../testFixtures/personalMediaUploadFfmpeg.fixture";
 import type { TranscriptSegment } from "../../types/transcript";
 
 let mockWorkerJob: PersonalMediaUploadJobRecord | undefined;
@@ -84,6 +87,8 @@ jest.mock("../deepgramDiarizationService", () => ({
   isDesktopDiarizationEnabled: () => mockIsDesktopDiarizationEnabled(),
 }));
 const mockConcatLists: string[] = [];
+const mockFfmpegRuns: FfmpegFakeRun[] = [];
+let mockProbeDuration: ((filePath: string) => number) | undefined;
 let mockHoldConversion = false;
 let mockConversionEnd: (() => void) | undefined;
 const mockConversionKill = jest.fn();
@@ -114,6 +119,8 @@ jest.mock("fluent-ffmpeg", () => {
       mockConversionEnd = handler;
     },
     getKill: () => mockConversionKill,
+    getRuns: () => mockFfmpegRuns,
+    probeDurationSeconds: (filePath) => mockProbeDuration?.(filePath) ?? 1,
   });
 });
 
@@ -283,6 +290,8 @@ describe("personalMediaUploadProcessingService", () => {
     mockRequestDiarization.mockReset();
     mockIsDesktopDiarizationEnabled.mockResolvedValue(false);
     mockConcatLists.length = 0;
+    mockFfmpegRuns.length = 0;
+    mockProbeDuration = undefined;
     recordingSegments = [];
     mockWorkerJob = undefined;
     mockCanonicalCompletion = false;
@@ -1586,6 +1595,22 @@ describe("personalMediaUploadProcessingService", () => {
       ).toBe(true);
     });
 
+    test("the final attempt reuses a saved checkpoint without calling the provider", async () => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      mockUploadedObjects.set(
+        CHECKPOINT_KEY,
+        JSON.stringify(checkpointFixture()),
+      );
+      await runJob({ ...desktopJobWithSystemSource(), attempts: 3 });
+      expect(mockRequestDiarization).not.toHaveBeenCalled();
+      const names = uploadedTranscript().segments.map((s) => s.displayName);
+      expect(names).toContain("Speaker 1");
+      expect(names).not.toContain("System/Other");
+      // Only the two mic segments reach the per-segment transcriber.
+      expect(mockTranscribe).toHaveBeenCalledTimes(2);
+      expect(diarizationFailureLines()).toHaveLength(0);
+    });
+
     test("a silent system source completes with no system lines", async () => {
       mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
       mockRequestDiarization.mockResolvedValue({
@@ -1638,6 +1663,39 @@ describe("personalMediaUploadProcessingService", () => {
       );
       // Segment 1 starts at :01, plus 0.5 seconds into it.
       expect(turn?.startedAt).toBe("2026-01-06T18:00:01.500Z");
+    });
+
+    test("turn times follow the probed original durations, not the declared ones", async () => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      // Each system segment declares 1000 ms but its original probes at 1.2 s.
+      mockProbeDuration = (filePath) =>
+        /system_output[\\/]segment-\d+[\\/]source$/.test(filePath) ? 1.2 : 1;
+      mockRequestDiarization.mockResolvedValue(resultWithWordAt(1.5));
+      await runJob(desktopJobWithSystemSource());
+      const turn = uploadedTranscript().segments.find((s) =>
+        s.userId.startsWith("system:"),
+      );
+      // Segment 1 begins 1.2 s into the provider audio, so 1.5 s is 0.3 s in.
+      expect(turn?.startedAt).toBe("2026-01-06T18:00:01.300Z");
+    });
+
+    test("the provider input re-encodes the original uploads, not the playback MP3s", async () => {
+      mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
+      mockRequestDiarization.mockResolvedValue(twoSpeakerResult());
+      await runJob(desktopJobWithSystemSource());
+      const run = mockFfmpegRuns.find((r) =>
+        r.outputPath.endsWith("diarization-input.mp3"),
+      );
+      const listed = run?.concatList?.split("\n") ?? [];
+      expect(listed).toHaveLength(2);
+      expect(listed[0]).toMatch(
+        /system_output[\\/]segment-000000[\\/]source'$/,
+      );
+      expect(listed[1]).toMatch(
+        /system_output[\\/]segment-000001[\\/]source'$/,
+      );
+      expect(run?.concatList).not.toContain("audio.mp3");
+      expect(run?.outputOptions).not.toContain("copy");
     });
 
     test("diarized recordings give the notes model the speaker-label roster", async () => {

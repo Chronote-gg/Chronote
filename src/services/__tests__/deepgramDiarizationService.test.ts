@@ -245,7 +245,42 @@ test("a caller abort is rethrown as an abort, not a provider error", async () =>
       signal: controller.signal,
       fetchImpl: realFetchThatHonoursSignal,
     }),
-  ).rejects.not.toBeInstanceOf(DeepgramRequestError);
+  ).rejects.toBe(controller.signal.reason);
+});
+
+test("a network error is a transient provider error with no status", async () => {
+  await expect(
+    requestDiarization({
+      audioPath,
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+    }),
+  ).rejects.toMatchObject({
+    name: "DeepgramRequestError",
+    terminal: false,
+    providerStatus: undefined,
+  });
+});
+
+test("a missing audio file is a local error, not a provider error", async () => {
+  const outcome = await requestDiarization({
+    audioPath: join(tmpdir(), "deepgram-diarization-missing", "audio.mp3"),
+    fetchImpl: async () => jsonResponse(DEEPGRAM_OK),
+  }).catch((error: unknown) => error);
+  expect(outcome).not.toBeInstanceOf(DeepgramRequestError);
+  expect(outcome).toMatchObject({ code: "ENOENT" });
+});
+
+test("a failed response's body is cancelled, not read", async () => {
+  const response = new Response("provider detail", { status: 500 });
+  const cancel = jest.spyOn(response.body!, "cancel");
+  const text = jest.spyOn(response, "text");
+  await expect(
+    requestDiarization({ audioPath, fetchImpl: async () => response }),
+  ).rejects.toMatchObject({ providerStatus: 500 });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(text).not.toHaveBeenCalled();
 });
 
 test("the trace carries audio seconds and no words", async () => {
