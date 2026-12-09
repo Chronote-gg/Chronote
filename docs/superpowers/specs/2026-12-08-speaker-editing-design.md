@@ -278,6 +278,7 @@ Calls made here, not offered as choices:
 4. **UI library:** Mantine for the first build.
 5. **Superseded transcripts:** not deleted. The docs say names can be changed or removed from view, not erased.
 6. **Undo:** every action undoable, plus an edit history with restore.
+7. **Deleting a person** does not scrub their name from past recordings; the owner accepted this limit on 2026-12-09 after the review of the People section.
 
 ## Left to the builder
 
