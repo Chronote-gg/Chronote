@@ -7,12 +7,10 @@ import {
   PERSONAL_UPLOAD_CHANNEL_ID,
 } from "./personalUploadMeetingIdentity";
 import { runFfmpegCommand } from "../audio/ffmpegLifecycle";
-import { withTranscriptionInput } from "./transcriptionInput";
 import { assertNotionOutcomeKnown } from "./notionOperationLifetime";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
-import type { TranscriptionCreateParamsNonStreaming } from "openai/resources/audio";
 import type {
   MeetingHistory,
   PersonalMediaUploadJobRecord,
@@ -36,7 +34,7 @@ import {
   uploadObjectToS3,
 } from "./storageService";
 import { ensureTempBaseDir } from "./tempFileService";
-import { createOpenAIClient } from "./openaiClient";
+import { transcribePersonalUploadFile } from "./personalUploadTranscriptionRequest";
 import { generateOpenAINotes } from "./openaiTextService";
 import { resolveGlobalModel } from "./modelChoiceService";
 import { resolveChatParamsForRole } from "./openaiModelParams";
@@ -256,33 +254,6 @@ export const resolveTranscriptionInputs = async (
   return chunks;
 };
 
-const transcribeAudioFile = async (
-  filePath: string,
-  model: string,
-  signal?: AbortSignal,
-) => {
-  signal?.throwIfAborted();
-  const openAIClient = createOpenAIClient({
-    traceName: "personal-media-upload-transcription",
-    generationName: "personal-media-upload-transcription",
-    tags: ["feature:personal_upload", "feature:transcription"],
-  });
-  return withTranscriptionInput(filePath, async (input) => {
-    const request: TranscriptionCreateParamsNonStreaming<"json"> = {
-      file: input,
-      model,
-      temperature: 0,
-      response_format: "json",
-    };
-    const transcription = await openAIClient.audio.transcriptions.create(
-      request,
-      signal ? { signal } : undefined,
-    );
-    signal?.throwIfAborted();
-    return transcription.text ?? "";
-  });
-};
-
 export const transcribeAudioFiles = async (
   filePaths: string[],
   acceptPartial: boolean,
@@ -295,7 +266,7 @@ export const transcribeAudioFiles = async (
   for (const filePath of filePaths) {
     let transcript: string;
     try {
-      transcript = await transcribeAudioFile(filePath, model, signal);
+      transcript = await transcribePersonalUploadFile(filePath, model, signal);
     } catch (error) {
       signal?.throwIfAborted();
       if (!acceptPartial) throw error;
