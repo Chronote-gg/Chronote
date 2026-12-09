@@ -179,7 +179,7 @@ export function installPersonalMediaUploadServiceFake(
       replace({
         ...segment,
         status: "processed",
-        transcriptS3Key: options?.transcriptS3Key,
+        transcriptS3Key: options?.transcriptS3Key ?? segment.transcriptS3Key,
       }),
     );
   jest.mocked(service.markFailed).mockImplementation(async (segment, error) =>
