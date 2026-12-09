@@ -44,7 +44,11 @@ async function resolveGlobalModelSnapshot(
   keys: readonly string[],
   signal?: AbortSignal,
 ): Promise<ResolvedConfigSnapshot> {
-  const entries = await resolveGlobalConfigValues({ keys, signal });
+  const entries = await resolveGlobalConfigValues({
+    keys,
+    signal,
+    useDefaultForInvalid: true,
+  });
   return {
     values: Object.fromEntries(entries.map((entry) => [entry.key, entry])),
     experimentalEnabled: false,

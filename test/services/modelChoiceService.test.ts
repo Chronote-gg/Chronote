@@ -59,6 +59,18 @@ describe("modelChoiceService", () => {
     );
   });
 
+  test("falls back per upload setting when a selected global value is invalid", async () => {
+    jest.mocked(getGlobalConfigValues).mockResolvedValueOnce({
+      "models.notes": "model-missing-from-this-release",
+      "modelParams.notes.reasoningEffort": "high",
+      "modelParams.notes.temperature": "invalid",
+    });
+    await expect(resolveGlobalTextModel("notes")).resolves.toMatchObject({
+      model: MODEL_SELECTION_DEFAULTS.notes,
+      params: { reasoningEffort: "high", temperature: 0 },
+    });
+  });
+
   test("propagates cancellation from a global profile read", async () => {
     const controller = new AbortController();
     controller.abort();

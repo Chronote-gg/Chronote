@@ -46,16 +46,31 @@ const SNAPSHOT_CONFIG_ENTRIES = CONFIG_REGISTRY.filter(
 const EMPTY_MAP = new Map<string, unknown>();
 
 const warnedRetired = new Set<unknown>();
+const warnedInvalidSettings = new Set<string>();
 
 // A stored retired model resolves to the default instead of failing the snapshot.
-function coerceStoredValue(entry: ConfigEntry, value: unknown): unknown {
+function coerceStoredValue(
+  entry: ConfigEntry,
+  value: unknown,
+  useDefaultForInvalid = false,
+): unknown {
   const coerced = coerceConfigValue(entry, value);
   if (coerced.valid) return coerced.value;
   const retired = MODEL_SELECTION_ROLES.some(
     (role) =>
       entry.key === buildModelSelectionKey(role) && isRetiredModel(role, value),
   );
-  if (!retired) throw new Error(`Invalid value for ${entry.key}.`);
+  if (!retired) {
+    if (!useDefaultForInvalid)
+      throw new Error(`Invalid value for ${entry.key}.`);
+    if (!warnedInvalidSettings.has(entry.key)) {
+      console.warn("Invalid stored config value; using the default.", {
+        key: entry.key,
+      });
+      warnedInvalidSettings.add(entry.key);
+    }
+    return entry.defaultValue;
+  }
   if (!warnedRetired.has(value))
     console.warn("Stored config value is retired; using the default.", {
       key: entry.key,
@@ -403,7 +418,11 @@ export async function resolveConfigEnum<T extends string>(
 }
 
 export async function resolveGlobalConfigValues(
-  options: { keys?: readonly string[]; signal?: AbortSignal } = {},
+  options: {
+    keys?: readonly string[];
+    signal?: AbortSignal;
+    useDefaultForInvalid?: boolean;
+  } = {},
 ): Promise<ResolvedConfigValue[]> {
   const globalValues = await getGlobalConfigValues({ signal: options.signal });
   const resolved: ResolvedConfigValue[] = [];
@@ -441,7 +460,7 @@ export async function resolveGlobalConfigValues(
     const rawValue = (globalValues as Record<string, unknown>)[entry.key];
     resolved.push({
       key: entry.key,
-      value: coerceStoredValue(entry, rawValue),
+      value: coerceStoredValue(entry, rawValue, options.useDefaultForInvalid),
       source: "appconfig",
     });
   });
