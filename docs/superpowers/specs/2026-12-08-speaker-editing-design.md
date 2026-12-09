@@ -102,7 +102,7 @@ Rules:
 - **A person appears once per recording.** Choosing a person who is already a speaker here is refused with a message that offers the merge instead.
 - **`manual:<n>` speakers** exist so a line can be given to someone diarization never produced. `n` is the next unused integer.
 - **Limits:** at most 1,000 entries in `lines` (keeps the row well under the item size limit). Past that the edit is refused with a plain message.
-- **An empty edit set removes the attribute** and points `transcriptS3Key` back at `baseTranscriptKey`.
+- **An empty edit set** (after a reset, or after undoing everything) points `transcriptS3Key` back at `baseTranscriptKey` but keeps the attribute with empty `speakers` and `lines`, so `revision` never restarts and history entries stay unambiguous.
 
 **Segment ids.** The derived transcript adds `id` to each segment: `s<index>`, the segment's position in the base object. The base is immutable, so the id is stable across every edit. `TranscriptSegment.id` is optional; older objects simply lack it. The timeline uses `id` for its event id when present and falls back to today's `voice:<userId>:<startedAt>` otherwise, which also removes the duplicate-id case after a merge.
 
@@ -112,7 +112,7 @@ Rules:
 
 ### Write path
 
-One tRPC mutation, `meetings.editSpeakers`, taking `expectedRevision` (0 when no edits exist) and exactly one operation:
+One tRPC mutation, `meetings.editSpeakers`, taking `expectedRevision` (0 only when the row has never been edited) and exactly one operation:
 
 - `rename { speaker, personId }` or `rename { speaker, newName }` (creates the person), or `rename { speaker }` alone to restore the machine label
 - `merge { from, into }`
@@ -145,15 +145,29 @@ A person is a name the user has given someone, kept so it can be reused.
 - **Why private and not shared.** The owner asked whether this should be a shared identity system. A shared directory would make one user's label for a third party visible to others, let whoever names someone first define them for everyone, and store names of people who never agreed to be listed. The shared identity that already exists is the person's own Discord account, and the right way to join the two later is a link from a private person record to an account, made with that account holder's consent. That link is the voiceprint consent gate and is not built here. Private lists now do not block it.
 - **Names are unique within one owner's list**, compared case-insensitively after trimming, 1 to 80 characters.
 - **Renaming a person** changes the list and future picks. Recordings already labelled keep the name they were given until the owner edits them; nothing fans out across recordings in v1.
-- **Deleting a person** is a real delete of the record, from day one. No tombstone is kept. The edit history on meeting rows never held the name (entries record the operation type only), so nothing there needs scrubbing. What remains, and the docs page says so: the name as text in transcripts where the owner used it, until the owner relabels that speaker there, and in superseded transcript objects, which are never deleted (decision 5).
-- **Export.** A user's People data is the list itself: each person's `name`, `createdAt` and `updatedAt`. It contains no audio, no voice features and no list of recordings. Any user data export includes it in that form.
+- **Deleting a person** is a real delete of the record, from day one, with no tombstone. It removes the person from the list and from every future pick. It does not reach back into recordings. What remains, and the docs page says so plainly:
+  - the name in `speakerEdits` and in the transcript of each recording where the owner used it, until the owner relabels that speaker there;
+  - the name in superseded transcript objects and the copy of the edits each one carries (decision 5), which history can still reach;
+  - the name in notes, `notesHistory` and `suggestionsHistory` if notes were updated, and in the LLM trace of that update;
+  - the record itself in DynamoDB point-in-time recovery for its 35-day window.
+
+  History entries on the row hold no name; the objects they point to do. Reaching back into recordings would need an index from person to recordings, which is deliberately not kept (see Non-goals).
+
+- **Export.** A user's People data is the list itself: each person's `name`, `createdAt` and `updatedAt`. It contains no audio, no voice features and no list of recordings. If user data export tooling exists or is added, the People table joins it in that form.
+- **Isolation rules.** Every People read and write runs under the caller's own `ownerUserId` as the partition key, and no procedure accepts an owner id as input. When an edit names a `personId`, the server loads that person from the caller's list and copies `name` from it; a name sent by the client alongside a `personId` is ignored. Timeline events and the share payload carry `speakerKey` and the display name, never `personId` or the edit structure, and `editable` is false on the share path.
 - **Management screen:** a "People" section in portal settings to rename and delete. People are created only from the transcript, at the moment of naming.
-- **Infrastructure.** The new table is a deploy prerequisite: its Terraform lands and is applied by the owner before the code that reads it deploys. It is the only infrastructure change in this design. The data contract gets an ADR (`docs/adr-YYYYMMDD-speaker-people.md`) in the same PR as the table.
+- **Infrastructure, in two PRs.** Merges deploy unattended and Terraform applies only from `master`, so a table and the code that reads it cannot share a PR: the code would deploy before any Apply.
+  - **PR 1:** the table (following `dictionary_table`: on-demand billing, point-in-time recovery, the general KMS key), its ARN in the ECS task policy, the sandbox bootstrap table list, local table init, and the ADR (`docs/adr-YYYYMMDD-speaker-people.md`). After merge: Plan, then the owner's Apply. The Sandbox Terraform role is limited to an exact table list, so an administrator bootstrap Apply comes before a sandbox plan can create the table.
+  - **PR 2:** the code, merged only after the Apply.
+
+  This is the only infrastructure change in the design.
 
 ### History
 
 - Every accepted edit appends to `speakerEditHistory` on the meeting row: `{ revision, operation, editedBy, editedAt, transcriptKey }`, where `operation` is the operation type only, never a name. The list keeps the latest 50 entries.
-- Each derived transcript object carries a copy of the `speakerEdits` structure it was derived from. Since derived objects are never deleted, any listed revision can be restored: `restore { revision }` loads that copy and applies it as a new revision. History only moves forward; restoring is itself an entry.
+- Each derived transcript object carries a copy of the `speakerEdits` structure it was derived from. Since derived objects are never deleted, any listed revision can be restored. History only moves forward; restoring is itself an entry.
+- **Restore rules.** `restore { revision }` accepts only a revision still in the list and loads the object named by that entry's `transcriptKey`. An entry that points at the base object means an empty edit set. The copy is applied through the normal write path (re-derive, new key, conditional update with `expectedRevision`), never by pointing back at the old key. A `personId` in the copy that is no longer in the caller's People list goes back to the machine label, so restore cannot bring back a deleted person's name. If the object is missing, or its `baseTranscriptKey` differs from the current one, the restore is refused and nothing changes.
+- The history entry is appended in the same conditional update as the edit.
 - The Speakers list shows the history with who and when and a Restore action per entry. "Reset all" remains the shortcut to the diarized original.
 
 ### Notes
@@ -173,11 +187,11 @@ Not updated, and accepted: saved Ask answers keep the names they were written wi
 
 ### Permissions, personal data and logging
 
-- **Who may edit:** whoever may edit the meeting's notes today, through `ensurePortalUserCanEditMeetingNotes`. For a personal recording that is the owner and nobody else. People the recording is shared with see the names and cannot change them. Reusing the notes rule means a later guild scope inherits "owner, or Manage Channel on auto-recorded meetings" without a new policy.
+- **Who may edit:** in v1, the recording's owner and nobody else, checked through `ensurePortalUserCanEditMeetingNotes` plus an explicit owner check. The owner requirement matters because `personId`s come from the editor's private list; before any wider scope (a guild meeting, or the existing `editor` share role), the row must record whose list each `personId` came from. People the recording is shared with see the names and cannot change them.
 - **Scope of a name:** the person lives in the namer's private People list and can be reused across their recordings. Naming someone in one recording changes no other recording.
 - **Who sees names:** everyone who can read the transcript, including viewers of a share link. The owner chooses to type a name knowing the recording's sharing state; the docs page says so.
-- **What is logged:** the row keeps `updatedBy`, `updatedAt`, `revision` and the edit history described above. The application log records the operation type, the meeting, the editor and the resulting revision. Names are never logged. Analytics events, if added, carry the operation type only, per `docs/engineering/product-analytics.md`.
-- **What is retained:** the base object, every derived object ever written, and the edit structure. Removing a name removes it from the current transcript and from `speakerEdits`, so no reader shows it. It does not erase it from storage: superseded derived objects remain in S3 (decision 5), and if notes were updated, `notesHistory` and `suggestionsHistory` keep the earlier text as they do for any correction. The docs page must not promise erasure. This matches today's posture, where a recording has no user-facing delete at all.
+- **What is logged:** the row keeps `updatedBy`, `updatedAt`, `revision` and the edit history described above. The application log records the operation type, the meeting, the editor and the resulting revision. Names are never written to application logs. One exception to state openly: "Update notes" sends the composed suggestion, with names, to the LLM, and that call is traced like every other notes correction. Analytics events, if added, carry the operation type only, per `docs/engineering/product-analytics.md`.
+- **What is retained:** the base object, every derived object ever written, and the edit structure. Relabelling a speaker removes the name from the current transcript and from `speakerEdits`, so no reader shows it (search follows when it re-projects). Deleting a person from the People list does not do this; see People. It does not erase it from storage: superseded derived objects remain in S3 (decision 5), and if notes were updated, `notesHistory` and `suggestionsHistory` keep the earlier text as they do for any correction. The docs page must not promise erasure. This matches today's posture, where a recording has no user-facing delete at all.
 
 ### The biometric boundary
 
@@ -273,4 +287,6 @@ Calls made here, not offered as choices:
 - Whether anything persists timeline event ids (deep links, Ask citations) before changing how they are built.
 - Exact wording of messages, and the Storybook fixture shape.
 - Whether user data export or deletion tooling exists that the People table should join.
+- How name uniqueness is enforced given a UUID sort key (a name-lock item in a transaction, or an accepted race).
+- Whether `notesHistory` is capped, since 50 history entries and up to 1,000 line overrides share the 400 KB row with it.
 - Follow-up, out of scope: a revision guard on MCP transcript paging.
