@@ -63,8 +63,9 @@ resource "aws_secretsmanager_secret" "deepgram_api_key" {
 # plan that shows this resource "will be created" would reset the key to the
 # placeholder, so re-put the real key after applying such a plan.
 resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
-  secret_id     = aws_secretsmanager_secret.deepgram_api_key.id
-  secret_string = "placeholder-not-a-real-key"
+  secret_id = aws_secretsmanager_secret.deepgram_api_key.id
+  # checkov:skip=CKV_SECRET_6: Deliberate non-secret placeholder; the real key is set outside Terraform.
+  secret_string = "placeholder"
 
   lifecycle {
     ignore_changes = [secret_string]

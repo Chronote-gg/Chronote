@@ -46,7 +46,7 @@ run "deepgram_secret_is_seeded_with_a_placeholder" {
   }
 
   assert {
-    condition     = nonsensitive(aws_secretsmanager_secret_version.deepgram_api_key_placeholder.secret_string) == "placeholder-not-a-real-key"
+    condition     = nonsensitive(aws_secretsmanager_secret_version.deepgram_api_key_placeholder.secret_string) == "placeholder"
     error_message = "The Deepgram secret must be seeded with a placeholder so ENABLE_DEEPGRAM cannot block task start."
   }
 }
