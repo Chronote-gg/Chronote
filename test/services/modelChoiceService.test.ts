@@ -5,7 +5,16 @@ import {
   isRetiredModel,
   buildModelSelectionKey,
 } from "../../src/config/modelChoices";
-import { resolveModelChoicesByRole } from "../../src/services/modelChoiceService";
+import {
+  resolveGlobalModel,
+  resolveGlobalTextModel,
+  resolveModelChoicesByRole,
+} from "../../src/services/modelChoiceService";
+import { getGlobalConfigValues } from "../../src/services/appConfigService";
+
+jest.mock("../../src/services/appConfigService", () => ({
+  getGlobalConfigValues: jest.fn(),
+}));
 
 describe("modelChoiceService", () => {
   test("retired IDs are unavailable in selectors and role defaults", () => {
@@ -21,6 +30,44 @@ describe("modelChoiceService", () => {
       expect(isRetiredModel("notes", family)).toBe(true);
       expect(isRetiredModel("notes", `${family}-2025-08-07`)).toBe(true);
     }
+  });
+
+  test("reads the selected global model and parameters without validating unrelated settings", async () => {
+    const signal = new AbortController().signal;
+    jest.mocked(getGlobalConfigValues).mockResolvedValueOnce({
+      "models.notes": "gpt-5.6-sol",
+      "modelParams.notes.reasoningEffort": "medium",
+      "modelParams.notes.temperature": "0.7",
+      "models.ask": "invalid",
+    });
+    await expect(
+      resolveGlobalTextModel("notes", signal),
+    ).resolves.toMatchObject({
+      model: "gpt-5.6-sol",
+      params: { reasoningEffort: "medium", temperature: 0.7 },
+    });
+    expect(getGlobalConfigValues).toHaveBeenCalledWith({ signal });
+  });
+
+  test("personal transcription uses the role default for a retired global model", async () => {
+    jest.mocked(getGlobalConfigValues).mockResolvedValueOnce({
+      "models.transcription": "gpt-4o-transcribe",
+      "models.ask": "invalid",
+    });
+    await expect(resolveGlobalModel("transcription")).resolves.toBe(
+      MODEL_SELECTION_DEFAULTS.transcription,
+    );
+  });
+
+  test("propagates cancellation from a global profile read", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    jest
+      .mocked(getGlobalConfigValues)
+      .mockRejectedValueOnce(controller.signal.reason);
+    await expect(
+      resolveGlobalTextModel("meetingSummary", controller.signal),
+    ).rejects.toBe(controller.signal.reason);
   });
 
   test("resolves defaults when snapshot values are missing", () => {

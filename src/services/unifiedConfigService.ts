@@ -402,13 +402,16 @@ export async function resolveConfigEnum<T extends string>(
   );
 }
 
-export async function resolveGlobalConfigValues(): Promise<
-  ResolvedConfigValue[]
-> {
-  const globalValues = await getGlobalConfigValues();
+export async function resolveGlobalConfigValues(
+  options: { keys?: readonly string[]; signal?: AbortSignal } = {},
+): Promise<ResolvedConfigValue[]> {
+  const globalValues = await getGlobalConfigValues({ signal: options.signal });
   const resolved: ResolvedConfigValue[] = [];
 
-  CONFIG_REGISTRY.forEach((entry) => {
+  const entries = options.keys
+    ? options.keys.map(getConfigEntry).filter((entry) => entry !== undefined)
+    : CONFIG_REGISTRY;
+  entries.forEach((entry) => {
     const scopeConfig = resolveScopeConfig(entry, "global");
     if (!scopeConfig.enabled) {
       return;

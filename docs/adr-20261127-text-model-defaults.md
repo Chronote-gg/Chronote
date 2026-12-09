@@ -25,12 +25,16 @@ model, and its Terraform task environment sets `NOTES_MODEL=gpt-5.2` and
 - The live voice gate and auto-record cancellation (`LIVE_VOICE_GATE_MODEL`
   fallback) and image captions default to `gpt-6-luna`.
 - `gpt-4o-mini` is retired as a chat model. It is no longer selectable. A
-  stored server override or AppConfig value naming it resolves to the role
+  global AppConfig value naming it resolves to the role
   default with one warning instead of failing the config snapshot, a meeting's
   saved choice runs on the default, a recording frozen on it recovers on the
   default with parameters for that model, and an environment variable naming
   it is ignored. The text-to-speech model `gpt-4o-mini-tts` is unrelated and
   unchanged.
+- Super admins manage task model choices in Admin configuration. Existing
+  server model override rows are ignored. GPT-5, GPT-5 mini, GPT-5 nano and
+  their listed snapshots retired on December 11, 2026 follow the same
+  role-default fallback for saved settings and frozen recovery.
 
 ## Consequences
 

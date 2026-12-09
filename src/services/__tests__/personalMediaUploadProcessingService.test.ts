@@ -5,7 +5,7 @@ import { UnresolvedNotionMutation } from "../notionOperationLifetime";
 import { maybeAutoExportCompletedMeeting } from "../notionAutomationService";
 import { jest } from "@jest/globals";
 import { completedTextResponse } from "../../testSupport/openaiResponse";
-import { resolveGlobalModel } from "../modelChoiceService";
+import { resolveGlobalTextModel } from "../modelChoiceService";
 import {
   buildJob,
   buildDesktopJob,
@@ -199,6 +199,7 @@ jest.mock("../openaiClient", () => ({
 
 jest.mock("../modelChoiceService", () => ({
   resolveGlobalModel: jest.fn(async () => "mock-model"),
+  resolveGlobalTextModel: jest.fn(async () => ({ model: "mock-model" })),
 }));
 
 jest.mock("../openaiModelParams", () => ({
@@ -252,7 +253,6 @@ function expectEmptyUploadWithoutNotes() {
 describe("personalMediaUploadProcessingService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(resolveGlobalModel).mockResolvedValue("mock-model");
     mockUploadedObjects.clear();
     mockConcatLists.length = 0;
     recordingSegments = [];
@@ -347,7 +347,10 @@ describe("personalMediaUploadProcessingService", () => {
 
     it("avoids caching unique personal recording inputs on capable notes models", async () => {
       recordingSegments = [buildSegment(0)];
-      jest.mocked(resolveGlobalModel).mockResolvedValue("gpt-6.1-sol");
+      jest.mocked(resolveGlobalTextModel).mockResolvedValueOnce({
+        model: "gpt-6.1-sol",
+        params: undefined,
+      });
 
       const controller = new AbortController();
       await processPersonalMediaUpload(

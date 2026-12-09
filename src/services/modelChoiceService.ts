@@ -1,4 +1,10 @@
-import type { ModelRole, ResolvedConfigSnapshot } from "../config/types";
+import type {
+  ModelParamRole,
+  ModelRole,
+  ResolvedConfigSnapshot,
+} from "../config/types";
+import { MODEL_PARAM_FIELDS, buildModelParamKey } from "../config/modelParams";
+import { resolveModelParamsByRole } from "./openaiModelParams";
 import {
   MODEL_SELECTION_DEFAULTS,
   MODEL_SELECTION_OPTIONS,
@@ -8,6 +14,7 @@ import {
 import {
   getSnapshotEnum,
   resolveConfigSnapshot,
+  resolveGlobalConfigValues,
   type ConfigResolveContext,
 } from "./unifiedConfigService";
 
@@ -33,11 +40,42 @@ export const resolveModelChoicesByRole = (
   return resolved;
 };
 
+async function resolveGlobalModelSnapshot(
+  keys: readonly string[],
+  signal?: AbortSignal,
+): Promise<ResolvedConfigSnapshot> {
+  const entries = await resolveGlobalConfigValues({ keys, signal });
+  return {
+    values: Object.fromEntries(entries.map((entry) => [entry.key, entry])),
+    experimentalEnabled: false,
+    missingRequired: [],
+  };
+}
+
 export async function resolveGlobalModel(
   role: ModelRole,
   signal?: AbortSignal,
 ): Promise<string> {
-  return resolveModelByRole(await resolveConfigSnapshot({}, { signal }), role);
+  const snapshot = await resolveGlobalModelSnapshot(
+    [buildModelSelectionKey(role)],
+    signal,
+  );
+  return resolveModelByRole(snapshot, role);
+}
+
+export async function resolveGlobalTextModel(
+  role: ModelParamRole,
+  signal?: AbortSignal,
+) {
+  const keys = [
+    buildModelSelectionKey(role),
+    ...MODEL_PARAM_FIELDS.map((field) => buildModelParamKey(role, field)),
+  ];
+  const snapshot = await resolveGlobalModelSnapshot(keys, signal);
+  return {
+    model: resolveModelByRole(snapshot, role),
+    params: resolveModelParamsByRole(snapshot)[role],
+  };
 }
 
 export const resolveModelChoicesForContext = async (

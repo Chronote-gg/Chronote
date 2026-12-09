@@ -36,7 +36,10 @@ import {
 import { ensureTempBaseDir } from "./tempFileService";
 import { transcribePersonalUploadFile } from "./personalUploadTranscriptionRequest";
 import { generateOpenAINotes } from "./openaiTextService";
-import { resolveGlobalModel } from "./modelChoiceService";
+import {
+  resolveGlobalModel,
+  resolveGlobalTextModel,
+} from "./modelChoiceService";
 import { resolveChatParamsForRole } from "./openaiModelParams";
 import { getLangfuseChatPrompt } from "./langfusePromptService";
 import { NO_ROLES_AVAILABLE_TEXT } from "./notesPromptService";
@@ -322,9 +325,14 @@ const generateSummariesForNotes = async (
 ) => {
   if (!notes) return {};
   const signal = processingSignals.get(job);
+  const { model, params } = await resolveGlobalTextModel(
+    "meetingSummary",
+    signal,
+  );
   return generateMeetingSummaries({
     signal,
-    modelOverride: await resolveGlobalModel("meetingSummary", signal),
+    modelOverride: model,
+    modelParams: params,
     guildId: job.meetingGuildId,
     notes,
     serverName: PERSONAL_UPLOAD_SERVER_NAME,
@@ -1006,10 +1014,11 @@ const generatePersonalUploadNotes = async (input: {
       transcript: input.transcript,
     },
   });
-  const model = await resolveGlobalModel("notes", input.signal);
+  const { model, params } = await resolveGlobalTextModel("notes", input.signal);
   const chatParams = resolveChatParamsForRole({
     role: "notes",
     model,
+    config: params,
   });
   input.signal?.throwIfAborted();
   const content = await generateOpenAINotes({
