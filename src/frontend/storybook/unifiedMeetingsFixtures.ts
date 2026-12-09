@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MeetingSummaryRow } from "../pages/library/types";
+import type { MeetingEvent } from "../../types/meetingTimeline";
 
 export const unifiedUser = {
   id: "fixture-user",
@@ -10,7 +11,8 @@ export const unifiedGuilds = [
   { id: "engineering", name: "Engineering HQ", canManage: true },
   { id: "community", name: "Community Studio", canManage: false },
 ];
-export type UnifiedScenario = "mixed" | "empty" | "long" | "loading" | "error";
+export type UnifiedScenario =
+  "mixed" | "empty" | "long" | "loading" | "error" | "chapters";
 export function unifiedRows(): MeetingSummaryRow[] {
   return [
     ["engineering", "Engineering HQ", "Engineering planning"],
@@ -107,7 +109,7 @@ export function unifiedBrowse(url: URL, scenario: UnifiedScenario = "mixed") {
     nextCursor: hasMore ? "page-two" : null,
   };
 }
-export function unifiedDetail(url?: URL) {
+export function unifiedDetail(url?: URL, scenario?: UnifiedScenario) {
   const id = url ? unifiedInput(url, "meetings.detail").meetingId : undefined;
   return {
     meeting: {
@@ -124,6 +126,47 @@ export function unifiedDetail(url?: URL) {
       events: [],
       audioAccessEnabled: false,
       transcriptAccessEnabled: true,
+      ...(scenario === "chapters" ? chapterFixture : {}),
     },
   };
 }
+
+const chapterEvents: MeetingEvent[] = [
+  {
+    id: "opening-line",
+    type: "voice",
+    speaker: "Alex",
+    time: "0:12",
+    text: "Let's start with the project brief.",
+    offsetSeconds: 12,
+  },
+  ...Array.from({ length: 12 }, (_, index): MeetingEvent => ({
+    id: `chapter-chat-${index}`,
+    type: "chat",
+    speaker: "Jordan",
+    time: "0:12",
+    text: `Planning comment ${index + 1}`,
+    offsetSeconds: 12.1 + index * 0.02,
+  })),
+  {
+    id: "handoff-line",
+    type: "voice",
+    speaker: "Alex",
+    time: "0:12",
+    text: "We can hand off the review tomorrow.",
+    offsetSeconds: 12.5,
+    speechRanges: [{ start: 12.5, end: 13.15 }],
+  },
+];
+
+const chapterFixture = {
+  audioAvailable: true,
+  audioAccessEnabled: true,
+  audioUrl: "/mock-audio.wav",
+  audioStartOffsetSeconds: 12,
+  chapters: [
+    { title: "Project brief", seconds: 0 },
+    { title: "Review handoff", seconds: 0.5 },
+  ],
+  events: chapterEvents,
+};

@@ -1,9 +1,10 @@
-import type {
-  ComponentType,
-  ComponentProps,
-  HTMLAttributes,
-  ReactNode,
-  RefObject,
+import {
+  Fragment,
+  type ComponentType,
+  type ComponentProps,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
 } from "react";
 import {
   ActionIcon,
@@ -20,6 +21,7 @@ import {
   Text,
   ThemeIcon,
   Tooltip,
+  UnstyledButton,
   useComputedColorScheme,
   useMantineTheme,
 } from "@mantine/core";
@@ -37,6 +39,12 @@ import type {
   MeetingEvent,
   MeetingEventType,
 } from "../../types/meetingTimeline";
+import type { MeetingChapter } from "../../types/meetingChapters";
+import { formatElapsedSeconds } from "../../utils/time";
+import {
+  ChapterPlaybackButton,
+  type ChapterPlayback,
+} from "./ChapterPlaybackButton";
 import { uiSpacing } from "../uiTokens";
 import { MeetingTimelineAttachment } from "./MeetingTimelineAttachment";
 import classes from "./MeetingTimeline.module.css";
@@ -108,6 +116,42 @@ function TimelinePlaybackButton({
   );
 }
 
+function TranscriptChapterHeaders({
+  chapters,
+  playback,
+  recordingStart,
+}: {
+  chapters?: MeetingChapter[];
+  playback?: ChapterPlayback;
+  recordingStart: number;
+}) {
+  if (!playback) return null;
+  return chapters?.map((chapter) => (
+    <Group
+      key={chapter.seconds}
+      wrap="nowrap"
+      gap="xs"
+      px="sm"
+      py={4}
+      className={classes.chapter}
+    >
+      <Text component="h3" size="sm" fw={700} style={{ flex: 1, minWidth: 0 }}>
+        <UnstyledButton
+          id={playback.anchorId(chapter.seconds)}
+          className={classes.chapterJump}
+          onClick={() => playback.jump(chapter.seconds)}
+        >
+          {chapter.title}
+        </UnstyledButton>
+      </Text>
+      <Text size="xs" c="dimmed">
+        {formatElapsedSeconds(chapter.seconds + recordingStart)}
+      </Text>
+      <ChapterPlaybackButton chapter={chapter} playback={playback} />
+    </Group>
+  ));
+}
+
 function timelineFilterState(
   events: MeetingEvent[],
   activeFilters: MeetingEventType[],
@@ -175,6 +219,9 @@ type MeetingTimelineProps = {
   onPlayFrom?: (seconds: number) => void;
   onPause?: () => void;
   playbackEventIds?: readonly string[];
+  chapters?: MeetingChapter[];
+  chapterPlayback?: ChapterPlayback;
+  recordingStart?: number;
   viewportRef?: RefObject<HTMLDivElement | null>;
   viewportProps?: HTMLAttributes<HTMLDivElement>;
 };
@@ -192,6 +239,9 @@ export default function MeetingTimeline({
   onPlayFrom,
   onPause,
   playbackEventIds,
+  chapters = [],
+  chapterPlayback,
+  recordingStart = 0,
   viewportRef,
   viewportProps,
 }: MeetingTimelineProps) {
@@ -201,6 +251,13 @@ export default function MeetingTimeline({
   const isFillHeight = height === "100%";
   const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } =
     timelineFilterState(events, activeFilters, showFilters);
+  const chapterGroups = Map.groupBy(chapters, ({ seconds }) =>
+    visibleEvents.find(
+      ({ offsetSeconds = -Infinity }) =>
+        Math.round(offsetSeconds * 1_000) >=
+        Math.round((seconds + recordingStart) * 1_000),
+    ),
+  );
   const scrollAreaProps = isFillHeight
     ? { style: { flex: 1, minHeight: 0 } }
     : { h: height };
@@ -319,77 +376,88 @@ export default function MeetingTimeline({
               const playFrom = playbackAction(event, onPlayFrom);
               const isPlaying = playbackEventIds?.includes(event.id);
               return (
-                <Box
-                  key={event.id}
-                  className={classes.row}
-                  id={anchorId}
-                  data-event-id={event.id}
-                  aria-current={isPlaying || undefined}
-                  data-timeline-anchor={anchorId}
-                  px="sm"
-                  py="sm"
-                  style={{
-                    borderBottom: `1px solid ${
-                      isDark ? theme.colors.dark[5] : theme.colors.gray[2]
-                    }`,
-                  }}
-                >
-                  <Group gap="sm" align="flex-start" wrap="nowrap">
-                    {event.type !== "bot" && event.speaker ? (
-                      <Avatar
-                        className={classes.avatar}
-                        name={event.speaker}
-                        src={event.avatarUrl}
-                        alt=""
-                        size={32}
-                        color="initials"
-                      />
-                    ) : (
-                      <ThemeIcon variant="light" color={meta.color} size={32}>
-                        <Icon size={16} />
-                      </ThemeIcon>
-                    )}
-                    <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-                      <Group gap="xs" align="baseline" wrap="wrap">
-                        <Text fw={700} size="sm">
-                          {event.speaker ?? meta.label}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {event.time}
-                        </Text>
-                        {event.type === "chat" ? (
-                          <Badge
-                            color="cyan"
-                            size="sm"
-                            variant="light"
-                            tt="none"
-                          >
-                            Chat
-                          </Badge>
-                        ) : showMetaLabel ? (
-                          <Text size="xs" c="dimmed">
-                            • {meta.label}
+                <Fragment key={event.id}>
+                  <TranscriptChapterHeaders
+                    chapters={chapterGroups.get(event)}
+                    playback={chapterPlayback}
+                    recordingStart={recordingStart}
+                  />
+                  <Box
+                    className={classes.row}
+                    id={anchorId}
+                    data-event-id={event.id}
+                    aria-current={isPlaying || undefined}
+                    data-timeline-anchor={anchorId}
+                    px="sm"
+                    py="sm"
+                    style={{
+                      borderBottom: `1px solid ${
+                        isDark ? theme.colors.dark[5] : theme.colors.gray[2]
+                      }`,
+                    }}
+                  >
+                    <Group gap="sm" align="flex-start" wrap="nowrap">
+                      {event.type !== "bot" && event.speaker ? (
+                        <Avatar
+                          className={classes.avatar}
+                          name={event.speaker}
+                          src={event.avatarUrl}
+                          alt=""
+                          size={32}
+                          color="initials"
+                        />
+                      ) : (
+                        <ThemeIcon variant="light" color={meta.color} size={32}>
+                          <Icon size={16} />
+                        </ThemeIcon>
+                      )}
+                      <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+                        <Group gap="xs" align="baseline" wrap="wrap">
+                          <Text fw={700} size="sm">
+                            {event.speaker ?? meta.label}
                           </Text>
-                        ) : null}
-                      </Group>
-                      <TimelineEventContent
-                        event={event}
-                        inlinePreviews={inlineAttachmentPreviews}
-                      />
-                    </Stack>
-                    {playFrom ? (
-                      <TimelinePlaybackButton
-                        event={event}
-                        playFrom={playFrom}
-                        pause={isPlaying ? onPause : undefined}
-                      />
-                    ) : null}
-                  </Group>
-                </Box>
+                          <Text size="xs" c="dimmed">
+                            {event.time}
+                          </Text>
+                          {event.type === "chat" ? (
+                            <Badge
+                              color="cyan"
+                              size="sm"
+                              variant="light"
+                              tt="none"
+                            >
+                              Chat
+                            </Badge>
+                          ) : showMetaLabel ? (
+                            <Text size="xs" c="dimmed">
+                              • {meta.label}
+                            </Text>
+                          ) : null}
+                        </Group>
+                        <TimelineEventContent
+                          event={event}
+                          inlinePreviews={inlineAttachmentPreviews}
+                        />
+                      </Stack>
+                      {playFrom ? (
+                        <TimelinePlaybackButton
+                          event={event}
+                          playFrom={playFrom}
+                          pause={isPlaying ? onPause : undefined}
+                        />
+                      ) : null}
+                    </Group>
+                  </Box>
+                </Fragment>
               );
             })}
           </Stack>
         )}
+        <TranscriptChapterHeaders
+          chapters={chapterGroups.get(undefined)}
+          playback={chapterPlayback}
+          recordingStart={recordingStart}
+        />
       </TimelineBody>
     </Stack>
   );

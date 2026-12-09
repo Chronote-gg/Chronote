@@ -8,6 +8,20 @@
   transition-duration: 100ms;
 }
 
+.chapter {
+  background: var(--mantine-color-default-hover);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.chapterJump {
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 8px;
+}
+
+.chapterJump:hover {
+  text-decoration: underline;
+}
+
 .imageAttachment,
 .fileAttachment {
   min-width: 0;

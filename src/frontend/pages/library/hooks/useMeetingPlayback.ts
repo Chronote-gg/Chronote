@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
+import type { MeetingChapter } from "../../../../types/meetingChapters";
 import type { MeetingEvent } from "../../../../types/meetingTimeline";
+import type { ChapterPlayback } from "../../../components/ChapterPlaybackButton";
 
 function activePlaybackRows(
   events: MeetingEvent[],
@@ -36,19 +38,29 @@ export function useMeetingPlayback(
         audioUrl?: string | null;
         audioAccessEnabled?: boolean;
         audioStartOffsetSeconds?: number;
+        chapters?: MeetingChapter[];
       }
     | null
     | undefined,
 ) {
   const audioUrl = meeting?.audioUrl;
   const recordingStart = meeting?.audioStartOffsetSeconds ?? 0;
+  const chapters = meeting?.chapters;
+  const chapterAnchorPrefix = useId();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackEventIds, setPlaybackEventIds] = useState<string[]>([]);
+  const [playingChapter, setPlayingChapter] = useState<number>();
   useEffect(() => {
     setPlaybackEventIds([]);
+    setPlayingChapter(undefined);
   }, [fullScreen, selectedMeetingId, audioUrl]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
+    setPlayingChapter(
+      seconds === null
+        ? undefined
+        : chapters?.findLast((chapter) => chapter.seconds <= seconds)?.seconds,
+    );
     const active =
       seconds === null
         ? []
@@ -61,12 +73,12 @@ export function useMeetingPlayback(
     );
   };
 
-  const playRecordingFrom = async (seconds: number) => {
+  const playAt = async (seconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
 
     try {
-      audio.currentTime = Math.max(0, seconds - recordingStart);
+      audio.currentTime = seconds;
       await audio.play();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -74,16 +86,39 @@ export function useMeetingPlayback(
     }
   };
 
+  const pause = () => audioRef.current?.pause();
+  const anchorId = (seconds: number) =>
+    `${chapterAnchorPrefix}-chapter-${seconds}`;
+  const chapterPlayback: ChapterPlayback = {
+    playingChapter,
+    play: playAt,
+    pause,
+    anchorId,
+    jump: (seconds) => {
+      const anchor = document.getElementById(anchorId(seconds));
+      if (!anchor) return false;
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({ block: "start" });
+      return true;
+    },
+  };
+
   return {
     audioPanelProps: {
       audioRef,
       onPlaybackTimeChange: updatePlaybackEvent,
+      chapterPlayback,
     },
     timelineProps: {
       playbackEventIds,
-      onPause: () => audioRef.current?.pause(),
+      onPause: pause,
+      chapters,
+      chapterPlayback,
+      recordingStart,
       onPlayFrom:
-        meeting?.audioAccessEnabled && audioUrl ? playRecordingFrom : undefined,
+        meeting?.audioAccessEnabled && audioUrl
+          ? (seconds: number) => playAt(Math.max(0, seconds - recordingStart))
+          : undefined,
     },
   };
 }

@@ -68,7 +68,7 @@ export function UnifiedMeetingsPreview({
                   : unifiedGuilds,
               },
               "meetings.myList": unifiedBrowse(url, scenario),
-              "meetings.detail": unifiedDetail(url),
+              "meetings.detail": unifiedDetail(url, scenario),
               "notion.automationStatus": { configured: false },
               "notion.status": { configured: false, connected: false },
               "notion.exportStatus": {

@@ -98,6 +98,27 @@ export const DrawerMobile: Story = {
     scroll.scrollTop = 0;
   },
 };
+export const ChaptersMobile: Story = {
+  tags: ["transcript-chapters"],
+  args: { ...Drawer.args, scenario: "chapters" },
+  play: async ({ canvasElement, userEvent }) => {
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+    );
+    const drawer = within(dialog);
+    const audio = await drawer.findByRole("region", { name: "Meeting audio" });
+    const chapter = await drawer.findByRole("heading", {
+      name: "Review handoff",
+    });
+    await userEvent.click(
+      within(audio).getByRole("button", { name: /^Review handoff/ }),
+    );
+    await expect(within(chapter).getByRole("button")).toHaveFocus();
+    await expect(
+      drawer.getByText("We can hand off the review tomorrow."),
+    ).toBeVisible();
+  },
+};
 export const LongSources: Story = {
   args: { manySources: true, scenario: "long" },
 };

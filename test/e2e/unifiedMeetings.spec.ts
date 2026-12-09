@@ -1,5 +1,66 @@
 import { expect, test } from "./fixtures";
 import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
+
+for (const width of [390, 1280]) {
+  test(`chapters jump to the transcript and share playback at ${width}px`, async ({
+    page,
+    libraryPage,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await mockUnifiedMeetings(page, { scenario: "chapters" });
+    await page.goto("/portal/meetings");
+    await libraryPage.openFirstMeeting();
+    if (width === 1280) await libraryPage.drawerFullscreenToggle().click();
+
+    const drawer = libraryPage.drawer();
+    const heading = drawer.getByRole("heading", { name: "Review handoff" });
+    const jump = heading.getByRole("button");
+    const scroll =
+      width === 1280
+        ? libraryPage.drawerTimelineViewport()
+        : libraryPage.drawerContent();
+    const player = drawer.locator("audio");
+    await expect(player).toHaveJSProperty("paused", true);
+    const audioJump = drawer
+      .getByRole("button", { name: /^Review handoff/ })
+      .first();
+    await audioJump.scrollIntoViewIfNeeded();
+    const before = await scroll.evaluate((node) => node.scrollTop);
+    await audioJump.click();
+    await expect(jump).toBeFocused();
+    await expect(jump).toBeInViewport();
+    await expect
+      .poll(() => scroll.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(before);
+    await expect(player).toHaveJSProperty("currentTime", 0);
+
+    const line = drawer.locator('[data-event-id="handoff-line"]');
+    await expect(
+      heading.locator("xpath=../following-sibling::*[1]"),
+    ).toHaveAttribute("data-event-id", "handoff-line");
+    await player.evaluate((element: HTMLAudioElement) => {
+      element.playbackRate = 0.25;
+    });
+    await drawer
+      .getByRole("button", { name: "Play chapter, Review handoff" })
+      .last()
+      .click();
+    const chapterPauses = drawer.getByRole("button", {
+      name: "Pause chapter, Review handoff",
+    });
+    await expect(chapterPauses).toHaveCount(2);
+    await expect(line.getByRole("button", { name: /^Pause,/ })).toBeVisible();
+    await chapterPauses.last().click();
+    await expect(player).toHaveJSProperty("paused", true);
+    await expect(chapterPauses).toHaveCount(0);
+
+    await player.evaluate((element: HTMLAudioElement) => element.play());
+    await expect(chapterPauses).toHaveCount(2);
+    await line.getByRole("button", { name: /^Pause,/ }).click();
+    await expect(player).toHaveJSProperty("paused", true);
+    await expect(chapterPauses).toHaveCount(0);
+  });
+}
 import { assertPageCanScroll } from "./scrollAssertions";
 
 test("mobile keeps results visible and secondary filters available on demand", async ({

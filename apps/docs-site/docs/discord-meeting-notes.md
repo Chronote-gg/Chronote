@@ -50,7 +50,7 @@ See [Interrupted recordings](/core-concepts/meeting-lifecycle/#interrupted-recor
 
 Open the saved meeting in **Meetings**. Use **Filters** in the transcript to show just voice, chat, spoken chat, joins and leaves, or Chronote events. Select **Show all** to clear the filters. On a recorded voice line, select **Play from here** to jump to that point in the audio. While a line is playing, select **Pause** on that line to stop playback. Supported chat images appear inline for signed-in meeting viewers when the attachment is still available. On public share pages, open the attachment link to view the file.
 
-In **Audio**, select a chapter to jump to a topic. Chapters appear automatically for supported recordings with reliable timing. A short meeting or a recording without clear topic changes may show only the player.
+Chapters appear in **Audio** and as headings in the transcript when a recording has reliable timing and clear topic changes. With the transcript open, select a chapter title to scroll to its heading. Use the chapter's **Play** button to start from that topic or **Pause** to pause the shared player.
 
 ## Changing saved notes
 

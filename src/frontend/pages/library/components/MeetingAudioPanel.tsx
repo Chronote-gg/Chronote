@@ -4,12 +4,17 @@ import type { MeetingChapter } from "../../../../types/meetingChapters";
 import { formatElapsedSeconds } from "../../../../utils/time";
 import { IconMicrophone } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
+import {
+  ChapterPlaybackButton,
+  type ChapterPlayback,
+} from "../../../components/ChapterPlaybackButton";
 
 type MeetingAudioPanelProps = {
   audioUrl?: string | null;
   accessEnabled?: boolean;
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
+  chapterPlayback?: ChapterPlayback;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
 
@@ -19,6 +24,7 @@ export function MeetingAudioPanel({
   audioRef,
   onPlaybackTimeChange,
   chapters = [],
+  chapterPlayback,
 }: MeetingAudioPanelProps) {
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
@@ -100,15 +106,16 @@ export function MeetingAudioPanel({
             p={0}
             style={{ listStyle: "none" }}
           >
-            {playableChapters.map(({ title, seconds }, index) => (
-              <li key={seconds}>
+            {playableChapters.map((chapter, index) => (
+              <Group component="li" key={chapter.seconds} gap={4} wrap="nowrap">
                 <Button
                   fullWidth
+                  style={{ flex: 1, minWidth: 0 }}
                   justify="space-between"
                   variant={index === activeChapter ? "light" : "subtle"}
                   color="cyan"
                   aria-current={index === activeChapter ? "true" : undefined}
-                  rightSection={formatElapsedSeconds(seconds)}
+                  rightSection={formatElapsedSeconds(chapter.seconds)}
                   styles={{
                     root: { minHeight: 36, height: "auto", paddingBlock: 6 },
                     inner: { height: "auto" },
@@ -123,20 +130,27 @@ export function MeetingAudioPanel({
                     },
                   }}
                   onClick={() => {
+                    if (chapterPlayback?.jump(chapter.seconds)) return;
                     const audio = playerRef.current;
                     if (
                       audio &&
                       (!Number.isFinite(audio.duration) ||
-                        seconds < audio.duration)
+                        chapter.seconds < audio.duration)
                     ) {
-                      audio.currentTime = seconds;
-                      setPosition(seconds);
+                      audio.currentTime = chapter.seconds;
+                      setPosition(chapter.seconds);
                     }
                   }}
                 >
-                  {title}
+                  {chapter.title}
                 </Button>
-              </li>
+                {chapterPlayback ? (
+                  <ChapterPlaybackButton
+                    chapter={chapter}
+                    playback={chapterPlayback}
+                  />
+                ) : null}
+              </Group>
             ))}
           </Stack>
         </Stack>

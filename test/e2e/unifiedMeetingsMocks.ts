@@ -40,7 +40,7 @@ export async function mockUnifiedMeetings(
       })),
     }),
     "meetings.myList": (url) => unifiedBrowse(url, options.scenario),
-    "meetings.detail": (url) => unifiedDetail(url),
+    "meetings.detail": (url) => unifiedDetail(url, options.scenario),
     "notion.automationStatus": () => ({ configured: false }),
     "notion.status": () => ({ configured: false, connected: false }),
     "notion.exportStatus": () => ({
