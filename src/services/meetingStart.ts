@@ -1,7 +1,8 @@
-import { VoiceConnectionStatus, type VoiceConnection } from "@discordjs/voice";
+import type { VoiceConnection } from "@discordjs/voice";
 import { setTimeout as sleep } from "node:timers/promises";
 import { v4 as uuidv4 } from "uuid";
 import { MAXIMUM_MEETING_DURATION } from "../constants";
+import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import {
   buildMeetingSession,
   disposeFailedInitialization,
@@ -24,6 +25,8 @@ import {
   type MeetingStatus,
 } from "../types/meetingLifecycle";
 import { dismissalCancellationReason } from "../utils/meetingLifecycle";
+import { waitForAbortable } from "../utils/waitForAbortable";
+import { persistExplicitMeetingStop } from "./meetingAutoRecordStop";
 import { LIFECYCLE } from "./lifecycleTiming";
 import {
   acquireSessionLease,
@@ -44,6 +47,8 @@ import {
   dropVoiceLocally,
   joinVoice,
   leaveVoice,
+  RecordingStartStoppedError,
+  RecordingVoiceNotReadyError,
   waitForVoiceReceiveReady,
 } from "./voiceSession";
 
@@ -77,6 +82,7 @@ export type MeetingStartDeps = {
   requestCaptureProtection(): Promise<void>;
   releaseCaptureProtection(): void;
   joinVoice: typeof joinVoice;
+  waitForVoiceReceiveReady: typeof waitForVoiceReceiveReady;
   leaveVoice(connection: VoiceConnection): void;
   /** Without a voice state update, so a start that lost its lease cannot pull the new owner out. */
   dropVoiceLocally(connection: VoiceConnection): void;
@@ -90,6 +96,7 @@ export type MeetingStartDeps = {
   endMeeting(meeting: MeetingData): void;
   /** Writes the My Meetings pointer, so a meeting that later fails is still listed. */
   indexMeeting(history: MeetingHistory): Promise<void>;
+  persistExplicitStop?: typeof persistExplicitMeetingStop;
   nowMs(): number;
   delay?(ms: number): Promise<void>;
 };
@@ -132,34 +139,77 @@ function callerSignals(options: MeetingInitOptions): AbortSignal[] {
   return options.startSignal ? [options.startSignal] : [];
 }
 
-async function checkVoiceReadinessAtStart(
-  meeting: MeetingData,
+async function requireVoiceReadinessAtStart(
+  wait: typeof waitForVoiceReceiveReady,
   connection: VoiceConnection,
   signal: AbortSignal,
-  ownershipSignal: AbortSignal,
+  startDeadline: AbortSignal,
+  assertOccupied: () => void,
 ) {
-  if (!meeting.captureAudio || meeting.finishing || meeting.finished) return;
-  // The receiver is already active. Only hold the confirmation while DAVE initializes.
   const waitStartedAt = performance.now();
-  const grace = AbortSignal.timeout(LIFECYCLE.voiceStartNoticeGraceMs);
-  const ready = await waitForVoiceReceiveReady(
+  const ready = await wait(
     connection,
-    AbortSignal.any([signal, ownershipSignal, grace]),
+    signal,
+    LIFECYCLE.voiceStartStableMs,
+    assertOccupied,
   );
-  if (meeting.finishing || meeting.finished) return;
-  signal.throwIfAborted();
-  ownershipSignal.throwIfAborted();
-  if (connection.state.status === VoiceConnectionStatus.Destroyed) {
-    throw new Error("Voice connection closed during recording start");
-  }
-  if (!ready) meeting.voiceReadinessUnconfirmedAtStart = true;
+  const timedOut =
+    startDeadline.aborted && signal.reason === startDeadline.reason;
+  const outcome = voiceReadinessOutcome(ready, signal, timedOut);
   console.info(
     "Recording voice readiness:",
     JSON.stringify({
-      outcome: ready ? "ready" : "grace-expired",
+      outcome,
       waitMs: Math.round(performance.now() - waitStartedAt),
     }),
   );
+  if (outcome === "not-ready" || outcome === "connection-closed") {
+    emitMetric(LIFECYCLE_METRICS.recordingVoiceStartFailed, {
+      Outcome: outcome,
+    });
+    throw new RecordingVoiceNotReadyError();
+  }
+  signal.throwIfAborted();
+}
+
+function voiceReadinessOutcome(
+  ready: boolean,
+  signal: AbortSignal,
+  timedOut: boolean,
+) {
+  if (timedOut) return "not-ready";
+  if (signal.aborted) return "start-aborted";
+  return ready ? "ready" : "connection-closed";
+}
+
+function abandonedStartPatch(
+  error: unknown,
+  stop: ActiveMeetingLease | undefined,
+  isAutoRecording: boolean,
+) {
+  const capture = { kind: "not_started" } as const;
+  if (stop?.endRequestedByUserId) {
+    const userId = stop.endRequestedByUserId;
+    return {
+      status: MEETING_STATUS.CANCELLED,
+      capture,
+      duration: 0,
+      endReason: stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+      endTriggeredByUserId: userId,
+      cancellationReason:
+        isAutoRecording && stop.endReason === MEETING_END_REASONS.DISMISSED
+          ? dismissalCancellationReason(userId)
+          : undefined,
+    };
+  }
+  if (error instanceof RecordingStartStoppedError && error.channelEmpty)
+    return {
+      status: MEETING_STATUS.CANCELLED,
+      capture,
+      duration: 0,
+      endReason: MEETING_END_REASONS.CHANNEL_EMPTY,
+    };
+  return { status: MEETING_STATUS.FAILED };
 }
 
 /** As close does: once the lease is gone a held piece could only time out into a failure notice. */
@@ -190,8 +240,14 @@ export function createMeetingStart(deps: MeetingStartDeps) {
   }
 
   /** Only while status is starting or in_progress, so a later writer is never overwritten. */
-  async function markFailed(reservation: SessionReservation): Promise<void> {
+  async function markAbandonedStart(
+    reservation: SessionReservation,
+    error: unknown,
+    stop?: ActiveMeetingLease,
+    isAutoRecording = false,
+  ) {
     if (reservation.sessionMode !== "meeting") return;
+    const terminal = abandonedStartPatch(error, stop, isAutoRecording);
     for (const expectedStatus of FAILABLE_STATUSES) {
       try {
         const outcome = await deps.history.transitionMeetingHistory({
@@ -201,13 +257,13 @@ export function createMeetingStart(deps: MeetingStartDeps) {
           expectedExecutionVersion: reservation.executionVersion,
           expectedStatus,
           patch: {
-            status: MEETING_STATUS.FAILED,
+            ...terminal,
             updatedAt: new Date(deps.nowMs()).toISOString(),
           },
           // The start signal may be the reason for failing, so the write gets its own bound.
           signal: AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
         });
-        if (outcome === "applied") return;
+        if (outcome === "applied") return terminal.status;
       } catch (error) {
         console.warn("Failed start could not write its failed status", {
           meetingId: reservation.meetingId,
@@ -274,16 +330,65 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     if (recording && !otherLeaseLive) deps.releaseCaptureProtection();
   }
 
+  async function recordAbandonedStart(input: {
+    options: MeetingInitOptions;
+    reservation: SessionReservation;
+    leaseInput: AcquireSessionLeaseInput;
+    error: unknown;
+    stop?: ActiveMeetingLease;
+    receiving: boolean;
+    stillOwned(): boolean;
+  }) {
+    const { options, reservation, leaseInput, error, stillOwned } = input;
+    const stop = input.receiving ? undefined : input.stop;
+    if (stop?.endRequestedByUserId && stillOwned()) {
+      const suppress = deps.persistExplicitStop ?? persistExplicitMeetingStop;
+      const suppression = suppress(
+        {
+          guildId: options.guild.id,
+          voiceChannel: options.voiceChannel,
+          meetingId: reservation.meetingId,
+          isAutoRecording: options.isAutoRecording,
+        },
+        stop.endReason ?? MEETING_END_REASONS.WEB_UI,
+      ).catch((error: unknown) =>
+        console.warn("Auto-record suppression was not saved", {
+          meetingId: reservation.meetingId,
+          error,
+        }),
+      );
+      // Keep the suppression live after this worker stops waiting to free the lease.
+      await waitForAbortable(
+        AbortSignal.timeout(LIFECYCLE.closeSuppressionWaitMs),
+        () => suppression,
+      ).catch(() =>
+        console.warn("Startup stop suppression still pending", {
+          meetingId: reservation.meetingId,
+        }),
+      );
+    }
+    const status = await markAbandonedStart(
+      reservation,
+      error,
+      stop,
+      options.isAutoRecording,
+    );
+    if (status === MEETING_STATUS.CANCELLED)
+      indexStartedMeeting(leaseInput, reservation.meetingId);
+  }
+
   /** Written in the background, so a failed index write never fails the start. */
   function indexStartedMeeting(
     leaseInput: AcquireSessionLeaseInput,
-    meeting: MeetingData,
     meetingId: string,
+    meeting?: MeetingData,
   ) {
     if (leaseInput.sessionMode === "meeting") {
       const history: MeetingHistory = {
         ...leaseInput.history,
-        participants: [...meeting.participants.values()],
+        participants: meeting
+          ? [...meeting.participants.values()]
+          : leaseInput.history.participants,
       };
       void deps.indexMeeting(history).catch((error: unknown) =>
         console.warn("Meeting start could not write the user index", {
@@ -303,6 +408,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
     const deadline = deps.startDeadline();
     const untilReceiving = new AbortController();
     let receiving = false;
+    const stopBeforeCapture = new AbortController();
     deadline.addEventListener(
       "abort",
       () => {
@@ -331,6 +437,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
       if (!lease.endRequestedByUserId) return;
       if (!meeting) {
         pendingEndRequest = lease;
+        stopBeforeCapture.abort(new RecordingStartStoppedError());
         return;
       }
       if (meeting.finished || !meeting.onEndMeeting) return;
@@ -382,6 +489,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         signal: AbortSignal.any([signal, ownership.signal]),
         stillOwned,
       });
+      const joined = connection;
       meeting = await deps.buildMeetingSession(
         { ...options, meetingId },
         reservation,
@@ -390,6 +498,18 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         {
           initialization,
           ownershipSignal: ownership.signal,
+          beforeCapture: (assertOccupied) =>
+            requireVoiceReadinessAtStart(
+              deps.waitForVoiceReceiveReady,
+              joined,
+              AbortSignal.any([
+                signal,
+                ownership.signal,
+                stopBeforeCapture.signal,
+              ]),
+              deadline,
+              assertOccupied,
+            ),
           onReceiving: () => {
             receiving = true;
           },
@@ -405,14 +525,6 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         if (outcome !== "applied")
           throw new Error("Meeting start lost its history row");
       }
-      if (!pendingEndRequest) {
-        await checkVoiceReadinessAtStart(
-          meeting,
-          connection,
-          signal,
-          ownership.signal,
-        );
-      }
     } catch (error) {
       // Leave first: disposing can take seconds, and the bot should not linger in voice meanwhile.
       if (connection)
@@ -424,12 +536,20 @@ export function createMeetingStart(deps: MeetingStartDeps) {
         console.warn("Failed start left meeting resources unsettled", {
           meetingId,
         });
-      await markFailed(reservation);
+      await recordAbandonedStart({
+        options,
+        reservation,
+        leaseInput,
+        error,
+        stop: pendingEndRequest,
+        receiving,
+        stillOwned,
+      });
       retireStartedCapture(meeting ?? initialization.meeting);
       await release(reservation, recording);
       throw error;
     }
-    indexStartedMeeting(leaseInput, meeting, meetingId);
+    indexStartedMeeting(leaseInput, meetingId, meeting);
     if (pendingEndRequest) endRequested(pendingEndRequest);
     return meeting;
   }
@@ -485,6 +605,7 @@ function start() {
     requestCaptureProtection,
     releaseCaptureProtection,
     joinVoice,
+    waitForVoiceReceiveReady,
     leaveVoice,
     dropVoiceLocally,
     buildMeetingSession,

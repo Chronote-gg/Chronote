@@ -334,7 +334,7 @@ test.each([0, 1])(
   },
 );
 
-test("native activation and resume recovery retain the latest episode without retry", () => {
+test("voice resume retains native keys until recovery replies can be sent", () => {
   const network = networkAt();
   const connection = connectOfflineNetwork(network);
   try {
@@ -361,10 +361,10 @@ test("native activation and resume recovery retain the latest episode without re
     activate(network);
     expect(dave.resetDiagnostics).toBe(epoch);
     expect(dave.decrypt(silence, controls.OTHER_USER_ID)).toBe(silence);
+    dave.session.setPassthroughMode(false, 0);
     network.onWsClose({ code: 4015 });
     const ws = network.state.ws;
-    const candidate = Buffer.alloc(32, 0xff);
-    connection.receiver.decrypt = () => candidate;
+    connection.receiver.decrypt = () => opus;
     const receive = () =>
       connection.receiver.parsePacket(
         Buffer.alloc(16),
@@ -375,30 +375,32 @@ test("native activation and resume recovery retain the latest episode without re
       );
     expect(receive()).toBeNull();
     expect(receive()).toBeNull();
-    const episode = dave.resetDiagnostics;
-    expect(dave.session.ready).toBe(false);
-    const snapshot = connection.receiver.packetDiagnostics.get(receive());
-    expect(snapshot).toMatchObject({
-      daveResetReason: "decrypt-failures",
-      daveKeyPackageDisposition: "skipped-resuming",
-      daveInvalidationDisposition: "skipped-resuming",
-    });
-    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(dave.session.ready).toBe(true);
+    expect(dave.resetDiagnostics).toBe(epoch);
     expect(ws.sent).toEqual([]);
+
     network.onWsPacket({ op: VoiceOpcodes.Resumed, d: {} });
     expect(network.state.code).toBe(NetworkingStatusCode.Ready);
+    expect(dave.session.ready).toBe(true);
+    expect(ws.sent).toEqual([]);
+    expect(receive()).toBeNull();
+    const episode = dave.resetDiagnostics;
     expect(dave.session.ready).toBe(false);
     expect(dave.reinitializing).toBe(true);
-    expect(dave.resetDiagnostics).toBe(episode);
-    expect(ws.sent).toEqual([]);
+    expect(dave.resetDiagnostics).not.toBe(epoch);
+    expect(ws.sent.map(({ op }) => op)).toEqual([
+      VoiceOpcodes.DaveMlsInvalidCommitWelcome,
+      VoiceOpcodes.DaveMlsKeyPackage,
+    ]);
+    expect(ws.sent[0].d).toEqual({ transition_id: 1 });
     activate(network);
     expect(dave.resetDiagnostics).toBe(episode);
     connection.receiver.decrypt = () => silence;
     expect(connection.receiver.packetDiagnostics.get(receive())).toMatchObject({
       daveReady: true,
       daveResetReason: "decrypt-failures",
-      daveKeyPackageDisposition: "skipped-resuming",
-      daveInvalidationDisposition: "skipped-resuming",
+      daveKeyPackageDisposition: "send-returned",
+      daveInvalidationDisposition: "send-returned",
     });
     expect(Object.keys(episode).sort()).toEqual([
       "atMs",
