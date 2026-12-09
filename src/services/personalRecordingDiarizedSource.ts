@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
+import { z } from "zod";
 import {
   quoteFfmpegConcatPath,
   runFfmpegCommand,
@@ -25,15 +26,25 @@ import {
 import { markPersonalRecordingUploadSegmentProcessed } from "./personalMediaUploadService";
 import { fetchJsonFromS3, uploadObjectToS3 } from "./storageService";
 
-export type DiarizationCheckpoint = {
-  version: 1;
-  provider: "deepgram";
-  model: "nova-3";
-  requestId: string;
-  audioSeconds: number;
-  diarizerArch?: string;
-  turns: Array<{ speakerIndex: number; startedAt: string; text: string }>;
-};
+const CHECKPOINT_VERSION = 1;
+
+const diarizationCheckpointSchema = z.object({
+  version: z.literal(CHECKPOINT_VERSION),
+  provider: z.literal("deepgram"),
+  model: z.literal(DEEPGRAM_MODEL),
+  requestId: z.string(),
+  audioSeconds: z.number(),
+  diarizerArch: z.string().optional(),
+  turns: z.array(
+    z.object({
+      speakerIndex: z.number(),
+      startedAt: z.string(),
+      text: z.string(),
+    }),
+  ),
+});
+
+export type DiarizationCheckpoint = z.infer<typeof diarizationCheckpointSchema>;
 
 export const buildDiarizationCheckpointKey = (
   job: PersonalMediaUploadJobRecord,
@@ -86,7 +97,6 @@ type DiarizedSourceResult = {
   segments: TranscriptSegment[];
 };
 
-const CHECKPOINT_VERSION = 1;
 const ERROR_CLASS_MAX_LENGTH = 80;
 // Encoder padding and probe rounding make the provider's reported length
 // differ slightly from the probed sum, so only a clear shortfall means the
@@ -230,8 +240,11 @@ export async function processDiarizedRecordingSource(
 ): Promise<DiarizedSourceResult | undefined> {
   const { job, source, segments, sourceDir, signal } = input;
   const key = buildDiarizationCheckpointKey(job, source.sourceId);
-  let checkpoint = await fetchJsonFromS3<DiarizationCheckpoint>(key, signal);
-  if (checkpoint?.version !== CHECKPOINT_VERSION) checkpoint = undefined;
+  // The key is not attempt-scoped, so a checkpoint that does not parse would
+  // fail every later attempt; treating it as missing lets it be replaced.
+  let checkpoint = diarizationCheckpointSchema.safeParse(
+    await fetchJsonFromS3<unknown>(key, signal),
+  ).data;
   if (!checkpoint && !input.allowProviderCall) return undefined;
   const normalized: NormalizedSegment[] = [];
   for (const segment of segments) {

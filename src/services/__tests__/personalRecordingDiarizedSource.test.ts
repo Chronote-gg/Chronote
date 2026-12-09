@@ -404,6 +404,55 @@ test("the final attempt reuses a saved checkpoint without calling the provider",
   expect(failureLines()).toHaveLength(0);
 });
 
+const malformedCheckpoints: Array<[string, unknown]> = [
+  ["turns missing", { ...savedCheckpoint(), turns: undefined }],
+  ["turns not an array", { ...savedCheckpoint(), turns: "Hello" }],
+  [
+    "a turn missing startedAt",
+    { ...savedCheckpoint(), turns: [{ speakerIndex: 1, text: "Hello" }] },
+  ],
+  ["a wrong version", { ...savedCheckpoint(), version: 2 }],
+];
+
+test.each(malformedCheckpoints)(
+  "a checkpoint with %s is replaced by one provider call",
+  async (_name, malformed) => {
+    mockStoredObjects.set(CHECKPOINT_KEY, JSON.stringify(malformed));
+    mockRequestDiarization.mockResolvedValue(twoSpeakerDiarizationResult());
+    const result = await runSource();
+    expect(mockRequestDiarization).toHaveBeenCalledTimes(1);
+    expect(result?.segments.map((s) => s.displayName)).toEqual([
+      "Speaker 1",
+      "Speaker 2",
+    ]);
+    const saved: unknown = JSON.parse(
+      mockStoredObjects.get(CHECKPOINT_KEY) ?? "{}",
+    );
+    expect(saved).toMatchObject({
+      version: 1,
+      requestId: twoSpeakerDiarizationResult().requestId,
+      turns: [
+        expect.objectContaining({ startedAt: expect.any(String) }),
+        expect.objectContaining({ startedAt: expect.any(String) }),
+      ],
+    });
+    expect(failureLines()).toHaveLength(0);
+    expect(inputFailureLines()).toHaveLength(0);
+  },
+);
+
+test("the final attempt with a malformed checkpoint leaves the source to the per-segment path", async () => {
+  mockStoredObjects.set(
+    CHECKPOINT_KEY,
+    JSON.stringify({ ...savedCheckpoint(), turns: undefined }),
+  );
+  await expect(
+    runSource({ allowProviderCall: false }),
+  ).resolves.toBeUndefined();
+  expect(mockRequestDiarization).not.toHaveBeenCalled();
+  expect(errorSpy).not.toHaveBeenCalled();
+});
+
 // Each segment declares 1000 ms; boundaries come from the probed originals,
 // and a probe that finds no duration falls back to the declared length.
 test.each([

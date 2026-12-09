@@ -180,8 +180,9 @@ microphone source is unchanged.
   and no checkpoint is written. A longer result is accepted.
 - The result is checkpointed at
   `personal/<ownerUserId>/<uploadId>/diarization/<sourceId>.json`, so a retried
-  attempt reuses it instead of calling the provider again. The checkpoint holds
-  verbatim transcript text. It is not attempt-scoped, no lifecycle rule
+  attempt reuses it instead of calling the provider again. A checkpoint that
+  does not parse is ignored and replaced, as if it were missing. The checkpoint
+  holds verbatim transcript text. It is not attempt-scoped, no lifecycle rule
   expires it, and it must be removed with the meeting. It sits under the same
   `personal/<ownerUserId>/<uploadId>/` prefix as the attempt artifacts, so
   deleting that whole prefix covers it, while a deletion that enumerates only
