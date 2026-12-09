@@ -1,6 +1,6 @@
 # Speaker editing: name, merge and re-attribute speakers in a transcript
 
-- **Status:** Draft, owner decisions recorded 2026-12-09, awaiting approval
+- **Status:** Approved by the owner 2026-12-09 (People list private per user)
 - **Date:** 2026-12-08
 - **Depends on:** PR 704 (desktop diarization, `desktop-diarization` branch), which produces the `Speaker N` segments this feature edits. Build after it merges.
 - **Code facts verified against:** `master` at `d03bbf6b` and `origin/desktop-diarization`. Line numbers drift; function names are the anchor.
@@ -259,7 +259,7 @@ Calls made here, not offered as choices:
 ## Decisions made by the owner (2026-12-09)
 
 1. **Which meetings:** only machine-labelled speakers, which today means desktop recordings. Discord meetings are unchanged.
-2. **Name scope:** a reusable People list now. The owner was unsure whether it should be per-user or a shared identity system and asked for a recommendation; this document recommends private per-user lists, for the reasons under People. This point is the one to confirm at approval.
+2. **Name scope:** a reusable People list now. The owner was unsure whether it should be per-user or a shared identity system and asked for a recommendation; this document recommends private per-user lists, for the reasons under People. The owner approved this on 2026-12-09.
 3. **Notes:** the owner clicks "Update notes" and approves a diff.
 4. **UI library:** Mantine for the first build.
 5. **Superseded transcripts:** not deleted. The docs say names can be changed or removed from view, not erased.
