@@ -40,6 +40,7 @@ type AdminConfigState = {
   localValues: Record<string, unknown>;
   localModes: Record<string, ConfigMode>;
   missingRequired: string[];
+  unavailableModelPins: string[];
 };
 
 type AdminConfigActions = {
@@ -145,6 +146,14 @@ const useAdminConfigState = (): {
     globalQuery.data?.appconfigValues,
   );
   const missingRequired = globalQuery.data?.validation?.missingRequired ?? [];
+  const unavailableModelPins = globalEntries.flatMap((entry) => {
+    const stored = appconfigValues[entry.key];
+    return entry.group === "Models" &&
+      typeof stored === "string" &&
+      !coerceConfigValue(entry, stored).valid
+      ? [stored + " (" + entry.label + ")"]
+      : [];
+  });
 
   const valuesByKey = useMemo(() => buildValuesByKey(values), [values]);
 
@@ -207,6 +216,7 @@ const useAdminConfigState = (): {
       localValues,
       localModes,
       missingRequired,
+      unavailableModelPins,
     },
     actions: {
       refresh,
@@ -297,6 +307,7 @@ function AdminConfigContent() {
             localModes={state.localModes}
             disabled={state.entryDisabled}
             missingRequired={state.missingRequired}
+            unavailableModelPins={state.unavailableModelPins}
             uiContext={uiContext}
             onModeChange={actions.setLocalModes}
             onValueChange={actions.setLocalValues}

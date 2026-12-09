@@ -34,3 +34,12 @@ export const Models: StoryObj<typeof meta> = {
     }
   },
 };
+
+export const UnavailableModel: StoryObj<typeof meta> = {
+  args: { unavailableModelPins: ["gpt-5-nano (Image caption model)"] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Saved models unavailable")).toBeVisible();
+    await expect(canvas.getByText(/gpt-5-nano/)).toBeVisible();
+  },
+};

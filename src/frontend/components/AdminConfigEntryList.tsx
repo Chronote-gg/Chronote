@@ -1,4 +1,4 @@
-import { Accordion, Stack, Text } from "@mantine/core";
+import { Accordion, Alert, Stack, Text } from "@mantine/core";
 import {
   CONFIG_GROUP_ORDER,
   PRIMARY_CONFIG_GROUPS,
@@ -16,6 +16,7 @@ type AdminConfigEntryListProps = {
   localModes: Record<string, ConfigMode>;
   disabled: boolean;
   missingRequired?: string[];
+  unavailableModelPins?: string[];
   uiContext?: ConfigUiContext;
   onModeChange: (
     updater: (prev: Record<string, ConfigMode>) => Record<string, ConfigMode>,
@@ -106,6 +107,7 @@ export function AdminConfigEntryList({
   localModes,
   disabled,
   missingRequired,
+  unavailableModelPins = [],
   uiContext,
   onModeChange,
   onValueChange,
@@ -173,6 +175,13 @@ export function AdminConfigEntryList({
 
   return (
     <Stack gap="lg">
+      {unavailableModelPins.length > 0 && (
+        <Alert title="Saved models unavailable" color="yellow">
+          {unavailableModelPins.join(", ")}. Chronote is using the defaults for
+          these tasks. Publishing saves the selections shown below. Use Reset to
+          remove a pin.
+        </Alert>
+      )}
       {needsAttention.length > 0 ? (
         <Stack gap="sm">
           <Text fw={600}>Needs attention</Text>
