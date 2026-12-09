@@ -1,11 +1,28 @@
 import {
   MODEL_SELECTION_DEFAULTS,
   MODEL_SELECTION_OPTIONS,
+  MODEL_SELECTION_ROLES,
+  isRetiredModel,
   buildModelSelectionKey,
 } from "../../src/config/modelChoices";
 import { resolveModelChoicesByRole } from "../../src/services/modelChoiceService";
 
 describe("modelChoiceService", () => {
+  test("retired IDs are unavailable in selectors and role defaults", () => {
+    for (const role of MODEL_SELECTION_ROLES) {
+      expect(isRetiredModel(role, MODEL_SELECTION_DEFAULTS[role])).toBe(false);
+      expect(
+        MODEL_SELECTION_OPTIONS[role].filter((model) =>
+          isRetiredModel(role, model),
+        ),
+      ).toEqual([]);
+    }
+    for (const family of ["gpt-5", "gpt-5-mini", "gpt-5-nano"]) {
+      expect(isRetiredModel("notes", family)).toBe(true);
+      expect(isRetiredModel("notes", `${family}-2025-08-07`)).toBe(true);
+    }
+  });
+
   test("resolves defaults when snapshot values are missing", () => {
     const snapshot = {
       values: {},

@@ -38,7 +38,7 @@ import {
 import { ensureTempBaseDir } from "./tempFileService";
 import { createOpenAIClient } from "./openaiClient";
 import { generateOpenAINotes } from "./openaiTextService";
-import { getModelChoice } from "./modelFactory";
+import { resolveGlobalModel } from "./modelChoiceService";
 import { resolveChatParamsForRole } from "./openaiModelParams";
 import { getLangfuseChatPrompt } from "./langfusePromptService";
 import { NO_ROLES_AVAILABLE_TEXT } from "./notesPromptService";
@@ -256,9 +256,12 @@ export const resolveTranscriptionInputs = async (
   return chunks;
 };
 
-const transcribeAudioFile = async (filePath: string, signal?: AbortSignal) => {
+const transcribeAudioFile = async (
+  filePath: string,
+  model: string,
+  signal?: AbortSignal,
+) => {
   signal?.throwIfAborted();
-  const modelChoice = getModelChoice("transcription");
   const openAIClient = createOpenAIClient({
     traceName: "personal-media-upload-transcription",
     generationName: "personal-media-upload-transcription",
@@ -267,7 +270,7 @@ const transcribeAudioFile = async (filePath: string, signal?: AbortSignal) => {
   return withTranscriptionInput(filePath, async (input) => {
     const request: TranscriptionCreateParamsNonStreaming<"json"> = {
       file: input,
-      model: modelChoice.model,
+      model,
       temperature: 0,
       response_format: "json",
     };
@@ -285,12 +288,14 @@ export const transcribeAudioFiles = async (
   acceptPartial: boolean,
   signal?: AbortSignal,
 ): Promise<PersonalTranscriptionResult> => {
+  if (!filePaths.length) return { text: "", failedChunks: 0 };
+  const model = await resolveGlobalModel("transcription", signal);
   const chunks: string[] = [];
   let failedChunks = 0;
   for (const filePath of filePaths) {
     let transcript: string;
     try {
-      transcript = await transcribeAudioFile(filePath, signal);
+      transcript = await transcribeAudioFile(filePath, model, signal);
     } catch (error) {
       signal?.throwIfAborted();
       if (!acceptPartial) throw error;
@@ -345,8 +350,10 @@ const generateSummariesForNotes = async (
   notes: string,
 ) => {
   if (!notes) return {};
+  const signal = processingSignals.get(job);
   return generateMeetingSummaries({
-    signal: processingSignals.get(job),
+    signal,
+    modelOverride: await resolveGlobalModel("meetingSummary", signal),
     guildId: job.meetingGuildId,
     notes,
     serverName: PERSONAL_UPLOAD_SERVER_NAME,
@@ -1028,14 +1035,14 @@ const generatePersonalUploadNotes = async (input: {
       transcript: input.transcript,
     },
   });
-  const modelChoice = getModelChoice("notes");
+  const model = await resolveGlobalModel("notes", input.signal);
   const chatParams = resolveChatParamsForRole({
     role: "notes",
-    model: modelChoice.model,
+    model,
   });
   input.signal?.throwIfAborted();
   const content = await generateOpenAINotes({
-    model: modelChoice.model,
+    model,
     input: messages,
     modelParams: chatParams,
     signal: input.signal,

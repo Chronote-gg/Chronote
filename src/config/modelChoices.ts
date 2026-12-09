@@ -53,9 +53,7 @@ const CHAT_MODEL_OPTIONS = [
   "gpt-5.6-luna",
   "gpt-5.2",
   "gpt-5.2-pro",
-  "gpt-5-mini",
-  "gpt-5-nano",
-];
+].filter((model) => !RETIRED_CHAT_MODELS.includes(model));
 
 const TRANSCRIPTION_MODEL_OPTIONS = ["gpt-transcribe"];
 const IMAGE_MODEL_OPTIONS = ["dall-e-3"];

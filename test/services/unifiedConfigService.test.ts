@@ -98,7 +98,7 @@ describe("unifiedConfigService", () => {
     }
   });
 
-  test("a retired transcription model stored anywhere resolves to the default", async () => {
+  test("a retired global transcription model resolves to the default and ignores old server overrides", async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(appConfigService, "getGlobalConfigValues").mockResolvedValue({
       "models.transcription": "gpt-4o-mini-transcribe",
@@ -116,7 +116,7 @@ describe("unifiedConfigService", () => {
     expect(resolveModelChoicesByRole(snapshot).transcription).toBe(
       "gpt-transcribe",
     );
-    expect(console.warn).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalledTimes(1);
     jest.restoreAllMocks();
   });
 });

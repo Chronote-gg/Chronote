@@ -32,8 +32,8 @@ jest.mock("../openaiClient", () => ({
   })),
 }));
 
-jest.mock("../modelFactory", () => ({
-  getModelChoice: jest.fn(() => ({ model: "gpt-4o-transcribe" })),
+jest.mock("../modelChoiceService", () => ({
+  resolveGlobalModel: jest.fn(async () => "gpt-transcribe"),
 }));
 
 describe("personal upload transcription inputs", () => {
@@ -73,5 +73,9 @@ describe("personal upload transcription inputs", () => {
 
     expect(result).toEqual({ text: "chunk transcript", failedChunks: 0 });
     expect(mockTranscribe.mock.calls[0][0]).not.toHaveProperty("language");
+    expect(mockTranscribe.mock.calls[0][0]).toHaveProperty(
+      "model",
+      "gpt-transcribe",
+    );
   });
 });

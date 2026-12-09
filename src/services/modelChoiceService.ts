@@ -11,20 +11,34 @@ import {
   type ConfigResolveContext,
 } from "./unifiedConfigService";
 
+function resolveModelByRole(snapshot: ResolvedConfigSnapshot, role: ModelRole) {
+  const fallback = MODEL_SELECTION_DEFAULTS[role];
+  return (
+    getSnapshotEnum(
+      snapshot,
+      buildModelSelectionKey(role),
+      MODEL_SELECTION_OPTIONS[role],
+      fallback,
+    ) ?? fallback
+  );
+}
+
 export const resolveModelChoicesByRole = (
   snapshot: ResolvedConfigSnapshot,
 ): Partial<Record<ModelRole, string>> => {
   const resolved: Partial<Record<ModelRole, string>> = {};
   MODEL_SELECTION_ROLES.forEach((role) => {
-    const key = buildModelSelectionKey(role);
-    const fallback = MODEL_SELECTION_DEFAULTS[role];
-    const value =
-      getSnapshotEnum(snapshot, key, MODEL_SELECTION_OPTIONS[role], fallback) ??
-      fallback;
-    resolved[role] = value;
+    resolved[role] = resolveModelByRole(snapshot, role);
   });
   return resolved;
 };
+
+export async function resolveGlobalModel(
+  role: ModelRole,
+  signal?: AbortSignal,
+): Promise<string> {
+  return resolveModelByRole(await resolveConfigSnapshot({}, { signal }), role);
+}
 
 export const resolveModelChoicesForContext = async (
   context: ConfigResolveContext,

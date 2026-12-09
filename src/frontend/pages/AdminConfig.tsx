@@ -259,8 +259,7 @@ function AdminConfigContent() {
         <Stack gap={2}>
           <Title order={2}>Admin configuration</Title>
           <Text size="sm" c="dimmed">
-            Manage AppConfig defaults for global settings. Changes apply across
-            all servers unless overridden at a narrower scope.
+            Manage global settings. Model choices apply to all servers.
           </Text>
         </Stack>
         <Group>
