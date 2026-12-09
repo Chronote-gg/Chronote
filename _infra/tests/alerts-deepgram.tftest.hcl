@@ -38,7 +38,7 @@ run "deepgram_filter_matches_plain_text_by_log_group_name" {
 }
 
 # ignore_changes is not readable from a test expression, so this pins only that
-# the placeholder version exists and is recognizably fake.
+# the placeholder version exists while the flag is off and is recognizably fake.
 run "deepgram_secret_is_seeded_with_a_placeholder" {
   command = plan
   plan_options {
@@ -46,7 +46,20 @@ run "deepgram_secret_is_seeded_with_a_placeholder" {
   }
 
   assert {
-    condition     = nonsensitive(aws_secretsmanager_secret_version.deepgram_api_key_placeholder.secret_string) == "placeholder"
+    condition     = nonsensitive(aws_secretsmanager_secret_version.deepgram_api_key_placeholder[0].secret_string) == "placeholder"
     error_message = "The Deepgram secret must be seeded with a placeholder so ENABLE_DEEPGRAM cannot block task start."
+  }
+}
+
+run "deepgram_placeholder_is_unmanaged_once_the_key_is_wired" {
+  command = plan
+  plan_options {
+    target = [aws_secretsmanager_secret_version.deepgram_api_key_placeholder]
+  }
+  variables { ENABLE_DEEPGRAM = true }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret_version.deepgram_api_key_placeholder) == 0
+    error_message = "With ENABLE_DEEPGRAM on, Terraform must not manage a Deepgram secret version that a later apply could recreate over the real key."
   }
 }

@@ -930,10 +930,11 @@ test("undiarized recordings keep today's roster", async () => {
   `${local.name_prefix}-deepgram-diarization-failed`.
 
 Why the gate: a container secret with no version makes every new task fail to
-start. Terraform seeds a placeholder version so that cannot happen, and the
-gate keeps the key out of the container until the owner has set the real one.
-A later plan that shows the placeholder version "will be created" would reset
-the key to the placeholder; re-put the real key after applying such a plan.
+start. Terraform seeds a placeholder version while the gate is off so that
+cannot happen, and the gate keeps the key out of the container until the owner
+has set the real one. Once the gate is on, Terraform stops managing that
+version (destroying it leaves its `AWSCURRENT` label in place), so no later
+apply can recreate it over the real key.
 
 - [ ] **Step 1: Add the alarm to the delivery test, and watch Jest fail**
 
@@ -1171,15 +1172,16 @@ report:
    secret, seeded with a placeholder value, and the alarm. The placeholder
    makes the order of steps 4 and 5 safe (an early flag cannot block task
    start), but the real key is still required for speaker separation to work.
-4. Put the key values into the two new secrets. On every later plan: if a
-   plan shows `aws_secretsmanager_secret_version.deepgram_api_key_placeholder`
-   as "will be created" or changing its version stages, applying it resets the
-   Deepgram key to the placeholder. Re-put the real key immediately after that
-   apply, and expect `DeepgramDiarizationFailed` with `providerStatus` 401
-   until then.
+4. Put the key values into the two new secrets.
 5. Set the GitHub Actions environment variable `TFVAR_ENABLE_DEEPGRAM=true`,
    plan and apply again, then run a backend deploy so the service picks up the
-   new task definition.
+   new task definition. That plan shows
+   `aws_secretsmanager_secret_version.deepgram_api_key_placeholder` being
+   destroyed. This is expected: the destroyed version keeps its `AWSCURRENT`
+   label, so whichever value is current stays in place, and Terraform manages
+   no version afterwards. If the flag is ever set back to false, the next
+   apply recreates the placeholder as the current value; re-put the real key
+   before turning it on again.
 6. Sandbox: turn the flag on in the admin config page, make a desktop
    recording, and confirm Speaker labels appear. Then put a bad key in the
    Sandbox secret, record again, and confirm the alarm email arrives and the

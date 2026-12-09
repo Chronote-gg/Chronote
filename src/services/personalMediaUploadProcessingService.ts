@@ -507,6 +507,7 @@ const downloadAndNormalizeRecordingSegment = async (
   await runFfmpeg(sourcePath, audioPath, signal);
   return {
     audioPath,
+    sourcePath,
     durationSeconds: Math.round(segment.durationMillis / 1000),
   };
 };

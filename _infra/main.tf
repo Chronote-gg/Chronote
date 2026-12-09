@@ -308,9 +308,9 @@ variable "ENABLE_LIVE_MEETING_DESCRIPTION" {
 }
 
 variable "ENABLE_DEEPGRAM" {
-  # Off until the owner has set the real key. Terraform seeds a placeholder
-  # secret version, so turning this on early cannot block task start, but
-  # speaker separation only works once the real key replaces the placeholder.
+  # Off until the owner has set the real key. While off, Terraform seeds a
+  # placeholder secret version, so turning this on early cannot block task
+  # start, but speaker separation only works once the real key is current.
   description = "Pass the Deepgram API key secret to the app container"
   type        = bool
   default     = false

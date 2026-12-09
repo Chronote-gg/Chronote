@@ -47,12 +47,18 @@ export const isDiarizedSpeakerId = (
   userId: string,
 ) => userId.startsWith(diarizedSpeakerIdPrefix(job));
 
+type NormalizedSegment = {
+  audioPath: string;
+  sourcePath: string;
+  durationSeconds: number;
+};
+
 export type DiarizedSourceDeps = {
   downloadAndNormalize(
     segment: PersonalRecordingSegmentRecord,
     sourceDir: string,
     signal?: AbortSignal,
-  ): Promise<{ audioPath: string; durationSeconds: number }>;
+  ): Promise<NormalizedSegment>;
   concatForPlayback(
     inputPaths: string[],
     outputPath: string,
@@ -81,6 +87,10 @@ type DiarizedSourceResult = {
 
 const CHECKPOINT_VERSION = 1;
 const ERROR_CLASS_MAX_LENGTH = 80;
+// Encoder padding and probe rounding make the provider's reported length
+// differ slightly from the probed sum, so only a clear shortfall means the
+// single encode lost audio.
+const COVERAGE_TOLERANCE_SECONDS = 5;
 
 /**
  * The provider input could not be built from this recording's own audio, for
@@ -145,7 +155,7 @@ async function buildProviderInput(
     elapsedSeconds +=
       Number.isFinite(probed) && probed > 0 ? probed : declaredSeconds[index];
   }
-  return boundaries;
+  return { boundaries, expectedSeconds: elapsedSeconds };
 }
 
 async function diarizeSource(
@@ -154,7 +164,7 @@ async function diarizeSource(
   deps: DiarizedSourceDeps,
 ): Promise<DiarizationCheckpoint> {
   const audioPath = path.join(input.sourceDir, "diarization-input.mp3");
-  const boundaries = await buildProviderInput(
+  const { boundaries, expectedSeconds } = await buildProviderInput(
     sourcePaths,
     input.segments.map((s) => s.durationMillis / MILLIS_PER_SECOND),
     audioPath,
@@ -171,6 +181,13 @@ async function diarizeSource(
     if (error instanceof DeepgramRequestError) throw error;
     return toInputError(error);
   });
+  // A short result would stamp later turns early and drop the rest of the
+  // system audio, and the checkpoint would make that permanent.
+  if (result.audioSeconds < expectedSeconds - COVERAGE_TOLERANCE_SECONDS) {
+    throw new DiarizationInputError(
+      new Error("Diarization result is shorter than its input"),
+    );
+  }
   const segmentStartedAt = input.segments.map((s) => s.startedAt);
   return {
     version: CHECKPOINT_VERSION,
@@ -205,7 +222,7 @@ export async function processDiarizedRecordingSource(
   let checkpoint = await fetchJsonFromS3<DiarizationCheckpoint>(key, signal);
   if (checkpoint?.version !== CHECKPOINT_VERSION) checkpoint = undefined;
   if (!checkpoint && !input.allowProviderCall) return undefined;
-  const normalized: Array<{ audioPath: string; durationSeconds: number }> = [];
+  const normalized: NormalizedSegment[] = [];
   for (const segment of segments) {
     normalized.push(
       await deps.downloadAndNormalize(segment, sourceDir, signal),
@@ -218,11 +235,11 @@ export async function processDiarizedRecordingSource(
     signal,
   );
   if (!checkpoint) {
-    // The normalizer leaves each original upload as `source` beside its MP3.
-    const sourcePaths = normalized.map((n) =>
-      path.join(path.dirname(n.audioPath), "source"),
+    checkpoint = await diarizeSource(
+      input,
+      normalized.map((n) => n.sourcePath),
+      deps,
     );
-    checkpoint = await diarizeSource(input, sourcePaths, deps);
     const saved = await uploadObjectToS3(
       key,
       JSON.stringify(checkpoint),

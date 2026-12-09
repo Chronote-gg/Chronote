@@ -173,6 +173,11 @@ microphone source is unchanged.
   not a stream copy of the normalized MP3s, which drifted about 5 seconds per
   hour. Segment boundaries come from probing the originals, and each turn's
   offset maps back to its segment's wall-clock start.
+- Before the result is checkpointed, the duration Deepgram reports is compared
+  with the probed total of the originals. A result more than 5 seconds short
+  means the encode lost audio, so later turns would be stamped early and the
+  rest of the system audio dropped; it is treated as an input failure below
+  and no checkpoint is written. A longer result is accepted.
 - The result is checkpointed at
   `personal/<ownerUserId>/<uploadId>/diarization/<sourceId>.json`, so a retried
   attempt reuses it instead of calling the provider again. The checkpoint holds
@@ -190,7 +195,8 @@ microphone source is unchanged.
   `TimeoutError` for the 240 second timeout, `ZodError` for an unreadable
   body), never its message.
 - A failure preparing the provider input (the single encode, probing an
-  original, or opening the encoded file) also falls back in the same attempt.
+  original, opening the encoded file, or a result shorter than the input)
+  also falls back in the same attempt.
   It logs `DiarizationInputFailed` with `uploadId`, `sourceId` and
   `errorClass` only. No alarm watches it: it describes one recording's audio,
   not a provider outage.
@@ -200,13 +206,16 @@ microphone source is unchanged.
   transcript, never calls the provider: it reuses a saved checkpoint when one
   exists and otherwise uses the per-segment path.
 - The Deepgram key lives in a Secrets Manager secret that Terraform seeds with
-  a placeholder. If a plan shows
-  `aws_secretsmanager_secret_version.deepgram_api_key_placeholder` as "will be
-  created" or changing its version stages, applying it resets the Deepgram key
-  to the placeholder. Re-put the real key immediately after that apply, and
-  expect `DeepgramDiarizationFailed` with `providerStatus` 401 until then.
-- Triage: `DeepgramDiarizationFailed` with `providerStatus` 401 right after a
-  Terraform apply means check whether the key was reset to the placeholder.
+  a placeholder only while `ENABLE_DEEPGRAM` is false. The first apply with it
+  true shows `aws_secretsmanager_secret_version.deepgram_api_key_placeholder`
+  being destroyed. That is expected: destroying a version that holds
+  `AWSCURRENT` leaves the label in place, so whichever value is current stays
+  current and task start is not blocked. Put the real key before or after that
+  apply; speaker separation only works with a real key. Setting the flag back
+  to false recreates the placeholder as the current value, so re-put the real
+  key before turning it on again.
+- Triage: `DeepgramDiarizationFailed` with `providerStatus` 401 means check
+  whether the current secret value is still the placeholder.
 
 See `docs/adr-20261208-desktop-diarization-deepgram.md`.
 

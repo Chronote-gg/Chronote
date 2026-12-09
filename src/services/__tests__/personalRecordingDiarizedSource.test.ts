@@ -17,6 +17,7 @@ import {
   DeepgramRequestError,
   type DiarizationResult,
 } from "../deepgramDiarizationService";
+import { quoteFfmpegConcatPath } from "../../audio/ffmpegLifecycle";
 import { markPersonalRecordingUploadSegmentProcessed } from "../personalMediaUploadService";
 import {
   diarizeRecordingSourceIfEnabled,
@@ -96,17 +97,24 @@ let errorSpy: jest.SpiedFunction<typeof console.error>;
 
 const segmentDir = (segment: PersonalRecordingSegmentRecord) =>
   path.join(sourceDir, `segment-${segment.sequence}`);
+// Deliberately not `<segmentDir>/source`, so the provider input must use the
+// path the normalizer returns rather than rebuild it.
+const originalPath = (segment: PersonalRecordingSegmentRecord) =>
+  path.join(sourceDir, `original-${segment.sequence}.upload`);
 
 const buildDeps = () =>
   ({
     downloadAndNormalize: jest.fn(
       async (segment: PersonalRecordingSegmentRecord) => ({
         audioPath: path.join(segmentDir(segment), "audio.mp3"),
+        sourcePath: originalPath(segment),
         durationSeconds: segment.durationMillis / 1000,
       }),
     ),
     concatForPlayback: jest.fn(async () => undefined),
-    probeDurationSeconds: jest.fn(async () => probedSeconds),
+    probeDurationSeconds: jest.fn<DiarizedSourceDeps["probeDurationSeconds"]>(
+      async () => probedSeconds,
+    ),
     updateProgress: jest.fn(async () => undefined),
     claim: CLAIM,
   }) satisfies DiarizedSourceDeps;
@@ -419,16 +427,45 @@ test("the provider input re-encodes the original uploads, not the playback MP3s"
   const run = mockFfmpegRuns.find((r) =>
     r.outputPath.endsWith("diarization-input.mp3"),
   );
-  const listed = run?.concatList?.split("\n") ?? [];
-  expect(listed).toHaveLength(2);
-  expect(listed[0]).toMatch(/segment-0[\\/]source'$/);
-  expect(listed[1]).toMatch(/segment-1[\\/]source'$/);
-  expect(run?.concatList).not.toContain("audio.mp3");
-  expect(run?.outputOptions).not.toContain("copy");
-  expect(deps.probeDurationSeconds).toHaveBeenCalledWith(
-    path.join(sourceDir, "segment-0", "source"),
-    undefined,
+  const expectedPaths = deps.downloadAndNormalize.mock.calls.map(([segment]) =>
+    originalPath(segment),
   );
+  expect(expectedPaths).toHaveLength(2);
+  expect(run?.concatList?.split("\n")).toEqual(
+    expectedPaths.map((p) => `file '${quoteFfmpegConcatPath(p)}'`),
+  );
+  expect(run?.outputOptions).not.toContain("copy");
+  expect(deps.probeDurationSeconds.mock.calls.map(([p]) => p)).toEqual(
+    expectedPaths,
+  );
+});
+
+// Two segments probing 30 s each means 60 s were sent to the provider.
+test.each([
+  ["10 s short falls back without a checkpoint", 50, false],
+  ["2 s short is within tolerance and proceeds", 58, true],
+  ["longer than sent proceeds", 61, true],
+])("a provider duration %s", async (_name, audioSeconds, proceeds) => {
+  probedSeconds = 30;
+  mockRequestDiarization.mockResolvedValue({ ...wordAt(1.5), audioSeconds });
+  const result = await runSource();
+  expect(failureLines()).toHaveLength(0);
+  if (proceeds) {
+    expect(result?.segments).toHaveLength(1);
+    expect(mockStoredObjects.has(CHECKPOINT_KEY)).toBe(true);
+    expect(inputFailureLines()).toHaveLength(0);
+    return;
+  }
+  expect(result).toBeUndefined();
+  expect(mockStoredObjects.has(CHECKPOINT_KEY)).toBe(false);
+  expect(markPersonalRecordingUploadSegmentProcessed).not.toHaveBeenCalled();
+  const lines = inputFailureLines();
+  expect(lines).toHaveLength(1);
+  expect(lines[0][1]).toEqual({
+    uploadId: "upload-1",
+    sourceId: "system_output",
+    errorClass: "Error",
+  });
 });
 
 test.each([
