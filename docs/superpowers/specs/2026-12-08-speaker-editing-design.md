@@ -1,6 +1,6 @@
 # Speaker editing: name, merge and re-attribute speakers in a transcript
 
-- **Status:** Draft, awaiting owner decisions (see "Decisions for the owner")
+- **Status:** Draft, owner decisions recorded 2026-12-09, awaiting approval
 - **Date:** 2026-12-08
 - **Depends on:** PR 704 (desktop diarization, `desktop-diarization` branch), which produces the `Speaker N` segments this feature edits. Build after it merges.
 - **Code facts verified against:** `master` at `d03bbf6b` and `origin/desktop-diarization`. Line numbers drift; function names are the anchor.
@@ -13,12 +13,12 @@ Diarization labels the remote voices in a desktop recording as anonymous `Speake
 2. **Merge** two speakers that are the same person ("everything Speaker 5 said was Dana").
 3. **Re-attribute** one line to a different person.
 
-It is the first step toward automatic labelling by voiceprint, and it deliberately stops short of it. Naming is typing text next to a line. It involves no audio analysis and no identity that outlives the recording. The data model leaves a marked place where a voiceprint system would attach later.
+It is the first step toward automatic labelling by voiceprint, and it deliberately stops short of it. Naming is typing text next to a line. It involves no audio analysis. The names come from a private People list the owner keeps, so a person named once can be picked again in the next recording. The data model leaves a marked place where a voiceprint system would attach later.
 
 ## Goals
 
 - The owner can name, merge and re-attribute speakers in the portal transcript, and every reader of the transcript (timeline, export, share page, search, Ask, MCP) shows the result.
-- Every edit is reversible. The diarized original is never lost.
+- Every edit is reversible, earlier states can be restored from a history, and the diarized original is never lost.
 - Notes can be brought in line with the new names through the existing correction flow, with a diff the owner approves.
 - One data model that describes speakers in both Discord meetings and desktop recordings.
 
@@ -27,7 +27,8 @@ It is the first step toward automatic labelling by voiceprint, and it deliberate
 - Voiceprints, enrollment, automatic recognition, or any cross-recording identity.
 - Splitting one line into two (a diarized turn that contains two voices). Re-attribution moves a whole line.
 - Editing the words of the transcript.
-- A reusable list of known people (unless the owner picks option B in decision 2).
+- A shared or server-wide directory of people. The People list is private to the user who keeps it.
+- Renaming a person everywhere at once, or finding every recording a person appears in.
 - Editing in the Chronote Desktop app. It has no transcript view and opens the portal.
 
 ## Anti-goals
@@ -48,7 +49,7 @@ Attribution has two different sources, and the editing rules follow from that.
 | Merge                        | Not offered. Two Discord accounts are two identities.    | Can be a merge target.                           | Offered.                                                           |
 | Re-attribute a line          | Not offered in v1.                                       | Can be a target.                                 | Offered.                                                           |
 
-In short: a speaker whose key starts with `system:` came from a machine guess and is editable. A speaker identified by an account is locked. The same structure describes both, so if the owner later wants display-name overrides on Discord meetings (decision 1), it is a rule change and extra rendering work, not a second model.
+In short: a speaker whose key starts with `system:` came from a machine guess and is editable. A speaker identified by an account is locked. The same structure describes both, so if the owner later wants display-name overrides on Discord meetings, it is a rule change and extra rendering work, not a second model.
 
 ## Constraints found in the code
 
@@ -59,7 +60,7 @@ In short: a speaker whose key starts with `system:` came from a machine guess an
 - **Rewriting an object under the same key is invisible to search**, because projection is triggered by the DynamoDB stream. Every edit must change the row.
 - **Notes are stored once, with names in the text.** They have versioning and audit already: `notesVersion`, `notesHistory[]`, `suggestionsHistory[]`, and `updateMeeting` with a `notesEdit` check.
 - **Personal recordings publish nothing to Discord.** Their update policy is `unpublished`, they have no chapters, and their `participants` hold only a synthetic "Me".
-- **DynamoDB compatibility comes first.** Everything here is additive: one optional attribute on the meeting row, one optional field on a segment.
+- **DynamoDB compatibility comes first.** Everything here is additive: two optional attributes on the meeting row, one optional field on a segment, and one new table for People.
 
 ## Approaches
 
@@ -75,14 +76,15 @@ The cost of C over B is one pure function (base plus edits gives transcript) and
 
 ### Data model
 
-One optional attribute on the `MeetingHistory` row:
+One optional attribute on the `MeetingHistory` row holds the current edits (a second, `speakerEditHistory`, is described under History):
 
 ```ts
 speakerEdits?: {
   revision: number;            // +1 per accepted edit, used for the conditional write
   baseTranscriptKey: string;   // the diarized original; never rewritten or deleted
   speakers: Record<string, {   // key: a diarized key, or "manual:<n>" for a person the owner added
-    name?: string;             // absent means the machine label ("Speaker 2")
+    personId?: string;         // the person in the owner's People list
+    name?: string;             // that person's name when chosen; absent means the machine label ("Speaker 2")
     mergedInto?: string;       // key of the surviving speaker
   }>;
   lines: Record<string, string>; // segmentId -> speaker key, for single-line re-attribution
@@ -96,7 +98,8 @@ Rules:
 - **Resolution order for a line:** its entry in `lines`, else its diarized speaker; then follow `mergedInto` once; then the speaker's `name`, else its machine label.
 - **Merges are stored flat.** Merging X into Y when Z already merges into X rewrites Z to point at Y. A merge target cannot itself be merged away without first flattening. No chains, no cycles.
 - **A line override outranks a merge**, so unmerging never disturbs a line the owner placed by hand.
-- **Names are unique within a recording**, compared case-insensitively after trimming. Naming a speaker with a name already in use is refused with a message that offers the merge instead. Length 1 to 80 characters.
+- **A named speaker always points at a person.** Typing a new name creates the person; picking an existing one reuses it. `name` is a copy taken at that moment, so the transcript never depends on a lookup.
+- **A person appears once per recording.** Choosing a person who is already a speaker here is refused with a message that offers the merge instead.
 - **`manual:<n>` speakers** exist so a line can be given to someone diarization never produced. `n` is the next unused integer.
 - **Limits:** at most 1,000 entries in `lines` (keeps the row well under the item size limit). Past that the edit is refused with a plain message.
 - **An empty edit set removes the attribute** and points `transcriptS3Key` back at `baseTranscriptKey`.
@@ -111,12 +114,13 @@ Rules:
 
 One tRPC mutation, `meetings.editSpeakers`, taking `expectedRevision` (0 when no edits exist) and exactly one operation:
 
-- `rename { speaker, name }` (an empty name restores the machine label)
+- `rename { speaker, personId }` or `rename { speaker, newName }` (creates the person), or `rename { speaker }` alone to restore the machine label
 - `merge { from, into }`
 - `unmerge { speaker }`
-- `reassignLine { segmentId, speaker }` or `reassignLine { segmentId, newName }`
+- `reassignLine { segmentId, speaker }`, or with `personId` or `newName` for someone who is not yet a speaker here
 - `restoreLine { segmentId }`
 - `reset {}`
+- `restore { revision }` (see History)
 
 Steps:
 
@@ -125,13 +129,31 @@ Steps:
 3. Apply the operation to the edit structure and validate the rules above.
 4. Load the base object, derive the transcript, and write it beside the base under a key unique to this write: `transcript-speakers-<revision>-<uuid>.json`. A unique key means an object orphaned by a failed row update can never block a later edit.
 5. Conditionally update the row: new `speakerEdits`, new `transcriptS3Key`, condition on the old revision. If the condition fails, report the conflict; the object just written is an orphan.
-6. Superseded and orphaned derived objects are not deleted in v1 (decision 5). The service has no `s3:DeleteObject` on the transcripts bucket, and the bucket is versioned with no noncurrent-version expiry, so a delete would not remove the content anyway.
+6. Superseded and orphaned derived objects are not deleted in v1 (decision 5), which is also what makes history restore possible. The service has no `s3:DeleteObject` on the transcripts bucket, and the bucket is versioned with no noncurrent-version expiry, so a delete would not remove the content anyway.
 
 The derive step is a pure function of base and edits, in its own module with no I/O. It must reuse `formatTranscriptLine` so that deriving with an empty edit set reproduces the base `text` byte for byte; that equality is a required test. The derive step applies the same filter as today's writer, which leaves segments with empty text out of `text`. `formatTranscriptLine` uses `toLocaleString`, so the builder should confirm the runtime locale and timezone are fixed in production and pin them if the test shows any drift.
 
 The row update is a dedicated conditional write, not a new part in `updateDelivery`. The transcript is not a Discord-delivered part, and for personal recordings nothing is delivered at all.
 
 Knock-on effects of the key swap, all existing behavior: search re-projects through the stream; open Ask and search locators return `source_changed`; an MCP client paging the transcript mid-edit sees shifted offsets (the MCP path has no revision guard today; noted as a follow-up, not fixed here). If a row has chapters, the write re-points `chapters.transcriptKey` to the new key, because segment timing is unchanged; personal recordings have none today.
+
+### People
+
+A person is a name the user has given someone, kept so it can be reused.
+
+- **Private to its owner.** One new DynamoDB table, partition key `ownerUserId`, sort key `personId` (a UUID), with `name`, `createdAt`, `updatedAt`. Only the owner can read or change their list. Nobody else, including people a recording is shared with, sees the list; they see only the names written into transcripts they can already read.
+- **Why private and not shared.** The owner asked whether this should be a shared identity system. A shared directory would make one user's label for a third party visible to others, let whoever names someone first define them for everyone, and store names of people who never agreed to be listed. The shared identity that already exists is the person's own Discord account, and the right way to join the two later is a link from a private person record to an account, made with that account holder's consent. That link is the voiceprint consent gate and is not built here. Private lists now do not block it.
+- **Names are unique within one owner's list**, compared case-insensitively after trimming, 1 to 80 characters.
+- **Renaming a person** changes the list and future picks. Recordings already labelled keep the name they were given until the owner edits them; nothing fans out across recordings in v1.
+- **Deleting a person** removes the record. Recordings keep the name text and lose the `personId`.
+- **Management screen:** a "People" section in portal settings to rename and delete. People are created only from the transcript, at the moment of naming.
+- **Infrastructure.** The new table is a deploy prerequisite: its Terraform lands and is applied by the owner before the code that reads it deploys. It is the only infrastructure change in this design. The data contract gets an ADR (`docs/adr-YYYYMMDD-speaker-people.md`) in the same PR as the table.
+
+### History
+
+- Every accepted edit appends to `speakerEditHistory` on the meeting row: `{ revision, operation, editedBy, editedAt, transcriptKey }`, where `operation` is the operation type only, never a name. The list keeps the latest 50 entries.
+- Each derived transcript object carries a copy of the `speakerEdits` structure it was derived from. Since derived objects are never deleted, any listed revision can be restored: `restore { revision }` loads that copy and applies it as a new revision. History only moves forward; restoring is itself an entry.
+- The Speakers list shows the history with who and when and a Restore action per entry. "Reset all" remains the shortcut to the diarized original.
 
 ### Notes
 
@@ -151,28 +173,29 @@ Not updated, and accepted: saved Ask answers keep the names they were written wi
 ### Permissions, personal data and logging
 
 - **Who may edit:** whoever may edit the meeting's notes today, through `ensurePortalUserCanEditMeetingNotes`. For a personal recording that is the owner and nobody else. People the recording is shared with see the names and cannot change them. Reusing the notes rule means a later guild scope inherits "owner, or Manage Channel on auto-recorded meetings" without a new policy.
-- **Scope of a name:** one recording. Naming "Dana" here does nothing to any other recording (decision 2).
+- **Scope of a name:** the person lives in the namer's private People list and can be reused across their recordings. Naming someone in one recording changes no other recording.
 - **Who sees names:** everyone who can read the transcript, including viewers of a share link. The owner chooses to type a name knowing the recording's sharing state; the docs page says so.
-- **What is logged:** the row keeps `updatedBy`, `updatedAt` and `revision`. The application log records the operation type, the meeting, the editor and the resulting revision. Names are never logged. Analytics events, if added, carry the operation type only, per `docs/engineering/product-analytics.md`.
+- **What is logged:** the row keeps `updatedBy`, `updatedAt`, `revision` and the edit history described above. The application log records the operation type, the meeting, the editor and the resulting revision. Names are never logged. Analytics events, if added, carry the operation type only, per `docs/engineering/product-analytics.md`.
 - **What is retained:** the base object, every derived object ever written, and the edit structure. Removing a name removes it from the current transcript and from `speakerEdits`, so no reader shows it. It does not erase it from storage: superseded derived objects remain in S3 (decision 5), and if notes were updated, `notesHistory` and `suggestionsHistory` keep the earlier text as they do for any correction. The docs page must not promise erasure. This matches today's posture, where a recording has no user-facing delete at all.
 
 ### The biometric boundary
 
-Typing a name next to a line is not biometric processing. Three things would cross the line, and none is in this design:
+Typing a name next to a line is not biometric processing, and neither is a list of names. The People list is contact data: text the owner typed. Two things would cross the line, and neither is in this design:
 
-1. Computing or storing a voice embedding for a speaker.
+1. Computing or storing a voice embedding for a speaker or a person.
 2. Matching a speaker in one recording to a speaker in another by sound.
-3. Linking a speaker to a durable person record that a voiceprint could attach to.
+
+The People list does bring the product one step closer, because a durable person record is what a voiceprint would attach to. That is why the list is private, holds a name and nothing else, and can be deleted.
 
 Where voiceprints would plug in later, without changing this model:
 
-- A `personId` on a `speakers` entry, pointing at a future per-user person record. That link is the consent gate, since it is what makes enrollment possible.
-- The corrected speaker-to-lines mapping (`speakers` plus `lines`) is the clean, human-verified labelling an enrollment step would use to pick audio.
-- Discord meetings already have an account identity per speaker; a mesh across desktop, microphone and Discord audio would join on the person record, not on this structure.
+- A voiceprint attaches to a person record. Enrollment, and the consent it needs from the person whose voice it is, is the gate.
+- The corrected speaker-to-lines mapping (`speakers` plus `lines`, each speaker with a `personId`) is the human-verified labelling an enrollment step would use to pick audio.
+- Discord meetings already have an account identity per speaker. A mesh across desktop, microphone and Discord audio would join a person record to a Discord account by an explicit, consented link.
 
 ### Screens
 
-Specified in BASIC design system components (`@bitrate-labs/design-system`), with the Mantine equivalent the portal uses today. Nothing needed is missing from the design system. See decision 4 for which one the first build uses.
+The first build uses Mantine, which the whole timeline uses today, and moves to the BASIC design system (`@bitrate-labs/design-system`) with the timeline. The table gives both so the migration is a mapping, not a redesign. Nothing needed is missing from the design system.
 
 | Element                                     | Design system                 | Mantine today                                                   |
 | ------------------------------------------- | ----------------------------- | --------------------------------------------------------------- |
@@ -206,6 +229,9 @@ Speakers
     includes Speaker 5                Split back
   Speaker 3                18 lines   Rename  Merge into...
   ------------------------------------------------------
+  History
+    Merged two speakers        you, 2 min ago     Restore
+    Named a speaker            you, 5 min ago     Restore
   Reset all speakers to the original
 ```
 
@@ -213,7 +239,7 @@ Calls made here, not offered as choices:
 
 - **No confirmation dialog for merge.** It is reversible, so it applies at once and the toast offers Undo; the Speakers list keeps "Split back" for later. Only "Reset all" asks first, since it discards many edits.
 - **Edits apply immediately**, one mutation per action, optimistic in the UI. No separate edit mode.
-- **Rename is inline in a popover**, not a modal.
+- **Rename is inline in a popover**, not a modal: a combobox of the owner's People, with "Create" for a name not in the list.
 - **A re-attributed line shows a small "edited" marker** to the owner, with the original speaker in the tooltip. Other viewers see only the result.
 - **Locked speakers** (Me, Discord users) render as today, with no menu.
 - **Viewers without edit rights** see no menus and no Speakers actions.
@@ -226,41 +252,17 @@ Calls made here, not offered as choices:
 - **Timeline service:** event ids from `segment.id`, fallback for objects without it.
 - **Storybook:** stories with play assertions for the line menu, the Speakers list (plain, merged, with a manual speaker), the notes banner, the read-only viewer, and a locked-speaker meeting. One representative screenshot of the timeline with the Speakers list open, desktop and mobile widths.
 - **Docs:** a page in `apps/docs-site/` on naming, merging and fixing a line, what viewers of a shared recording see, and how to update notes afterwards. A line in `docs/engineering/invariants.md`: speaker names never enter `participants` or `attendees`, and the base transcript is never rewritten.
-- No ADR is needed unless decision 1 or 2 goes to option B; either of those changes a data contract and gets one.
+- **People:** list isolation between owners, uniqueness, delete leaving names in place. **History:** cap at 50, restore producing a new revision.
+- The docs page also covers the People list: that it is private, how to rename and delete, and that deleting a person does not change past transcripts.
 
-## Decisions for the owner
+## Decisions made by the owner (2026-12-09)
 
-Each has a recommendation. Everything else in this document is settled unless the owner objects.
-
-**1. Which meetings can be edited?**
-
-- **A (recommended): only machine-labelled speakers,** which today means remote voices in desktop recordings. Discord meetings are unchanged; their attribution comes from the account that spoke.
-- **B: also allow a display-name override on Discord speakers.** Costs: guild `text` is LLM-cleaned and cannot be re-rendered, so names must be substituted in place; notes mention people by Discord id and resolve at read time, so overrides need a second resolution path; guild permissions and already-posted notes come into play; and it lets one member change how another real, identified member is shown. Roughly doubles the work and carries the personal-data risk.
-
-**2. Is a name per recording, or a reusable known person?**
-
-- **A (recommended): per recording.** Free text, with suggestions from names already used in the same recording.
-- **B: a per-user People list now,** with speakers pointing at a person. More convenient across recordings and it is the eventual home of voiceprints, but it creates a durable store of third-party names that needs its own delete and export handling, and its shape depends on consent decisions the voiceprint design has not made. About one extra PR, plus an ADR.
-
-**3. What happens to notes after speaker edits?**
-
-- **A (recommended): the owner clicks "Update notes" and approves a diff,** through the existing correction flow. One LLM call per click.
-- **B: automatic correction after each edit.** No click, but an LLM call per edit and notes that change without review.
-- **C: nothing.** Notes keep "Speaker 2" until edited by hand.
-
-**4. Which UI library does the first build use?**
-
-The portal has no design-system dependency installed yet, and the transcript timeline is entirely Mantine.
-
-- **A (recommended): build in Mantine now,** using the mapping above, and move with the timeline when it migrates. No new styling system inside one timeline row.
-- **B: make this the first design-system surface in the portal.** Requires landing the design-system foundation (package, tokens, Tailwind) in Chronote first, and the speaker menus would sit inside Mantine rows until the timeline moves.
-
-**5. Are superseded transcripts with removed names deleted from storage?**
-
-- **A (recommended for v1): no.** They stay in S3, unreachable from the product, like every other transcript object today. No infrastructure change. The docs say names can be changed or removed from view, not erased.
-- **B: yes.** Needs a Terraform change the owner applies before the feature ships: `s3:DeleteObject` for the service on the derived-object keys, plus noncurrent-version expiry on the bucket, since versioning otherwise keeps the content. Better privacy story for third-party names; adds an infra PR and an Apply in front of the feature. Worth doing together with a general "delete my recording" feature, which does not exist yet.
-
-**6. Undo.** Recommended and assumed: every action can be undone, merges can be split back at any time, and "Reset all" returns to the diarized original. No full version history of speaker edits is kept beyond that. Say so if a history is wanted.
+1. **Which meetings:** only machine-labelled speakers, which today means desktop recordings. Discord meetings are unchanged.
+2. **Name scope:** a reusable People list now. The owner was unsure whether it should be per-user or a shared identity system and asked for a recommendation; this document recommends private per-user lists, for the reasons under People. This point is the one to confirm at approval.
+3. **Notes:** the owner clicks "Update notes" and approves a diff.
+4. **UI library:** Mantine for the first build.
+5. **Superseded transcripts:** not deleted. The docs say names can be changed or removed from view, not erased.
+6. **Undo:** every action undoable, plus an edit history with restore.
 
 ## Left to the builder
 
@@ -269,4 +271,5 @@ The portal has no design-system dependency installed yet, and the transcript tim
 - Whether a personal upload can ever be reprocessed into a new attempt after its meeting row exists; if it can, edits whose `baseTranscriptKey` no longer matches are discarded with the old attempt.
 - Whether anything persists timeline event ids (deep links, Ask citations) before changing how they are built.
 - Exact wording of messages, and the Storybook fixture shape.
+- Whether user data export or deletion tooling exists that the People table should join.
 - Follow-up, out of scope: a revision guard on MCP transcript paging.
