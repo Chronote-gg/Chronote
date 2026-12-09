@@ -929,9 +929,11 @@ test("undiarized recordings keep today's roster", async () => {
   `DEEPGRAM_API_KEY` only when the variable is true; alarm
   `${local.name_prefix}-deepgram-diarization-failed`.
 
-Why the gate: a container secret with no value makes every new task fail to
-start, which would block deploys. With the gate, the secret can exist empty
-and nothing references it until the owner has set a value.
+Why the gate: a container secret with no version makes every new task fail to
+start. Terraform seeds a placeholder version so that cannot happen, and the
+gate keeps the key out of the container until the owner has set the real one.
+A later plan that shows the placeholder version "will be created" would reset
+the key to the placeholder; re-put the real key after applying such a plan.
 
 - [ ] **Step 1: Add the alarm to the delivery test, and watch Jest fail**
 

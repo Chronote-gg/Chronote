@@ -206,8 +206,12 @@ must cover every location it occupies:
   `attempt-N/` audio and transcript artifacts and the `diarization/`
   checkpoints. Delete the whole prefix, not only the attempt keys.
 - DynamoDB: the `PersonalMediaUploadJob` record, its
-  `PersonalRecordingSegment` records, the `MeetingHistory` record, and any
-  `MeetingUserIndex` pointers created by shares.
+  `PersonalRecordingSegment` records, the `MeetingHistory` record, and its
+  `MeetingUserIndex` pointers (the owner's own, plus one per user or server
+  share).
+
+Deleting the `MeetingHistory` record lets the search projection remove the
+meeting's vectors on its own; confirm that if the meeting was indexed.
 
 ## Langfuse audio attachments
 

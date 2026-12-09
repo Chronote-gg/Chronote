@@ -18,6 +18,7 @@ import {
   DeepgramRequestError,
   isDesktopDiarizationEnabled,
   mapOffsetToWallClock,
+  MILLIS_PER_SECOND,
   requestDiarization,
 } from "./deepgramDiarizationService";
 import { markPersonalRecordingUploadSegmentProcessed } from "./personalMediaUploadService";
@@ -80,7 +81,6 @@ type DiarizedSourceResult = {
 
 const CHECKPOINT_VERSION = 1;
 const ERROR_CLASS_MAX_LENGTH = 80;
-const MILLIS_PER_SECOND = 1000;
 
 /**
  * Decodes every original upload in one encode so provider offsets share one

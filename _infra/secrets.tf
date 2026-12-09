@@ -58,8 +58,10 @@ resource "aws_secretsmanager_secret" "deepgram_api_key" {
 # included, so ENABLE_DEEPGRAM applied before the owner sets the key would take
 # the service down. A placeholder instead degrades to a Deepgram 401, which
 # falls back to per-segment transcription and raises the
-# DeepgramDiarizationFailed alarm. ignore_changes keeps Terraform from ever
-# overwriting the real key once the owner puts it in.
+# DeepgramDiarizationFailed alarm. ignore_changes keeps Terraform from
+# overwriting the real key on an in-place update. It does not cover a create: a
+# plan that shows this resource "will be created" would reset the key to the
+# placeholder, so re-put the real key after applying such a plan.
 resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
   secret_id     = aws_secretsmanager_secret.deepgram_api_key.id
   secret_string = "placeholder-not-a-real-key"

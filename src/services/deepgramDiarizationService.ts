@@ -46,7 +46,7 @@ const DEEPGRAM_QUERY = {
   mip_opt_out: "true",
 };
 const TERMINAL_STATUSES = new Set([400, 401, 402, 403]);
-const MILLIS_PER_SECOND = 1000;
+export const MILLIS_PER_SECOND = 1000;
 
 export class DeepgramRequestError extends Error {
   override readonly name = "DeepgramRequestError";
