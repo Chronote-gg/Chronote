@@ -62,7 +62,9 @@ resource "aws_secretsmanager_secret" "deepgram_api_key" {
 # on, Terraform stops managing the version, so no later apply can recreate it
 # over the real key. Destroying a version that holds AWSCURRENT leaves that
 # label in place, so whichever value is current stays current. Turning the flag
-# off again recreates the placeholder as the current value.
+# off again recreates the placeholder as the current value. This only protects
+# an environment applied at least once with the flag off: where the secret is
+# new, apply with the flag off, or put the key, before setting it on.
 resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
   count     = var.ENABLE_DEEPGRAM ? 0 : 1
   secret_id = aws_secretsmanager_secret.deepgram_api_key.id
