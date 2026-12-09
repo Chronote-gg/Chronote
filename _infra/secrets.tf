@@ -61,7 +61,8 @@ resource "aws_secretsmanager_secret" "deepgram_api_key" {
 # DeepgramDiarizationFailed alarm. ignore_changes keeps Terraform from
 # overwriting the real key on an in-place update. It does not cover a create: a
 # plan that shows this resource "will be created" would reset the key to the
-# placeholder, so re-put the real key after applying such a plan.
+# placeholder, so re-put the real key after applying such a plan (see the
+# Deepgram stop rule in docs/terraform-delivery.md).
 resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
   secret_id = aws_secretsmanager_secret.deepgram_api_key.id
   # checkov:skip=CKV_SECRET_6: Deliberate non-secret placeholder; the real key is set outside Terraform.

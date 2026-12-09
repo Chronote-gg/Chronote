@@ -14,11 +14,13 @@ export function createPersonalUploadFfmpegFake(state: {
   captureEnd: (handler: (() => void) | undefined) => void;
   getKill: () => ReturnType<typeof jest.fn>;
   getRuns?: () => FfmpegFakeRun[];
+  failureFor?: (outputPath: string) => Error | undefined;
 }) {
   const ffmpeg = jest.fn(() => {
-    const handlers: { endHandler: (() => void) | undefined } = {
-      endHandler: undefined,
-    };
+    const handlers: {
+      endHandler: (() => void) | undefined;
+      errorHandler: ((error?: Error) => void) | undefined;
+    } = { endHandler: undefined, errorHandler: undefined };
     const command = {
       ...handlers,
       inputPath: "",
@@ -57,8 +59,9 @@ export function createPersonalUploadFfmpegFake(state: {
         this.outputPath = outputPath;
         return this;
       },
-      on(event: string, handler: () => void) {
+      on(event: string, handler: (error?: Error) => void) {
         if (event === "end") this.endHandler = handler;
+        if (event === "error") this.errorHandler = handler;
         return this;
       },
       kill: state.getKill(),
@@ -72,6 +75,11 @@ export function createPersonalUploadFfmpegFake(state: {
           outputOptions: [...this.outputOptionList],
           concatList,
         });
+        const failure = state.failureFor?.(this.outputPath);
+        if (failure) {
+          this.errorHandler?.(failure);
+          return this;
+        }
         if (this.outputPath) {
           fs.mkdirSync(path.dirname(this.outputPath), { recursive: true });
           // The segment muxer expands the %03d pattern into numbered chunks.

@@ -28,9 +28,14 @@ timestamps, so a separate diarizer has nothing to align its speaker turns to.
 - Any Deepgram failure (rejection, 5xx, 429, timeout or unreadable body)
   falls back to the existing per-segment OpenAI path for that source in the
   same attempt, so a Deepgram outage does not spend the recording's retries.
-  Other failures, such as a segment download or checkpoint write, fail the
-  attempt as before. Only Deepgram request failures log the
-  `DeepgramDiarizationFailed` alarm token.
+  Only Deepgram request failures log the `DeepgramDiarizationFailed` alarm
+  token, with a `causeClass` naming the underlying error class.
+- A failure building the provider input from the originals (encode, probe or
+  opening the file) also falls back in the same attempt, because the
+  per-segment path does not read the originals that way. It logs
+  `DiarizationInputFailed`, which has no alarm.
+- Failures the per-segment path shares, such as a segment download or the
+  checkpoint write, fail the attempt as before.
 - The result is checkpointed in S3 so a retried attempt does not pay twice.
   The final attempt never calls Deepgram: it reuses a saved checkpoint when one
   exists and otherwise uses the per-segment path.

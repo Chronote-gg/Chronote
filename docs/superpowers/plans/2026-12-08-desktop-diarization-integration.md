@@ -1171,7 +1171,12 @@ report:
    secret, seeded with a placeholder value, and the alarm. The placeholder
    makes the order of steps 4 and 5 safe (an early flag cannot block task
    start), but the real key is still required for speaker separation to work.
-4. Put the key values into the two new secrets.
+4. Put the key values into the two new secrets. On every later plan: if a
+   plan shows `aws_secretsmanager_secret_version.deepgram_api_key_placeholder`
+   as "will be created" or changing its version stages, applying it resets the
+   Deepgram key to the placeholder. Re-put the real key immediately after that
+   apply, and expect `DeepgramDiarizationFailed` with `providerStatus` 401
+   until then.
 5. Set the GitHub Actions environment variable `TFVAR_ENABLE_DEEPGRAM=true`,
    plan and apply again, then run a backend deploy so the service picks up the
    new task definition.

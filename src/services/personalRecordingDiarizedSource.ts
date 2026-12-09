@@ -83,6 +83,30 @@ const CHECKPOINT_VERSION = 1;
 const ERROR_CLASS_MAX_LENGTH = 80;
 
 /**
+ * The provider input could not be built from this recording's own audio, for
+ * example originals with mixed sample rates or a truncated final upload. The
+ * per-segment path never reads the originals this way, so it can still succeed.
+ */
+class DiarizationInputError extends Error {
+  override readonly name = "DiarizationInputError";
+
+  constructor(cause: unknown) {
+    super("Diarization input could not be prepared", { cause });
+  }
+}
+
+const toInputError = (error: unknown): never => {
+  throw new DiarizationInputError(error);
+};
+
+// Only the class name is logged: error messages can carry file paths or
+// provider detail.
+const errorClassOf = (value: unknown) =>
+  value instanceof Error
+    ? value.name.slice(0, ERROR_CLASS_MAX_LENGTH)
+    : undefined;
+
+/**
  * Decodes every original upload in one encode so provider offsets share one
  * sample clock. Stream-copy joining the normalized MP3s drifted about five
  * seconds per hour, so boundaries come from probing the originals instead.
@@ -136,8 +160,16 @@ async function diarizeSource(
     audioPath,
     deps,
     input.signal,
-  );
-  const result = await requestDiarization({ audioPath, signal: input.signal });
+  ).catch(toInputError);
+  const result = await requestDiarization({
+    audioPath,
+    signal: input.signal,
+  }).catch((error: unknown) => {
+    // Every provider fault arrives as DeepgramRequestError; anything else is
+    // the local input file failing to open.
+    if (error instanceof DeepgramRequestError) throw error;
+    return toInputError(error);
+  });
   const segmentStartedAt = input.segments.map((s) => s.startedAt);
   return {
     version: CHECKPOINT_VERSION,
@@ -240,7 +272,22 @@ function logDiarizationFailure(
     sourceId: source.sourceId,
     providerStatus: error.providerStatus,
     terminal: error.terminal,
-    errorClass: error.name.slice(0, ERROR_CLASS_MAX_LENGTH),
+    errorClass: errorClassOf(error),
+    causeClass: errorClassOf(error.cause),
+  });
+}
+
+// No alarm watches this token: it is a property of one recording's audio, not
+// a provider outage, and the recording still completes without speaker labels.
+function logDiarizationInputFailure(
+  job: PersonalMediaUploadJobRecord,
+  source: PersonalRecordingSourceRecord,
+  error: DiarizationInputError,
+) {
+  console.error("DiarizationInputFailed", {
+    uploadId: job.uploadId,
+    sourceId: source.sourceId,
+    errorClass: errorClassOf(error.cause),
   });
 }
 
@@ -256,8 +303,9 @@ export const participantRosterFor = (diarized?: boolean) =>
 /**
  * Resolves to undefined when the per-segment path should handle the source:
  * diarization is off, the source is not system audio, the final attempt has no
- * checkpoint, or Deepgram failed. Deepgram is optional, so a provider failure
- * of any kind falls back in the same attempt rather than spending a retry.
+ * checkpoint, Deepgram failed, or the provider input could not be built.
+ * Speaker separation is optional, so any of those falls back in the same
+ * attempt rather than spending a retry.
  */
 export async function diarizeRecordingSourceIfEnabled(
   input: DiarizedSourceInput,
@@ -269,6 +317,10 @@ export async function diarizeRecordingSourceIfEnabled(
     return await processDiarizedRecordingSource(input, deps);
   } catch (error) {
     input.signal?.throwIfAborted();
+    if (error instanceof DiarizationInputError) {
+      logDiarizationInputFailure(input.job, input.source, error);
+      return undefined;
+    }
     if (!(error instanceof DeepgramRequestError)) throw error;
     logDiarizationFailure(input.job, input.source, error);
     return undefined;

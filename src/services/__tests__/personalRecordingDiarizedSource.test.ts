@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { jest } from "@jest/globals";
+import { z } from "zod";
 import {
   buildDesktopJob,
   buildSegment,
@@ -31,6 +32,7 @@ import {
 const mockStoredObjects = new Map<string, string>();
 let mockCheckpointWriteFails = false;
 const mockFfmpegRuns: FfmpegFakeRun[] = [];
+let mockFailingOutputSuffix: string | undefined;
 
 jest.mock("../deepgramDiarizationService", () =>
   jest
@@ -66,6 +68,10 @@ jest.mock("fluent-ffmpeg", () =>
       captureEnd: () => undefined,
       getKill: () => jest.fn(),
       getRuns: () => mockFfmpegRuns,
+      failureFor: (outputPath: string) =>
+        mockFailingOutputSuffix && outputPath.endsWith(mockFailingOutputSuffix)
+          ? new Error("synthetic ffmpeg detail")
+          : undefined,
     }),
 );
 
@@ -128,10 +134,10 @@ const runSource = (
     overrides.deps ?? buildDeps(),
   );
 
-const failureLines = () =>
-  errorSpy.mock.calls.filter(
-    ([token]) => token === "DeepgramDiarizationFailed",
-  );
+const linesFor = (token: string) =>
+  errorSpy.mock.calls.filter(([logged]) => logged === token);
+const failureLines = () => linesFor("DeepgramDiarizationFailed");
+const inputFailureLines = () => linesFor("DiarizationInputFailed");
 
 const wordAt = (startSeconds: number): DiarizationResult => ({
   words: [
@@ -159,6 +165,7 @@ beforeEach(() => {
   mockStoredObjects.clear();
   mockCheckpointWriteFails = false;
   mockFfmpegRuns.length = 0;
+  mockFailingOutputSuffix = undefined;
   mockRequestDiarization.mockReset();
   mockIsDesktopDiarizationEnabled.mockResolvedValue(true);
   errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -243,20 +250,120 @@ test.each([
   mockRequestDiarization.mockResolvedValue(twoSpeakerDiarizationResult());
   await expect(runSource({ deps: setup() })).rejects.toThrow(Error);
   expect(failureLines()).toHaveLength(0);
+  expect(inputFailureLines()).toHaveLength(0);
 });
 
-test("a caller abort propagates and is not logged as a provider failure", async () => {
+test.each([
+  [
+    "an ffmpeg failure building the provider input",
+    () => {
+      mockFailingOutputSuffix = "diarization-input.mp3";
+      return buildDeps();
+    },
+  ],
+  [
+    "an ffprobe rejection on an original",
+    () => {
+      const deps = buildDeps();
+      deps.probeDurationSeconds.mockRejectedValue(
+        new Error("synthetic ffprobe detail"),
+      );
+      return deps;
+    },
+  ],
+])(
+  "%s falls back in the same attempt without calling the provider",
+  async (_name, setup) => {
+    await expect(runSource({ deps: setup() })).resolves.toBeUndefined();
+    expect(mockRequestDiarization).not.toHaveBeenCalled();
+    expect(failureLines()).toHaveLength(0);
+    const lines = inputFailureLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0][1]).toEqual({
+      uploadId: "upload-1",
+      sourceId: "system_output",
+      errorClass: "Error",
+    });
+    expect(JSON.stringify(lines)).not.toContain("synthetic");
+  },
+);
+
+test("a provider input file that cannot be opened falls back as an input failure", async () => {
+  mockRequestDiarization.mockRejectedValue(
+    Object.assign(new Error("synthetic open detail"), { code: "ENOENT" }),
+  );
+  await expect(runSource()).resolves.toBeUndefined();
+  expect(failureLines()).toHaveLength(0);
+  expect(inputFailureLines()).toHaveLength(1);
+});
+
+const schemaError = () => {
+  const parsed = z.object({ id: z.string() }).safeParse({});
+  if (parsed.success) throw new Error("expected a schema failure");
+  return parsed.error;
+};
+
+test.each([
+  [
+    "a network failure",
+    () => new TypeError("synthetic fetch detail"),
+    "TypeError",
+  ],
+  [
+    "a timeout",
+    // Jest's node environment hands out DOMException from another realm, so
+    // it fails instanceof Error here though it passes in production.
+    () =>
+      Object.assign(new Error("synthetic timeout detail"), {
+        name: "TimeoutError",
+      }),
+    "TimeoutError",
+  ],
+  ["a schema failure", schemaError, "ZodError"],
+])(
+  "%s logs its cause class and no message",
+  async (_name, cause, causeClass) => {
+    mockRequestDiarization.mockRejectedValue(
+      new DeepgramRequestError({ cause: cause() }),
+    );
+    await expect(runSource()).resolves.toBeUndefined();
+    const lines = failureLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0][1]).toMatchObject({
+      causeClass,
+      providerStatus: undefined,
+    });
+    expect(JSON.stringify(lines)).not.toMatch(/synthetic|expected|Required/);
+  },
+);
+
+const abortFrom = (controller: AbortController) => async () => {
+  controller.abort();
+  throw controller.signal.reason;
+};
+
+test.each([
+  [
+    "during input preparation",
+    (controller: AbortController, deps: ReturnType<typeof buildDeps>) =>
+      deps.probeDurationSeconds.mockImplementation(abortFrom(controller)),
+  ],
+  [
+    "during the provider call",
+    (controller: AbortController) =>
+      mockRequestDiarization.mockImplementation(abortFrom(controller)),
+  ],
+])("a caller abort %s propagates unlogged", async (_name, setup) => {
   const controller = new AbortController();
-  mockRequestDiarization.mockImplementation(async () => {
-    controller.abort();
-    throw controller.signal.reason;
-  });
-  const outcome = await runSource({ signal: controller.signal }).catch(
+  const deps = buildDeps();
+  setup(controller, deps);
+  const outcome = await runSource({ signal: controller.signal, deps }).catch(
     (error: unknown) => error,
   );
   expect(outcome).toBe(controller.signal.reason);
   expect(controller.signal.aborted).toBe(true);
   expect(failureLines()).toHaveLength(0);
+  expect(inputFailureLines()).toHaveLength(0);
 });
 
 test("a silent source yields no turns and still marks its segments processed", async () => {

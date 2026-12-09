@@ -281,6 +281,33 @@ test("a network error is a transient provider error with no status", async () =>
   });
 });
 
+test.each([
+  [
+    "a network error",
+    async () => {
+      throw new TypeError("fetch failed");
+    },
+    "TypeError",
+  ],
+  [
+    "the request timeout",
+    async () => {
+      throw new DOMException("timed out", "TimeoutError");
+    },
+    "TimeoutError",
+  ],
+  ["a malformed body", async () => jsonResponse({ results: {} }), "ZodError"],
+])(
+  "%s keeps its cause so the failure log can tell it apart",
+  async (_name, fetchImpl, causeName) => {
+    const outcome = await requestDiarization({ audioPath, fetchImpl }).catch(
+      (error: unknown) => error,
+    );
+    expect(outcome).toBeInstanceOf(DeepgramRequestError);
+    expect(outcome).toMatchObject({ cause: { name: causeName } });
+  },
+);
+
 test("a missing audio file is a local error, not a provider error", async () => {
   const outcome = await requestDiarization({
     audioPath: join(tmpdir(), "deepgram-diarization-missing", "audio.mp3"),

@@ -184,12 +184,29 @@ microphone source is unchanged.
 - Speakers are anonymous (`Speaker 1`, `Speaker 2`), and the notes prompt gets
   a roster that says so.
 - Any Deepgram request failure logs `DeepgramDiarizationFailed` and falls
-  back to per-segment transcription for that source in the same attempt.
-  Failures outside the provider (segment download, checkpoint write, a lost
-  claim) do not log that token and fail the attempt so it retries. The final
-  attempt, which accepts a partial transcript, never calls the provider: it
-  reuses a saved checkpoint when one exists and otherwise uses the per-segment
-  path.
+  back to per-segment transcription for that source in the same attempt. The
+  line carries `providerStatus`, `terminal`, and `causeClass`, the class name
+  of the underlying error (for example `TypeError` for a network failure,
+  `TimeoutError` for the 240 second timeout, `ZodError` for an unreadable
+  body), never its message.
+- A failure preparing the provider input (the single encode, probing an
+  original, or opening the encoded file) also falls back in the same attempt.
+  It logs `DiarizationInputFailed` with `uploadId`, `sourceId` and
+  `errorClass` only. No alarm watches it: it describes one recording's audio,
+  not a provider outage.
+- Failures the per-segment path would hit too (segment download, playback
+  concat, checkpoint write, a lost claim) log neither token and fail the
+  attempt so it retries. The final attempt, which accepts a partial
+  transcript, never calls the provider: it reuses a saved checkpoint when one
+  exists and otherwise uses the per-segment path.
+- The Deepgram key lives in a Secrets Manager secret that Terraform seeds with
+  a placeholder. If a plan shows
+  `aws_secretsmanager_secret_version.deepgram_api_key_placeholder` as "will be
+  created" or changing its version stages, applying it resets the Deepgram key
+  to the placeholder. Re-put the real key immediately after that apply, and
+  expect `DeepgramDiarizationFailed` with `providerStatus` 401 until then.
+- Triage: `DeepgramDiarizationFailed` with `providerStatus` 401 right after a
+  Terraform apply means check whether the key was reset to the placeholder.
 
 See `docs/adr-20261208-desktop-diarization-deepgram.md`.
 
