@@ -440,14 +440,27 @@ test("the provider input re-encodes the original uploads, not the playback MP3s"
   );
 });
 
+const lastedFor = (audioSeconds: number) => ({ ...wordAt(1.5), audioSeconds });
+const unlabelledWord = { text: "there", startSeconds: 1.9, endSeconds: 2.2 };
+
 // Two segments probing 30 s each means 60 s were sent to the provider.
 test.each([
-  ["10 s short falls back without a checkpoint", 50, false],
-  ["2 s short is within tolerance and proceeds", 58, true],
-  ["longer than sent proceeds", 61, true],
-])("a provider duration %s", async (_name, audioSeconds, proceeds) => {
+  ["10 s short falls back without a checkpoint", lastedFor(50), false],
+  ["2 s short is within tolerance and proceeds", lastedFor(58), true],
+  ["longer than sent proceeds", lastedFor(61), true],
+  [
+    "with no speaker labels falls back without a checkpoint",
+    { ...lastedFor(60), words: [unlabelledWord, unlabelledWord] },
+    false,
+  ],
+  [
+    "with only some speaker labels proceeds",
+    { ...lastedFor(60), words: [...wordAt(1.5).words, unlabelledWord] },
+    true,
+  ],
+])("a provider result %s", async (_name, diarization, proceeds) => {
   probedSeconds = 30;
-  mockRequestDiarization.mockResolvedValue({ ...wordAt(1.5), audioSeconds });
+  mockRequestDiarization.mockResolvedValue(diarization);
   const result = await runSource();
   expect(failureLines()).toHaveLength(0);
   if (proceeds) {

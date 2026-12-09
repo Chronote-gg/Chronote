@@ -34,7 +34,8 @@ timestamps, so a separate diarizer has nothing to align its speaker turns to.
   opening the file, or a Deepgram duration more than 5 seconds short of the
   probed total) also falls back in the same attempt, because the
   per-segment path does not read the originals that way. It logs
-  `DiarizationInputFailed`, which has no alarm.
+  `DiarizationInputFailed`, which has no alarm. A response whose words carry
+  no speaker labels is treated as an input failure too.
 - Failures the per-segment path shares, such as a segment download or the
   checkpoint write, fail the attempt as before.
 - The result is checkpointed in S3 so a retried attempt does not pay twice.

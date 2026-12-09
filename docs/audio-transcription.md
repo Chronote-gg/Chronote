@@ -197,6 +197,8 @@ microphone source is unchanged.
 - A failure preparing the provider input (the single encode, probing an
   original, opening the encoded file, or a result shorter than the input)
   also falls back in the same attempt.
+  A response whose words carry no speaker labels is treated as an input
+  failure too, because it means the diarizer did not run.
   It logs `DiarizationInputFailed` with `uploadId`, `sourceId` and
   `errorClass` only. No alarm watches it: it describes one recording's audio,
   not a provider outage.
