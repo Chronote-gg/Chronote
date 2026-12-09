@@ -77,10 +77,11 @@ export function useMeetingPlayback(
   return {
     audioPanelProps: {
       audioRef,
-      onPlaybackTimeChange: fullScreen ? updatePlaybackEvent : undefined,
+      onPlaybackTimeChange: updatePlaybackEvent,
     },
     timelineProps: {
       playbackEventIds,
+      onPause: () => audioRef.current?.pause(),
       onPlayFrom:
         meeting?.audioAccessEnabled && audioUrl ? playRecordingFrom : undefined,
     },

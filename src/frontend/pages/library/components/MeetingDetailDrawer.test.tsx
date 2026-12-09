@@ -244,7 +244,7 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).toBeVisible();
   });
 
-  it.each(["verified", "legacy", "mixed"])(
+  it.each(["verified", "legacy", "mixed", "mobile"])(
     "plays from the transcript with %s playback metadata",
     async (timing) => {
       const audioUrl = "/mock-audio.wav";
@@ -278,12 +278,30 @@ describe("MeetingDetailDrawer summary copy", () => {
       const play = jest
         .spyOn(HTMLMediaElement.prototype, "play")
         .mockResolvedValue();
+      const pause = jest
+        .spyOn(HTMLMediaElement.prototype, "pause")
+        .mockImplementation(function (this: HTMLMediaElement) {
+          fireEvent.pause(this);
+        });
       try {
+        const mobile = timing === "mobile";
+        if (mobile) {
+          jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+        }
         renderDrawer();
-        fireEvent.click(
-          screen.getAllByRole("button", { name: "Open fullscreen" })[0],
-        );
+        if (!mobile) {
+          fireEvent.click(
+            screen.getAllByRole("button", { name: "Open fullscreen" })[0],
+          );
+        }
         const audio = document.querySelector("audio")!;
+        audio.currentTime = 0.25;
+        fireEvent.playing(audio);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Pause, Jamie at 0:00" }),
+        );
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(audio.currentTime).toBe(0.25);
         fireEvent.click(screen.getByText("First line"));
         expect(play).not.toHaveBeenCalled();
 
@@ -319,6 +337,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         expect(second).not.toHaveAttribute("aria-current");
       } finally {
         play.mockRestore();
+        pause.mockRestore();
       }
     },
   );

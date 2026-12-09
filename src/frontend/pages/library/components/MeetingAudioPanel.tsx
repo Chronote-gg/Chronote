@@ -110,8 +110,17 @@ export function MeetingAudioPanel({
                   aria-current={index === activeChapter ? "true" : undefined}
                   rightSection={formatElapsedSeconds(seconds)}
                   styles={{
-                    label: { whiteSpace: "normal", textAlign: "left" },
-                    root: { minHeight: 36, height: "auto" },
+                    root: { minHeight: 36, height: "auto", paddingBlock: 6 },
+                    inner: { height: "auto" },
+                    label: {
+                      display: "block",
+                      height: "auto",
+                      whiteSpace: "normal",
+                      textAlign: "left",
+                      overflowWrap: "anywhere",
+                      lineHeight: "var(--mantine-line-height-sm)",
+                      textBoxTrim: "none",
+                    },
                   }}
                   onClick={() => {
                     const audio = playerRef.current;

@@ -161,9 +161,20 @@ export const FiltersMobile: Story = {
 export const PlaybackMobile: Story = {
   tags: ["transcript-playback"],
   args: {
-    events: [{ ...events[0], offsetSeconds: 463 }, ...events.slice(1)],
+    events: [
+      { ...events[0], offsetSeconds: 463 },
+      {
+        ...events[0],
+        id: "event-playing",
+        time: "7:50",
+        offsetSeconds: 470,
+        text: "Let's check the room schedule.",
+      },
+      ...events.slice(1),
+    ],
     onPlayFrom: fn(),
-    playbackEventIds: ["event-1"],
+    onPause: fn(),
+    playbackEventIds: ["event-playing"],
   },
   play: async ({ args, canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
@@ -179,6 +190,9 @@ export const PlaybackMobile: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(args.onPlayFrom).toHaveBeenCalledWith(463);
     play.blur();
+    await userEvent.click(canvas.getByRole("button", { name: /^Pause,/ }));
+    await expect(args.onPause).toHaveBeenCalledTimes(1);
+    await expect(args.onPlayFrom).toHaveBeenCalledTimes(1);
   },
 };
 

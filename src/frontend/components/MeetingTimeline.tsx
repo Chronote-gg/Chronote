@@ -27,6 +27,7 @@ import {
   IconFilter,
   IconMessageCircle,
   IconMicrophone,
+  IconPlayerPause,
   IconPlayerPlay,
   IconSpeakerphone,
   IconSparkles,
@@ -78,6 +79,33 @@ function playbackAction(
     offset >= 0
     ? () => onPlayFrom(offset)
     : undefined;
+}
+
+function TimelinePlaybackButton({
+  event,
+  playFrom,
+  pause,
+}: {
+  event: MeetingEvent;
+  playFrom: () => void;
+  pause?: () => void;
+}) {
+  const label = pause ? "Pause" : "Play from here";
+  const Icon = pause ? IconPlayerPause : IconPlayerPlay;
+  return (
+    <Tooltip label={label} events={{ hover: true, focus: true, touch: false }}>
+      <ActionIcon
+        className={pause ? undefined : classes.play}
+        variant="subtle"
+        color="brand"
+        size={44}
+        aria-label={`${label}, ${event.speaker ?? "Voice"} at ${event.time}`}
+        onClick={pause ?? playFrom}
+      >
+        <Icon size={17} aria-hidden="true" />
+      </ActionIcon>
+    </Tooltip>
+  );
 }
 
 function timelineFilterState(
@@ -145,6 +173,7 @@ type MeetingTimelineProps = {
   showFilters?: boolean;
   inlineAttachmentPreviews?: boolean;
   onPlayFrom?: (seconds: number) => void;
+  onPause?: () => void;
   playbackEventIds?: readonly string[];
   viewportRef?: RefObject<HTMLDivElement | null>;
   viewportProps?: HTMLAttributes<HTMLDivElement>;
@@ -161,6 +190,7 @@ export default function MeetingTimeline({
   showFilters = true,
   inlineAttachmentPreviews = false,
   onPlayFrom,
+  onPause,
   playbackEventIds,
   viewportRef,
   viewportProps,
@@ -348,26 +378,11 @@ export default function MeetingTimeline({
                       />
                     </Stack>
                     {playFrom ? (
-                      <Tooltip
-                        label="Play from here"
-                        events={{ hover: true, focus: true, touch: false }}
-                      >
-                        <ActionIcon
-                          className={classes.play}
-                          variant="subtle"
-                          color="brand"
-                          size={44}
-                          aria-label={
-                            "Play from here, " +
-                            (event.speaker ?? "Voice") +
-                            " at " +
-                            event.time
-                          }
-                          onClick={playFrom}
-                        >
-                          <IconPlayerPlay size={17} aria-hidden="true" />
-                        </ActionIcon>
-                      </Tooltip>
+                      <TimelinePlaybackButton
+                        event={event}
+                        playFrom={playFrom}
+                        pause={isPlaying ? onPause : undefined}
+                      />
                     ) : null}
                   </Group>
                 </Box>
