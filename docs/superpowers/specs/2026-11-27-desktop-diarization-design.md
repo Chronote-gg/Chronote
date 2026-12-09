@@ -62,8 +62,11 @@ body), falls back to the per-segment OpenAI path for that source in the same
 attempt instead of failing the attempt, so a Deepgram outage never costs a
 recording a retry. Only Deepgram request errors log the
 `DeepgramDiarizationFailed` alarm token; other failures, such as a segment
-download or checkpoint write, fail the attempt as before. The final attempt
-reuses a saved checkpoint when one exists but never calls the provider.
+download or checkpoint write, fail the attempt as before. A failure preparing
+the provider input (the joined encode, a duration probe, or opening the
+encoded file) also falls back in the same attempt and logs
+`DiarizationInputFailed`, which has no alarm. The final attempt reuses a saved
+checkpoint when one exists but never calls the provider.
 Where earlier text in this document says otherwise, this paragraph wins.
 
 ## Intent

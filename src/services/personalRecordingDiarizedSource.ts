@@ -165,8 +165,9 @@ async function diarizeSource(
     audioPath,
     signal: input.signal,
   }).catch((error: unknown) => {
-    // Every provider fault arrives as DeepgramRequestError; anything else is
-    // the local input file failing to open.
+    // Every provider fault arrives as DeepgramRequestError. Anything else is a
+    // local failure around the request, in practice the input file failing to
+    // open, and is treated as the input being unavailable.
     if (error instanceof DeepgramRequestError) throw error;
     return toInputError(error);
   });

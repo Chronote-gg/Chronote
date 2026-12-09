@@ -1220,5 +1220,8 @@ of a misattributed speaker. Turning it off needs no migration.
 - Only Deepgram request errors log the `DeepgramDiarizationFailed` alarm
   token. Other failures, such as a segment download or checkpoint write, fail
   the attempt without it.
+- A failure preparing the provider input (the joined encode, a duration
+  probe, or opening the encoded file) also falls back in the same attempt and
+  logs `DiarizationInputFailed`, which has no alarm.
 - The final attempt reuses a saved checkpoint when one exists but never calls
   the provider; without a checkpoint it uses the per-segment path.
