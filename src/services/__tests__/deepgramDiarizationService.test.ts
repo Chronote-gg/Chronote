@@ -152,30 +152,38 @@ test("a word with no speaker joins the current turn", () => {
 test("no words gives no turns", () =>
   expect(buildSpeakerTurns([])).toEqual([]));
 
-test("an offset maps to its segment's wall-clock start", () => {
-  expect(
-    mapOffsetToWallClock({
-      offsetSeconds: 61.5,
-      boundaries: [0, 60],
-      segmentStartedAt: [
-        "2026-01-06T18:00:00.000Z",
-        "2026-01-06T18:01:03.000Z",
-      ],
-    }),
-  ).toBe("2026-01-06T18:01:04.500Z");
-});
+const JOB_CREATED_AT = "2026-01-06T17:00:00.000Z";
 
-test("identical segment start times fall back to the offset from the first", () => {
+test.each([
+  [
+    "an offset maps to its segment's wall-clock start",
+    ["2026-01-06T18:00:00.000Z", "2026-01-06T18:01:03.000Z"],
+    "2026-01-06T18:01:04.500Z",
+  ],
+  [
+    "identical segment start times fall back to the offset from the first",
+    ["2026-01-06T18:00:00.000Z", "2026-01-06T18:00:00.000Z"],
+    "2026-01-06T18:01:01.500Z",
+  ],
+  [
+    "an unparseable start time falls back to the offset from the first valid one",
+    ["not-a-time", "2026-01-06T18:01:03.000Z"],
+    "2026-01-06T18:02:04.500Z",
+  ],
+  [
+    "no parseable start time falls back to the offset from the job creation",
+    ["not-a-time", ""],
+    "2026-01-06T17:01:01.500Z",
+  ],
+])("%s", (_name, segmentStartedAt, expected) => {
   expect(
     mapOffsetToWallClock({
       offsetSeconds: 61.5,
       boundaries: [0, 60],
-      segmentStartedAt: [
-        "2026-01-06T18:00:00.000Z",
-        "2026-01-06T18:00:00.000Z",
-      ],
+      segmentStartedAt,
+      fallbackStartedAt: JOB_CREATED_AT,
     }),
-  ).toBe("2026-01-06T18:01:01.500Z");
+  ).toBe(expected);
 });
 
 test("the request is private, diarized and never uses the deprecated flag", async () => {

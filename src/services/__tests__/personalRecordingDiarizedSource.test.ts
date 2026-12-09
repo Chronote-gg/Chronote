@@ -289,10 +289,12 @@ test("the final attempt reuses a saved checkpoint without calling the provider",
   expect(failureLines()).toHaveLength(0);
 });
 
-// Each segment declares 1000 ms; boundaries must come from the probed originals.
+// Each segment declares 1000 ms; boundaries come from the probed originals,
+// and a probe that finds no duration falls back to the declared length.
 test.each([
   [1, "2026-01-06T18:00:01.500Z"],
   [1.2, "2026-01-06T18:00:01.300Z"],
+  [0, "2026-01-06T18:00:01.500Z"],
 ])(
   "with originals probing at %f s, a word at 1.5 s maps to %s",
   async (seconds, expected) => {

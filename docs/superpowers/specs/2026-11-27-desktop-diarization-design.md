@@ -310,10 +310,12 @@ decision, and a sanitized summary appended to this document.
    as a full ISO timestamp with milliseconds. Offsets inside a segment assume
    continuous samples; loopback silence may compress them, bounded to one
    segment.
-6. Write the checkpoint, mark each system segment processed without a
-   per-segment transcript key so progress and final counts stay complete, then
-   return one `TranscriptSegment` per turn. A segment without that key is never
-   reused as a cached transcript, so the degraded path re-transcribes it.
+6. Write the checkpoint, mark each system segment processed without writing a
+   new per-segment transcript key so progress and final counts stay complete,
+   then return one `TranscriptSegment` per turn. A segment that already has a
+   key from an earlier per-segment attempt keeps it, and that key points at a
+   genuine transcript of that segment, so the degraded path may reuse it or
+   re-transcribe.
 
 `owner_mic` is untouched and never diarized. A source uploaded as one whole
 file (the legacy branch with no segments) stays undiarized.

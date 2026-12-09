@@ -36,3 +36,17 @@ run "deepgram_filter_matches_plain_text_by_log_group_name" {
     error_message = "The Deepgram filter pattern must match the logged event name as a quoted substring."
   }
 }
+
+# ignore_changes is not readable from a test expression, so this pins only that
+# the placeholder version exists and is recognizably fake.
+run "deepgram_secret_is_seeded_with_a_placeholder" {
+  command = plan
+  plan_options {
+    target = [aws_secretsmanager_secret_version.deepgram_api_key_placeholder]
+  }
+
+  assert {
+    condition     = nonsensitive(aws_secretsmanager_secret_version.deepgram_api_key_placeholder.secret_string) == "placeholder-not-a-real-key"
+    error_message = "The Deepgram secret must be seeded with a placeholder so ENABLE_DEEPGRAM cannot block task start."
+  }
+}

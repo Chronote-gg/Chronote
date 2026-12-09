@@ -3,7 +3,7 @@ title: Privacy Policy
 slug: /legal/privacy
 ---
 
-Last updated: December 8, 2026
+Last updated: December 9, 2026
 
 This policy explains what Chronote records, what we store, who else processes it, and what you can do about it. It is written to be read by the people it affects, not only by lawyers.
 

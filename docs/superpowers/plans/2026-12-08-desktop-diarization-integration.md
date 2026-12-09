@@ -594,9 +594,10 @@ Flow of `processDiarizedRecordingSource`:
    `source: "desktop_recording"`.
 8. For each segment whose status is not `processed`, call
    `markPersonalRecordingUploadSegmentProcessed(segment, {}, deps.claim)`. No
-   transcript key is passed: a segment without one is never reused as a cached
-   per-segment transcript, so a later fallback re-transcribes it. Then
-   `deps.updateProgress()` once.
+   new transcript key is written. A segment that already has a key from an
+   earlier per-segment attempt keeps it, and that key points at a genuine
+   transcript of that segment, so a later per-segment fallback may reuse it or
+   re-transcribe. Then `deps.updateProgress()` once.
 9. Return `durationSeconds` as the sum of the segments'
    `Math.round(durationMillis / 1000)`, matching the existing branch.
 
@@ -1165,7 +1166,9 @@ report:
 2. Create a Deepgram API key scoped for production use (not the owner key
    used for the check) and one for Sandbox.
 3. Dispatch a Terraform plan and apply for each environment. This creates the
-   empty secret and the alarm.
+   secret, seeded with a placeholder value, and the alarm. The placeholder
+   makes the order of steps 4 and 5 safe (an early flag cannot block task
+   start), but the real key is still required for speaker separation to work.
 4. Put the key values into the two new secrets.
 5. Set the GitHub Actions environment variable `TFVAR_ENABLE_DEEPGRAM=true`,
    plan and apply again, then run a backend deploy so the service picks up the

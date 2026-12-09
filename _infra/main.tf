@@ -308,8 +308,9 @@ variable "ENABLE_LIVE_MEETING_DESCRIPTION" {
 }
 
 variable "ENABLE_DEEPGRAM" {
-  # A container secret with no value fails every new task at start, so the
-  # Deepgram secret stays unreferenced until the owner has set a value.
+  # Off until the owner has set the real key. Terraform seeds a placeholder
+  # secret version, so turning this on early cannot block task start, but
+  # speaker separation only works once the real key replaces the placeholder.
   description = "Pass the Deepgram API key secret to the app container"
   type        = bool
   default     = false

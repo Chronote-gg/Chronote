@@ -80,6 +80,7 @@ type DiarizedSourceResult = {
 
 const CHECKPOINT_VERSION = 1;
 const ERROR_CLASS_MAX_LENGTH = 80;
+const MILLIS_PER_SECOND = 1000;
 
 /**
  * Decodes every original upload in one encode so provider offsets share one
@@ -88,6 +89,7 @@ const ERROR_CLASS_MAX_LENGTH = 80;
  */
 async function buildProviderInput(
   sourcePaths: string[],
+  declaredSeconds: number[],
   outputPath: string,
   deps: DiarizedSourceDeps,
   signal?: AbortSignal,
@@ -111,9 +113,13 @@ async function buildProviderInput(
   );
   const boundaries: number[] = [];
   let elapsedSeconds = 0;
-  for (const sourcePath of sourcePaths) {
+  for (const [index, sourcePath] of sourcePaths.entries()) {
     boundaries.push(elapsedSeconds);
-    elapsedSeconds += await deps.probeDurationSeconds(sourcePath, signal);
+    const probed = await deps.probeDurationSeconds(sourcePath, signal);
+    // The probe resolves 0 when ffprobe reports no duration; counting that
+    // would shift every later turn into the wrong segment.
+    elapsedSeconds +=
+      Number.isFinite(probed) && probed > 0 ? probed : declaredSeconds[index];
   }
   return boundaries;
 }
@@ -126,6 +132,7 @@ async function diarizeSource(
   const audioPath = path.join(input.sourceDir, "diarization-input.mp3");
   const boundaries = await buildProviderInput(
     sourcePaths,
+    input.segments.map((s) => s.durationMillis / MILLIS_PER_SECOND),
     audioPath,
     deps,
     input.signal,
@@ -146,6 +153,7 @@ async function diarizeSource(
         offsetSeconds: turn.startSeconds,
         boundaries,
         segmentStartedAt,
+        fallbackStartedAt: input.job.createdAt,
       }),
     })),
   };
@@ -190,8 +198,10 @@ export async function processDiarizedRecordingSource(
     );
     if (!saved) throw new Error("Diarization checkpoint could not be saved.");
   }
-  // No transcript key is stored, so a later per-segment fallback re-transcribes
-  // these segments instead of treating them as cached.
+  // No new transcript key is written. A segment that already has a key from an
+  // earlier per-segment attempt keeps it, and that key points at a genuine
+  // transcript of that segment, so a later per-segment fallback may reuse it or
+  // re-transcribe.
   for (const segment of segments) {
     if (segment.status !== "processed") {
       await markPersonalRecordingUploadSegmentProcessed(

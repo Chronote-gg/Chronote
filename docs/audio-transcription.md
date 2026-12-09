@@ -175,7 +175,12 @@ microphone source is unchanged.
   offset maps back to its segment's wall-clock start.
 - The result is checkpointed at
   `personal/<ownerUserId>/<uploadId>/diarization/<sourceId>.json`, so a retried
-  attempt reuses it instead of calling the provider again.
+  attempt reuses it instead of calling the provider again. The checkpoint holds
+  verbatim transcript text. It is not attempt-scoped, no lifecycle rule
+  expires it, and it must be removed with the meeting. It sits under the same
+  `personal/<ownerUserId>/<uploadId>/` prefix as the attempt artifacts, so
+  deleting that whole prefix covers it, while a deletion that enumerates only
+  the `attempt-N/` artifacts would miss it.
 - Speakers are anonymous (`Speaker 1`, `Speaker 2`), and the notes prompt gets
   a roster that says so.
 - Any Deepgram request failure logs `DeepgramDiarizationFailed` and falls
@@ -187,6 +192,22 @@ microphone source is unchanged.
   path.
 
 See `docs/adr-20261208-desktop-diarization-deepgram.md`.
+
+### Deleting a personal recording
+
+No code deletes these objects and the transcripts bucket has no expiry rule
+for them, so removing a personal desktop recording is a manual operation that
+must cover every location it occupies:
+
+- S3 upload root `personal-media-uploads/<ownerUserId>/<uploadId>/`, holding
+  the uploaded source segments under `segments/` (or `source.<ext>` for a
+  single-file upload).
+- S3 artifact root `personal/<ownerUserId>/<uploadId>/`, holding the
+  `attempt-N/` audio and transcript artifacts and the `diarization/`
+  checkpoints. Delete the whole prefix, not only the attempt keys.
+- DynamoDB: the `PersonalMediaUploadJob` record, its
+  `PersonalRecordingSegment` records, the `MeetingHistory` record, and any
+  `MeetingUserIndex` pointers created by shares.
 
 ## Langfuse audio attachments
 

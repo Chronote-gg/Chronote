@@ -45,6 +45,10 @@ timestamps, so a separate diarizer has nothing to align its speaker turns to.
   `Speaker 1` in the next.
 - The microphone source is unchanged and stays in 60 second blocks attributed
   to the recording owner.
+- The diarization checkpoint stores transcript text outside the `attempt-N/`
+  prefixes with no lifecycle expiry, so deleting a recording must remove the
+  whole `personal/<ownerUserId>/<uploadId>/` prefix (see
+  `docs/audio-transcription.md`).
 
 ## Alternatives Considered
 

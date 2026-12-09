@@ -242,20 +242,31 @@ export function mapOffsetToWallClock(input: {
   offsetSeconds: number;
   boundaries: number[];
   segmentStartedAt: string[];
+  fallbackStartedAt: string;
 }): string {
   const startTimes = input.segmentStartedAt.map((s) => Date.parse(s));
-  // Crash-recovered recordings can repeat or reorder segment start times,
-  // which then cannot anchor a segment, so the whole offset is measured from
-  // the first segment instead.
-  const ordered = startTimes.every((t, i) => i === 0 || t > startTimes[i - 1]);
-  const segment = ordered
-    ? Math.max(
-        0,
-        input.boundaries.findLastIndex((b) => b <= input.offsetSeconds),
-      )
-    : 0;
-  const offsetInSegment = input.offsetSeconds - input.boundaries[segment];
-  return new Date(
-    startTimes[segment] + Math.round(offsetInSegment * MILLIS_PER_SECOND),
-  ).toISOString();
+  const toIso = (anchorMillis: number, offsetSeconds: number) =>
+    new Date(
+      anchorMillis + Math.round(offsetSeconds * MILLIS_PER_SECOND),
+    ).toISOString();
+  // Crash-recovered recordings can repeat, reorder or garble segment start
+  // times, which then cannot anchor a segment, so the whole offset is measured
+  // from the first usable start time instead. The provider call is already
+  // paid for by now, so a bad timestamp must never throw.
+  const ordered = startTimes.every(
+    (t, i) => Number.isFinite(t) && (i === 0 || t > startTimes[i - 1]),
+  );
+  if (ordered && startTimes.length > 0) {
+    const segment = Math.max(
+      0,
+      input.boundaries.findLastIndex((b) => b <= input.offsetSeconds),
+    );
+    return toIso(
+      startTimes[segment],
+      input.offsetSeconds - input.boundaries[segment],
+    );
+  }
+  const anchor =
+    startTimes.find(Number.isFinite) ?? Date.parse(input.fallbackStartedAt);
+  return toIso(anchor, input.offsetSeconds);
 }

@@ -54,6 +54,21 @@ resource "aws_secretsmanager_secret" "deepgram_api_key" {
   tags        = local.secrets_tags
 }
 
+# A container secret with no version fails every ECS task start, a rollback
+# included, so ENABLE_DEEPGRAM applied before the owner sets the key would take
+# the service down. A placeholder instead degrades to a Deepgram 401, which
+# falls back to per-segment transcription and raises the
+# DeepgramDiarizationFailed alarm. ignore_changes keeps Terraform from ever
+# overwriting the real key once the owner puts it in.
+resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
+  secret_id     = aws_secretsmanager_secret.deepgram_api_key.id
+  secret_string = "placeholder-not-a-real-key"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 resource "aws_secretsmanager_secret" "langfuse_public_key" {
   #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
   name        = "${local.secrets_prefix}/langfuse-public-key"
