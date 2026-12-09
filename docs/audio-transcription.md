@@ -194,13 +194,13 @@ microphone source is unchanged.
   line carries `providerStatus`, `terminal`, and `causeClass`, the class name
   of the underlying error (for example `TypeError` for a network failure,
   `TimeoutError` for the 240 second timeout, `ZodError` for an unreadable
-  body), never its message.
+  body), never its message. A response whose words carry no speaker labels
+  counts as a Deepgram fault too, with `causeClass`
+  `MissingSpeakerLabelsError`: it means the diarizer did not run, which no
+  single recording's audio can cause, so it is alarmed.
 - A failure preparing the provider input (the single encode, probing an
   original, opening the encoded file, or a result shorter than the input)
-  also falls back in the same attempt.
-  A response whose words carry no speaker labels is treated as an input
-  failure too, because it means the diarizer did not run.
-  It logs `DiarizationInputFailed` with `uploadId`, `sourceId` and
+  also falls back in the same attempt. It logs `DiarizationInputFailed` with `uploadId`, `sourceId` and
   `errorClass` only. No alarm watches it: it describes one recording's audio,
   not a provider outage.
 - Failures the per-segment path would hit too (segment download, playback

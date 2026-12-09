@@ -17,7 +17,6 @@ import {
   buildSpeakerTurns,
   DEEPGRAM_MODEL,
   DeepgramRequestError,
-  type DiarizedWord,
   isDesktopDiarizationEnabled,
   mapOffsetToWallClock,
   MILLIS_PER_SECOND,
@@ -169,11 +168,6 @@ async function buildProviderInput(
   return { boundaries, expectedSeconds: elapsedSeconds };
 }
 
-// Words with no labels at all mean the diarizer did not run, and every remote
-// voice would collapse into one confidently wrong "Speaker 1".
-const hasNoSpeakerLabels = (words: DiarizedWord[]) =>
-  words.length > 0 && words.every((w) => w.speaker === undefined);
-
 async function diarizeSource(
   input: DiarizedSourceInput,
   sourcePaths: string[],
@@ -202,11 +196,6 @@ async function diarizeSource(
   if (result.audioSeconds < expectedSeconds - COVERAGE_TOLERANCE_SECONDS) {
     throw new DiarizationInputError(
       new Error("Diarization result is shorter than its input"),
-    );
-  }
-  if (hasNoSpeakerLabels(result.words)) {
-    throw new DiarizationInputError(
-      new Error("Diarization result has no speaker labels"),
     );
   }
   const segmentStartedAt = input.segments.map((s) => s.startedAt);

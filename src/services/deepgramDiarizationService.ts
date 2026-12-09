@@ -62,6 +62,19 @@ export class DeepgramRequestError extends Error {
   }
 }
 
+/**
+ * Words with no labels at all mean the diarizer did not run, and every remote
+ * voice would collapse into one confidently wrong "Speaker 1". One recording's
+ * audio cannot cause that, so it is reported as a provider fault.
+ */
+export class MissingSpeakerLabelsError extends Error {
+  override readonly name = "MissingSpeakerLabelsError";
+
+  constructor() {
+    super("Diarization result has no speaker labels");
+  }
+}
+
 const deepgramResponseSchema = z.object({
   metadata: z.object({
     request_id: z.string(),
@@ -145,8 +158,12 @@ async function fetchDiarization(input: {
     throw new DeepgramRequestError({ cause: parsed.error });
   }
   const { metadata, results } = parsed.data;
+  const words = results.channels[0].alternatives[0].words;
+  if (words.length > 0 && words.every((w) => w.speaker === undefined)) {
+    throw new DeepgramRequestError({ cause: new MissingSpeakerLabelsError() });
+  }
   return {
-    words: results.channels[0].alternatives[0].words.map((w) => ({
+    words: words.map((w) => ({
       text: w.punctuated_word ?? w.word,
       startSeconds: w.start,
       endSeconds: w.end,

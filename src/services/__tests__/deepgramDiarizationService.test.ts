@@ -48,7 +48,7 @@ const fixtureWord = (
   word: string,
   start: number,
   end: number,
-  speaker: number,
+  speaker?: number,
 ) => ({
   word: word.toLowerCase().replace(/[^a-z]/g, ""),
   punctuated_word: word,
@@ -82,6 +82,11 @@ const DEEPGRAM_OK = {
     ],
   },
 };
+
+const withWords = (words: ReturnType<typeof fixtureWord>[]) => ({
+  ...DEEPGRAM_OK,
+  results: { channels: [{ alternatives: [{ words }] }] },
+});
 
 const jsonResponse = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -297,6 +302,14 @@ test.each([
     "TimeoutError",
   ],
   ["a malformed body", async () => jsonResponse({ results: {} }), "ZodError"],
+  [
+    "a result with no speaker labels",
+    async () =>
+      jsonResponse(
+        withWords([fixtureWord("Hello", 0, 0.3), fixtureWord("there", 0.4, 1)]),
+      ),
+    "MissingSpeakerLabelsError",
+  ],
 ])(
   "%s keeps its cause so the failure log can tell it apart",
   async (_name, fetchImpl, causeName) => {
@@ -304,9 +317,30 @@ test.each([
       (error: unknown) => error,
     );
     expect(outcome).toBeInstanceOf(DeepgramRequestError);
-    expect(outcome).toMatchObject({ cause: { name: causeName } });
+    expect(outcome).toMatchObject({
+      terminal: false,
+      providerStatus: undefined,
+      cause: { name: causeName },
+    });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ level: "ERROR" }),
+    );
   },
 );
+
+test.each([
+  ["no words", []],
+  [
+    "only some speaker labels",
+    [fixtureWord("Hello", 0, 0.3, 0), fixtureWord("there", 0.4, 1)],
+  ],
+])("a result with %s resolves", async (_name, words) => {
+  const result = await requestDiarization({
+    audioPath,
+    fetchImpl: async () => jsonResponse(withWords(words)),
+  });
+  expect(result.words).toHaveLength(words.length);
+});
 
 test("a missing audio file is a local error, not a provider error", async () => {
   const outcome = await requestDiarization({

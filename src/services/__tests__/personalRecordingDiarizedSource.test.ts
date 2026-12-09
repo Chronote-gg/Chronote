@@ -16,6 +16,7 @@ import type {
 import {
   DeepgramRequestError,
   type DiarizationResult,
+  MissingSpeakerLabelsError,
 } from "../deepgramDiarizationService";
 import { quoteFfmpegConcatPath } from "../../audio/ffmpegLifecycle";
 import { markPersonalRecordingUploadSegmentProcessed } from "../personalMediaUploadService";
@@ -328,8 +329,13 @@ test.each([
     "TimeoutError",
   ],
   ["a schema failure", schemaError, "ZodError"],
+  [
+    "a result with no speaker labels",
+    () => new MissingSpeakerLabelsError(),
+    "MissingSpeakerLabelsError",
+  ],
 ])(
-  "%s logs its cause class and no message",
+  "%s falls back as a provider fault logging its cause class and no message",
   async (_name, cause, causeClass) => {
     mockRequestDiarization.mockRejectedValue(
       new DeepgramRequestError({ cause: cause() }),
@@ -339,9 +345,15 @@ test.each([
     expect(lines).toHaveLength(1);
     expect(lines[0][1]).toMatchObject({
       causeClass,
+      terminal: false,
       providerStatus: undefined,
     });
-    expect(JSON.stringify(lines)).not.toMatch(/synthetic|expected|Required/);
+    expect(JSON.stringify(lines)).not.toMatch(
+      /synthetic|expected|Required|labels/,
+    );
+    expect(inputFailureLines()).toHaveLength(0);
+    expect(mockStoredObjects.has(CHECKPOINT_KEY)).toBe(false);
+    expect(markPersonalRecordingUploadSegmentProcessed).not.toHaveBeenCalled();
   },
 );
 
@@ -497,11 +509,6 @@ test.each([
   ["10 s short falls back without a checkpoint", lastedFor(50), false],
   ["2 s short is within tolerance and proceeds", lastedFor(58), true],
   ["longer than sent proceeds", lastedFor(61), true],
-  [
-    "with no speaker labels falls back without a checkpoint",
-    { ...lastedFor(60), words: [unlabelledWord, unlabelledWord] },
-    false,
-  ],
   [
     "with only some speaker labels proceeds",
     { ...lastedFor(60), words: [...wordAt(1.5).words, unlabelledWord] },
