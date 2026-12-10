@@ -4,7 +4,8 @@ import {
   getMeetingHistoryService,
   listRecentMeetingsForGuildService,
 } from "../../services/meetingHistoryService";
-import { listMeetingUserIndexForUserInRangeService } from "../../services/meetingUserIndexService";
+import { getMeetingUserIndexRepository } from "../../repositories/meetingUserIndexRepository";
+import type { MeetingBrowseStorageCursor } from "../../types/meetingBrowse";
 import { ensureUserInGuild } from "../../services/guildAccessService";
 import {
   isExplicitMeetingReader,
@@ -19,31 +20,41 @@ async function findExplicitLegacyMeeting(
   userId: string,
   serverId: string,
   meetingId: string,
+  signal?: AbortSignal,
 ) {
-  const pointers = await listMeetingUserIndexForUserInRangeService(
-    userId,
-    "1970-01-01T00:00:00.000Z",
-    "9999-12-31T23:59:59.999Z",
-    100,
-  );
-  const pointer = pointers.find(
-    (row) => row.guildId === serverId && row.meetingId === meetingId,
-  );
-  if (!pointer) return;
-  const history = await getMeetingHistoryService(
-    serverId,
-    pointer.channelId_timestamp,
-  );
-  if (
-    history?.meetingId === meetingId &&
-    isExplicitMeetingReader(history, userId)
-  )
-    return history;
+  const repository = getMeetingUserIndexRepository();
+  let cursor: MeetingBrowseStorageCursor | undefined;
+  do {
+    const page = await repository.listByPrincipalTimestampPage(userId, {
+      startTimestamp: "1970-01-01T00:00:00.000Z",
+      endTimestamp: "9999-12-31T23:59:59.999Z",
+      limit: 100,
+      cursor,
+      signal,
+    });
+    const pointer = page.items.find(
+      ({ record }) =>
+        record.guildId === serverId && record.meetingId === meetingId,
+    )?.record;
+    if (pointer) {
+      const history = await getMeetingHistoryService(
+        serverId,
+        pointer.channelId_timestamp,
+        signal,
+      );
+      if (
+        history?.meetingId === meetingId &&
+        isExplicitMeetingReader(history, userId)
+      )
+        return history;
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
 }
 
 export const resolveLiveLink = authedProcedure
   .input(z.object({ serverId: z.string(), meetingId: z.string().max(128) }))
-  .query(async ({ ctx, input }) => {
+  .query(async ({ ctx, input, signal }) => {
     const inGuild = await ensureUserInGuild(
       ctx.user.accessToken,
       input.serverId,
@@ -57,6 +68,7 @@ export const resolveLiveLink = authedProcedure
         ctx.user.id,
         input.serverId,
         input.meetingId,
+        signal,
       );
       if (explicit) return { historyId: explicit.channelId_timestamp };
       throw new TRPCError({
@@ -72,6 +84,7 @@ export const resolveLiveLink = authedProcedure
       100,
       {
         includeArchived: true,
+        signal,
       },
     );
     const history = recent.find((row) => row.meetingId === input.meetingId);

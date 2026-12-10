@@ -665,11 +665,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
       });
   }
 
-  /**
-   * Step 4. Undefined when there is nothing to deliver. A meeting with no
-   * usable speech goes through the same summary card as notes, carrying the
-   * no-speech notice, so it shares the marker, readback and retry rules.
-   */
+  /** Step 4. No-speech notices use the usual summary card, readback and retries. */
   async function deliver(
     a: Attempt,
     input: FinishInput | undefined,

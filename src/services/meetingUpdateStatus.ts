@@ -50,18 +50,18 @@ export function projectMeetingUpdateDelivery(
     syncedRevision: null,
     lastSuccess: delivery?.lastSuccess ?? null,
   };
-  if (meetingUpdatePublicationPaused(history))
-    return {
-      ...revisions,
-      status: "held",
-      reason: "access_changed",
-      pollable: false,
-    };
   if (history.publicationRepair?.kind === "running")
     return {
       ...revisions,
       status: "held",
       reason: "repair_publication_unsettled",
+      pollable: false,
+    };
+  if (meetingUpdatePublicationPaused(history))
+    return {
+      ...revisions,
+      status: "held",
+      reason: "access_changed",
       pollable: false,
     };
   if (originalPublicationUnsettled(publicationSnapshot(history)))

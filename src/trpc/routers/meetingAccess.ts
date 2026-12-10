@@ -142,11 +142,12 @@ async function selectedMembers(meeting: MeetingHistory) {
 export const meetingAccessRouter = router({
   state: authedProcedure.input(meetingInput).query(async ({ ctx, input }) => {
     const meeting = await getManagedMeeting(input, ctx.user.id);
+    const manageable = canManageSavedMeetingAccess(meeting);
     return {
-      manageable: canManageSavedMeetingAccess(meeting),
+      manageable,
       restricted: meeting.restrictedUserIds !== undefined,
       version: meeting.accessVersion ?? 0,
-      members: await selectedMembers(meeting),
+      members: manageable ? await selectedMembers(meeting) : [],
     };
   }),
 

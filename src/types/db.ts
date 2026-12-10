@@ -516,6 +516,7 @@ export interface MeetingHistory {
   accessGrants?: MeetingAccessGrant[]; // Explicit personal meeting share grants
   restrictedUserIds?: string[]; // Guild meetings only. An empty list grants no access.
   accessVersion?: number;
+  accessPublicationPaused?: true;
   meetingCreatorId?: string; // User ID that started the meeting
   isAutoRecording?: boolean; // Whether this meeting was auto-started
   guidedDemo?: boolean;

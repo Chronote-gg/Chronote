@@ -29,8 +29,9 @@ export async function writeMeetingHistoryService(history: MeetingHistory) {
 export async function getMeetingHistoryService(
   guildId: string,
   channelIdTimestamp: string,
+  signal?: AbortSignal,
 ) {
-  return getMeetingHistoryRepository().get(guildId, channelIdTimestamp);
+  return getMeetingHistoryRepository().get(guildId, channelIdTimestamp, signal);
 }
 
 export async function listRecentMeetingsForGuildService(
@@ -72,7 +73,6 @@ const MAX_TIMESTAMP_ISO = "9999-12-31T23:59:59.999Z";
 export async function listAllMeetingsForGuildService(
   guildId: string,
   signal?: AbortSignal,
-  confirmCurrent?: boolean,
 ) {
   return getMeetingHistoryRepository().listByGuildTimestampRange(
     guildId,
@@ -80,7 +80,6 @@ export async function listAllMeetingsForGuildService(
     MAX_TIMESTAMP_ISO,
     undefined,
     signal,
-    confirmCurrent,
   );
 }
 

@@ -1,6 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { randomBytes } from "crypto";
-import { getMeetingShareRepository } from "../repositories/meetingShareRepository";
+import {
+  getMeetingShareRepository,
+  type MeetingShareRepository,
+} from "../repositories/meetingShareRepository";
 import type {
   MeetingShareByMeetingRecord,
   MeetingShareRecord,
@@ -106,6 +109,14 @@ const shareConflict = () =>
     message: "Meeting sharing changed. Refresh and try again.",
   });
 
+async function disableMeetingShare(
+  repo: MeetingShareRepository,
+  existing: MeetingShareByMeetingRecord | undefined,
+): Promise<MeetingShareState> {
+  if (existing && !(await repo.delete(existing))) throw shareConflict();
+  return resolveMissingShareState("private");
+}
+
 export async function setMeetingShareVisibilityService(params: {
   guildId: string;
   meetingId: string;
@@ -121,18 +132,8 @@ export async function setMeetingShareVisibilityService(params: {
   if (existing && (existing.accessVersion ?? 0) > (params.accessVersion ?? 0))
     throw shareConflict();
 
-  if (params.visibility === "private") {
-    if (
-      existing &&
-      !(await repo.delete({
-        guildId: params.guildId,
-        meetingId: params.meetingId,
-        shareId: existing.shareId,
-      }))
-    )
-      throw shareConflict();
-    return resolveMissingShareState("private");
-  }
+  if (params.visibility === "private")
+    return disableMeetingShare(repo, existing);
 
   const requestedVisibility = params.visibility;
   const now = nowIso();

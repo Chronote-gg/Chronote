@@ -1,7 +1,5 @@
-import {
-  isExplicitMeetingReader,
-  isRestrictedGuildMeeting,
-} from "../utils/meetingVisibility";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
+import { readSavedMeetingForInteraction } from "./savedMeetingInteraction";
 import {
   ActionRowBuilder,
   ButtonInteraction,
@@ -13,7 +11,6 @@ import {
 import { getMeeting } from "../meetings";
 import { normalizeTags, parseTags, topTags } from "../utils/tags";
 import {
-  getMeetingHistoryService,
   listRecentMeetingsForGuildService,
   updateMeetingTagsService,
 } from "../services/meetingHistoryService";
@@ -137,18 +134,11 @@ export async function handleEditTagsHistoryButton(
   const encoded = parts[2];
   const channelIdTimestamp = Buffer.from(encoded, "base64").toString("utf-8");
 
-  const history = await getMeetingHistoryService(
-    interaction.guildId!,
+  const history = await readSavedMeetingForInteraction(
+    interaction,
     channelIdTimestamp,
   );
-  if (
-    !history ||
-    (isRestrictedGuildMeeting(history) &&
-      !isExplicitMeetingReader(history, interaction.user.id))
-  ) {
-    await interaction.reply({ content: "Meeting not found.", ephemeral: true });
-    return;
-  }
+  if (!history) return;
   const currentTags = history.tags?.join(", ") ?? "";
 
   const modal = new ModalBuilder()
@@ -177,18 +167,11 @@ export async function handleEditTagsHistoryModal(
 ): Promise<void> {
   const [, encoded] = interaction.customId.split(":");
   const channelIdTimestamp = Buffer.from(encoded, "base64").toString("utf-8");
-  const history = await getMeetingHistoryService(
-    interaction.guildId!,
+  const history = await readSavedMeetingForInteraction(
+    interaction,
     channelIdTimestamp,
   );
-  if (
-    !history ||
-    (isRestrictedGuildMeeting(history) &&
-      !isExplicitMeetingReader(history, interaction.user.id))
-  ) {
-    await interaction.reply({ content: "Meeting not found.", ephemeral: true });
-    return;
-  }
+  if (!history) return;
 
   const raw = interaction.fields.getTextInputValue(TAG_INPUT_ID);
   const tags = normalizeTags(parseTags(raw)) || [];

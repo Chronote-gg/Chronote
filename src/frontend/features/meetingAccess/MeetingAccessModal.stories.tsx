@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
+import { MeetingAccessAvailability } from "./MeetingAccessAvailability";
 import {
   MeetingAccessModal,
   type MeetingAccessState,
@@ -9,7 +10,12 @@ import {
 const members = [
   { id: "1", label: "Hannah Ortiz", username: "hannah" },
   { id: "2", label: "Kiran Singh", username: "kiran" },
-  { id: "3", label: "Marisol Chen", username: "marisol" },
+  {
+    id: "3",
+    label: "Marisol Chen",
+    username: "marisol",
+    avatarUrl: "/logo192.png",
+  },
 ];
 
 const state: MeetingAccessState = {
@@ -64,9 +70,12 @@ export const SearchMobile: Story = {
       name: "Members with access",
     });
     await userEvent.type(picker, "mar");
-    await expect(
-      within(dialog).getByRole("option", { name: /Marisol Chen/ }),
-    ).toBeVisible();
+    const match = within(dialog).getByRole("option", { name: /Marisol Chen/ });
+    await expect(match).toBeVisible();
+    await expect(match.querySelector("img")).toHaveAttribute(
+      "src",
+      "/logo192.png",
+    );
   },
 };
 
@@ -79,5 +88,41 @@ export const Restore: Story = {
     await expect(
       within(dialog).getByText(/won’t repost Discord notes/),
     ).toBeVisible();
+  },
+};
+
+export const DeliveryPending: Story = {
+  render: () => (
+    <MeetingAccessAvailability
+      manageable={false}
+      checking={false}
+      onRetry={() => undefined}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Manage access" }),
+    ).toBeDisabled();
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Meeting delivery is still in progress",
+    );
+  },
+};
+
+export const RateLimited: Story = {
+  render: () => (
+    <MeetingAccessAvailability
+      errorCode="TOO_MANY_REQUESTS"
+      checking={false}
+      onRetry={() => undefined}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Retry access check" }),
+    ).toBeEnabled();
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Discord is rate limiting",
+    );
   },
 };

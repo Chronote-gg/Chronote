@@ -47,7 +47,7 @@ const meeting: MeetingHistory = {
 
 const getStrong = jest.fn<() => Promise<MeetingHistory | undefined>>();
 const getGuildMember = jest.fn<DiscordRepository["getGuildMember"]>();
-const searchGuildMembers = jest.fn<() => Promise<[]>>();
+const searchGuildMembers = jest.fn<DiscordRepository["searchGuildMembers"]>();
 const update = jest.mocked(updateSavedMeetingAccess);
 const writeIndex = jest.mocked(writeMeetingUserIndexForMeetingService);
 
@@ -135,4 +135,31 @@ test("rejects stale writes and new grants to a bot", async () => {
     caller.update({ ...input, version: 0, restrictedUserIds: [addedUser] }),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(update).not.toHaveBeenCalled();
+});
+
+test("member search shows the server avatar and omits bot accounts", async () => {
+  searchGuildMembers.mockResolvedValue([
+    {
+      roles: [],
+      nick: "Marisol Chen",
+      avatar: "a_server",
+      user: { id: addedUser, username: "marisol", avatar: "profile" },
+    },
+    { roles: [], user: { id: voiceUser, bot: true } },
+  ]);
+  const results = await meetingAccessRouter
+    .createCaller(context)
+    .searchMembers({
+      ...input,
+      query: "mar",
+    });
+  expect(searchGuildMembers).toHaveBeenCalledWith(guildId, "mar");
+  expect(results.members).toEqual([
+    {
+      id: addedUser,
+      label: "Marisol Chen",
+      username: "marisol",
+      avatarUrl: `https://cdn.discordapp.com/guilds/${guildId}/users/${addedUser}/avatars/a_server.gif?size=64`,
+    },
+  ]);
 });

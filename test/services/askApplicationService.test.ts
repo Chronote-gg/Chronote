@@ -3,10 +3,12 @@ import {
   startAskApplicationRun,
   getAskApplicationRunByRequest,
   getAskApplicationRun,
+  stopAskApplicationRun,
 } from "../../src/services/askApplicationService";
 import { answerQuestionService } from "../../src/services/askService";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { config } from "../../src/services/configService";
+import type { AskRequest } from "../../src/services/askService";
 jest.mock("../../src/services/askService", () => ({
   answerQuestionService: jest.fn(),
 }));
@@ -113,4 +115,58 @@ it("projects a completed run after the browser stops reading", async () => {
       )
     )?.messages.map((message) => message.id),
   ).toEqual(ids);
+});
+
+it("rechecks all running text sources before replaying a saved delta", async () => {
+  const store = getMockStore();
+  const guildId = store.userGuilds[0].id;
+  const row = store.meetingHistoryByGuild.get(guildId)?.[0];
+  if (!row) throw new Error("Missing meeting fixture");
+  const input = {
+    userId: store.user.id,
+    guildId,
+    conversationId: "live-access",
+    requestId: "stream",
+    question: "What did the meeting decide?",
+  };
+  (answerQuestionService as jest.Mock).mockImplementationOnce(
+    (request: AskRequest) => {
+      request.onStreamSources?.([
+        { serverId: guildId, id: row.channelId_timestamp },
+      ]);
+      request.onTextDelta?.("A meeting detail.");
+      return new Promise((_resolve, reject) => {
+        request.signal?.addEventListener(
+          "abort",
+          () => reject(request.signal?.reason),
+          { once: true },
+        );
+      });
+    },
+  );
+  const started = await startAskApplicationRun(input);
+  const run = { ...input, runId: started.runId };
+  try {
+    let snapshot = started;
+    for (let n = 0; n < 60 && !snapshot.text; n++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      snapshot = await getAskApplicationRun(run);
+    }
+    expect(snapshot).toMatchObject({
+      status: "running",
+      text: "A meeting detail.",
+    });
+    expect(snapshot).not.toHaveProperty("streamSources");
+    row.restrictedUserIds = [];
+    await expect(getAskApplicationRun(run)).resolves.toMatchObject({
+      status: "running",
+      text: "",
+    });
+    row.restrictedUserIds = [input.userId];
+    await expect(getAskApplicationRun(run)).resolves.toMatchObject({
+      text: "A meeting detail.",
+    });
+  } finally {
+    await stopAskApplicationRun(run);
+  }
 });

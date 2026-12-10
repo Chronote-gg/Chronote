@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { AskCitation } from "../types/ask";
+import type { MeetingRef } from "../types/meetingSearch";
 import type { AskAgentProvenance } from "./askAgentTools";
 import { executeAskAgent } from "./askAgentService";
 import { captureEvent } from "./analyticsService";
@@ -22,6 +23,7 @@ export interface AskRequest {
   conversationId?: string;
   signal?: AbortSignal;
   onTextDelta?: (delta: string) => void;
+  onStreamSources?: (sources: MeetingRef[]) => void;
   onToolActivity?: (tool: string) => void;
 }
 export interface AskResponse {
@@ -74,6 +76,7 @@ export async function answerQuestionService(
     provenance: req.provenance,
     signal: req.signal,
     onTextDelta: req.onTextDelta,
+    onStreamSources: req.onStreamSources,
     onToolActivity: req.onToolActivity,
   });
 }

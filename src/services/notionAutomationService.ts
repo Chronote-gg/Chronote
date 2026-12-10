@@ -288,6 +288,26 @@ const writeNotionAutomationExport = (params: {
   });
 };
 
+function isNotionMeetingAccessChanged(error: unknown) {
+  return (
+    error instanceof NotionApiError && error.code === "meeting_access_changed"
+  );
+}
+
+async function handleAutoExportFailure(
+  failure: Parameters<typeof writeFailure>[0],
+  key: AutomationMeetingExportKey,
+) {
+  assertNotionOutcomeKnown(failure.error, failure.signal);
+  if (!isNotionMeetingAccessChanged(failure.error)) {
+    await writeFailure(failure);
+  } else if (!failure.existing) {
+    await runNotionMutation(failure.signal, () =>
+      getNotionIntegrationRepository().deleteAutomationMeetingExport(key),
+    );
+  }
+}
+
 const runAutoExport = async (params: RunAutoExportParams) => {
   const config = await getRunnableAutomationConfig(params);
   if (!config) return undefined;
@@ -303,7 +323,6 @@ const runAutoExport = async (params: RunAutoExportParams) => {
     params.signal,
   );
   params.signal?.throwIfAborted();
-  if (existing?.status === "exported" && !params.force) return existing;
   if (existing && !params.force) return existing;
 
   const reserved = await runNotionMutation(params.signal, () =>
@@ -323,25 +342,16 @@ const runAutoExport = async (params: RunAutoExportParams) => {
     await clearConfigError(config, params.signal);
     return exported;
   } catch (error) {
-    assertNotionOutcomeKnown(error, params.signal);
-    if (
-      error instanceof NotionApiError &&
-      error.code === "meeting_access_changed"
-    ) {
-      if (!existing)
-        await runNotionMutation(params.signal, () =>
-          repository.deleteAutomationMeetingExport(key),
-        );
-      if (params.force) throw error;
-      return undefined;
-    }
-    await writeFailure({
-      config,
-      meeting: params.meeting,
-      existing,
-      error,
-      signal: params.signal,
-    });
+    await handleAutoExportFailure(
+      {
+        config,
+        meeting: params.meeting,
+        existing,
+        error,
+        signal: params.signal,
+      },
+      key,
+    );
     if (params.force) throw error;
     return undefined;
   }
@@ -380,10 +390,10 @@ export const retryNotionAutomationExport = async (meeting: MeetingHistory) => {
   return exported;
 };
 
-export const maybeAutoSyncMeetingNotes = async (
+async function getAutomationSyncConfig(
   meeting: MeetingHistory,
   signal?: AbortSignal,
-) => {
+) {
   signal?.throwIfAborted();
   if (
     !appConfig.notion.enabled ||
@@ -397,6 +407,15 @@ export const maybeAutoSyncMeetingNotes = async (
   signal?.throwIfAborted();
   if (!config || !config.autoExportEnabled || !hasNotes(meeting)) return;
   if (!matchesPersonalAutomationOwner(config, meeting)) return;
+  return config;
+}
+
+export const maybeAutoSyncMeetingNotes = async (
+  meeting: MeetingHistory,
+  signal?: AbortSignal,
+) => {
+  const config = await getAutomationSyncConfig(meeting, signal);
+  if (!config) return;
   const repository = getNotionIntegrationRepository();
   const existing = await repository.getAutomationMeetingExport(
     {
@@ -420,11 +439,7 @@ export const maybeAutoSyncMeetingNotes = async (
     await clearConfigError(config, signal);
   } catch (error) {
     assertNotionOutcomeKnown(error, signal);
-    if (
-      error instanceof NotionApiError &&
-      error.code === "meeting_access_changed"
-    )
-      return;
+    if (isNotionMeetingAccessChanged(error)) return;
     await writeFailure({ config, meeting, existing, error, signal });
   }
 };

@@ -256,6 +256,33 @@ const ensurePersonalAutomationOwner = (params: {
   });
 };
 
+const notionMeetingPublication = (publish: typeof exportMeetingToNotion) =>
+  authedProcedure.input(meetingInput).mutation(async ({ ctx, input }) => {
+    const scope = {
+      accessToken: ctx.user.accessToken,
+      serverId: input.serverId,
+      session: ctx.req.session,
+      userId: ctx.user.id,
+    };
+    ensureNotionConfigured();
+    await ensureGuildMemberScope(scope);
+    const meeting = await requireAccessibleMeeting({
+      ...scope,
+      meetingId: input.meetingId,
+    });
+    ensureNotionPublicationAllowed(meeting);
+    try {
+      const exported = await publish({ userId: scope.userId, meeting });
+      return {
+        ok: true,
+        pageUrl: exported.notionPageUrl,
+        exportedNotesVersion: exported.exportedNotesVersion,
+      };
+    } catch (err) {
+      throw toTrpcNotionError(err);
+    }
+  });
+
 export const notionRouter = router({
   status: authedProcedure.query(({ ctx }) => getNotionStatus(ctx.user.id)),
 
@@ -387,69 +414,6 @@ export const notionRouter = router({
       });
     }),
 
-  exportMeeting: authedProcedure
-    .input(meetingInput)
-    .mutation(async ({ ctx, input }) => {
-      ensureNotionConfigured();
-      await ensureGuildMemberScope({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        userId: ctx.user.id,
-      });
-      const meeting = await requireAccessibleMeeting({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        meetingId: input.meetingId,
-        userId: ctx.user.id,
-      });
-      ensureNotionPublicationAllowed(meeting);
-      try {
-        const exported = await exportMeetingToNotion({
-          userId: ctx.user.id,
-          meeting,
-        });
-        return {
-          ok: true,
-          pageUrl: exported.notionPageUrl,
-          exportedNotesVersion: exported.exportedNotesVersion,
-        };
-      } catch (err) {
-        throw toTrpcNotionError(err);
-      }
-    }),
-
-  syncMeeting: authedProcedure
-    .input(meetingInput)
-    .mutation(async ({ ctx, input }) => {
-      ensureNotionConfigured();
-      await ensureGuildMemberScope({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        userId: ctx.user.id,
-      });
-      const meeting = await requireAccessibleMeeting({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        meetingId: input.meetingId,
-        userId: ctx.user.id,
-      });
-      ensureNotionPublicationAllowed(meeting);
-      try {
-        const exported = await syncMeetingToNotion({
-          userId: ctx.user.id,
-          meeting,
-        });
-        return {
-          ok: true,
-          pageUrl: exported.notionPageUrl,
-          exportedNotesVersion: exported.exportedNotesVersion,
-        };
-      } catch (err) {
-        throw toTrpcNotionError(err);
-      }
-    }),
+  exportMeeting: notionMeetingPublication(exportMeetingToNotion),
+  syncMeeting: notionMeetingPublication(syncMeetingToNotion),
 });

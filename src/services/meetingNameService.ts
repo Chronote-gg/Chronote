@@ -1,6 +1,7 @@
 import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import type { MeetingHistory } from "../types/db";
 import {
+  getMeetingHistoryService,
   listAllMeetingsForGuildService,
   listRecentMeetingsForGuildService,
 } from "./meetingHistoryService";
@@ -47,7 +48,13 @@ export function isMeetingNameAutoSynced(
 
 function resolveMeetingNameCandidate(
   meeting: MeetingHistory,
+  excludeMeetingId?: string,
 ): string | undefined {
+  if (
+    isRestrictedGuildMeeting(meeting) ||
+    meeting.meetingId === excludeMeetingId
+  )
+    return undefined;
   return normalizeMeetingName(meeting.meetingName ?? meeting.summaryLabel);
 }
 
@@ -59,35 +66,54 @@ function trimNameForSuffix(value: string): string {
   return tokens.join(" ");
 }
 
+async function readExistingMeetingNameKeys(params: {
+  guildId: string;
+  excludeMeetingId?: string;
+  desiredKey: string;
+  baseKey: string;
+  signal?: AbortSignal;
+}) {
+  const rows = await listAllMeetingsForGuildService(
+    params.guildId,
+    params.signal,
+  );
+  const existing = new Set<string>();
+  const prefix = params.baseKey + " ";
+  for (const row of rows) {
+    if (row.meetingId === params.excludeMeetingId) continue;
+    // Index content only identifies possible naming collisions. Current rows
+    // decide whether the name still exists and is safe to consider.
+    const candidate = normalizeMeetingName(row.meetingName ?? row.summaryLabel);
+    if (!candidate) continue;
+    const key = buildMeetingNameKey(candidate);
+    if (key !== params.desiredKey && !key.startsWith(prefix)) continue;
+    const current = await getMeetingHistoryService(
+      row.guildId,
+      row.channelId_timestamp,
+      params.signal,
+    );
+    if (!current) continue;
+    const name = resolveMeetingNameCandidate(current, params.excludeMeetingId);
+    if (name) existing.add(buildMeetingNameKey(name));
+  }
+  return existing;
+}
+
 export async function resolveUniqueMeetingName(params: {
   guildId: string;
   desiredName: string;
   excludeMeetingId?: string;
+  signal?: AbortSignal;
 }): Promise<string> {
-  const meetings = await listAllMeetingsForGuildService(
-    params.guildId,
-    undefined,
-    true,
-  );
-  const existing = new Set<string>();
-  for (const meeting of meetings) {
-    if (
-      isRestrictedGuildMeeting(meeting) ||
-      meeting.meetingId === params.excludeMeetingId
-    ) {
-      continue;
-    }
-    const candidate = resolveMeetingNameCandidate(meeting);
-    if (!candidate) continue;
-    existing.add(buildMeetingNameKey(candidate));
-  }
-
   const desiredKey = buildMeetingNameKey(params.desiredName);
-  if (!existing.has(desiredKey)) {
-    return params.desiredName;
-  }
-
   const baseName = trimNameForSuffix(params.desiredName);
+  const existing = await readExistingMeetingNameKeys({
+    ...params,
+    desiredKey,
+    baseKey: buildMeetingNameKey(baseName),
+  });
+  if (!existing.has(desiredKey)) return params.desiredName;
+
   let suffix = 2;
   let candidate = `${baseName} ${suffix}`;
   while (existing.has(buildMeetingNameKey(candidate))) {
@@ -101,6 +127,7 @@ export async function resolveMeetingNameFromSummary(params: {
   guildId: string;
   meetingId?: string;
   summaryLabel?: string | null;
+  signal?: AbortSignal;
 }): Promise<string | undefined> {
   const normalized = normalizeMeetingName(params.summaryLabel ?? undefined);
   if (!normalized) return undefined;
@@ -108,6 +135,7 @@ export async function resolveMeetingNameFromSummary(params: {
     guildId: params.guildId,
     desiredName: normalized,
     excludeMeetingId: params.meetingId,
+    signal: params.signal,
   });
 }
 
@@ -130,13 +158,10 @@ export async function listRecentMeetingNamesForPrompt(params: {
   const names: string[] = [];
   const seen = new Set<string>();
   for (const meeting of meetings) {
-    if (
-      isRestrictedGuildMeeting(meeting) ||
-      meeting.meetingId === params.excludeMeetingId
-    ) {
-      continue;
-    }
-    const candidate = resolveMeetingNameCandidate(meeting);
+    const candidate = resolveMeetingNameCandidate(
+      meeting,
+      params.excludeMeetingId,
+    );
     if (!candidate) continue;
     const key = buildMeetingNameKey(candidate);
     if (seen.has(key)) continue;

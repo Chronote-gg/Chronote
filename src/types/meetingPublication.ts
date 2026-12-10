@@ -28,6 +28,7 @@ export type RepairPublicationOwner = z.infer<
 export const PUBLICATION_SNAPSHOT_FIELDS = [
   "meetingId",
   "accessVersion",
+  "accessPublicationPaused",
   "ownerInstanceId",
   "executionVersion",
   "canonicalWriter",
@@ -277,13 +278,7 @@ export function unpublishedLifecycleDelivery(
 }
 
 export function meetingUpdatePublicationPaused(row: MeetingHistory) {
-  return (
-    isRestrictedGuildMeeting(row) ||
-    (row.accessVersion !== undefined &&
-      row.updateDelivery !== undefined &&
-      meetingUpdateDeliveryNextCheck(row.updateDelivery) !== undefined &&
-      row.updateDeliveryDueAt === undefined)
-  );
+  return isRestrictedGuildMeeting(row) || row.accessPublicationPaused === true;
 }
 
 /** Discord shows at most the failure notice: no summary, notes or delivery was ever recorded. */
@@ -311,6 +306,7 @@ export function publishesAfterRetry(
   return (
     row.lifecycleVersion === 2 &&
     row.status === "failed" &&
+    !meetingUpdatePublicationPaused(row) &&
     neverPublished(row) &&
     Boolean(notes?.trim())
   );

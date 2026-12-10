@@ -87,7 +87,6 @@ jest.mock(
 );
 
 import { createMeeting } from "../../testSupport/mcpMeetingFixture";
-
 const listAttendedJanuaryMeetings = () =>
   listMcpMyMeetings({
     userId: "user-1",

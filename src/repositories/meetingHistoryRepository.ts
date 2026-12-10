@@ -41,6 +41,7 @@ export type MeetingHistoryRepository = Pick<
   get: (
     guildId: string,
     channelIdTimestamp: string,
+    signal?: AbortSignal,
   ) => Promise<MeetingHistory | undefined>;
   listRecentByGuild: (
     guildId: string,
@@ -124,7 +125,11 @@ async function readCurrentMeetingRows(
       meetings
         .slice(index, index + batchSize)
         .map((meeting) =>
-          getMeetingHistoryRecord(meeting.guildId, meeting.channelId_timestamp),
+          getMeetingHistoryRecord(
+            meeting.guildId,
+            meeting.channelId_timestamp,
+            signal,
+          ),
         ),
     );
     signal?.throwIfAborted();
@@ -256,7 +261,8 @@ const mockRepository: MeetingHistoryRepository = {
     }
     store.meetingHistoryByGuild.set(history.guildId, existing);
   },
-  async get(guildId, channelIdTimestamp) {
+  async get(guildId, channelIdTimestamp, signal) {
+    signal?.throwIfAborted();
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     return items.find(
       (item) => item.channelId_timestamp === channelIdTimestamp,

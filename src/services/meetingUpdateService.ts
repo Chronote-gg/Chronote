@@ -55,13 +55,18 @@ async function syncAcknowledgedNotes(input: {
   signal: AbortSignal | undefined;
   read: RuntimeApiOperation["read"];
 }): Promise<void> {
-  if (!input.action.notesEdit) return;
+  if (
+    !input.action.notesEdit ||
+    isRestrictedGuildMeeting(input.saved) ||
+    (input.action.regeneration && input.saved.accessPublicationPaused)
+  )
+    return;
   const { deps, action, saved, signal, read } = input;
   try {
     const current = await read(() =>
       deps.repository.getStrong(action.key, signal),
     );
-    if (!current) return;
+    if (!current || current.accessVersion !== saved.accessVersion) return;
     signal?.throwIfAborted();
     await deps.syncNotes(current, signal);
   } catch (error) {
@@ -72,6 +77,17 @@ async function syncAcknowledgedNotes(input: {
       error,
     });
   }
+}
+
+function expectedAccessMoved(
+  expected: MeetingUpdateActionInput["expectedAccess"],
+  history: MeetingHistory,
+): boolean {
+  return Boolean(
+    expected &&
+    (isRestrictedGuildMeeting(history) ||
+      history.accessVersion !== expected.version),
+  );
 }
 
 function expectedNotesVersionMoved(
@@ -111,12 +127,7 @@ export function createMeetingUpdateService(deps: Dependencies) {
     const before = await read(() =>
       deps.repository.getStrong(input.key, signal),
     );
-    if (
-      !before ||
-      (input.expectedAccess &&
-        (isRestrictedGuildMeeting(before) ||
-          before.accessVersion !== input.expectedAccess.version))
-    )
+    if (!before || expectedAccessMoved(input.expectedAccess, before))
       return { kind: "conflict" };
     const revisions = readMeetingUpdateRevisions(before);
     if (expectedNotesVersionMoved(input, revisions.notesVersion))

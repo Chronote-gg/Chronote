@@ -23,6 +23,7 @@ import {
   setMeetingShareVisibilityService,
   type MeetingShareVisibilityInput,
 } from "../../services/meetingShareService";
+import type { AuthedProfile, TrpcContext } from "../context";
 import { guildMemberProcedure, publicProcedure, router } from "../trpc";
 
 type MeetingSharePolicy = "off" | "server" | "public";
@@ -173,6 +174,28 @@ const requireCurrentShare = async (share: MeetingShareRecord) => {
   return history;
 };
 
+async function requireShareManagement(
+  ctx: TrpcContext & { user: AuthedProfile },
+  input: { serverId: string; meetingId: string },
+) {
+  const meeting = await requireShareableMeeting(
+    input.serverId,
+    input.meetingId,
+  );
+  await ensureUserCanShareMeeting({
+    guildId: input.serverId,
+    accessToken: ctx.user.accessToken ?? "",
+    userId: ctx.user.id,
+    session: ctx.req.session,
+    meeting,
+  });
+  return {
+    guildId: input.serverId,
+    meetingId: input.meetingId,
+    accessVersion: meeting.accessVersion,
+  };
+}
+
 const settings = guildMemberProcedure
   .input(z.object({ serverId: z.string() }))
   .query(async ({ ctx, input }) => {
@@ -187,22 +210,8 @@ const getShareState = guildMemberProcedure
     const { meetingSharingPolicy } = await resolveMeetingSharePolicy(
       input.serverId,
     );
-    const history = await requireShareableMeeting(
-      input.serverId,
-      input.meetingId,
-    );
-    await ensureUserCanShareMeeting({
-      accessToken: ctx.user.accessToken ?? "",
-      guildId: input.serverId,
-      meeting: history,
-      userId: ctx.user.id,
-      session: ctx.req.session,
-    });
-    const state = await getMeetingShareStateForMeetingService({
-      guildId: input.serverId,
-      meetingId: input.meetingId,
-      accessVersion: history.accessVersion,
-    });
+    const meetingKey = await requireShareManagement(ctx, input);
+    const state = await getMeetingShareStateForMeetingService(meetingKey);
     return { meetingSharingPolicy, state };
   });
 
@@ -227,23 +236,10 @@ const setVisibility = guildMemberProcedure
         message: "Public sharing acknowledgment required",
       });
     }
-    const history = await requireShareableMeeting(
-      input.serverId,
-      input.meetingId,
-    );
-
-    await ensureUserCanShareMeeting({
-      accessToken: ctx.user.accessToken ?? "",
-      guildId: input.serverId,
-      meeting: history,
-      userId: ctx.user.id,
-      session: ctx.req.session,
-    });
+    const meetingKey = await requireShareManagement(ctx, input);
 
     const next = await setMeetingShareVisibilityService({
-      guildId: input.serverId,
-      meetingId: input.meetingId,
-      accessVersion: history.accessVersion,
+      ...meetingKey,
       visibility: input.visibility,
       sharedByUserId: ctx.user.id,
       sharedByTag: buildRequesterTag(ctx.user),
@@ -265,23 +261,9 @@ const rotate = guildMemberProcedure
         message: "Sharing is disabled for this server",
       });
     }
-    const history = await requireShareableMeeting(
-      input.serverId,
-      input.meetingId,
-    );
-    await ensureUserCanShareMeeting({
-      accessToken: ctx.user.accessToken ?? "",
-      guildId: input.serverId,
-      meeting: history,
-      userId: ctx.user.id,
-      session: ctx.req.session,
-    });
+    const meetingKey = await requireShareManagement(ctx, input);
 
-    const current = await getMeetingShareStateForMeetingService({
-      guildId: input.serverId,
-      meetingId: input.meetingId,
-      accessVersion: history.accessVersion,
-    });
+    const current = await getMeetingShareStateForMeetingService(meetingKey);
     if (current.visibility === "private") {
       throw new TRPCError({
         code: "BAD_REQUEST",
@@ -293,9 +275,7 @@ const rotate = guildMemberProcedure
     ensureSharingAllowed(meetingSharingPolicy, effectiveVisibility);
 
     const next = await setMeetingShareVisibilityService({
-      guildId: input.serverId,
-      meetingId: input.meetingId,
-      accessVersion: history.accessVersion,
+      ...meetingKey,
       visibility: effectiveVisibility,
       sharedByUserId: ctx.user.id,
       sharedByTag: buildRequesterTag(ctx.user),

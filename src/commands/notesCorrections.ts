@@ -290,6 +290,30 @@ export function isNotesCorrectionModal(customId: string): boolean {
   return customId.startsWith(`${CORRECTION_MODAL_PREFIX}:`);
 }
 
+async function loadDiscordCorrectionNotes(
+  interaction: ModalSubmitInteraction,
+  meetingKey: string,
+  signal?: AbortSignal,
+) {
+  const history = await getMeetingHistoryService(
+    interaction.guildId!,
+    meetingKey,
+  );
+  signal?.throwIfAborted();
+  if (!history || !history.notes) {
+    await interaction.editReply({
+      content:
+        "I couldn't find notes to compare against yet. Please try again once the meeting has finished processing.",
+    });
+    return undefined;
+  }
+  if (isRestrictedGuildMeeting(history)) {
+    await interaction.editReply({ content: correctionUnavailable });
+    return undefined;
+  }
+  return { history, notes: history.notes };
+}
+
 export async function handleNotesCorrectionModal(
   interaction: ModalSubmitInteraction,
   signal?: AbortSignal,
@@ -312,30 +336,19 @@ export async function handleNotesCorrectionModal(
   await interaction.deferReply({ ephemeral: true });
 
   try {
-    const history = await getMeetingHistoryService(guildId, channelIdTimestamp);
-
-    if (!history || !history.notes) {
-      signal?.throwIfAborted();
-      await interaction.editReply({
-        content:
-          "I couldn't find notes to compare against yet. Please try again once the meeting has finished processing.",
-      });
-      return;
-    }
-
-    if (isRestrictedGuildMeeting(history)) {
-      signal?.throwIfAborted();
-      await interaction.editReply({ content: correctionUnavailable });
-      return;
-    }
+    const correction = await loadDiscordCorrectionNotes(
+      interaction,
+      channelIdTimestamp,
+      signal,
+    );
+    if (!correction) return;
+    const { history, notes } = correction;
     const suggestion = interaction.fields.getTextInputValue(
       "correction_suggestion",
     );
 
     const memberDisplayName =
-      ("member" in interaction &&
-        interaction.member &&
-        (interaction.member as GuildMember).displayName) ||
+      (interaction.member as GuildMember | null)?.displayName ||
       interaction.user.globalName ||
       interaction.user.username;
 
@@ -353,20 +366,17 @@ export async function handleNotesCorrectionModal(
     };
 
     const transcript = await resolveTranscript(history);
-    const modelParams = await resolveModelParamsForContext({
+    const modelContext = {
       guildId,
       channelId: history.channelId ?? channelIdTimestamp.split("#")[0],
       userId: interaction.user.id,
-    });
-    const modelChoices = await resolveModelChoicesForContext({
-      guildId,
-      channelId: history.channelId ?? channelIdTimestamp.split("#")[0],
-      userId: interaction.user.id,
-    });
+    };
+    const modelParams = await resolveModelParamsForContext(modelContext);
+    const modelChoices = await resolveModelChoicesForContext(modelContext);
 
     signal?.throwIfAborted();
     const newNotes = await generateCorrectedNotes({
-      currentNotes: history.notes,
+      currentNotes: notes,
       transcript,
       suggestion,
       requesterTag: interaction.user.tag,
@@ -388,7 +398,7 @@ export async function handleNotesCorrectionModal(
       await interaction.editReply({ content: correctionUnavailable });
       return;
     }
-    const diff = buildCompactDiff(history.notes, newNotes);
+    const diff = buildCompactDiff(notes, newNotes);
     const token = uuidv4();
 
     signal?.throwIfAborted();
@@ -414,7 +424,7 @@ export async function handleNotesCorrectionModal(
       meetingName: history.meetingName,
       summarySentence: history.summarySentence,
       summaryLabel: history.summaryLabel,
-      originalNotes: history.notes,
+      originalNotes: notes,
       newNotes,
       notesVersion: baseNotesVersion,
       accessVersion: history.accessVersion,

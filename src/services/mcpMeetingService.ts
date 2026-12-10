@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexRepository";
 import type { MeetingHistory } from "../types/db";
-import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import type { MeetingBrowseFilters } from "../types/meetingBrowse";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
@@ -30,6 +29,7 @@ import { isDiscordApiError } from "./discordService";
 import {
   assertMcpGuildMembership,
   ensureMcpMeetingAccess,
+  requiresCurrentGuildMembership,
   resolveMcpMeetingAccessContext,
   type McpMeetingAccessContext,
 } from "./mcpMeetingAccess";
@@ -289,8 +289,7 @@ const assertMeetingChannelAllowed = (
   allowedChannelIds?: string[],
 ) => {
   if (isMeetingChannelAllowed(meeting, allowedChannelIds)) return;
-  // Same shape as a permission denial so a restricted token cannot use the
-  // error to tell an out-of-scope meeting apart from one that does not exist.
+  // A channel restriction must not disclose whether an inaccessible meeting exists.
   throw new McpMeetingAccessError("Meeting access required.", "forbidden");
 };
 
@@ -738,13 +737,11 @@ function createBrowseAuthorizer({
         };
         accessContexts.set(meeting.guildId, context);
       }
-      // Meeting access is checked against the current row, regardless of source.
       if (
-        !personal &&
-        !isRestrictedGuildMeeting(meeting) &&
-        !(
-          context.attendeeOverrideEnabled &&
-          isRecordedMeetingAttendee(meeting, input.userId)
+        requiresCurrentGuildMembership(
+          meeting,
+          input.userId,
+          context.attendeeOverrideEnabled,
         )
       )
         await assertMcpGuildMembership(meeting.guildId, input.userId);

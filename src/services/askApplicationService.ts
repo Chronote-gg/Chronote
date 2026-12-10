@@ -10,6 +10,7 @@ import {
 } from "../types/askRun";
 import {
   canReadSavedAskSources,
+  canReadSavedAskSourceRefs,
   persistCompletedAskRun,
 } from "./askConversationService";
 import { config } from "./configService";
@@ -33,6 +34,7 @@ function service() {
         provenance: prior?.provenance,
         signal: input.signal,
         onTextDelta: input.onTextDelta,
+        onStreamSources: input.onStreamSources,
         onToolActivity: input.onToolActivity,
       });
       return {
@@ -49,19 +51,24 @@ function service() {
     },
   }));
 }
-export type AskApplicationSnapshot = Omit<AskRunSnapshot, "result"> & {
+export type AskApplicationSnapshot = Omit<
+  AskRunSnapshot,
+  "result" | "streamSources"
+> & {
   result?: Awaited<ReturnType<typeof persistCompletedAskRun>>;
 };
 async function project(
   scope: AskRunScope,
   run: AskRunSnapshot,
 ): Promise<AskApplicationSnapshot> {
+  const { streamSources, ...visible } = run;
   if (run.status !== "completed" || !run.result) {
-    return {
-      ...run,
-      text: isAskRunActive(run.status) ? run.text : "",
-      result: undefined,
-    };
+    const allowText =
+      isAskRunActive(run.status) &&
+      run.text &&
+      streamSources &&
+      (await canReadSavedAskSourceRefs(streamSources, scope.userId));
+    return { ...visible, text: allowText ? run.text : "", result: undefined };
   }
   const sourceMeetingIds = Array.isArray(run.result.sourceMeetingIds)
     ? run.result.sourceMeetingIds.filter(
@@ -80,7 +87,7 @@ async function project(
       scope.userId,
     ))
   ) {
-    return { ...run, text: "", status: "failed", result: undefined };
+    return { ...visible, text: "", status: "failed", result: undefined };
   }
   const result = await persistCompletedAskRun({
     ...scope,
@@ -94,7 +101,7 @@ async function project(
       sourceMeetingIds,
     },
   });
-  return { ...run, result };
+  return { ...visible, result };
 }
 export async function startAskApplicationRun(input: AskRunInput) {
   if (!config.ask.agentEnabled && !config.mock.enabled)

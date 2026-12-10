@@ -85,7 +85,7 @@ const resolveSummaryTextChannelId = (meeting: {
   return null;
 };
 
-export async function ensureUserCanAccessMeeting(options: {
+type UserMeetingAccessOptions = {
   guildId: string;
   meeting: MeetingAccessRecord;
   userId: string;
@@ -94,7 +94,11 @@ export async function ensureUserCanAccessMeeting(options: {
   accessContext?: MeetingAccessContext;
   guildAuthorityOverrideEnabled?: boolean;
   restrictedMeetingAccessEnabled?: boolean;
-}): Promise<boolean | null> {
+};
+
+export async function ensureUserCanAccessMeeting(
+  options: UserMeetingAccessOptions,
+): Promise<boolean | null> {
   const decision = await checkUserMeetingAccess(options);
   return decision.allowed;
 }
@@ -128,31 +132,18 @@ export async function resolvePersonalMeetingSharedGuildIds(options: {
   return allowedGuildIds;
 }
 
-export async function checkUserMeetingAccess(options: {
-  guildId: string;
-  meeting: MeetingAccessRecord;
-  userId: string;
-  attendeeOverrideEnabled?: boolean;
-  sharedGuildIds?: string[];
-  accessContext?: MeetingAccessContext;
-  guildAuthorityOverrideEnabled?: boolean;
-  restrictedMeetingAccessEnabled?: boolean;
-}): Promise<MeetingAccessDecision> {
+function checkSavedMeetingAccess(
+  options: UserMeetingAccessOptions,
+): MeetingAccessDecision | undefined {
   const { guildId, userId, meeting } = options;
-  const attendeeOverrideEnabled = options.attendeeOverrideEnabled !== false;
-
-  const personalAccess = resolvePersonalMeetingAccess(
-    meeting,
-    userId,
-    options.sharedGuildIds,
-  );
-  if (personalAccess) {
-    return { allowed: true, via: personalAccess };
-  }
   if (isPersonalMeeting(meeting)) {
-    return { allowed: false, missing: [] };
+    const via = resolvePersonalMeetingAccess(
+      meeting,
+      userId,
+      options.sharedGuildIds,
+    );
+    return via ? { allowed: true, via } : { allowed: false, missing: [] };
   }
-
   if (meeting.guildId !== guildId) return { allowed: false, missing: [] };
   if (isRestrictedGuildMeeting(meeting)) {
     return options.restrictedMeetingAccessEnabled !== false &&
@@ -160,6 +151,15 @@ export async function checkUserMeetingAccess(options: {
       ? { allowed: true, via: "meeting_allowlist" }
       : { allowed: false, missing: [] };
   }
+}
+
+export async function checkUserMeetingAccess(
+  options: UserMeetingAccessOptions,
+): Promise<MeetingAccessDecision> {
+  const savedAccess = checkSavedMeetingAccess(options);
+  if (savedAccess) return savedAccess;
+  const { guildId, userId, meeting } = options;
+  const attendeeOverrideEnabled = options.attendeeOverrideEnabled !== false;
 
   if (attendeeOverrideEnabled && isRecordedMeetingAttendee(meeting, userId)) {
     return { allowed: true, via: "attendee" };

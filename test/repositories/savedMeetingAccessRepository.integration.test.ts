@@ -3,7 +3,7 @@ import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { updateSavedMeetingAccess } from "../../src/repositories/savedMeetingAccessRepository";
 import type { MeetingHistory } from "../../src/types/db";
 import {
-  createScratchTable,
+  createMeetingHistoryScratchTable,
   describeLocalDynamo,
   localDynamoClient,
 } from "./localDynamo.fixture";
@@ -29,18 +29,12 @@ const saved: MeetingHistory = {
 
 describeLocalDynamo("saved meeting access in DynamoDB", () => {
   const client = localDynamoClient();
-  let table: Awaited<ReturnType<typeof createScratchTable>>;
+  let table: Awaited<ReturnType<typeof createMeetingHistoryScratchTable>>;
   beforeEach(async () => {
-    table = await createScratchTable(client, "saved-meeting-access", {
-      AttributeDefinitions: [
-        { AttributeName: "guildId", AttributeType: "S" },
-        { AttributeName: "channelId_timestamp", AttributeType: "S" },
-      ],
-      KeySchema: [
-        { AttributeName: "guildId", KeyType: "HASH" },
-        { AttributeName: "channelId_timestamp", KeyType: "RANGE" },
-      ],
-    });
+    table = await createMeetingHistoryScratchTable(
+      client,
+      "saved-meeting-access",
+    );
   });
   afterEach(async () => table.dispose());
   afterAll(() => client.destroy());
@@ -76,6 +70,7 @@ describeLocalDynamo("saved meeting access in DynamoDB", () => {
     expect(current).toMatchObject({
       restrictedUserIds: results[0] ? first : second,
       accessVersion: 1,
+      accessPublicationPaused: true,
       notes: saved.notes,
     });
     expect(current).not.toHaveProperty("updateDeliveryQueue");
@@ -93,6 +88,7 @@ describeLocalDynamo("saved meeting access in DynamoDB", () => {
     ).toBe(true);
     expect(await read()).toMatchObject({
       accessVersion: 2,
+      accessPublicationPaused: true,
       notes: saved.notes,
     });
     expect(await read()).not.toHaveProperty("restrictedUserIds");

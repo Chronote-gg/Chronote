@@ -8,7 +8,10 @@ import {
   getMeetingHistoryService,
   listRecentMeetingsForGuildService,
 } from "../../src/services/meetingHistoryService";
-import { listMeetingUserIndexForUserInRangeService } from "../../src/services/meetingUserIndexService";
+import {
+  getMeetingUserIndexRepository,
+  type MeetingUserIndexRepository,
+} from "../../src/repositories/meetingUserIndexRepository";
 import { checkUserMeetingAccess } from "../../src/services/meetingAccessService";
 import { resolveLiveLink } from "../../src/trpc/routers/resolveLiveLink";
 import { router } from "../../src/trpc/trpc";
@@ -19,13 +22,8 @@ jest.mock("../../src/services/guildAccessService", () => ({
 }));
 jest.mock("../../src/services/attendeeAccessSetting");
 jest.mock("../../src/services/guildHistoryAuthorityService");
-jest.mock("../../src/services/meetingHistoryService", () => ({
-  getMeetingHistoryService: jest.fn(),
-  listRecentMeetingsForGuildService: jest.fn(),
-}));
-jest.mock("../../src/services/meetingUserIndexService", () => ({
-  listMeetingUserIndexForUserInRangeService: jest.fn(),
-}));
+jest.mock("../../src/services/meetingHistoryService");
+jest.mock("../../src/repositories/meetingUserIndexRepository");
 jest.mock("../../src/services/meetingAccessService", () => ({
   checkUserMeetingAccess: jest.fn(),
   resolvePersonalMeetingSharedGuildIds: jest.fn(),
@@ -43,12 +41,16 @@ const caller = router({ resolveLiveLink }).createCaller({
 const list = jest.mocked(listRecentMeetingsForGuildService);
 const membership = jest.mocked(ensureUserInGuild);
 const access = jest.mocked(checkUserMeetingAccess);
+const listIndexPage = jest.fn();
 
 beforeEach(() => {
   jest.resetAllMocks();
   list.mockResolvedValue([history]);
   membership.mockResolvedValue(true);
-  jest.mocked(listMeetingUserIndexForUserInRangeService).mockResolvedValue([]);
+  listIndexPage.mockResolvedValue({ items: [] });
+  jest.mocked(getMeetingUserIndexRepository).mockReturnValue({
+    listByPrincipalTimestampPage: listIndexPage,
+  } as MeetingUserIndexRepository);
   access.mockResolvedValue({ allowed: true, via: "channel_permissions" });
   jest.mocked(resolveAttendeeAccessEnabled).mockResolvedValue(false);
 });
@@ -93,16 +95,23 @@ test("does not read a server that the caller cannot access", async () => {
 test("rechecks explicit former-member legacy links against saved access", async () => {
   const userId = getMockUser().id;
   membership.mockResolvedValue(false);
-  jest.mocked(listMeetingUserIndexForUserInRangeService).mockResolvedValue([
-    {
-      userId,
-      userTimestamp: history.timestamp,
-      guildId: history.guildId,
-      channelId_timestamp: history.channelId_timestamp,
-      meetingId: history.meetingId,
-      timestamp: history.timestamp,
-    },
-  ]);
+  const cursor = { userTimestamp: { S: history.timestamp } };
+  listIndexPage.mockResolvedValueOnce({ items: [], nextCursor: cursor });
+  listIndexPage.mockResolvedValue({
+    items: [
+      {
+        record: {
+          userId,
+          userTimestamp: history.timestamp,
+          guildId: history.guildId,
+          channelId_timestamp: history.channelId_timestamp,
+          meetingId: history.meetingId,
+          timestamp: history.timestamp,
+        },
+        cursorAfter: cursor,
+      },
+    ],
+  });
   jest.mocked(getMeetingHistoryService).mockResolvedValueOnce({
     ...history,
     restrictedUserIds: [userId],
@@ -110,6 +119,11 @@ test("rechecks explicit former-member legacy links against saved access", async 
   await expect(caller.resolveLiveLink(input)).resolves.toEqual({
     historyId: history.channelId_timestamp,
   });
+  expect(listIndexPage).toHaveBeenNthCalledWith(
+    2,
+    userId,
+    expect.objectContaining({ cursor }),
+  );
   jest.mocked(getMeetingHistoryService).mockResolvedValueOnce(history);
   await expect(caller.resolveLiveLink(input)).rejects.toMatchObject({
     code: "FORBIDDEN",

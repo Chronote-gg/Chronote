@@ -116,6 +116,74 @@ function createDescriptionEmitter(
   };
 }
 
+async function authorizeStreamGuild(
+  req: LiveMeetingRequest,
+  res: express.Response,
+  user: AuthedProfile,
+) {
+  const { guildId } = req.params;
+  const sessionData = req.session as typeof req.session & SessionGuildCache;
+  const cacheAgeMs =
+    sessionData.guildIdsFetchedAt != null
+      ? Date.now() - sessionData.guildIdsFetchedAt
+      : Number.POSITIVE_INFINITY;
+  const cacheFresh = cacheAgeMs < GUILD_CACHE_TTL_MS;
+  const cachedGuilds = sessionData.guildIds ?? [];
+  const cachedHasGuild = cacheFresh && cachedGuilds.includes(guildId);
+  if (!cachedHasGuild) {
+    const inGuild = await ensureUserInGuild(user.accessToken, guildId, {
+      session: req.session,
+      userId: user.id,
+    });
+    if (inGuild === null) {
+      res.status(429).json({ error: "Discord rate limited. Please retry." });
+      return false;
+    }
+    if (!inGuild) {
+      res.status(403).json({ error: "Guild access required" });
+      return false;
+    }
+    sessionData.guildIds = Array.from(
+      new Set([...(sessionData.guildIds ?? []), guildId]),
+    );
+    sessionData.guildIdsFetchedAt = Date.now();
+  }
+  return true;
+}
+
+async function authorizeStream(
+  req: LiveMeetingRequest,
+  res: express.Response,
+  user: AuthedProfile,
+  targetVoiceChannelId: string,
+) {
+  if (!(await authorizeStreamGuild(req, res, user))) return false;
+  const { guildId } = req.params;
+  const canConnect = await ensureUserCanConnectChannel({
+    guildId,
+    channelId: targetVoiceChannelId,
+    userId: user.id,
+  });
+  if (canConnect === null) {
+    res.status(429).json({ error: "Discord rate limited. Please retry." });
+    return false;
+  }
+  if (!canConnect) {
+    res.status(403).json({ error: "Channel access required" });
+    return false;
+  }
+  const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
+  if (!artifactAccess.transcriptAccessEnabled) {
+    res.status(403).json({
+      error: "Transcript access is disabled for this server.",
+      code: "transcript_access_disabled",
+    });
+    return false;
+  }
+
+  return true;
+}
+
 export function registerLiveMeetingRoutes(app: express.Express) {
   const liveMeetingRateLimiter = config.mock.enabled
     ? passThrough
@@ -280,62 +348,11 @@ export function registerLiveMeetingRoutes(app: express.Express) {
         res.status(404).json({ error: "Meeting not found" });
         return;
       }
-      if (meeting?.finished || meeting?.cancelled) {
-        res.status(404).json({ error: "Live meeting has ended." });
-        return;
-      }
       const targetVoiceChannelId = meeting
         ? meeting.voiceChannel.id
         : fallbackLease!.voiceChannelId;
-      const sessionData = req.session as typeof req.session & SessionGuildCache;
-      const cacheAgeMs =
-        sessionData.guildIdsFetchedAt != null
-          ? Date.now() - sessionData.guildIdsFetchedAt
-          : Number.POSITIVE_INFINITY;
-      const cacheFresh = cacheAgeMs < GUILD_CACHE_TTL_MS;
-      const cachedGuilds = sessionData.guildIds ?? [];
-      const cachedHasGuild = cacheFresh && cachedGuilds.includes(guildId);
-      if (!cachedHasGuild) {
-        const inGuild = await ensureUserInGuild(user.accessToken, guildId, {
-          session: req.session,
-          userId: user.id,
-        });
-        if (inGuild === null) {
-          res
-            .status(429)
-            .json({ error: "Discord rate limited. Please retry." });
-          return;
-        }
-        if (!inGuild) {
-          res.status(403).json({ error: "Guild access required" });
-          return;
-        }
-        sessionData.guildIds = Array.from(
-          new Set([...(sessionData.guildIds ?? []), guildId]),
-        );
-        sessionData.guildIdsFetchedAt = Date.now();
-      }
-      const canConnect = await ensureUserCanConnectChannel({
-        guildId,
-        channelId: targetVoiceChannelId,
-        userId: user.id,
-      });
-      if (canConnect === null) {
-        res.status(429).json({ error: "Discord rate limited. Please retry." });
+      if (!(await authorizeStream(req, res, user, targetVoiceChannelId)))
         return;
-      }
-      if (!canConnect) {
-        res.status(403).json({ error: "Channel access required" });
-        return;
-      }
-      const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
-      if (!artifactAccess.transcriptAccessEnabled) {
-        res.status(403).json({
-          error: "Transcript access is disabled for this server.",
-          code: "transcript_access_disabled",
-        });
-        return;
-      }
 
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -417,16 +434,25 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             },
             events: [],
           };
-      if (meeting && !hasEndedStream(initPayload.meeting.status)) {
+      const endedOnConnect = hasEndedStream(initPayload.meeting.status);
+      if (endedOnConnect) {
+        sendEvent("init", {
+          ...initPayload,
+          meeting: {
+            ...initPayload.meeting,
+            attendees: [],
+            liveDescription: undefined,
+          },
+        });
+        res.end();
+        return;
+      }
+      if (meeting) {
         const initialEvents = buildLiveMeetingTimelineEvents(meeting);
         for (const event of initialEvents) {
           previousEvents.set(event.id, JSON.stringify(event));
         }
         initPayload.events = initialEvents;
-      }
-      if (meeting && hasEndedStream(initPayload.meeting.status)) {
-        res.end();
-        return;
       }
       sendEvent("init", initPayload);
       emitAttendees();

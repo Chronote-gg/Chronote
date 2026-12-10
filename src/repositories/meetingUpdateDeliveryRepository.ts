@@ -325,6 +325,7 @@ const changedFields = [
   "updateDelivery",
   "updateDeliveryQueue",
   "updateDeliveryDueAt",
+  "accessPublicationPaused",
   "notesChannelId",
   "notesMessageIds",
   "processing",
