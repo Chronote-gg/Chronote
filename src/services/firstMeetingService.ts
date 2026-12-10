@@ -199,7 +199,19 @@ export async function getFirstMeetingState(input: {
     .filter((row): row is MeetingHistory => Boolean(row))
     .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   const accessContext: MeetingAccessContext = new Map();
-  for (const history of candidates) {
+  for (const candidate of candidates) {
+    const history = input.historyId
+      ? candidate
+      : await getMeetingHistoryService(
+          input.guildId,
+          candidate.channelId_timestamp,
+        );
+    if (
+      !history ||
+      (!input.historyId &&
+        (history.archivedAt || history.status === "cancelled"))
+    )
+      continue;
     const allowed = await ensureUserCanAccessMeeting({
       guildId: input.guildId,
       userId: input.userId,

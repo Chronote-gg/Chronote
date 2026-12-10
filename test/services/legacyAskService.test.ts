@@ -170,6 +170,26 @@ test("does not generate from denied notes or replay assistant history without pr
   );
 });
 
+test("withholds an answer when a source changes access during generation", async () => {
+  jest.mocked(generateOpenAIText).mockImplementationOnce(async () => {
+    getStrong.mockResolvedValue({
+      ...recent,
+      accessVersion: 1,
+      restrictedUserIds: [],
+    });
+    return "Private result without a citation.";
+  });
+
+  await expect(
+    answerLegacyAskQuestion({
+      guildId: "g",
+      channelId: "v",
+      question: "Decision?",
+      viewerUserId: "user",
+    }),
+  ).rejects.toThrow("Meeting access changed");
+});
+
 test("reports an oversized complete record instead of truncating notes or generating an unsupported answer", async () => {
   getStrong.mockResolvedValueOnce({ ...recent, notes: "x".repeat(90_000) });
   const answer = await answerLegacyAskQuestion({

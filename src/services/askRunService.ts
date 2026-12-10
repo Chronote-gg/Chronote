@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { MeetingRef } from "../types/meetingSearch";
 import {
   getAskRunRepository,
   type AskRunRepository,
@@ -16,6 +17,7 @@ export type AskRunExecutionContext = AskRunInput & {
   signal: AbortSignal;
   privateState?: unknown;
   onTextDelta: (text: string) => void;
+  onStreamSources: (sources: MeetingRef[]) => void;
   onToolActivity: (activity: string) => void;
   assertOwnership: () => Promise<void>;
 };
@@ -100,6 +102,7 @@ export function createAskRunService({
     const controller = new AbortController();
     let record = initial;
     let pendingText = "";
+    let streamSources: Map<string, MeetingRef> | undefined;
     let activity: string | undefined;
     let queue: Promise<unknown> = Promise.resolve();
     const serialize = <T>(work: () => Promise<T>): Promise<T> => {
@@ -138,6 +141,7 @@ export function createAskRunService({
           text: output
             ? output.result.answer
             : record.snapshot.text + textToSave,
+          streamSources: streamSources && [...streamSources.values()],
           activity: isAskRunActive(status) ? activity : undefined,
           result: output?.result,
           updatedAt: iso(),
@@ -173,6 +177,14 @@ export function createAskRunService({
           signal: controller.signal,
           onTextDelta(text) {
             if (!controller.signal.aborted) pendingText += text;
+          },
+          onStreamSources(sources) {
+            const accumulated = (streamSources ??= new Map());
+            for (const source of sources)
+              accumulated.set(
+                JSON.stringify([source.serverId, source.id]),
+                source,
+              );
           },
           onToolActivity(value) {
             if (!controller.signal.aborted) activity = value;

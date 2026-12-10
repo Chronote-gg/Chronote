@@ -1,3 +1,6 @@
+import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
+import { isPersonalMeeting } from "../utils/meetingOwnership";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { randomUUID } from "node:crypto";
 import { runRuntimeApiOperation } from "./runtimeApiOperationService";
 export { NotionApiError } from "./notionOperationLifetime";
@@ -315,6 +318,32 @@ const toDestinationPage = (
   url: page.url,
 });
 
+async function assertCurrentNotionPublication(
+  meeting: MeetingHistory,
+  signal?: AbortSignal,
+) {
+  if (isPersonalMeeting(meeting)) return;
+  const latest = await getMeetingHistoryRepository().getStrong(
+    {
+      guildId: meeting.guildId,
+      channelId_timestamp: meeting.channelId_timestamp,
+    },
+    signal,
+  );
+  if (
+    !latest ||
+    latest.meetingId !== meeting.meetingId ||
+    isRestrictedGuildMeeting(latest) ||
+    latest.accessVersion !== meeting.accessVersion
+  ) {
+    throw new NotionApiError(
+      409,
+      "meeting_access_changed",
+      "Notion export is unavailable for this meeting's current access settings.",
+    );
+  }
+}
+
 const createMeetingPageInNotion = async (params: {
   userId: string;
   signal?: AbortSignal;
@@ -328,6 +357,7 @@ const createMeetingPageInNotion = async (params: {
     repository: params.repository,
     async action(accessToken, connection) {
       const markdown = await buildMeetingNotionMarkdown(params.meeting);
+      await assertCurrentNotionPublication(params.meeting, params.signal);
       params.signal?.throwIfAborted();
       const page = await requestNotionApi({
         accessToken,
@@ -357,6 +387,7 @@ const replaceMeetingPageInNotion = async (params: {
     repository: params.repository,
     async action(accessToken) {
       const markdown = await buildMeetingNotionMarkdown(params.meeting);
+      await assertCurrentNotionPublication(params.meeting, params.signal);
       params.signal?.throwIfAborted();
       return requestNotionApi({
         accessToken,

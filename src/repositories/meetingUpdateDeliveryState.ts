@@ -5,6 +5,7 @@ import {
 import {
   armRetryPublication,
   matchesPublicationSnapshot,
+  meetingUpdatePublicationPaused,
   publishesAfterRetry,
   repairPublicationOwnerSchema,
 } from "../types/meetingPublication";
@@ -12,6 +13,7 @@ import {
   nextCanonicalFieldRevisions,
   validateCanonicalFieldRevisions,
 } from "../types/meetingCanonicalContent";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -108,7 +110,11 @@ export function withDelivery(
   const due = meetingUpdateDeliveryNextCheck(next.updateDelivery);
   delete next.updateDeliveryQueue;
   delete next.updateDeliveryDueAt;
-  if (due !== undefined && history.publicationRepair?.kind !== "running") {
+  if (
+    due !== undefined &&
+    history.publicationRepair?.kind !== "running" &&
+    !meetingUpdatePublicationPaused(history)
+  ) {
     next.updateDeliveryQueue = MEETING_UPDATE_DELIVERY_QUEUE;
     next.updateDeliveryDueAt = due;
   }
@@ -172,6 +178,22 @@ function regenerationClaimMatches(
   );
 }
 
+function publicationPauseAfterEdit(
+  history: MeetingHistory,
+  requested: MeetingUpdateDelivery,
+  mutation: MeetingUpdateMutation,
+): MeetingHistory["accessPublicationPaused"] {
+  if (
+    history.accessPublicationPaused &&
+    !isRestrictedGuildMeeting(history) &&
+    history.publicationRepair?.kind !== "running" &&
+    mutation.kind !== "regeneration" &&
+    meetingUpdateDeliveryNextCheck(requested) !== undefined
+  )
+    return undefined;
+  return history.accessPublicationPaused;
+}
+
 export function prepareContentWrite(
   history: MeetingHistory,
   input: MeetingContentWrite,
@@ -207,6 +229,11 @@ export function prepareContentWrite(
     {
       ...history,
       contentRevision: input.expectedContentRevision + 1,
+      accessPublicationPaused: publicationPauseAfterEdit(
+        history,
+        requested,
+        mutation,
+      ),
       updatedAt: editedAt,
       contentMutation: {
         id: input.mutationId,

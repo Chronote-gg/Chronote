@@ -1,3 +1,4 @@
+import { meetingAccessVersionCondition } from "./repositories/meetingAccessVersionCondition";
 import { updateMeetingArchiveInDynamo } from "./repositories/meetingArchiveStorage";
 import {
   AttributeValue,
@@ -67,8 +68,6 @@ import {
   InteractionReceipt,
   MeetingAccessGrant,
   MeetingHistory,
-  MeetingShareByMeetingRecord,
-  MeetingShareRecord,
   OnboardingState,
   PaymentTransaction,
   PersonalMediaClaim,
@@ -1873,6 +1872,7 @@ export async function getRecentMeetingsForChannel(
   signal?.throwIfAborted();
   const params = {
     TableName: tableName("MeetingHistoryTable"),
+    ConsistentRead: true,
     KeyConditionExpression:
       "guildId = :guildId AND begins_with(channelId_timestamp, :channelId)",
     ExpressionAttributeValues: marshall({
@@ -1963,13 +1963,17 @@ export async function getMeetingsForGuildInRange(
 export async function getMeetingHistory(
   guildId: string,
   channelId_timestamp: string,
+  signal?: AbortSignal,
 ): Promise<MeetingHistory | undefined> {
+  signal?.throwIfAborted();
   const params = {
     TableName: tableName("MeetingHistoryTable"),
     Key: marshall({ guildId, channelId_timestamp }),
+    ConsistentRead: true,
   };
   const command = new GetItemCommand(params);
-  const result = await dynamoDbClient.send(command);
+  const result = await dynamoDbClient.send(command, { abortSignal: signal });
+  signal?.throwIfAborted();
   if (result.Item) {
     return unmarshall(result.Item) as MeetingHistory;
   }
@@ -2530,6 +2534,7 @@ export async function updateMeetingArchive(params: {
   channelId_timestamp: string;
   archived: boolean;
   archivedByUserId: string;
+  expectedAccessVersion?: number;
 }): Promise<boolean> {
   return updateMeetingArchiveInDynamo(
     dynamoDbClient,
@@ -2569,29 +2574,10 @@ export async function listAskConversations(
   return [];
 }
 
-export { getAskConversation } from "./repositories/askConversationRead";
-
-export async function listAskMessages(
-  userId: string,
-  guildId: string,
-  conversationId: string,
-): Promise<AskMessageRecord[]> {
-  const pk = buildAskPartitionKey(userId, guildId);
-  const params = {
-    TableName: tableName("AskConversationTable"),
-    KeyConditionExpression: "pk = :pk and begins_with(sk, :prefix)",
-    ExpressionAttributeValues: marshall({
-      ":pk": pk,
-      ":prefix": `MSG#${conversationId}#`,
-    }),
-  };
-  const command = new QueryCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Items) {
-    return result.Items.map((item) => unmarshall(item) as AskMessageRecord);
-  }
-  return [];
-}
+export {
+  getAskConversation,
+  listAskMessages,
+} from "./repositories/askConversationRead";
 
 export async function writeAskConversation(
   record: AskConversationRecord,
@@ -2678,96 +2664,14 @@ export async function deleteAskConversationShare(
   await dynamoDbClient.send(command);
 }
 
-const buildMeetingSharePartitionKey = (guildId: string) => `GUILD#${guildId}`;
-const buildMeetingShareMeetingKey = (meetingId: string) =>
-  `MEETING#${meetingId}`;
-const buildMeetingShareShareKey = (shareId: string) => `SHARE#${shareId}`;
-
-export async function getMeetingShareByShareId(
-  guildId: string,
-  shareId: string,
-): Promise<MeetingShareRecord | undefined> {
-  const pk = buildMeetingSharePartitionKey(guildId);
-  const sk = buildMeetingShareShareKey(shareId);
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Key: marshall({ pk, sk }),
-  };
-  const command = new GetItemCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Item) {
-    return unmarshall(result.Item) as MeetingShareRecord;
-  }
-  return undefined;
-}
-
-export async function getMeetingShareByMeetingId(
-  guildId: string,
-  meetingId: string,
-): Promise<MeetingShareByMeetingRecord | undefined> {
-  const pk = buildMeetingSharePartitionKey(guildId);
-  const sk = buildMeetingShareMeetingKey(meetingId);
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Key: marshall({ pk, sk }),
-  };
-  const command = new GetItemCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Item) {
-    return unmarshall(result.Item) as MeetingShareByMeetingRecord;
-  }
-  return undefined;
-}
-
-export async function writeMeetingShare(
-  record: MeetingShareRecord,
-): Promise<void> {
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Item: marshall(record, { removeUndefinedValues: true }),
-  };
-  const command = new PutItemCommand(params);
-  await dynamoDbClient.send(command);
-}
-
-export async function writeMeetingShareByMeeting(
-  record: MeetingShareByMeetingRecord,
-): Promise<void> {
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Item: marshall(record, { removeUndefinedValues: true }),
-  };
-  const command = new PutItemCommand(params);
-  await dynamoDbClient.send(command);
-}
-
-export async function deleteMeetingShareByShareId(
-  guildId: string,
-  shareId: string,
-): Promise<void> {
-  const pk = buildMeetingSharePartitionKey(guildId);
-  const sk = buildMeetingShareShareKey(shareId);
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Key: marshall({ pk, sk }),
-  };
-  const command = new DeleteItemCommand(params);
-  await dynamoDbClient.send(command);
-}
-
-export async function deleteMeetingShareByMeetingId(
-  guildId: string,
-  meetingId: string,
-): Promise<void> {
-  const pk = buildMeetingSharePartitionKey(guildId);
-  const sk = buildMeetingShareMeetingKey(meetingId);
-  const params = {
-    TableName: tableName("MeetingShareTable"),
-    Key: marshall({ pk, sk }),
-  };
-  const command = new DeleteItemCommand(params);
-  await dynamoDbClient.send(command);
-}
+export {
+  deleteMeetingShareByMeetingId,
+  deleteMeetingShareByShareId,
+  getMeetingShareByMeetingId,
+  getMeetingShareByShareId,
+  writeMeetingShare,
+  writeMeetingShareByMeeting,
+} from "./repositories/meetingShareStorage";
 
 export async function writeFeedback(record: FeedbackRecord): Promise<void> {
   const params = {
@@ -2844,25 +2748,33 @@ export async function listFeedbackByTargetType(params: {
 export async function updateMeetingTags(
   guildId: string,
   channelId_timestamp: string,
-  tags?: string[],
-): Promise<void> {
-  const params: UpdateItemCommand["input"] = {
-    TableName: tableName("MeetingHistoryTable"),
-    Key: marshall({ guildId, channelId_timestamp }),
-    UpdateExpression: "SET #tags = :tags",
-    ExpressionAttributeNames: {
-      "#tags": "tags",
-    },
-    ExpressionAttributeValues: marshall(
-      {
-        ":tags": tags ?? [],
-      },
-      { removeUndefinedValues: false },
-    ),
-  };
-
-  const command = new UpdateItemCommand(params);
-  await dynamoDbClient.send(command);
+  tags: string[],
+  expectedAccessVersion: number,
+): Promise<boolean> {
+  const names = { "#timestamp": "channelId_timestamp", "#tags": "tags" };
+  const values = { ":tags": tags };
+  const accessCondition = meetingAccessVersionCondition(
+    expectedAccessVersion,
+    names,
+    values,
+  );
+  try {
+    await dynamoDbClient.send(
+      new UpdateItemCommand({
+        TableName: tableName("MeetingHistoryTable"),
+        Key: marshall({ guildId, channelId_timestamp }),
+        UpdateExpression: "SET #tags = :tags",
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: marshall(values),
+        ConditionExpression: `attribute_exists(#timestamp) AND ${accessCondition}`,
+      }),
+    );
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === "ConditionalCheckFailedException")
+      return false;
+    throw error;
+  }
 }
 
 export async function updateMeetingAccessGrants(params: {

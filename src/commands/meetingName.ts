@@ -1,3 +1,4 @@
+import { readSavedMeetingForInteraction } from "./savedMeetingInteraction";
 import { updateMeeting } from "../services/meetingUpdateService";
 import {
   ActionRowBuilder,
@@ -7,7 +8,6 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
-import { getMeetingHistoryService } from "../services/meetingHistoryService";
 import {
   MEETING_NAME_REQUIREMENTS,
   normalizeMeetingName,
@@ -44,17 +44,11 @@ export async function handleRenameMeetingButton(
   }
   const encoded = parts[2];
   const channelIdTimestamp = decodeKey(encoded);
-  const history = await getMeetingHistoryService(
-    interaction.guildId!,
+  const history = await readSavedMeetingForInteraction(
+    interaction,
     channelIdTimestamp,
   );
-  if (!history) {
-    await interaction.reply({
-      content: "Meeting not found.",
-      ephemeral: true,
-    });
-    return;
-  }
+  if (!history) return;
 
   const currentName = history.meetingName ?? history.summaryLabel ?? "";
   const input = new TextInputBuilder()
@@ -92,17 +86,11 @@ export async function handleRenameMeetingModal(
 
   const encoded = parts[1];
   const channelIdTimestamp = decodeKey(encoded);
-  const history = await getMeetingHistoryService(
-    interaction.guildId!,
+  const history = await readSavedMeetingForInteraction(
+    interaction,
     channelIdTimestamp,
   );
-  if (!history) {
-    await interaction.reply({
-      content: "Meeting not found.",
-      ephemeral: true,
-    });
-    return;
-  }
+  if (!history) return;
 
   const rawName = interaction.fields.getTextInputValue(MEETING_NAME_INPUT_ID);
   const normalized = normalizeMeetingName(rawName);
@@ -127,6 +115,7 @@ export async function handleRenameMeetingModal(
     },
     mutation: { kind: "rename", meetingName },
     actor: { editedBy: interaction.user.id },
+    expectedAccess: { version: history.accessVersion },
   });
   if (saved.kind === "conflict") {
     await interaction.reply({

@@ -29,6 +29,7 @@ import { isDiscordApiError } from "./discordService";
 import {
   assertMcpGuildMembership,
   ensureMcpMeetingAccess,
+  requiresCurrentGuildMembership,
   resolveMcpMeetingAccessContext,
   type McpMeetingAccessContext,
 } from "./mcpMeetingAccess";
@@ -288,8 +289,6 @@ const assertMeetingChannelAllowed = (
   allowedChannelIds?: string[],
 ) => {
   if (isMeetingChannelAllowed(meeting, allowedChannelIds)) return;
-  // Same shape as a permission denial so a restricted token cannot use the
-  // error to tell an out-of-scope meeting apart from one that does not exist.
   throw new McpMeetingAccessError("Meeting access required.", "forbidden");
 };
 
@@ -547,9 +546,11 @@ export async function listMcpMeetings(input: ListMcpMeetingsInput) {
         input.startDate ?? MIN_TIMESTAMP_ISO,
         input.endDate ?? MAX_TIMESTAMP_ISO,
         scanLimit,
+        true,
       )
     : await listRecentMeetingsForGuildService(input.guildId, scanLimit, {
         includeArchived: input.includeArchived,
+        confirmCurrent: true,
       });
   const requestedTags = new Set(
     (input.tags ?? []).map((tag) => tag.toLowerCase()),
@@ -736,12 +737,11 @@ function createBrowseAuthorizer({
         };
         accessContexts.set(meeting.guildId, context);
       }
-      // Only recorded attendance permits former-member access; pointers do not.
       if (
-        !personal &&
-        !(
-          context.attendeeOverrideEnabled &&
-          isRecordedMeetingAttendee(meeting, input.userId)
+        requiresCurrentGuildMembership(
+          meeting,
+          input.userId,
+          context.attendeeOverrideEnabled,
         )
       )
         await assertMcpGuildMembership(meeting.guildId, input.userId);

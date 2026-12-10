@@ -1,3 +1,6 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
+import { readSavedMeetingForInteraction } from "./savedMeetingInteraction";
+import { waitForAbortable } from "../utils/waitForAbortable";
 import {
   ActionRowBuilder,
   ButtonInteraction,
@@ -52,6 +55,44 @@ function meetingForTagControl(guildId: string | null, messageId: string) {
     : null;
 }
 
+async function readTagSuggestions(guildId: string, signal: AbortSignal) {
+  const recent = await listRecentMeetingsForGuildService(guildId, 18, {
+    signal,
+  });
+  const candidates = recent
+    .filter((row) => row.tags?.length && !isRestrictedGuildMeeting(row))
+    .slice(0, 6);
+  const current = await Promise.all(
+    candidates.map((row) =>
+      getMeetingHistoryService(guildId, row.channelId_timestamp, signal),
+    ),
+  );
+  return topTags(
+    current.flatMap((row) =>
+      row &&
+      !row.archivedAt &&
+      row.status !== "cancelled" &&
+      !isRestrictedGuildMeeting(row)
+        ? [row]
+        : [],
+    ),
+    8,
+  );
+}
+
+async function getTagSuggestionHint(guildId: string) {
+  const signal = AbortSignal.timeout(650);
+  try {
+    const top = await waitForAbortable(signal, () =>
+      readTagSuggestions(guildId, signal),
+    );
+    if (top.length) return (" | Common tags: " + top.join(", ")).slice(0, 90);
+  } catch (error) {
+    if (!signal.aborted) console.warn("Could not load tag suggestions", error);
+  }
+  return "";
+}
+
 export async function handleEditTagsButton(interaction: ButtonInteraction) {
   const meeting = meetingForTagControl(
     interaction.guildId,
@@ -66,23 +107,9 @@ export async function handleEditTagsButton(interaction: ButtonInteraction) {
     ? currentTags
     : "e.g., sprint, ttrpg, Q1-planning";
 
-  let suggested = "";
-  if (interaction.guildId) {
-    try {
-      const recent = await listRecentMeetingsForGuildService(
-        interaction.guildId,
-        50,
-      );
-      const top = topTags(recent, 8);
-      if (top.length) {
-        suggested = `Common tags: ${top.join(", ")}`;
-      }
-    } catch (e) {
-      console.warn("Could not load tag suggestions", e);
-    }
-  }
-
-  const hint = suggested ? ` | ${suggested}`.slice(0, 90) : "";
+  const hint = interaction.guildId
+    ? await getTagSuggestionHint(interaction.guildId)
+    : "";
   const textInput = new TextInputBuilder()
     .setCustomId(TAG_INPUT_ID)
     .setLabel("Tags (comma-separated)")
@@ -130,11 +157,12 @@ export async function handleEditTagsHistoryButton(
   const encoded = parts[2];
   const channelIdTimestamp = Buffer.from(encoded, "base64").toString("utf-8");
 
-  const history = await getMeetingHistoryService(
-    interaction.guildId!,
+  const history = await readSavedMeetingForInteraction(
+    interaction,
     channelIdTimestamp,
   );
-  const currentTags = history?.tags?.join(", ") ?? "";
+  if (!history) return;
+  const currentTags = history.tags?.join(", ") ?? "";
 
   const modal = new ModalBuilder()
     .setCustomId(`${TAG_HISTORY_PREFIX}_modal:${encoded}`)
@@ -162,15 +190,28 @@ export async function handleEditTagsHistoryModal(
 ): Promise<void> {
   const [, encoded] = interaction.customId.split(":");
   const channelIdTimestamp = Buffer.from(encoded, "base64").toString("utf-8");
+  const history = await readSavedMeetingForInteraction(
+    interaction,
+    channelIdTimestamp,
+  );
+  if (!history) return;
 
   const raw = interaction.fields.getTextInputValue(TAG_INPUT_ID);
   const tags = normalizeTags(parseTags(raw)) || [];
 
-  await updateMeetingTagsService(
+  const updated = await updateMeetingTagsService(
     interaction.guildId!,
     channelIdTimestamp,
-    tags.length ? tags : [],
+    tags,
+    history.accessVersion ?? 0,
   );
+  if (!updated) {
+    await interaction.reply({
+      content: "Meeting changed. Reopen the meeting and try again.",
+      ephemeral: true,
+    });
+    return;
+  }
 
   await interaction.reply({
     content: tags.length ? `Tags updated: ${tags.join(", ")}` : "Tags cleared.",

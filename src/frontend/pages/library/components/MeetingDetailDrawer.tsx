@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { withMeetingCaptureNotice } from "../../../../utils/meetingCaptureNotice";
 import { useSearch } from "@tanstack/react-router";
 import {
-  ActionIcon,
-  Badge,
   Box,
   Button,
   Center,
@@ -18,12 +16,7 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import {
-  IconFilter,
-  IconPencil,
-  IconUsers,
-  IconSparkles,
-} from "@tabler/icons-react";
+import { IconFilter, IconUsers, IconSparkles } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
@@ -33,10 +26,7 @@ import {
   fetchLiveMeetingStatus,
 } from "../../../services/liveMeetingControl";
 import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
-import type {
-  LiveMeetingMeta,
-  LiveMeetingStatus,
-} from "../../../../types/liveMeeting";
+import type { LiveMeetingMeta } from "../../../../types/liveMeeting";
 import { MeetingDetailStreamNotice } from "./MeetingDetailStreamNotice";
 import type { MeetingEventType } from "../../../../types/meetingTimeline";
 import { useMeetingPlayback } from "../hooks/useMeetingPlayback";
@@ -61,57 +51,12 @@ import {
   type MeetingShareVisibility,
 } from "../../../features/meetingShares/MeetingShareModal";
 import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalMeetingShareModal";
+import { MeetingDrawerAccess } from "./MeetingDrawerAccess";
+import { MeetingDrawerTitle } from "./MeetingDrawerTitle";
 import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
 import { MeetingDetailContent } from "./MeetingDetailContent";
-
-const renderDetailStatusBadge = (
-  status?: LiveMeetingStatus,
-  connecting = false,
-) => {
-  if (connecting) return null;
-  switch (status) {
-    case "unavailable":
-      return (
-        <Badge color="yellow" variant="light">
-          Status unavailable
-        </Badge>
-      );
-    case MEETING_STATUS.INTERRUPTED:
-      return (
-        <Badge color="yellow" variant="light">
-          Interrupted
-        </Badge>
-      );
-    case MEETING_STATUS.STARTING:
-      return (
-        <Badge color="blue" variant="light">
-          Starting
-        </Badge>
-      );
-    case MEETING_STATUS.FAILED:
-      return (
-        <Badge color="red" variant="light">
-          Failed
-        </Badge>
-      );
-    case MEETING_STATUS.IN_PROGRESS:
-      return (
-        <Badge color="red" variant="light">
-          Live transcript
-        </Badge>
-      );
-    case MEETING_STATUS.PROCESSING:
-      return (
-        <Badge color="yellow" variant="light">
-          Processing
-        </Badge>
-      );
-    default:
-      return null;
-  }
-};
 
 type MeetingDetailDrawerProps = {
   opened: boolean;
@@ -129,8 +74,25 @@ const isTrpcErrorWithCode = (
 ): error is { data?: { code?: string } } =>
   Boolean(error && typeof error === "object" && "data" in error);
 
-const isSharePermissionError = (error: unknown) =>
-  isTrpcErrorWithCode(error) && error.data?.code === "FORBIDDEN";
+function meetingShareDisabled(
+  ownershipScope: "guild" | "personal" | undefined,
+  personalShareManageable: boolean,
+  shareQuery: { isLoading: boolean; error: unknown },
+) {
+  if (ownershipScope === "personal") return !personalShareManageable;
+  if (shareQuery.isLoading) return true;
+  const error = shareQuery.error;
+  return (
+    isTrpcErrorWithCode(error) &&
+    (error.data?.code === "FORBIDDEN" || error.data?.code === "NOT_FOUND")
+  );
+}
+
+function drawerShareUrl(serverId: string | null, shareId: string | null) {
+  const origin = typeof window !== "undefined" ? window.location.origin : null;
+  if (!origin || !serverId || !shareId) return "";
+  return buildMeetingShareUrl({ origin, serverId, shareId });
+}
 
 function liveCaptureProps(
   meeting: NonNullable<ReturnType<typeof useMeetingDetail>["meeting"]>,
@@ -208,6 +170,7 @@ export default function MeetingDetailDrawer({
   const initializedMeetingIdRef = useRef<string | null>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [accessEditorOpen, setAccessEditorOpen] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [personalShareModalOpen, setPersonalShareModalOpen] = useState(false);
   const [personalShareError, setPersonalShareError] = useState<string | null>(
@@ -297,10 +260,11 @@ export default function MeetingDetailDrawer({
   );
   const personalShareMutation =
     trpc.meetings.setPersonalShareGrants.useMutation();
-  const shareDisabled =
-    detail?.ownershipScope === "personal"
-      ? !personalShareManageable
-      : isSharePermissionError(shareStateQuery.error);
+  const shareDisabled = meetingShareDisabled(
+    detail?.ownershipScope,
+    personalShareManageable,
+    shareStateQuery,
+  );
   const notionStatusQuery = trpc.notion.status.useQuery();
   const notionExportStatusQuery = trpc.notion.exportStatus.useQuery(
     {
@@ -336,41 +300,7 @@ export default function MeetingDetailDrawer({
     shareVisibility === "public" && !publicSharingEnabled
       ? "server"
       : shareVisibility;
-  const origin = typeof window !== "undefined" ? window.location.origin : null;
-  const shareUrl =
-    origin && selectedGuildId && shareId
-      ? buildMeetingShareUrl({ origin, serverId: selectedGuildId, shareId })
-      : "";
-
-  const drawerTitle = meeting ? (
-    <Group gap="xs" align="center" wrap="wrap">
-      <Text fw={600} size="lg">
-        {meeting.title}
-      </Text>
-      {canManageSelectedGuild ? (
-        <ActionIcon
-          variant="subtle"
-          aria-label="Rename meeting"
-          onClick={() => setRenameModalOpen(true)}
-        >
-          <IconPencil size={16} />
-        </ActionIcon>
-      ) : null}
-      {meeting.archivedAt ? (
-        <Badge size="sm" variant="light" color="gray">
-          Archived
-        </Badge>
-      ) : null}
-      {renderDetailStatusBadge(
-        displayStatus,
-        liveStreamEnabled && liveStream.status === "connecting",
-      )}
-    </Group>
-  ) : (
-    <Text fw={600} size="lg">
-      Meeting details
-    </Text>
-  );
+  const shareUrl = drawerShareUrl(selectedGuildId, shareId);
 
   useEffect(() => {
     if (!opened) initializedMeetingIdRef.current = null;
@@ -1053,15 +983,39 @@ export default function MeetingDetailDrawer({
     )
   ) : null;
 
+  const manageAccess = (
+    <MeetingDrawerAccess
+      drawerOpened={opened}
+      serverId={selectedGuildId}
+      meetingId={selectedMeetingId}
+      canManageGuild={canManageSelectedGuild}
+      ownershipScope={detail?.ownershipScope}
+      status={meeting?.status ?? displayStatus}
+      opened={accessEditorOpen}
+      onOpenedChange={setAccessEditorOpen}
+      invalidateMeetingLists={invalidateMeetingLists}
+    />
+  );
+
   return (
     <Drawer
       opened={opened}
       onClose={handleCloseDrawer}
+      closeOnEscape={!accessEditorOpen}
       position="right"
       size={fullScreen ? "100%" : "xl"}
       offset={drawerOffset}
       overlayProps={uiOverlays.modal}
-      title={drawerTitle}
+      title={
+        <MeetingDrawerTitle
+          title={meeting?.title}
+          archivedAt={meeting?.archivedAt}
+          canRename={canManageSelectedGuild}
+          status={displayStatus}
+          connecting={liveStreamEnabled && liveStream.status === "connecting"}
+          onRename={() => setRenameModalOpen(true)}
+        />
+      }
       data-testid="meeting-drawer"
       styles={{
         content: {
@@ -1173,9 +1127,10 @@ export default function MeetingDetailDrawer({
             onSave={handleSetPersonalShareGrants}
           />
           {detailError ? (
-            <Center py="xl">
+            <Stack align="center" py="xl">
               <Text c="dimmed">{resolveDetailErrorMessage(detailError)}</Text>
-            </Center>
+              {manageAccess}
+            </Stack>
           ) : detailLoading ? (
             <Center py="xl">
               <Loader color="brand" />
@@ -1206,6 +1161,7 @@ export default function MeetingDetailDrawer({
                     personalShareMutation.isPending
                   }
                   shareDisabled={shareDisabled}
+                  manageAccess={manageAccess}
                   fullScreen={fullScreen}
                   onEndMeeting={preflightEndMeeting}
                   onDownload={handleDownload}

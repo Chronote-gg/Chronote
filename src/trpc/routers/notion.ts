@@ -1,3 +1,5 @@
+import type { MeetingHistory } from "../../types/db";
+import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -188,6 +190,14 @@ const requireMeeting = async (serverId: string, meetingId: string) => {
   return meeting;
 };
 
+function ensureNotionPublicationAllowed(meeting: MeetingHistory) {
+  if (isRestrictedGuildMeeting(meeting))
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Notion export is unavailable while this meeting is restricted.",
+    });
+}
+
 const requireAccessibleMeeting = async (params: {
   accessToken?: string;
   serverId: string;
@@ -245,6 +255,33 @@ const ensurePersonalAutomationOwner = (params: {
     message: "Only the personal meeting owner can retry automation.",
   });
 };
+
+const notionMeetingPublication = (publish: typeof exportMeetingToNotion) =>
+  authedProcedure.input(meetingInput).mutation(async ({ ctx, input }) => {
+    const scope = {
+      accessToken: ctx.user.accessToken,
+      serverId: input.serverId,
+      session: ctx.req.session,
+      userId: ctx.user.id,
+    };
+    ensureNotionConfigured();
+    await ensureGuildMemberScope(scope);
+    const meeting = await requireAccessibleMeeting({
+      ...scope,
+      meetingId: input.meetingId,
+    });
+    ensureNotionPublicationAllowed(meeting);
+    try {
+      const exported = await publish({ userId: scope.userId, meeting });
+      return {
+        ok: true,
+        pageUrl: exported.notionPageUrl,
+        exportedNotesVersion: exported.exportedNotesVersion,
+      };
+    } catch (err) {
+      throw toTrpcNotionError(err);
+    }
+  });
 
 export const notionRouter = router({
   status: authedProcedure.query(({ ctx }) => getNotionStatus(ctx.user.id)),
@@ -339,6 +376,7 @@ export const notionRouter = router({
       });
       const meeting = await requireMeeting(input.serverId, input.meetingId);
       ensurePersonalAutomationOwner({ meeting, userId: ctx.user.id });
+      ensureNotionPublicationAllowed(meeting);
       try {
         const exported = await retryNotionAutomationExport(meeting);
         return {
@@ -376,67 +414,6 @@ export const notionRouter = router({
       });
     }),
 
-  exportMeeting: authedProcedure
-    .input(meetingInput)
-    .mutation(async ({ ctx, input }) => {
-      ensureNotionConfigured();
-      await ensureGuildMemberScope({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        userId: ctx.user.id,
-      });
-      const meeting = await requireAccessibleMeeting({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        meetingId: input.meetingId,
-        userId: ctx.user.id,
-      });
-      try {
-        const exported = await exportMeetingToNotion({
-          userId: ctx.user.id,
-          meeting,
-        });
-        return {
-          ok: true,
-          pageUrl: exported.notionPageUrl,
-          exportedNotesVersion: exported.exportedNotesVersion,
-        };
-      } catch (err) {
-        throw toTrpcNotionError(err);
-      }
-    }),
-
-  syncMeeting: authedProcedure
-    .input(meetingInput)
-    .mutation(async ({ ctx, input }) => {
-      ensureNotionConfigured();
-      await ensureGuildMemberScope({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        userId: ctx.user.id,
-      });
-      const meeting = await requireAccessibleMeeting({
-        accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
-        session: ctx.req.session,
-        meetingId: input.meetingId,
-        userId: ctx.user.id,
-      });
-      try {
-        const exported = await syncMeetingToNotion({
-          userId: ctx.user.id,
-          meeting,
-        });
-        return {
-          ok: true,
-          pageUrl: exported.notionPageUrl,
-          exportedNotesVersion: exported.exportedNotesVersion,
-        };
-      } catch (err) {
-        throw toTrpcNotionError(err);
-      }
-    }),
+  exportMeeting: notionMeetingPublication(exportMeetingToNotion),
+  syncMeeting: notionMeetingPublication(syncMeetingToNotion),
 });

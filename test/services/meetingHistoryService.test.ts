@@ -3,6 +3,7 @@ import {
   getMeetingHistoryService,
   listRecentMeetingsForGuildService,
   updateMeetingArchiveService,
+  updateMeetingTagsService,
 } from "../../src/services/meetingHistoryService";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 
@@ -22,6 +23,36 @@ describe("meetingHistoryService archive", () => {
     });
     expect(allMeetings.length).toBeGreaterThanOrEqual(activeMeetings.length);
     expect(allMeetings.some((meeting) => meeting.archivedAt)).toBe(true);
+  });
+
+  it("rejects archive and tag updates authorized before access changed", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const meeting = store.meetingHistoryByGuild.get(guildId)![0];
+    const expectedAccessVersion = meeting.accessVersion ?? 0;
+    meeting.accessVersion = expectedAccessVersion + 1;
+    const key = meeting.channelId_timestamp;
+
+    await expect(
+      updateMeetingArchiveService({
+        guildId,
+        channelId_timestamp: key,
+        archived: true,
+        archivedByUserId: "tester",
+        expectedAccessVersion,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      updateMeetingTagsService(guildId, key, ["stale"], expectedAccessVersion),
+    ).resolves.toBe(false);
+    await expect(
+      updateMeetingTagsService(
+        guildId,
+        key,
+        ["current"],
+        meeting.accessVersion,
+      ),
+    ).resolves.toBe(true);
   });
 
   it("archives and unarchives a meeting", async () => {

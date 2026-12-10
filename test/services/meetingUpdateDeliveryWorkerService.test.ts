@@ -71,6 +71,17 @@ test("stale, held, future and missing GSI discoveries still consume the visit bu
   expect(f.deliver).toHaveBeenCalledTimes(22);
   await f.clean();
 });
+test("a stale queue discovery cannot publish while restricted or after restore", async () => {
+  const f = workerFixture(2);
+  Object.assign(f.rows[0], { restrictedUserIds: [], accessVersion: 1 });
+  Object.assign(f.rows[1], { accessVersion: 2, accessPublicationPaused: true });
+  delete f.rows[1].updateDeliveryDueAt;
+  await f.worker.poll();
+  expect(f.repository.getStrong).toHaveBeenCalledTimes(2);
+  expect(f.deliver).not.toHaveBeenCalled();
+  await f.clean();
+});
+
 test("only two meetings progress while a provider outlives the ten second admission budget", async () => {
   const f = workerFixture(5),
     entered = deferred<void>(),

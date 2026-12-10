@@ -1,4 +1,5 @@
 import type { AskCitation } from "./ask";
+import type { MeetingRef } from "./meetingSearch";
 
 export type AskRunStatus =
   "queued" | "running" | "completed" | "stopped" | "interrupted" | "failed";
@@ -25,6 +26,7 @@ export type AskRunSnapshot = {
   question: string;
   status: AskRunStatus;
   text: string;
+  streamSources?: MeetingRef[];
   activity?: string;
   result?: AskRunResult;
   createdAt: string;
