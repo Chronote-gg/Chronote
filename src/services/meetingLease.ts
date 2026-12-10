@@ -234,29 +234,44 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
     const signal = callerSignal
       ? AbortSignal.any([callerSignal, requestSignal()])
       : requestSignal();
-    // DIAGNOSTIC ONLY, do not merge: name the operation and the stall when the bound fires.
+    // DIAGNOSTIC ONLY, do not merge: name the operation, the test and the stall when the
+    // bound fires, and log a slow call that still settled in time.
     const startedAt = performance.now();
     const loopAtStart = performance.eventLoopUtilization();
+    const describe = () => {
+      const elapsedMs = Math.round(performance.now() - startedAt);
+      const elu = performance
+        .eventLoopUtilization(loopAtStart)
+        .utilization.toFixed(2);
+      const loop = (
+        globalThis as {
+          __diagLoop?: {
+            lagMs: number;
+            lastStall?: { at: string; ms: number };
+          };
+        }
+      ).__diagLoop;
+      const stall = loop?.lastStall
+        ? `${loop.lastStall.ms}ms@${loop.lastStall.at}`
+        : "none";
+      const test =
+        (
+          globalThis as {
+            expect?: { getState(): { currentTestName?: string } };
+          }
+        ).expect?.getState().currentTestName ?? "-";
+      const at = new Date(
+        performance.timeOrigin + performance.now(),
+      ).toISOString();
+      return {
+        elapsedMs,
+        line: `${at} op=${label} elapsedMs=${elapsedMs} elu=${elu} lagMs=${loop?.lagMs ?? "n/a"} lastStall=${stall} callerAborted=${callerSignal?.aborted ?? false} test=${test}`,
+      };
+    };
     return new Promise<T>((resolve, reject) => {
       const abort = () => {
-        const elapsedMs = Math.round(performance.now() - startedAt);
-        const elu = performance
-          .eventLoopUtilization(loopAtStart)
-          .utilization.toFixed(2);
-        const loop = (
-          globalThis as {
-            __diagLoop?: {
-              lagMs: number;
-              lastStall?: { at: string; ms: number };
-            };
-          }
-        ).__diagLoop;
-        const stall = loop?.lastStall
-          ? `${loop.lastStall.ms}ms@${loop.lastStall.at}`
-          : "none";
-        console.warn(
-          `[diag-lease-bound] ${new Date().toISOString()} op=${label} elapsedMs=${elapsedMs} elu=${elu} lagMs=${loop?.lagMs ?? "n/a"} lastStall=${stall} callerAborted=${callerSignal?.aborted ?? false}`,
-        );
+        const { elapsedMs, line } = describe();
+        process.stderr.write(`[diag-lease-bound] ${line}\n`);
         const reason: unknown = signal.reason;
         reject(
           new Error(
@@ -269,7 +284,13 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
       signal.addEventListener("abort", abort, { once: true });
       operation(signal)
         .then(resolve, reject)
-        .finally(() => signal.removeEventListener("abort", abort));
+        .finally(() => {
+          signal.removeEventListener("abort", abort);
+          if (signal.aborted) return;
+          const { elapsedMs, line } = describe();
+          if (elapsedMs >= 300)
+            process.stderr.write(`[diag-lease-slow] ${line}\n`);
+        });
     });
   }
 
