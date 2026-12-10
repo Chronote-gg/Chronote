@@ -25,7 +25,7 @@
     "pretest": "yarn build",
     "test": "jest",
     "pretest:integration": "yarn build",
-    "test:integration": "jest --config jest.integration.config.ts --runInBand --testTimeout=180000",
+    "test:integration": "jest --config jest.integration.config.ts --maxWorkers=1 --workerIdleMemoryLimit=1500MB --testTimeout=180000",
     "billing:history": "ts-node scripts/billing-history.ts",
     "meetings:stranded": "ts-node scripts/stranded-meetings.ts",
     "test:e2e": "playwright test",
