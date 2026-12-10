@@ -1,53 +1,7 @@
 import { ActionIcon, Badge, Group, Text } from "@mantine/core";
 import { IconPencil } from "@tabler/icons-react";
-import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
 import type { LiveMeetingStatus } from "../../../../types/liveMeeting";
-const renderDetailStatusBadge = (
-  status?: LiveMeetingStatus,
-  connecting = false,
-) => {
-  if (connecting) return null;
-  switch (status) {
-    case "unavailable":
-      return (
-        <Badge color="yellow" variant="light">
-          Status unavailable
-        </Badge>
-      );
-    case MEETING_STATUS.INTERRUPTED:
-      return (
-        <Badge color="yellow" variant="light">
-          Interrupted
-        </Badge>
-      );
-    case MEETING_STATUS.STARTING:
-      return (
-        <Badge color="blue" variant="light">
-          Starting
-        </Badge>
-      );
-    case MEETING_STATUS.FAILED:
-      return (
-        <Badge color="red" variant="light">
-          Failed
-        </Badge>
-      );
-    case MEETING_STATUS.IN_PROGRESS:
-      return (
-        <Badge color="red" variant="light">
-          Live transcript
-        </Badge>
-      );
-    case MEETING_STATUS.PROCESSING:
-      return (
-        <Badge color="yellow" variant="light">
-          Processing
-        </Badge>
-      );
-    default:
-      return null;
-  }
-};
+import { MeetingStatusBadge } from "../../../components/MeetingStatusBadge";
 
 type Props = {
   title?: string;
@@ -92,7 +46,9 @@ export function MeetingDrawerTitle({
           Archived
         </Badge>
       ) : null}
-      {renderDetailStatusBadge(status, connecting)}
+      {connecting ? null : (
+        <MeetingStatusBadge status={status} liveLabel="Live transcript" />
+      )}
     </Group>
   );
 }
