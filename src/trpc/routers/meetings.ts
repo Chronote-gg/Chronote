@@ -1120,8 +1120,8 @@ const suggestNotesCorrection = correctionProcedure
       }),
     );
 
-    const newNotes = await ctx.operation.read(() =>
-      generateCorrectedNotes({
+    const newNotes = await ctx.operation.read(async () => {
+      const corrected = await generateCorrectedNotes({
         signal: ctx.operation.signal,
         currentNotes: history.notes!,
         transcript,
@@ -1131,10 +1131,10 @@ const suggestNotesCorrection = correctionProcedure
         previousSuggestions: history.suggestionsHistory,
         modelParams: modelParams.notesCorrection,
         modelOverride: modelChoices.notesCorrection,
-      }),
-    );
-
-    await ctx.operation.read(() => assertPortalMeetingAccessVersion(history));
+      });
+      await assertPortalMeetingAccessVersion(history);
+      return corrected;
+    });
     cleanupExpiredPendingNotesCorrections();
     const diff = buildUnifiedDiffForUi(history.notes, newNotes);
     const notesDiff = boundDictionaryTeachingNotesDiff(diff);

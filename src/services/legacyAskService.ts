@@ -181,6 +181,21 @@ async function readLegacyMeetings(
   return { meetings, contextBlocks, contextLimited };
 }
 
+async function assertLegacySourcesCurrent(
+  meetings: MeetingHistory[],
+  signal: AbortSignal,
+) {
+  const repository = getMeetingHistoryRepository();
+  for (const { guildId, channelId_timestamp, accessVersion } of meetings) {
+    const current = await repository.getStrong(
+      { guildId, channelId_timestamp },
+      signal,
+    );
+    if (!current || current.accessVersion !== accessVersion)
+      throw new Error("Meeting access changed. Ask again with current access.");
+  }
+}
+
 async function generateLegacyAnswer(
   req: AskRequest,
   contextBlocks: string[],
@@ -284,6 +299,7 @@ export async function answerLegacyAskQuestion(
       sourceMeetingIds: [],
       citations: [],
     };
+  await assertLegacySourcesCurrent(meetings, signal);
   const citations = buildAskCitations({ text: answer, meetings }).map(
     ({ index, meetingId }) => ({ index, meetingId }),
   );

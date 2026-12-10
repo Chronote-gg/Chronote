@@ -509,15 +509,19 @@ export async function askWithConversation(params: {
     );
   }
 
+  const visibleConversation = await visibleConversationMetadata(
+    userId,
+    guildId,
+    updatedConversation,
+  );
+  if (!(await canReadSavedAskSources(guildId, [replyMessage], viewerUserId)))
+    throw new Error("Meeting access changed. Ask again with current access.");
+
   return {
     conversationId: conversation.id,
     answer: renderedAnswer,
     sourceMeetingIds,
-    conversation: await visibleConversationMetadata(
-      userId,
-      guildId,
-      updatedConversation,
-    ),
+    conversation: visibleConversation,
     messages: [
       renderMessageForDisplay({
         message: userMessage,
