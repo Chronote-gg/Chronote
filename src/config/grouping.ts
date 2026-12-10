@@ -5,6 +5,7 @@ export const CONFIG_GROUP_ORDER: ConfigGroup[] = [
   "Recommended",
   "Standard",
   "Experimental",
+  "Models",
   "Advanced",
 ];
 

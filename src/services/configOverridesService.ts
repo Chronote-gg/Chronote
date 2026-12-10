@@ -87,6 +87,9 @@ export async function setConfigOverrideForScope(
   userId: string,
 ): Promise<void> {
   const scopeId = buildScopeId(context);
+  if (configKey.startsWith("models.")) {
+    throw new Error("Model choices can only be set in global configuration.");
+  }
   const repository = getConfigOverridesRepository();
   // saveAutoRecordSetting rewrites the enabled value and any supplied channel
   // or tags on every save, so reopening a rule and saving it unchanged would

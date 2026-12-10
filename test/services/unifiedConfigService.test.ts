@@ -6,6 +6,7 @@ import {
 import { getChronoteDemo } from "../../src/services/chronoteDemo";
 import * as appConfigService from "../../src/services/appConfigService";
 import { resolveModelChoicesByRole } from "../../src/services/modelChoiceService";
+import { getConfigOverridesRepository } from "../../src/repositories/configOverridesRepository";
 import { resetMockStore } from "../../src/repositories/mockStore";
 import { setConfigOverrideForScope } from "../../src/services/configOverridesService";
 
@@ -98,7 +99,7 @@ describe("unifiedConfigService", () => {
     }
   });
 
-  test("a retired transcription model stored anywhere resolves to the default", async () => {
+  test("a retired global transcription model resolves to the default and ignores old server overrides", async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(appConfigService, "getGlobalConfigValues").mockResolvedValue({
       "models.transcription": "gpt-4o-mini-transcribe",
@@ -106,17 +107,26 @@ describe("unifiedConfigService", () => {
     expect(await resolveGlobalConfigValues()).toContainEqual(
       expect.objectContaining({ value: "gpt-transcribe" }),
     );
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      "models.transcription",
-      "gpt-4o-transcribe",
-      "user-1",
-    );
+    await expect(
+      setConfigOverrideForScope(
+        { scope: "server", guildId: "guild-1" },
+        "models.transcription",
+        "gpt-transcribe",
+        "user-1",
+      ),
+    ).rejects.toThrow("Model choices can only be set in global configuration.");
+    await getConfigOverridesRepository().write({
+      scopeId: "server#guild-1",
+      configKey: "models.transcription",
+      value: "gpt-4o-transcribe",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+      updatedBy: "user-1",
+    });
     const snapshot = await resolveConfigSnapshot({ guildId: "guild-1" });
     expect(resolveModelChoicesByRole(snapshot).transcription).toBe(
       "gpt-transcribe",
     );
-    expect(console.warn).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalledTimes(1);
     jest.restoreAllMocks();
   });
 });

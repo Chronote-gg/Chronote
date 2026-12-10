@@ -132,6 +132,7 @@ Agent workflow skills are mirrored by client:
 When a shared workflow changes, keep all three skill mirrors in sync. Skills are discovered at client startup and cached, so adding or modifying skills may require restarting the client. Run `yarn agent:check` after agent-tooling changes.
 
 - `pr-review-recycle`: agentic loop for processing Copilot/Greptile/Codex PR review threads until checks are green.
+- `chronote-global-settings`: review, publish, verify, and restore global configuration and model choices.
 - `docs-authoring`: workflow for creating and maintaining public product docs in `apps/docs-site/`.
 - `pr-post-push-sop`: post-push checklist for checks and AI review audit before merge-ready updates.
 - `investigate-and-plan`: investigation and planning workflow for errors, incidents, product ideas, issues, and PRs.

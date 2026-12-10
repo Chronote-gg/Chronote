@@ -96,6 +96,11 @@ Chronote's automated notes generation and correction workflows can still use the
 
 These controls do not apply to personal meetings and uploads, which remain controlled by the account owner. To request removal of stored audio or transcript data instead of limiting access, follow the meeting deletion process in the [privacy policy](/legal/privacy#how-long-we-keep-things).
 
+## AI model settings
+
+Chronote manages which AI models run transcription, notes, and other tasks.
+Server settings still control options such as transcription language.
+
 ## Permissions model
 
 ### Bot permissions

@@ -1,4 +1,4 @@
-import { Accordion, Stack, Text } from "@mantine/core";
+import { Accordion, Alert, Stack, Text } from "@mantine/core";
 import {
   CONFIG_GROUP_ORDER,
   PRIMARY_CONFIG_GROUPS,
@@ -16,6 +16,7 @@ type AdminConfigEntryListProps = {
   localModes: Record<string, ConfigMode>;
   disabled: boolean;
   missingRequired?: string[];
+  unavailableModelPins?: string[];
   uiContext?: ConfigUiContext;
   onModeChange: (
     updater: (prev: Record<string, ConfigMode>) => Record<string, ConfigMode>,
@@ -106,6 +107,7 @@ export function AdminConfigEntryList({
   localModes,
   disabled,
   missingRequired,
+  unavailableModelPins = [],
   uiContext,
   onModeChange,
   onValueChange,
@@ -145,12 +147,13 @@ export function AdminConfigEntryList({
   );
 
   const renderGroupSections = (
+    group: string,
     groupEntries: Map<string, ConfigEntryInput[]>,
   ) => (
     <Stack gap="sm">
       {Array.from(groupEntries.entries()).map(([category, categoryEntries]) => (
         <Stack key={category} gap="sm">
-          <Text fw={600}>{category}</Text>
+          {category !== group ? <Text fw={600}>{category}</Text> : null}
           {categoryEntries.map((entry) => (
             <AdminConfigEntryRow
               key={entry.key}
@@ -172,6 +175,13 @@ export function AdminConfigEntryList({
 
   return (
     <Stack gap="lg">
+      {unavailableModelPins.length > 0 && (
+        <Alert title="Saved models unavailable" color="yellow">
+          {unavailableModelPins.join(", ")}. Chronote is using the defaults for
+          these tasks. Publishing saves the selections shown below. Use Reset to
+          remove a pin.
+        </Alert>
+      )}
       {needsAttention.length > 0 ? (
         <Stack gap="sm">
           <Text fw={600}>Needs attention</Text>
@@ -198,7 +208,7 @@ export function AdminConfigEntryList({
         return (
           <Stack key={group} gap="sm">
             <Text fw={600}>{group}</Text>
-            {renderGroupSections(groupEntries)}
+            {renderGroupSections(group, groupEntries)}
           </Stack>
         );
       })}
@@ -212,7 +222,7 @@ export function AdminConfigEntryList({
               <Accordion.Item key={group} value={group}>
                 <Accordion.Control>{group}</Accordion.Control>
                 <Accordion.Panel>
-                  {renderGroupSections(groupEntries)}
+                  {renderGroupSections(group, groupEntries)}
                 </Accordion.Panel>
               </Accordion.Item>
             );

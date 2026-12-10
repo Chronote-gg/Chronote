@@ -201,14 +201,15 @@ export function recoveryCaptureNotice(
       : "Do not infer conversation outside the saved intervals.",
   ].join(" ");
 }
-type FrozenTextRole = "notes" | "meetingSummary" | "transcriptionCleanup";
+type FrozenTextRole =
+  "notes" | "meetingSummary" | "transcriptionCleanup" | "imageCaption";
+type FrozenTextModel = SavedRecordingSettings["models"]["notes"];
 // The saved settings keep the frozen model; a retired one runs on the default.
-export function currentFrozenModel<Role extends FrozenTextRole>(
-  role: Role,
-  settings: SavedRecordingSettings,
+export function currentFrozenModel(
+  role: FrozenTextRole,
+  frozen: FrozenTextModel,
   meetingId: string,
-): SavedRecordingSettings["models"][Role] {
-  const frozen = settings.models[role];
+): FrozenTextModel {
   if (!isRetiredModel(role, frozen.model)) return frozen;
   const model = MODEL_SELECTION_DEFAULTS[role];
   console.warn("Recovery text model superseded.", {
@@ -953,10 +954,14 @@ export function recoveryNotesInput(
       recentMeetingNames: context.recentMeetingNames.value,
     },
     frozenModels: {
-      notes: currentFrozenModel("notes", settings, context.capture.meetingId),
+      notes: currentFrozenModel(
+        "notes",
+        settings.models.notes,
+        context.capture.meetingId,
+      ),
       meetingSummary: currentFrozenModel(
         "meetingSummary",
-        settings,
+        settings.models.meetingSummary,
         context.capture.meetingId,
       ),
     },

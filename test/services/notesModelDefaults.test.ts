@@ -103,16 +103,16 @@ test("limits an explicit NOTES_MODEL override to notes generation", async () => 
   expect(resolved.choices.imagePrompt).toBe("gpt-6.2-sol");
 });
 
-test("preserves a saved server model and temperature profile over global defaults", async () => {
+test("uses the global model and preserves server parameter settings", async () => {
   jest.doMock("../../src/services/appConfigService", () => ({
     getGlobalConfigValues: async () => ({
-      [CONFIG_KEYS.models.notes]: "gpt-6-astra",
+      [CONFIG_KEYS.models.notes]: "gpt-5.2",
       [buildModelParamKey("notes", "reasoningEffort")]: "high",
     }),
   }));
   jest.doMock("../../src/services/configOverridesService", () => ({
     listConfigOverridesForScope: async () => [
-      { configKey: CONFIG_KEYS.models.notes, value: "gpt-5.2" },
+      { configKey: CONFIG_KEYS.models.notes, value: "gpt-6-astra" },
       {
         configKey: buildModelParamKey("notes", "samplingMode"),
         value: "temperature",
@@ -125,7 +125,7 @@ test("preserves a saved server model and temperature profile over global default
 
   expect(resolved.notes.model).toBe("gpt-5.2");
   expect(resolved.snapshot.values[CONFIG_KEYS.models.notes].source).toBe(
-    "server",
+    "appconfig",
   );
   expect(resolved.effectiveNotesParams).toEqual({
     reasoning_effort: "none",
@@ -153,7 +153,7 @@ test("resolves a stored retired chat model to the role default", async () => {
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.doMock("../../src/services/appConfigService", () => ({
     getGlobalConfigValues: async () => ({
-      [buildModelSelectionKey("imageCaption")]: "gpt-4o-mini",
+      [buildModelSelectionKey("imageCaption")]: "gpt-5-nano-2025-08-07",
     }),
   }));
   jest.doMock("../../src/services/configOverridesService", () => ({
@@ -166,10 +166,10 @@ test("resolves a stored retired chat model to the role default", async () => {
 
   expect(resolved.choices.imageCaption).toBe("gpt-6-luna");
   expect(resolved.choices.ask).toBe("gpt-6.1-terra");
-  expect(resolved.choices.notes).toBe("gpt-5.6-sol");
+  expect(resolved.choices.notes).toBe("gpt-6.2-sol");
   expect(warn).toHaveBeenCalledWith(
     "Stored config value is retired; using the default.",
-    expect.objectContaining({ value: "gpt-4o-mini" }),
+    expect.objectContaining({ value: "gpt-5-nano-2025-08-07" }),
   );
   warn.mockRestore();
 });
@@ -179,7 +179,7 @@ test("runs a meeting's saved retired chat choice on the role default", async () 
   const { buildModelOverrides, getModelChoice } =
     await import("../../src/services/modelFactory");
   const overrides = buildModelOverrides({
-    liveVoiceResponder: "gpt-4o-mini",
+    liveVoiceResponder: "gpt-5-mini",
     liveVoiceGate: "gpt-5.6-luna",
   });
 
@@ -201,7 +201,7 @@ test("runs a meeting's saved retired chat choice on the role default", async () 
 
 test("ignores a retired environment model default", async () => {
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-  process.env.LIVE_VOICE_RESPONDER_MODEL = "gpt-4o-mini";
+  process.env.LIVE_VOICE_RESPONDER_MODEL = "gpt-5-mini-2025-08-07";
   const resolved = await loadModelConfig();
 
   expect(resolved.choices.ask).toBe("gpt-6.1-terra");

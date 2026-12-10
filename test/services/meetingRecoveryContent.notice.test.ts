@@ -6,6 +6,7 @@ import {
   INTERRUPTED_CAPTURE_NOTICE,
   SAVED_CONTENT_GAP_NOTICE,
   liveShapedNotesInput,
+  currentFrozenModel,
 } from "../../src/services/meetingRecoveryContent";
 
 const RECOVERY_NOTICE = `${INTERRUPTED_CAPTURE_NOTICE} Saved content can contain gaps.`;
@@ -34,4 +35,23 @@ test("an interrupted capture keeps the recovery notice unchanged", () => {
   expect(shaped.captureNotice).toBe(RECOVERY_NOTICE);
   expect(shaped.recovered).toBeUndefined();
   expect(shaped.meetingName).toBe(history.meetingName);
+});
+
+test("recovers a retired image caption model with compatible default parameters", () => {
+  const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const frozen = {
+      provider: "openai" as const,
+      model: "gpt-5-nano-2025-08-07",
+      params: { reasoning_effort: "minimal" as const },
+    };
+    expect(currentFrozenModel("imageCaption", frozen, "synthetic")).toEqual({
+      provider: "openai",
+      model: "gpt-6-luna",
+      params: { reasoning_effort: "none", temperature: 0 },
+    });
+    expect(frozen.model).toBe("gpt-5-nano-2025-08-07");
+  } finally {
+    warning.mockRestore();
+  }
 });

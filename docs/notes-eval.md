@@ -36,6 +36,8 @@ Environment:
   process exits before touching Langfuse. Langfuse keys alone are not enough.
   `scripts/mock.env.example` is the quickest way to satisfy the non-OpenAI
   values; the OpenAI key has to be real since the eval calls the model.
+- `LANGFUSE_EVAL_MODEL` selects the exact model for this run. Set it explicitly
+  for each side of a comparison. The runner leaves global settings unchanged.
 - `LANGFUSE_EVAL_DATASET` selects the dataset (default `meeting-notes`).
 - `LANGFUSE_EVAL_EXPERIMENT` names the run (defaults to a timestamped name).
 
