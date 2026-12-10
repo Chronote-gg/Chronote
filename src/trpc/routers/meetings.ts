@@ -474,6 +474,7 @@ const list = guildMemberProcedure
       {
         archivedOnly: input.archivedOnly,
         includeArchived: input.includeArchived,
+        confirmCurrent: true,
       },
     );
 
@@ -516,7 +517,6 @@ const list = guildMemberProcedure
       channels = [];
     }
     const channelMap = new Map(channels.map(({ id, name }) => [id, name]));
-    // Resolve notes-derived summaries with one guild role fetch, as detail does.
     const roleNamesByGuildId = new Map([
       [input.serverId, await resolveGuildRoleNames(input.serverId)],
     ]);

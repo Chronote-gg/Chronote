@@ -166,6 +166,15 @@ it("rechecks all running text sources before replaying a saved delta", async () 
     await expect(getAskApplicationRun(run)).resolves.toMatchObject({
       text: "A meeting detail.",
     });
+    await expect(stopAskApplicationRun(run)).resolves.toMatchObject({
+      status: "stopped",
+      text: "A meeting detail.",
+    });
+    row.restrictedUserIds = [];
+    await expect(getAskApplicationRun(run)).resolves.toMatchObject({
+      status: "stopped",
+      text: "",
+    });
   } finally {
     await stopAskApplicationRun(run);
   }

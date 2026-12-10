@@ -172,7 +172,7 @@ export async function listAskConversations(userId: string, guildId: string) {
   const readable = await filterConversationList(
     conversations,
     async (conversation) => {
-      const messages = await repo.listMessages(
+      const messages = await repo.listMessageSources(
         userId,
         guildId,
         conversation.id,
@@ -195,8 +195,15 @@ export async function listSharedAskConversations(
   const reads: SavedAskSourceReads = new Map();
   const shareable = await filterConversationList(
     conversations,
-    async (shared) =>
-      Boolean(await readSharedConversationData(guildId, shared, reads)),
+    async (shared) => {
+      if (!(await getShareableConversation(guildId, shared))) return false;
+      const messages = await repo.listMessageSources(
+        shared.ownerUserId,
+        guildId,
+        shared.conversationId,
+      );
+      return canReadSavedAskSources(guildId, messages, undefined, reads);
+    },
   );
   return shareable.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -227,10 +234,9 @@ export async function getAskConversationWithMessages(
   };
 }
 
-async function readSharedConversationData(
+async function getShareableConversation(
   guildId: string,
   shared: AskSharedConversation,
-  reads?: SavedAskSourceReads,
 ) {
   const repo = getAskConversationRepository();
   const { ownerUserId, conversationId } = shared;
@@ -240,14 +246,7 @@ async function readSharedConversationData(
     conversationId,
   );
   if (!conversation || !isSharedVisibility(conversation.visibility)) return;
-  const messages = await repo.listMessages(
-    ownerUserId,
-    guildId,
-    conversationId,
-  );
-  if (!(await canReadSavedAskSources(guildId, messages, undefined, reads)))
-    return;
-  return { conversation, messages };
+  return conversation;
 }
 
 export async function getSharedConversationWithMessages(
@@ -257,12 +256,18 @@ export async function getSharedConversationWithMessages(
   const repo = getAskConversationRepository();
   const shared = await repo.getSharedConversation(guildId, conversationId);
   if (!shared) return;
-  const data = await readSharedConversationData(guildId, shared);
-  if (!data) return;
+  const conversation = await getShareableConversation(guildId, shared);
+  if (!conversation) return;
+  const messages = await repo.listMessages(
+    shared.ownerUserId,
+    guildId,
+    conversationId,
+  );
+  if (!(await canReadSavedAskSources(guildId, messages))) return;
   const portalBaseUrl = resolvePortalBaseUrl();
   return {
-    conversation: data.conversation,
-    messages: data.messages.map((message) =>
+    conversation,
+    messages: messages.map((message) =>
       renderMessageForDisplay({ message, guildId, portalBaseUrl }),
     ),
     shared,
@@ -274,7 +279,7 @@ async function visibleConversationMetadata(
   guildId: string,
   conversation: AskConversation,
 ) {
-  const messages = await getAskConversationRepository().listMessages(
+  const messages = await getAskConversationRepository().listMessageSources(
     userId,
     guildId,
     conversation.id,
@@ -345,7 +350,7 @@ export async function setAskConversationVisibility(params: {
     isShared &&
     !(await canReadSavedAskSources(
       guildId,
-      await repo.listMessages(userId, guildId, conversationId),
+      await repo.listMessageSources(userId, guildId, conversationId),
     ))
   )
     return undefined;

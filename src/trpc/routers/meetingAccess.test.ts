@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 import { meetingAccessRouter } from "./meetingAccess";
 import type { TrpcContext } from "../context";
 import type { MeetingHistory } from "../../types/db";
+import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
 import {
@@ -11,6 +12,7 @@ import {
 import { updateSavedMeetingAccess } from "../../repositories/savedMeetingAccessRepository";
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
 
+jest.mock("../../services/discordCacheService");
 jest.mock("../../services/guildHistoryAuthorityService");
 jest.mock("../../repositories/meetingHistoryRepository");
 jest.mock("../../repositories/discordRepository");
@@ -68,7 +70,9 @@ beforeEach(() => {
 });
 
 test("starts with voice and chat participants and omits meeting content from admin state", async () => {
-  const state = await meetingAccessRouter.createCaller(context).state(input);
+  const state = await meetingAccessRouter
+    .createCaller(context)
+    .state({ ...input, includeMembers: true });
   expect(state).toEqual({
     manageable: true,
     restricted: false,
@@ -162,4 +166,18 @@ test("member search shows the server avatar and omits bot accounts", async () =>
       avatarUrl: `https://cdn.discordapp.com/guilds/${guildId}/users/${addedUser}/avatars/a_server.gif?size=64`,
     },
   ]);
+});
+
+test("drawer availability does not hydrate profiles and an open picker caps missing lookups", async () => {
+  const ids = Array.from({ length: 17 }, (_, index) =>
+    String(100000000000000100n + BigInt(index)),
+  );
+  getStrong.mockResolvedValue({ ...meeting, restrictedUserIds: ids });
+  const caller = meetingAccessRouter.createCaller(context);
+  const available = await caller.state({ ...input, includeMembers: false });
+  expect(available.members).toEqual([]);
+  expect(getGuildMemberCached).not.toHaveBeenCalled();
+  const roster = await caller.state({ ...input, includeMembers: true });
+  expect(roster.members.map(({ id }) => id)).toEqual(ids);
+  expect(getGuildMemberCached).toHaveBeenCalledTimes(12);
 });

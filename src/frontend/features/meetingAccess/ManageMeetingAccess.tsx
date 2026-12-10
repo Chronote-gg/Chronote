@@ -5,6 +5,7 @@ import { IconLock } from "@tabler/icons-react";
 import { trpc } from "../../services/trpc";
 import { MeetingAccessModal } from "./MeetingAccessModal";
 import { MeetingAccessAvailability } from "./MeetingAccessAvailability";
+import { MeetingAccessRosterStatus } from "./MeetingAccessRosterStatus";
 
 type Props = {
   serverId: string;
@@ -43,6 +44,72 @@ function accessSaveError(error: { data?: { code?: string } | null } | null) {
   return "Couldn’t save meeting access. Try again.";
 }
 
+type AccessEditorProps = {
+  input: { serverId: string; meetingId: string };
+  picker: ReturnType<typeof useAccessMemberSearch>;
+  saving: boolean;
+  saveError?: string;
+  onSave: (version: number, restrictedUserIds: string[] | null) => void;
+  onClose: () => void;
+};
+
+function rosterLoadError(errorCode?: string, manageable?: boolean) {
+  if (errorCode === "TOO_MANY_REQUESTS")
+    return "Discord is rate limiting member lookups. Try again shortly.";
+  if (errorCode) return "Couldn’t load meeting members. Try again.";
+  if (manageable === false)
+    return "Meeting access is temporarily unavailable. Try again shortly.";
+}
+
+function MeetingAccessEditor({
+  input,
+  picker,
+  saving,
+  saveError,
+  onSave,
+  onClose,
+}: AccessEditorProps) {
+  const roster = trpc.meetingAccess.state.useQuery(
+    { ...input, includeMembers: true },
+    { retry: false, refetchOnMount: "always" },
+  );
+  // Build a draft only after a roster read made for this opening.
+  const current = roster.isFetchedAfterMount && roster.isSuccess && roster.data;
+
+  if (current && current.manageable)
+    return (
+      <MeetingAccessModal
+        state={current}
+        {...picker}
+        saving={saving}
+        saveError={saveError}
+        onSave={onSave}
+        onClose={onClose}
+      />
+    );
+
+  return (
+    <MeetingAccessModal
+      onClose={onClose}
+      rosterStatus={
+        <MeetingAccessRosterStatus
+          message={
+            roster.isFetching
+              ? undefined
+              : rosterLoadError(
+                  roster.error?.data?.code ??
+                    (roster.isError ? "UNKNOWN" : undefined),
+                  current ? current.manageable : undefined,
+                )
+          }
+          onRetry={() => void roster.refetch()}
+          onClose={onClose}
+        />
+      }
+    />
+  );
+}
+
 export function ManageMeetingAccess({
   serverId,
   meetingId,
@@ -53,7 +120,10 @@ export function ManageMeetingAccess({
   useFocusReturn({ opened });
   const input = { serverId, meetingId };
   const utils = trpc.useUtils();
-  const state = trpc.meetingAccess.state.useQuery(input, { retry: false });
+  const state = trpc.meetingAccess.state.useQuery(
+    { ...input, includeMembers: false },
+    { retry: false },
+  );
   const picker = useAccessMemberSearch(input, opened);
   const update = trpc.meetingAccess.update.useMutation({
     onSuccess: () => {
@@ -106,9 +176,9 @@ export function ManageMeetingAccess({
         Manage access
       </Button>
       {opened ? (
-        <MeetingAccessModal
-          state={state.data}
-          {...picker}
+        <MeetingAccessEditor
+          input={input}
+          picker={picker}
           saving={update.isPending}
           saveError={accessSaveError(update.error)}
           onSave={save}

@@ -194,7 +194,7 @@ describe("mcpMeetingService", () => {
     expect(listRecentMeetingsForGuildService).toHaveBeenCalledWith(
       "guild-1",
       10,
-      { includeArchived: undefined },
+      { includeArchived: undefined, confirmCurrent: true },
     );
   });
 

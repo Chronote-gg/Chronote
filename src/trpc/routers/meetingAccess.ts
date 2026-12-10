@@ -9,6 +9,7 @@ import {
   canManageSavedMeetingAccess,
   updateSavedMeetingAccess,
 } from "../../repositories/savedMeetingAccessRepository";
+import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
 import type { MeetingHistory } from "../../types/db";
@@ -110,46 +111,56 @@ async function assertGuildMember(guildId: string, userId: string) {
   });
 }
 
+const MAX_MISSING_MEMBER_PROFILES = 12;
+
+async function readMemberProfile(guildId: string, id: string) {
+  try {
+    const member = await getGuildMemberCached(guildId, id);
+    return discordMemberOption(guildId, member);
+  } catch {
+    // A former member keeps their grant when their current profile is unavailable.
+    return undefined;
+  }
+}
+
 async function selectedMembers(meeting: MeetingHistory) {
   const recorded = recordedMembers(meeting);
   const selected = meeting.restrictedUserIds ?? Array.from(recorded.keys());
-  const options = [];
-  for (let offset = 0; offset < selected.length; offset += 8) {
-    options.push(
-      ...(await Promise.all(
-        selected.slice(offset, offset + 8).map(async (id) => {
-          const snapshot = recorded.get(id);
-          if (snapshot && snapshot.username) return snapshot;
-          try {
-            const member = await getDiscordRepository().getGuildMember(
-              meeting.guildId,
-              id,
-            );
-            return (
-              discordMemberOption(meeting.guildId, member) ?? { id, label: id }
-            );
-          } catch {
-            // Former members keep their grant. Display their stable ID if Discord has no profile.
-            return { id, label: id };
-          }
-        }),
-      )),
+  const missing = selected
+    .filter((id) => !recorded.get(id)?.username)
+    .slice(0, MAX_MISSING_MEMBER_PROFILES);
+  const profiles = new Map(
+    await Promise.all(
+      missing.map(
+        async (id) =>
+          [id, await readMemberProfile(meeting.guildId, id)] as const,
+      ),
+    ),
+  );
+  return selected.map((id) => {
+    const snapshot = recorded.get(id);
+    return (
+      profiles.get(id) ?? (snapshot?.username ? snapshot : { id, label: id })
     );
-  }
-  return options;
+  });
 }
 
 export const meetingAccessRouter = router({
-  state: authedProcedure.input(meetingInput).query(async ({ ctx, input }) => {
-    const meeting = await getManagedMeeting(input, ctx.user.id);
-    const manageable = canManageSavedMeetingAccess(meeting);
-    return {
-      manageable,
-      restricted: meeting.restrictedUserIds !== undefined,
-      version: meeting.accessVersion ?? 0,
-      members: manageable ? await selectedMembers(meeting) : [],
-    };
-  }),
+  state: authedProcedure
+    .input(meetingInput.extend({ includeMembers: z.boolean().optional() }))
+    .query(async ({ ctx, input }) => {
+      const meeting = await getManagedMeeting(input, ctx.user.id);
+      const manageable = canManageSavedMeetingAccess(meeting);
+      return {
+        manageable,
+        restricted: meeting.restrictedUserIds !== undefined,
+        version: meeting.accessVersion ?? 0,
+        members:
+          manageable && input.includeMembers === true
+            ? await selectedMembers(meeting)
+            : [],
+      };
+    }),
 
   searchMembers: authedProcedure
     .input(

@@ -40,6 +40,7 @@ export async function listRecentMeetingsForGuildService(
   options?: {
     archivedOnly?: boolean;
     includeArchived?: boolean;
+    confirmCurrent?: boolean;
     signal?: AbortSignal;
   },
 ) {

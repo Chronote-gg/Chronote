@@ -14,6 +14,8 @@ import {
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { authedProcedure } from "../trpc";
+import { PERMISSION_REASONS } from "../permissions";
+import { waitForAbortable } from "../../utils/waitForAbortable";
 import { ensurePortalUserCanAccessMeeting } from "./meetingEditPermissions";
 
 async function findExplicitLegacyMeeting(
@@ -52,6 +54,23 @@ async function findExplicitLegacyMeeting(
   } while (cursor);
 }
 
+async function resolveFormerMemberLink(
+  userId: string,
+  serverId: string,
+  meetingId: string,
+  signal?: AbortSignal,
+) {
+  const budget = AbortSignal.timeout(1800);
+  const lookupSignal = signal ? AbortSignal.any([signal, budget]) : budget;
+  try {
+    return await waitForAbortable(lookupSignal, () =>
+      findExplicitLegacyMeeting(userId, serverId, meetingId, lookupSignal),
+    );
+  } catch (error) {
+    if (!budget.aborted) throw error;
+  }
+}
+
 export const resolveLiveLink = authedProcedure
   .input(z.object({ serverId: z.string(), meetingId: z.string().max(128) }))
   .query(async ({ ctx, input, signal }) => {
@@ -64,7 +83,7 @@ export const resolveLiveLink = authedProcedure
       },
     );
     if (!inGuild) {
-      const explicit = await findExplicitLegacyMeeting(
+      const explicit = await resolveFormerMemberLink(
         ctx.user.id,
         input.serverId,
         input.meetingId,
@@ -77,6 +96,12 @@ export const resolveLiveLink = authedProcedure
           inGuild === null
             ? "Discord rate limited. Please retry."
             : "Guild access required.",
+        cause: {
+          reason:
+            inGuild === null
+              ? PERMISSION_REASONS.discordRateLimited
+              : PERMISSION_REASONS.guildMemberRequired,
+        },
       });
     }
     const recent = await listRecentMeetingsForGuildService(
@@ -87,8 +112,19 @@ export const resolveLiveLink = authedProcedure
         signal,
       },
     );
-    const history = recent.find((row) => row.meetingId === input.meetingId);
-    if (!history)
+    const candidate = recent.find((row) => row.meetingId === input.meetingId);
+    const history =
+      candidate &&
+      (await getMeetingHistoryService(
+        input.serverId,
+        candidate.channelId_timestamp,
+        signal,
+      ));
+    if (
+      !history ||
+      history.meetingId !== input.meetingId ||
+      history.status === "cancelled"
+    )
       throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
     if (isRestrictedGuildMeeting(history)) {
       const authority = await resolveGuildHistoryAuthority({

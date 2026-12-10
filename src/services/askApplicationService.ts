@@ -3,7 +3,6 @@ import { answerQuestionService } from "./askService";
 import type { AskAgentProvenance } from "./askAgentTools";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import {
-  isAskRunActive,
   type AskRunInput,
   type AskRunScope,
   type AskRunSnapshot,
@@ -64,7 +63,6 @@ async function project(
   const { streamSources, ...visible } = run;
   if (run.status !== "completed" || !run.result) {
     const allowText =
-      isAskRunActive(run.status) &&
       run.text &&
       streamSources &&
       (await canReadSavedAskSourceRefs(streamSources, scope.userId));

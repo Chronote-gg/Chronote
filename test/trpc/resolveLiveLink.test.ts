@@ -46,6 +46,7 @@ const listIndexPage = jest.fn();
 beforeEach(() => {
   jest.resetAllMocks();
   list.mockResolvedValue([history]);
+  jest.mocked(getMeetingHistoryService).mockResolvedValue(history);
   membership.mockResolvedValue(true);
   listIndexPage.mockResolvedValue({ items: [] });
   jest.mocked(getMeetingUserIndexRepository).mockReturnValue({
@@ -59,13 +60,16 @@ test("maps an authorized legacy ID to the canonical meeting key", async () => {
   await expect(caller.resolveLiveLink(input)).resolves.toEqual({
     historyId: history.channelId_timestamp,
   });
+  expect(getMeetingHistoryService).toHaveBeenCalledTimes(1);
   expect(access).toHaveBeenCalledWith(
     expect.objectContaining({ meeting: history, guildId: history.guildId }),
   );
 });
 
 test("lets an excluded verified server administrator resolve only the saved key", async () => {
-  list.mockResolvedValue([{ ...history, restrictedUserIds: [] }]);
+  jest
+    .mocked(getMeetingHistoryService)
+    .mockResolvedValue({ ...history, restrictedUserIds: [] });
   jest.mocked(resolveGuildHistoryAuthority).mockResolvedValue({
     allowed: true,
     via: "guild_administrator",

@@ -27,33 +27,54 @@ export async function getAskConversation(
   return undefined;
 }
 
-export async function listAskMessages(
+type AskMessageSources = Pick<
+  AskMessageRecord,
+  "sourceMeetingIds" | "citations"
+>;
+
+async function queryAskMessages<T extends AskMessageSources>(
   userId: string,
   guildId: string,
   conversationId: string,
-): Promise<AskMessageRecord[]> {
+  projection?: string,
+): Promise<T[]> {
   const pk = `USER#${userId}#GUILD#${guildId}`;
   const params = {
     TableName: tableName("AskConversationTable"),
     ConsistentRead: true,
+    ...(projection ? { ProjectionExpression: projection } : {}),
     KeyConditionExpression: "pk = :pk and begins_with(sk, :prefix)",
     ExpressionAttributeValues: marshall({
       ":pk": pk,
       ":prefix": `MSG#${conversationId}#`,
     }),
   };
-  const messages: AskMessageRecord[] = [];
+  const messages: T[] = [];
   let cursor: Record<string, AttributeValue> | undefined;
   do {
     const result = await dynamoDbClient.send(
       new QueryCommand({ ...params, ExclusiveStartKey: cursor }),
     );
-    messages.push(
-      ...(result.Items ?? []).map(
-        (item) => unmarshall(item) as AskMessageRecord,
-      ),
-    );
+    messages.push(...(result.Items ?? []).map((item) => unmarshall(item) as T));
     cursor = result.LastEvaluatedKey;
   } while (cursor);
   return messages;
 }
+
+export const listAskMessages = (
+  userId: string,
+  guildId: string,
+  conversationId: string,
+) => queryAskMessages<AskMessageRecord>(userId, guildId, conversationId);
+
+export const listAskMessageSources = (
+  userId: string,
+  guildId: string,
+  conversationId: string,
+) =>
+  queryAskMessages<AskMessageSources>(
+    userId,
+    guildId,
+    conversationId,
+    "sourceMeetingIds, citations",
+  );

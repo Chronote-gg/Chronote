@@ -49,6 +49,7 @@ export type MeetingHistoryRepository = Pick<
     options?: {
       archivedOnly?: boolean;
       includeArchived?: boolean;
+      confirmCurrent?: boolean;
       signal?: AbortSignal;
     },
   ) => Promise<MeetingHistory[]>;
@@ -146,10 +147,14 @@ const realRepository: MeetingHistoryRepository = {
   write: writeMeetingHistory,
   get: getMeetingHistoryRecord,
   listRecentByGuild: async (guildId, limit, options) => {
-    const meetings = await readCurrentMeetingRows(
-      await getRecentMeetingsForGuild(guildId, limit, options?.signal),
+    const candidates = await getRecentMeetingsForGuild(
+      guildId,
+      limit,
       options?.signal,
     );
+    const meetings = options?.confirmCurrent
+      ? await readCurrentMeetingRows(candidates, options.signal)
+      : candidates;
     const active = meetings.filter(
       (meeting) => meeting.status !== MEETING_STATUS.CANCELLED,
     );

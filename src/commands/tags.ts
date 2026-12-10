@@ -1,5 +1,6 @@
 import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { readSavedMeetingForInteraction } from "./savedMeetingInteraction";
+import { waitForAbortable } from "../utils/waitForAbortable";
 import {
   ActionRowBuilder,
   ButtonInteraction,
@@ -11,6 +12,7 @@ import {
 import { getMeeting } from "../meetings";
 import { normalizeTags, parseTags, topTags } from "../utils/tags";
 import {
+  getMeetingHistoryService,
   listRecentMeetingsForGuildService,
   updateMeetingTagsService,
 } from "../services/meetingHistoryService";
@@ -53,6 +55,44 @@ function meetingForTagControl(guildId: string | null, messageId: string) {
     : null;
 }
 
+async function readTagSuggestions(guildId: string, signal: AbortSignal) {
+  const recent = await listRecentMeetingsForGuildService(guildId, 18, {
+    signal,
+  });
+  const candidates = recent
+    .filter((row) => row.tags?.length && !isRestrictedGuildMeeting(row))
+    .slice(0, 6);
+  const current = await Promise.all(
+    candidates.map((row) =>
+      getMeetingHistoryService(guildId, row.channelId_timestamp, signal),
+    ),
+  );
+  return topTags(
+    current.flatMap((row) =>
+      row &&
+      !row.archivedAt &&
+      row.status !== "cancelled" &&
+      !isRestrictedGuildMeeting(row)
+        ? [row]
+        : [],
+    ),
+    8,
+  );
+}
+
+async function getTagSuggestionHint(guildId: string) {
+  const signal = AbortSignal.timeout(650);
+  try {
+    const top = await waitForAbortable(signal, () =>
+      readTagSuggestions(guildId, signal),
+    );
+    if (top.length) return (" | Common tags: " + top.join(", ")).slice(0, 90);
+  } catch (error) {
+    if (!signal.aborted) console.warn("Could not load tag suggestions", error);
+  }
+  return "";
+}
+
 export async function handleEditTagsButton(interaction: ButtonInteraction) {
   const meeting = meetingForTagControl(
     interaction.guildId,
@@ -67,26 +107,9 @@ export async function handleEditTagsButton(interaction: ButtonInteraction) {
     ? currentTags
     : "e.g., sprint, ttrpg, Q1-planning";
 
-  let suggested = "";
-  if (interaction.guildId) {
-    try {
-      const recent = await listRecentMeetingsForGuildService(
-        interaction.guildId,
-        50,
-      );
-      const top = topTags(
-        recent.filter((row) => !isRestrictedGuildMeeting(row)),
-        8,
-      );
-      if (top.length) {
-        suggested = `Common tags: ${top.join(", ")}`;
-      }
-    } catch (e) {
-      console.warn("Could not load tag suggestions", e);
-    }
-  }
-
-  const hint = suggested ? ` | ${suggested}`.slice(0, 90) : "";
+  const hint = interaction.guildId
+    ? await getTagSuggestionHint(interaction.guildId)
+    : "";
   const textInput = new TextInputBuilder()
     .setCustomId(TAG_INPUT_ID)
     .setLabel("Tags (comma-separated)")

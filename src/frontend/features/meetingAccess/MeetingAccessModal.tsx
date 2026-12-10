@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Group, Modal, Radio, Stack, Text } from "@mantine/core";
 import { uiOverlays } from "../../uiTokens";
 
@@ -21,7 +21,7 @@ export type MeetingAccessState = {
   manageable: boolean;
 };
 
-type Props = {
+type EditorProps = {
   state: MeetingAccessState;
   matches: AccessMember[];
   search: string;
@@ -48,7 +48,7 @@ function sameAccess(
   );
 }
 
-export function MeetingAccessModal({
+function MeetingAccessForm({
   state,
   matches,
   search,
@@ -59,15 +59,103 @@ export function MeetingAccessModal({
   onSearch,
   onSave,
   onClose,
-}: Props) {
+}: EditorProps) {
   const [original] = useState(state);
   const [restricted, setRestricted] = useState(original.restricted);
   const [selected, setSelected] = useState(original.members);
   const unchanged = sameAccess(original, restricted, selected);
+  const firstRadio = useRef<HTMLInputElement>(null);
+  useEffect(() => firstRadio.current?.focus(), []);
+  return (
+    <Stack gap="md">
+      <Radio.Group
+        label="Who can open this meeting in Chronote?"
+        value={restricted ? "selected" : "server"}
+        onChange={(value) => setRestricted(value === "selected")}
+      >
+        <Stack gap="sm" mt="xs">
+          <Radio
+            ref={original.restricted ? undefined : firstRadio}
+            data-autofocus={!restricted || undefined}
+            value="server"
+            label="Use current server rules"
+            disabled={saving}
+          />
+          <Radio
+            ref={original.restricted ? firstRadio : undefined}
+            data-autofocus={restricted || undefined}
+            value="selected"
+            label="Only selected members"
+            disabled={saving}
+          />
+        </Stack>
+      </Radio.Group>
+
+      {restricted ? (
+        <MeetingAccessMemberPicker
+          originalMembers={original.members}
+          selected={selected}
+          matches={matches}
+          search={search}
+          searching={searching}
+          searchFailed={searchFailed}
+          saving={saving}
+          onSearch={onSearch}
+          onSelectedChange={setSelected}
+        />
+      ) : null}
+
+      {restricted ? (
+        <Text size="sm" c="dimmed">
+          Existing share links will stop working. Discord notes already posted,
+          exports, and downloaded copies may still be available. A Notion export
+          already in progress may finish.
+        </Text>
+      ) : original.restricted ? (
+        <Text size="sm" c="dimmed">
+          Restoring server rules won’t repost Discord notes or restore previous
+          share links.
+        </Text>
+      ) : null}
+
+      {saveError ? (
+        <Alert color="red" role="alert">
+          {saveError}
+        </Alert>
+      ) : null}
+
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        <Button
+          loading={saving}
+          disabled={
+            unchanged || (restricted && selected.length > MAX_SELECTED_MEMBERS)
+          }
+          onClick={() =>
+            onSave(
+              original.version,
+              restricted ? selected.map(({ id }) => id) : null,
+            )
+          }
+        >
+          Save access
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+type Props =
+  EditorProps | { state?: never; rosterStatus: ReactNode; onClose: () => void };
+
+export function MeetingAccessModal(props: Props) {
+  const saving = props.state && props.saving;
   return (
     <Modal
       opened
-      onClose={onClose}
+      onClose={props.onClose}
       closeOnEscape={!saving}
       closeOnClickOutside={!saving}
       withCloseButton={!saving}
@@ -76,82 +164,7 @@ export function MeetingAccessModal({
       overlayProps={uiOverlays.modal}
       size="lg"
     >
-      <Stack gap="md">
-        <Radio.Group
-          label="Who can open this meeting in Chronote?"
-          value={restricted ? "selected" : "server"}
-          onChange={(value) => setRestricted(value === "selected")}
-        >
-          <Stack gap="sm" mt="xs">
-            <Radio
-              data-autofocus={!restricted || undefined}
-              value="server"
-              label="Use current server rules"
-              disabled={saving}
-            />
-            <Radio
-              data-autofocus={restricted || undefined}
-              value="selected"
-              label="Only selected members"
-              disabled={saving}
-            />
-          </Stack>
-        </Radio.Group>
-
-        {restricted ? (
-          <MeetingAccessMemberPicker
-            originalMembers={original.members}
-            selected={selected}
-            matches={matches}
-            search={search}
-            searching={searching}
-            searchFailed={searchFailed}
-            saving={saving}
-            onSearch={onSearch}
-            onSelectedChange={setSelected}
-          />
-        ) : null}
-
-        {restricted ? (
-          <Text size="sm" c="dimmed">
-            Existing share links will stop working. Discord notes already
-            posted, exports, and downloaded copies may still be available. A
-            Notion export already in progress may finish.
-          </Text>
-        ) : original.restricted ? (
-          <Text size="sm" c="dimmed">
-            Restoring server rules won’t repost Discord notes or restore
-            previous share links.
-          </Text>
-        ) : null}
-
-        {saveError ? (
-          <Alert color="red" role="alert">
-            {saveError}
-          </Alert>
-        ) : null}
-
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            loading={saving}
-            disabled={
-              unchanged ||
-              (restricted && selected.length > MAX_SELECTED_MEMBERS)
-            }
-            onClick={() =>
-              onSave(
-                original.version,
-                restricted ? selected.map(({ id }) => id) : null,
-              )
-            }
-          >
-            Save access
-          </Button>
-        </Group>
-      </Stack>
+      {props.state ? <MeetingAccessForm {...props} /> : props.rosterStatus}
     </Modal>
   );
 }

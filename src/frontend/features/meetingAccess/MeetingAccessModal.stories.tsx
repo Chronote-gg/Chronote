@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { MeetingAccessAvailability } from "./MeetingAccessAvailability";
+import { MeetingAccessRosterStatus } from "./MeetingAccessRosterStatus";
 import {
   MeetingAccessModal,
   type MeetingAccessState,
@@ -25,11 +26,30 @@ const state: MeetingAccessState = {
   version: 1,
 };
 
+type EditorArgs = Extract<
+  ComponentProps<typeof MeetingAccessModal>,
+  { state: MeetingAccessState }
+>;
+
+function PickerStory(args: EditorArgs) {
+  const [search, setSearch] = useState("");
+  return (
+    <MeetingAccessModal
+      {...args}
+      search={search}
+      matches={members.filter((member) =>
+        member.label.toLowerCase().includes(search.toLowerCase()),
+      )}
+      onSearch={setSearch}
+    />
+  );
+}
+
 const meta = {
   title: "Meetings/Manage Access",
   tags: ["meeting-access"],
   parameters: { layout: "fullscreen" },
-  component: MeetingAccessModal,
+  component: PickerStory,
   args: {
     state,
     matches: [],
@@ -41,20 +61,7 @@ const meta = {
     onSave: () => undefined,
     onClose: () => undefined,
   },
-  render: function PickerStory(args) {
-    const [search, setSearch] = useState("");
-    return (
-      <MeetingAccessModal
-        {...args}
-        search={search}
-        matches={members.filter((member) =>
-          member.label.toLowerCase().includes(search.toLowerCase()),
-        )}
-        onSearch={setSearch}
-      />
-    );
-  },
-} satisfies Meta<typeof MeetingAccessModal>;
+} satisfies Meta<typeof PickerStory>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -124,5 +131,28 @@ export const RateLimited: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent(
       "Discord is rate limiting",
     );
+  },
+};
+
+export const LoadingRoster: Story = {
+  render: () => (
+    <MeetingAccessModal
+      onClose={() => undefined}
+      rosterStatus={
+        <MeetingAccessRosterStatus
+          onRetry={() => undefined}
+          onClose={() => undefined}
+        />
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    await expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Loading meeting members",
+    );
+    await expect(
+      within(dialog).queryByRole("button", { name: "Save access" }),
+    ).not.toBeInTheDocument();
   },
 };

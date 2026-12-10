@@ -158,8 +158,19 @@ export async function listRecentMeetingNamesForPrompt(params: {
   const names: string[] = [];
   const seen = new Set<string>();
   for (const meeting of meetings) {
-    const candidate = resolveMeetingNameCandidate(
+    const indexedName = resolveMeetingNameCandidate(
       meeting,
+      params.excludeMeetingId,
+    );
+    if (!indexedName || seen.has(buildMeetingNameKey(indexedName))) continue;
+    const current = await getMeetingHistoryService(
+      params.guildId,
+      meeting.channelId_timestamp,
+      params.signal,
+    );
+    if (!current || current.status === "cancelled") continue;
+    const candidate = resolveMeetingNameCandidate(
+      current,
       params.excludeMeetingId,
     );
     if (!candidate) continue;

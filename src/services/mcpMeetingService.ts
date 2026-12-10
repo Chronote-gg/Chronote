@@ -289,7 +289,6 @@ const assertMeetingChannelAllowed = (
   allowedChannelIds?: string[],
 ) => {
   if (isMeetingChannelAllowed(meeting, allowedChannelIds)) return;
-  // A channel restriction must not disclose whether an inaccessible meeting exists.
   throw new McpMeetingAccessError("Meeting access required.", "forbidden");
 };
 
@@ -551,6 +550,7 @@ export async function listMcpMeetings(input: ListMcpMeetingsInput) {
       )
     : await listRecentMeetingsForGuildService(input.guildId, scanLimit, {
         includeArchived: input.includeArchived,
+        confirmCurrent: true,
       });
   const requestedTags = new Set(
     (input.tags ?? []).map((tag) => tag.toLowerCase()),
