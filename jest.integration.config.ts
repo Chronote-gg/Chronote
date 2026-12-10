@@ -26,7 +26,8 @@ process.env.AWS_REGION = "local";
 const config: Config.InitialOptions = {
   preset: "ts-jest",
   transform: {
-    "^.+\\.(ts|tsx)$": "ts-jest",
+    // DIAGNOSTIC ONLY, do not merge: ts-jest wrapped to time each transform.
+    "^.+\\.(ts|tsx)$": "<rootDir>/test/deployment/diagTransformer.cjs",
     "^.+\\.(js|jsx|mjs)$": "babel-jest",
   },
   transformIgnorePatterns: ["node_modules/(?!cockatiel/)"],
