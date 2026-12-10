@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+// DIAGNOSTIC ONLY, do not merge.
+import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { meetingLeaseEvents, type MeetingLeaseEvent } from "../metrics";
 import {
@@ -225,14 +227,44 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
    * operation that ignores it, so a hung call can never stall a session's queue.
    */
   function bounded<T>(
+    label: string,
     operation: (signal: AbortSignal) => Promise<T>,
     callerSignal?: AbortSignal,
   ): Promise<T> {
     const signal = callerSignal
       ? AbortSignal.any([callerSignal, requestSignal()])
       : requestSignal();
+    // DIAGNOSTIC ONLY, do not merge: name the operation and the stall when the bound fires.
+    const startedAt = performance.now();
+    const loopAtStart = performance.eventLoopUtilization();
     return new Promise<T>((resolve, reject) => {
-      const abort = () => reject(signal.reason);
+      const abort = () => {
+        const elapsedMs = Math.round(performance.now() - startedAt);
+        const elu = performance
+          .eventLoopUtilization(loopAtStart)
+          .utilization.toFixed(2);
+        const loop = (
+          globalThis as {
+            __diagLoop?: {
+              lagMs: number;
+              lastStall?: { at: string; ms: number };
+            };
+          }
+        ).__diagLoop;
+        const stall = loop?.lastStall
+          ? `${loop.lastStall.ms}ms@${loop.lastStall.at}`
+          : "none";
+        console.warn(
+          `[diag-lease-bound] ${new Date().toISOString()} op=${label} elapsedMs=${elapsedMs} elu=${elu} lagMs=${loop?.lagMs ?? "n/a"} lastStall=${stall} callerAborted=${callerSignal?.aborted ?? false}`,
+        );
+        const reason: unknown = signal.reason;
+        reject(
+          new Error(
+            `Lease operation ${label} bound fired after ${elapsedMs} ms: ${reason instanceof Error ? reason.message : String(reason)}`,
+            { cause: reason },
+          ),
+        );
+      };
       if (signal.aborted) return abort();
       signal.addEventListener("abort", abort, { once: true });
       operation(signal)
@@ -254,6 +286,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
     for (let attempt = 1; attempt <= LIFECYCLE.closeWriteAttempts; attempt++) {
       try {
         return await bounded(
+          "startSession",
           (signal) => deps.repository.startSession({ ...request, signal }),
           callerSignal,
         );
@@ -279,7 +312,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
   async function readBackStart(
     request: StartRequest,
   ): Promise<StartSessionResult | undefined> {
-    const current = await bounded((signal) =>
+    const current = await bounded("readBackStart", (signal) =>
       deps.repository.read(request.lease.guildId, signal),
     );
     if (!current || current.leaseExpiresAt < epochSeconds(deps.nowMs()))
@@ -298,6 +331,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
     if (!suppression || suppression.expectedVersion !== undefined)
       return suppression;
     const state = await bounded(
+      "readSuppression",
       (signal) =>
         deps.repository.readSuppression(
           input.guildId,
@@ -398,7 +432,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
     };
     const ownership = ownershipOf(entry.reservation);
     if (
-      await bounded((signal) =>
+      await bounded("renew", (signal) =>
         deps.repository.renew(ownership, next, now, signal),
       )
     ) {
@@ -407,7 +441,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
     }
     const { snapshot, ...timing } = next;
     for (let attempt = 1; ; attempt++) {
-      const current = await bounded((signal) =>
+      const current = await bounded("renewReadBack", (signal) =>
         deps.repository.read(ownership.guildId, signal),
       );
       const ours = isOurLease(current, ownership);
@@ -422,7 +456,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
       )
         return markLost(entry, "Meeting lease lapsed past the adoption grace");
       const carried = carriedEndRequestFor(current, ownership, snapshot);
-      const retaken = await bounded((signal) =>
+      const retaken = await bounded("retake", (signal) =>
         deps.repository.retake(
           { ...entry.lease, ...snapshot, ...carried, ...timing },
           now,
@@ -454,7 +488,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
 
   /** A lease past its cap may have expired, so whether the server is still ours needs a read. */
   async function takenByAnother(reservation: SessionReservation) {
-    const current = await bounded((signal) =>
+    const current = await bounded("takenByAnotherRead", (signal) =>
       deps.repository.read(reservation.guildId, signal),
     );
     const ours =
@@ -468,7 +502,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
   async function passEndRequest(entry: HeldLease, hooks: LeaseRenewalHooks) {
     let lease: ActiveMeetingLease | undefined;
     try {
-      lease = await bounded((signal) =>
+      lease = await bounded("endRequestRead", (signal) =>
         deps.repository.read(entry.reservation.guildId, signal),
       );
     } catch (error) {
@@ -554,7 +588,7 @@ export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
       held.delete(reservation.voiceOperationAttemptId);
       entry?.renewal?.cancel?.();
       const release = () =>
-        bounded((signal) =>
+        bounded("release", (signal) =>
           deps.repository.release(ownershipOf(reservation), signal),
         );
       await (entry ? serialized(entry, release) : release());

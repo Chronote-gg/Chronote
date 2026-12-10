@@ -32,6 +32,8 @@ const config: Config.InitialOptions = {
   transformIgnorePatterns: ["node_modules/(?!cockatiel/)"],
   testEnvironment: "node",
   setupFiles: ["<rootDir>/test/deployment/integrationSetup.ts"],
+  // DIAGNOSTIC ONLY, do not merge.
+  setupFilesAfterEnv: ["<rootDir>/test/deployment/integrationDiagnostics.ts"],
   testMatch: ["**/test/**/*.integration.test.ts"],
   testTimeout: 180000,
   collectCoverage: false,

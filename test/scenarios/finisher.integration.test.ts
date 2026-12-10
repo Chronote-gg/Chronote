@@ -137,7 +137,11 @@ async function waitFor(
 ): Promise<void> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (!(await done())) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${description}`);
+    // DIAGNOSTIC ONLY, do not merge: report the wait and the event-loop reading.
+    if (Date.now() > deadline)
+      throw new Error(
+        `Timed out: ${description} (waited ${Date.now() - deadline + WAIT_TIMEOUT_MS} ms; ${(globalThis as { __diagLoopReading?: () => string }).__diagLoopReading?.() ?? "n/a"})`,
+      );
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }
@@ -337,6 +341,11 @@ test("two workers scan at once: each stranded meeting is finished once and its n
     return loops.every((loop) => loop.activeFinishCount() === 0) && finished();
   });
 
+  // DIAGNOSTIC ONLY, do not merge: log extra finish attempts with the event-loop reading.
+  if (attempts.length !== ids.length)
+    console.warn(
+      `[diag-finisher-attempts] ${new Date().toISOString()} attempts=${attempts.length} expected=${ids.length} repeated=${attempts.filter((id, index) => attempts.indexOf(id) !== index).join(",")} ${(globalThis as { __diagLoopReading?: () => string }).__diagLoopReading?.() ?? "n/a"}`,
+    );
   expect([...attempts].sort()).toEqual([...ids].sort());
   const rows = await world.rows.history(FINISH_GUILD_ID);
   const expected = rows.reduce(
