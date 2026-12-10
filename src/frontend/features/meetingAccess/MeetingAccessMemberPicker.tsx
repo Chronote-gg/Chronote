@@ -162,7 +162,9 @@ export function MeetingAccessMemberPicker({
       ) : null}
       {selected.length >= MAX_SELECTED_MEMBERS ? (
         <Text size="sm" c="dimmed">
-          You can select up to 500 members.
+          {selected.length > MAX_SELECTED_MEMBERS
+            ? "More than 500 people are selected. Remove people or clear the selection to choose a smaller group."
+            : "You can select up to 500 members."}
         </Text>
       ) : null}
       {searchFailed ? (

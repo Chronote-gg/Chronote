@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, within } from "storybook/test";
-import { MeetingAccessAvailability } from "./MeetingAccessAvailability";
+
 import { MeetingAccessRosterStatus } from "./MeetingAccessRosterStatus";
 import {
   MeetingAccessModal,
@@ -100,36 +100,21 @@ export const Restore: Story = {
 
 export const DeliveryPending: Story = {
   render: () => (
-    <MeetingAccessAvailability
-      manageable={false}
-      checking={false}
-      onRetry={() => undefined}
+    <MeetingAccessModal
+      onClose={() => undefined}
+      rosterStatus={
+        <MeetingAccessRosterStatus
+          message="Meeting access is temporarily unavailable. Try again shortly."
+          onRetry={() => undefined}
+          onClose={() => undefined}
+        />
+      }
     />
   ),
-  play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole("button", { name: "Manage access" }),
-    ).toBeDisabled();
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Meeting delivery is still in progress",
-    );
-  },
-};
-
-export const RateLimited: Story = {
-  render: () => (
-    <MeetingAccessAvailability
-      errorCode="TOO_MANY_REQUESTS"
-      checking={false}
-      onRetry={() => undefined}
-    />
-  ),
-  play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole("button", { name: "Retry access check" }),
-    ).toBeEnabled();
-    await expect(canvas.getByRole("status")).toHaveTextContent(
-      "Discord is rate limiting",
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    await expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Meeting access is temporarily unavailable",
     );
   },
 };
@@ -154,5 +139,17 @@ export const LoadingRoster: Story = {
     await expect(
       within(dialog).queryByRole("button", { name: "Save access" }),
     ).not.toBeInTheDocument();
+  },
+};
+
+export const SaveRateLimitedMobile: Story = {
+  args: {
+    saveError: "Discord member verification is busy. Try again shortly.",
+  },
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    await expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Discord member verification is busy",
+    );
   },
 };

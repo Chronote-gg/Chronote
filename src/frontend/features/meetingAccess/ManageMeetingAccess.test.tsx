@@ -42,10 +42,9 @@ function Frame() {
   );
 }
 
-test("checks availability without members and waits for a fresh roster before editing", async () => {
+test("fetches access only on opening and waits for a fresh roster before editing", async () => {
   let rosterReady = false;
-  mockState.mockImplementation(({ includeMembers }) => {
-    if (!includeMembers) return availability;
+  mockState.mockImplementation(() => {
     const members = rosterReady
       ? [{ id: "person", label: "Current member" }]
       : [];
@@ -57,9 +56,7 @@ test("checks availability without members and waits for a fresh roster before ed
   });
   const view = render(<Frame />);
   const action = screen.getByRole("button", { name: "Manage access" });
-  expect(mockState.mock.calls.every(([query]) => !query.includeMembers)).toBe(
-    true,
-  );
+  expect(mockState).not.toHaveBeenCalled();
 
   action.focus();
   fireEvent.click(action);

@@ -18,6 +18,7 @@ import {
   extractDiscordUserId,
   getParticipantPreferredName,
 } from "../../utils/participants";
+import { waitForAbortable } from "../../utils/waitForAbortable";
 import { authedProcedure, router } from "../trpc";
 import { discordMemberOption } from "./meetingAccessMemberOption";
 
@@ -95,11 +96,16 @@ function permissionConflict(): never {
   });
 }
 
-async function assertGuildMember(guildId: string, userId: string) {
+async function assertGuildMember(
+  guildId: string,
+  userId: string,
+  signal: AbortSignal,
+) {
   try {
     const { user } = await getDiscordRepository().getGuildMember(
       guildId,
       userId,
+      signal,
     );
     if (user?.id === userId && !user.bot) return;
   } catch (error) {
@@ -109,6 +115,37 @@ async function assertGuildMember(guildId: string, userId: string) {
     code: "BAD_REQUEST",
     message: "New people must be members of this Discord server.",
   });
+}
+
+const MAX_NEW_MEMBERS_PER_SAVE = 24;
+const MEMBER_VERIFICATION_TIMEOUT_MS = 4_000;
+
+async function verifyNewMembers(guildId: string, ids: string[]) {
+  if (ids.length > MAX_NEW_MEMBERS_PER_SAVE)
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: `Add up to ${MAX_NEW_MEMBERS_PER_SAVE} new people per save.`,
+    });
+  const signal = AbortSignal.timeout(MEMBER_VERIFICATION_TIMEOUT_MS);
+  try {
+    for (let offset = 0; offset < ids.length; offset += 8) {
+      signal.throwIfAborted();
+      await waitForAbortable(signal, () =>
+        Promise.all(
+          ids
+            .slice(offset, offset + 8)
+            .map((id) => assertGuildMember(guildId, id, signal)),
+        ),
+      );
+    }
+  } catch (error) {
+    if (signal.aborted || (isDiscordApiError(error) && error.status === 429))
+      throw new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: "Discord member verification is busy. Try again shortly.",
+      });
+    throw error;
+  }
 }
 
 const MAX_MISSING_MEMBER_PROFILES = 12;
@@ -225,13 +262,7 @@ export const meetingAccessRouter = router({
           ...(meeting.restrictedUserIds ?? []),
         ]);
         const added = selected.filter((id) => !known.has(id));
-        for (let offset = 0; offset < added.length; offset += 8) {
-          await Promise.all(
-            added
-              .slice(offset, offset + 8)
-              .map((id) => assertGuildMember(input.serverId, id)),
-          );
-        }
+        await verifyNewMembers(input.serverId, added);
         // Pointers never authorize reads. Prepare them before granting access, so
         // a failed index write does not commit a grant missing from My Meetings.
         await writeMeetingUserIndexForMeetingService({

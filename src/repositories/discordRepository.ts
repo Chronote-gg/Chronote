@@ -31,8 +31,10 @@ const discordRetryPolicy = retry(handleWhen(shouldRetryDiscordError), {
   backoff: new ExponentialBackoff(),
 });
 
-const withDiscordRetry = async <T>(operation: () => Promise<T>) =>
-  discordRetryPolicy.execute(operation);
+const withDiscordRetry = async <T>(
+  operation: () => Promise<T>,
+  signal?: AbortSignal,
+) => discordRetryPolicy.execute(operation, signal);
 
 export const assertDiscordSnowflake = (value: string, label: string) => {
   if (!DISCORD_SNOWFLAKE_PATTERN.test(value)) {
@@ -54,6 +56,7 @@ export type DiscordRepository = {
   getGuildMember: (
     guildId: string,
     userId: string,
+    signal?: AbortSignal,
   ) => Promise<DiscordGuildMember>;
 };
 
@@ -145,7 +148,7 @@ const realRepository: DiscordRepository = {
       return (await resp.json()) as DiscordGuildMember[];
     });
   },
-  async getGuildMember(guildId: string, userId: string) {
+  async getGuildMember(guildId: string, userId: string, signal?: AbortSignal) {
     const validGuildId = assertDiscordSnowflake(guildId, "guild id");
     const validUserId = assertDiscordSnowflake(userId, "user id");
     return withDiscordRetry(async () => {
@@ -153,13 +156,14 @@ const realRepository: DiscordRepository = {
         `https://discord.com/api/guilds/${validGuildId}/members/${validUserId}`,
         {
           headers: { Authorization: `Bot ${config.discord.botToken}` },
+          signal,
         },
       );
       if (!resp.ok) {
         throw new DiscordApiError(resp.status, "Unable to fetch guild member");
       }
       return (await resp.json()) as DiscordGuildMember;
-    });
+    }, signal);
   },
 };
 
@@ -197,7 +201,8 @@ const mockRepository: DiscordRepository = {
   async listGuildRoles(guildId: string) {
     return getMockStore().rolesByGuild.get(guildId) ?? [];
   },
-  async getGuildMember(guildId: string, userId: string) {
+  async getGuildMember(guildId: string, userId: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const member =
       getMockStore().membersByGuild.get(`${guildId}#${userId}`) ?? null;
     if (!member) {

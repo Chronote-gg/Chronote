@@ -181,3 +181,43 @@ test("drawer availability does not hydrate profiles and an open picker caps miss
   expect(roster.members.map(({ id }) => id)).toEqual(ids);
   expect(getGuildMemberCached).toHaveBeenCalledTimes(12);
 });
+
+test("caps new external members without contacting Discord", async () => {
+  const restrictedUserIds = Array.from({ length: 25 }, (_, index) =>
+    String(100000000000001100n + BigInt(index)),
+  );
+  await expect(
+    meetingAccessRouter.createCaller(context).update({
+      ...input,
+      version: 0,
+      restrictedUserIds,
+    }),
+  ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  expect(getGuildMember).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("cancels unavailable member verification before writing access", async () => {
+  const controller = new AbortController();
+  const timeout = jest
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValueOnce(controller.signal);
+  getGuildMember.mockImplementation(async (_guildId, _userId, signal) => {
+    expect(signal).toBe(controller.signal);
+    controller.abort();
+    return new Promise(() => {});
+  });
+  try {
+    await expect(
+      meetingAccessRouter.createCaller(context).update({
+        ...input,
+        version: 0,
+        restrictedUserIds: [addedUser],
+      }),
+    ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    expect(writeIndex).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    timeout.mockRestore();
+  }
+});

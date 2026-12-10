@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@mantine/core";
 import { useDebouncedValue, useFocusReturn } from "@mantine/hooks";
 import { IconLock } from "@tabler/icons-react";
 import { trpc } from "../../services/trpc";
 import { MeetingAccessModal } from "./MeetingAccessModal";
-import { MeetingAccessAvailability } from "./MeetingAccessAvailability";
+
 import { MeetingAccessRosterStatus } from "./MeetingAccessRosterStatus";
 
 type Props = {
@@ -37,11 +37,16 @@ function useAccessMemberSearch(
   };
 }
 
-function accessSaveError(error: { data?: { code?: string } | null } | null) {
+function accessSaveError(
+  error: { message: string; data?: { code?: string } | null } | null,
+) {
   if (!error) return undefined;
   if (error.data?.code === "CONFLICT")
     return "Meeting access changed while you were editing. Close and reopen to see the current access.";
-  return "Couldn’t save meeting access. Try again.";
+  if (error.data?.code === "TOO_MANY_REQUESTS")
+    return "Discord member verification is busy. Try again shortly.";
+  if (error.data?.code === "PRECONDITION_FAILED") return error.message;
+  return "Could not save meeting access. Try again.";
 }
 
 type AccessEditorProps = {
@@ -56,6 +61,8 @@ type AccessEditorProps = {
 function rosterLoadError(errorCode?: string, manageable?: boolean) {
   if (errorCode === "TOO_MANY_REQUESTS")
     return "Discord is rate limiting member lookups. Try again shortly.";
+  if (errorCode === "FORBIDDEN")
+    return "Server Administrator permission is required.";
   if (errorCode) return "Couldn’t load meeting members. Try again.";
   if (manageable === false)
     return "Meeting access is temporarily unavailable. Try again shortly.";
@@ -120,10 +127,7 @@ export function ManageMeetingAccess({
   useFocusReturn({ opened });
   const input = { serverId, meetingId };
   const utils = trpc.useUtils();
-  const state = trpc.meetingAccess.state.useQuery(
-    { ...input, includeMembers: false },
-    { retry: false },
-  );
+
   const picker = useAccessMemberSearch(input, opened);
   const update = trpc.meetingAccess.update.useMutation({
     onSuccess: () => {
@@ -147,21 +151,6 @@ export function ManageMeetingAccess({
   const save = (version: number, restrictedUserIds: string[] | null) => {
     update.mutate({ ...input, version, restrictedUserIds });
   };
-
-  const canManage = !state.isError && state.data?.manageable === true;
-  useEffect(() => {
-    if (!canManage && opened) onOpenedChange(false);
-  }, [canManage, opened, onOpenedChange]);
-
-  if (!canManage || !state.data)
-    return (
-      <MeetingAccessAvailability
-        manageable={state.data?.manageable}
-        errorCode={state.error?.data?.code}
-        checking={state.isFetching}
-        onRetry={() => void state.refetch()}
-      />
-    );
 
   return (
     <>
