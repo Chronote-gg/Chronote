@@ -388,6 +388,8 @@ Chronote detects the spoken language of uploads and Chronote Desktop recordings,
 
 Chronote Desktop records a personal meeting directly from a Windows computer. It captures your microphone as **Me**, captures system audio as **System/Other**, saves sealed local audio segments while recording, uploads those segments to Chronote, and creates a personal meeting in **My Meetings**.
 
+Once speaker separation is enabled, the other people on the call appear as **Speaker 1**, **Speaker 2** and so on in place of **System/Other**. The labels are assigned automatically by voice and stay consistent within one recording, but they can be wrong and they are not names. **Me** is always your microphone. Use headphones so other people's voices stay out of your **Me** track. A recording falls back to the single **System/Other** label when speaker separation is unavailable for it, for example a recording made before speaker separation was enabled.
+
 Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and upload; no special access is needed.
 
 1. Open Chronote Desktop.

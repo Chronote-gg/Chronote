@@ -362,6 +362,8 @@ class ConfigService {
     },
   };
 
+  readonly deepgram = { apiKey: process.env.DEEPGRAM_API_KEY || "" };
+
   // Cache configuration
   readonly cache = {
     enabled: process.env.CACHE_ENABLED !== "false",

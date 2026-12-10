@@ -29,6 +29,7 @@ export const CONFIG_KEYS = {
     noiseGateMinPeakAboveNoiseDb: "transcription.noiseGate.minPeakAboveNoiseDb",
     noiseGateApplyToFast: "transcription.noiseGate.applyToFast",
     noiseGateApplyToSlow: "transcription.noiseGate.applyToSlow",
+    diarizationEnabled: "transcription.diarization.enabled",
   },
   models: {
     notes: "models.notes",
