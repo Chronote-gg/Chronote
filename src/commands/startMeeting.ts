@@ -43,6 +43,10 @@ import {
 import { resolveMeetingVoiceSettings } from "../services/meetingVoiceSettingsService";
 import { config } from "../services/configService";
 import {
+  RecordingStartStoppedError,
+  RecordingVoiceNotReadyError,
+} from "../services/voiceSession";
+import {
   getNextAvailableAt,
   getRollingUsageForGuild,
   getRollingWindowMs,
@@ -462,12 +466,6 @@ export async function startManualMeetingFromChannels({
   };
 }
 
-function withVoiceStartReadiness(meeting: MeetingData, message: string) {
-  return meeting.voiceReadinessUnconfirmedAtStart
-    ? `${message}\nChronote could not confirm audio was ready when the recording started.`
-    : message;
-}
-
 export function buildManualMeetingStartedMessage(
   meeting: MeetingData,
   liveMeetingUrl: string | null,
@@ -475,15 +473,8 @@ export function buildManualMeetingStartedMessage(
   const embed = new EmbedBuilder()
     .setTitle("Meeting Started")
     .setDescription(
-      withVoiceStartReadiness(
-        meeting,
-        `The meeting has started in **${meeting.voiceChannel.name}**.`,
-      ),
+      `The meeting has started in **${meeting.voiceChannel.name}**.`,
     )
-    .addFields({
-      name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
-    })
     .addFields({
       name: "Tip",
       value:
@@ -492,6 +483,7 @@ export function buildManualMeetingStartedMessage(
     .setColor(0x00ae86)
     .setTimestamp();
 
+  addCaptureStartedField(embed, meeting.captureStartedAt);
   if (meeting.meetingContext) {
     embed.addFields({
       name: "Meeting Context",
@@ -656,7 +648,7 @@ export async function handleRequestStartMeeting(
     });
     await replyStartMeetingError(
       interaction,
-      "Recording could not be started. Please try again.",
+      recordingStartFailureMessage(error),
     );
     return;
   }
@@ -713,6 +705,15 @@ export async function handleRequestStartMeeting(
   }
 }
 
+function recordingStartFailureMessage(error: unknown): string {
+  if (error instanceof RecordingVoiceNotReadyError) return error.message;
+  if (error instanceof RecordingStartStoppedError)
+    return error.channelEmpty
+      ? error.message
+      : "The recording was stopped before it started.";
+  return "Recording could not be started. Please try again.";
+}
+
 function guidedDemoStartMention(demo?: boolean, starterId?: string) {
   if (!demo || !starterId || !/^\d{17,20}$/.test(starterId)) return {};
   return {
@@ -722,25 +723,13 @@ function guidedDemoStartMention(demo?: boolean, starterId?: string) {
 }
 
 function manualStartAcknowledgement(meeting: MeetingData) {
-  return withVoiceStartReadiness(
-    meeting,
-    `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`,
-  );
+  return `Recording started in **${meeting.voiceChannel.name}**. Controls and notes are in <#${meeting.textChannel.id}>.`;
 }
 
 function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setTitle("🔴 Auto-Recording Started")
-    .setDescription(
-      withVoiceStartReadiness(
-        meeting,
-        `Auto-recording has started in **${channelName}**.`,
-      ),
-    )
-    .addFields({
-      name: "Start Time",
-      value: `<t:${Math.floor(meeting.startTime.getTime() / 1000)}:F>`,
-    })
+    .setDescription(`Auto-recording has started in **${channelName}**.`)
     .addFields({
       name: "Tip",
       value:
@@ -748,12 +737,60 @@ function buildAutoStartEmbed(meeting: MeetingData, channelName: string) {
     })
     .setColor(0xff0000)
     .setTimestamp();
+  addCaptureStartedField(embed, meeting.captureStartedAt);
+  return embed;
+}
+
+function addCaptureStartedField(embed: EmbedBuilder, captureStartedAt?: Date) {
+  if (!captureStartedAt) return;
+  embed.addFields({
+    name: "Audio Capture Started",
+    value: `<t:${Math.floor(captureStartedAt.getTime() / 1000)}:F>`,
+  });
 }
 
 function canPublishAutoStart(meeting: MeetingData) {
   return (
     !meeting.finishing && !meeting.finished && !meeting.ownershipSignal?.aborted
   );
+}
+
+async function beginAutoCapture(
+  options: Parameters<typeof initializeMeeting>[0],
+): Promise<MeetingData | null> {
+  const voiceChannelId = options.voiceChannel.id;
+  if (autoVoiceRetryCooldown.has(voiceChannelId)) return null;
+  try {
+    return await initializeMeeting(options);
+  } catch (error) {
+    if (error instanceof RecordingStartStoppedError) return null;
+    if (!(error instanceof RecordingVoiceNotReadyError)) throw error;
+    startCooldown(autoVoiceRetryCooldown, voiceChannelId, 5_000);
+    await notifyAutoVoiceNotReady(options.textChannel, error.message);
+    return null;
+  }
+}
+
+// Best-effort throttles on the current worker. Lease admission remains durable.
+const autoVoiceRetryCooldown = new Set<string>();
+const autoVoiceNoticeCooldown = new Set<string>();
+
+function startCooldown(
+  channels: Set<string>,
+  channelId: string,
+  durationMs: number,
+) {
+  channels.add(channelId);
+  setTimeout(() => channels.delete(channelId), durationMs).unref?.();
+}
+
+async function notifyAutoVoiceNotReady(
+  textChannel: TextChannel,
+  message: string,
+) {
+  if (autoVoiceNoticeCooldown.has(textChannel.id)) return;
+  startCooldown(autoVoiceNoticeCooldown, textChannel.id, 60_000);
+  await sendAutoRecordStartBlockedMessage(textChannel, message);
 }
 
 export async function handleAutoStartMeeting(
@@ -842,7 +879,7 @@ export async function handleAutoStartMeeting(
 
   const meetingId = randomUUID();
   // Initialize the meeting using the core function
-  const meeting = await initializeMeeting({
+  const meeting = await beginAutoCapture({
     meetingId,
     voiceChannel,
     textChannel,
@@ -870,16 +907,28 @@ export async function handleAutoStartMeeting(
     maxMeetingDurationPretty: limits.maxMeetingDurationPretty,
     subscriptionTier: subscription.tier,
   });
+  if (!meeting) return false;
+  await publishAutoStarted(meeting, voiceChannel.name, textChannel, options);
+  return true;
+}
 
-  const embed = buildAutoStartEmbed(meeting, voiceChannel.name);
+async function publishAutoStarted(
+  meeting: MeetingData,
+  channelName: string,
+  textChannel: TextChannel,
+  options: { guidedDemo?: boolean; startTriggeredByUserId?: string },
+) {
+  const embed = buildAutoStartEmbed(meeting, channelName);
 
-  const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
+  const artifactAccess = await resolveServerMeetingArtifactAccess(
+    meeting.guildId,
+  );
   const liveMeetingUrl = artifactAccess.transcriptAccessEnabled
     ? buildLiveMeetingUrl(meeting)
     : null;
   const row = buildMeetingControlRow("End Recording", liveMeetingUrl);
 
-  if (!canPublishAutoStart(meeting)) return true;
+  if (!canPublishAutoStart(meeting)) return;
   const message = await textChannel.send({
     embeds: [embed],
     components: [row],
@@ -889,6 +938,4 @@ export async function handleAutoStartMeeting(
     ),
   });
   await recordStartMessage(meeting, message.id);
-
-  return true;
 }

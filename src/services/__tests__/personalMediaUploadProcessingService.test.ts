@@ -17,7 +17,7 @@ import {
   mockIsDesktopDiarizationEnabled,
   mockRequestDiarization,
 } from "../../testSupport/deepgramDiarizationMock";
-import { getModelChoice } from "../modelFactory";
+import { resolveGlobalTextModel } from "../modelChoiceService";
 import {
   buildJob,
   buildDesktopJob,
@@ -161,8 +161,9 @@ jest.mock("../openaiClient", () => ({
   })),
 }));
 
-jest.mock("../modelFactory", () => ({
-  getModelChoice: jest.fn(() => ({ model: "mock-model" })),
+jest.mock("../modelChoiceService", () => ({
+  resolveGlobalModel: jest.fn(async () => "mock-model"),
+  resolveGlobalTextModel: jest.fn(async () => ({ model: "mock-model" })),
 }));
 
 jest.mock("../openaiModelParams", () => ({
@@ -195,10 +196,6 @@ expectNoSpeechComparisonMetrics(metricsRegistry);
 describe("personalMediaUploadProcessingService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(getModelChoice).mockReturnValue({
-      provider: "openai",
-      model: "mock-model",
-    });
     mockUploadedObjects.clear();
     mockRequestDiarization.mockReset();
     mockIsDesktopDiarizationEnabled.mockResolvedValue(false);
@@ -272,9 +269,9 @@ describe("personalMediaUploadProcessingService", () => {
 
     it("avoids caching unique personal recording inputs on capable notes models", async () => {
       recordingSegments = [buildSegment(0)];
-      jest.mocked(getModelChoice).mockReturnValue({
-        provider: "openai",
+      jest.mocked(resolveGlobalTextModel).mockResolvedValueOnce({
         model: "gpt-6.1-sol",
+        params: undefined,
       });
 
       const controller = new AbortController();

@@ -1,119 +1,83 @@
 /** @jest-environment node */
-import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { expect, test } from "@jest/globals";
 import { parse } from "yaml";
 
 const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
-const script = workflow("select-ci").jobs.select.steps[0].with.script;
+const { jobs } = workflow("ci");
+const core = workflow("ci-core");
+const filters = parse(jobs["pr-changes"].steps[0].with.filters);
+const consumer = jobs["core-ci"].with;
+const visual = jobs["visual-regression"];
 
-async function decide({
-  key = "test-key",
-  response,
-  files = [{ filename: "docs/example.md" }],
-}) {
-  const pr = { base: { sha: "base" }, head: { sha: "head" } };
-  const content = Buffer.from("Codemap").toString("base64");
-  const outputs = new Map();
-  const warnings = [];
-  const requests = [];
-  const core = {
-    setOutput: (name, value) => outputs.set(name, value),
-    notice() {},
-    warning: (message) => warnings.push(message),
-  };
-  const github = {
-    request: async (route, { basehead }) => {
-      expect(route).toBe("GET /repos/{owner}/{repo}/compare/{basehead}");
-      expect(basehead).toBe("base...head");
-      return { data: { files } };
-    },
-    rest: {
-      repos: {
-        getContent: async ({ ref }) => {
-          expect(ref).toBe("base");
-          return { data: { type: "file", encoding: "base64", content } };
-        },
-      },
-    },
-  };
-
-  await runInNewContext(`(async () => {\n${script}\n})()`, {
-    AbortSignal,
-    Buffer,
-    core,
-    context: {
-      repo: { owner: "test", repo: "repo" },
-      payload: { pull_request: pr },
-    },
-    fetch: async (_url, request) => {
-      requests.push(JSON.parse(request.body));
-      return response;
-    },
-    github,
-    process: {
-      env: { DECISIONS_API_KEY: key, CHECK_DESCRIPTION: "Storybook" },
-    },
-  });
-  return { decision: outputs.get("decision"), requests, warnings };
-}
-
-const choice = (value) => ({
-  ok: true,
-  json: async () => ({
-    answers: [{ type: "choice", name: "ci_check", choice: value }],
-  }),
+test("asks the shared selector about all optional checks in one call", () => {
+  const selector = jobs["ci-selection"];
+  expect(selector.uses).toMatch(
+    /^BITRATE-Labs\/ci-select\/\.github\/workflows\/select-ci\.yml@[0-9a-f]{40}$/,
+  );
+  expect(Object.keys(JSON.parse(selector.with.checks))).toEqual([
+    "storybook",
+    "visual",
+    "e2e",
+  ]);
+  expect(selector.with["context-path"]).toBe(
+    "docs/engineering/architecture.md",
+  );
 });
 
-test.each(["run", "skip", "unsure"])(
-  "accepts a valid %s response",
-  async (value) => {
-    const result = await decide({ response: choice(value) });
-    expect(result.decision).toBe(value);
-    expect(result.warnings).toEqual([]);
-    expect(JSON.parse(result.requests[0].input)).toEqual({
-      codemap: "Codemap",
-      changedPaths: ["docs/example.md"],
-    });
-  },
-);
-
-test.each([
-  ["HTTP error", { ok: false, status: 429 }, "HTTP 429"],
-  ["invalid choice", choice("unknown"), "validate the Decisions API response"],
-])("runs the check on %s", async (_name, response, reason) => {
-  const result = await decide({ response });
-  expect(result.decision).toBe("unsure");
-  expect(result.warnings[0]).toContain(reason);
-});
-
-test.each([
-  ["missing key", { key: "" }],
-  ["empty comparison", { files: [] }],
-  ["comparison at GitHub's limit", { files: Array(300).fill({}) }],
-])("runs the check without calling Luna on %s", async (_name, options) => {
-  const result = await decide(options);
-  expect(result.decision).toBe("unsure");
-  expect(result.requests).toEqual([]);
-});
-
-test("direct changes override a skip decision", () => {
-  const { jobs } = workflow("ci");
-  const filters = parse(jobs["pr-changes"].steps[0].with.filters);
-  expect(filters.storybook).toEqual(
+test("always runs the affected checks when their direct inputs change", () => {
+  for (const filter of [filters.storybook, filters.browser]) {
+    expect(filter).toEqual(
+      expect.arrayContaining([
+        ".github/workflows/ci.yml",
+        ".github/workflows/ci-core.yml",
+        "src/frontend/**",
+      ]),
+    );
+  }
+  expect(filters.storybook).toContain(".storybook/**");
+  expect(filters.browser).toEqual(
     expect.arrayContaining([
-      ".github/workflows/ci.yml",
-      ".github/workflows/ci-core.yml",
-      ".github/workflows/select-ci.yml",
-      ".storybook/**",
-      "src/frontend/**",
-      "src/utils/**",
-      "src/services/meetingUpdateStatus.ts",
+      "test/e2e/**",
+      "src/api/**",
+      "src/apps/**",
+      "src/observability/**",
+      "src/services/workerShutdown.ts",
+      "src/index.ts",
+      "src/webserver.ts",
     ]),
   );
-  expect(jobs["core-ci"].with.run_storybook).toContain(
+  expect(filters.visual_direct).toContain("scripts/visual/**");
+  expect(consumer.run_storybook).toContain(
     "needs.pr-changes.outputs.storybook != 'false'",
+  );
+  expect(consumer.run_e2e).toContain(
+    "needs.pr-changes.outputs.browser != 'false'",
+  );
+  expect(visual.if).toContain(
+    "needs.pr-changes.outputs.visual_direct != 'false'",
+  );
+});
+
+test("uses an explicit skip and keeps Core CI defaults for other callers", () => {
+  for (const [id, condition] of [
+    ["storybook", consumer.run_storybook],
+    ["e2e", consumer.run_e2e],
+    ["visual", visual.if],
+  ]) {
+    expect(condition).toContain("needs.ci-selection.result != 'success'");
+    expect(condition).toContain(
+      `!contains(needs.ci-selection.outputs.skip-list, ',${id},')`,
+    );
+  }
+  expect(visual.if).toContain("github.event.pull_request.draft == false");
+  expect(core.on.workflow_call.inputs.run_storybook.default).toBe(true);
+  expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
+  expect(core.jobs.build.steps).toContainEqual(
+    expect.objectContaining({
+      if: "${{ !inputs.run_e2e }}",
+      run: "yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1",
+    }),
   );
 });

@@ -100,7 +100,7 @@ export const buildModelSelectionEntries = (): ConfigEntry[] =>
   MODEL_SELECTION_ROLES.map((role) => {
     const labelBase = MODEL_SELECTION_ROLE_LABELS[role];
     const category = "Models";
-    const group: ConfigEntry["group"] = "Advanced";
+    const group: ConfigEntry["group"] = "Models";
     return {
       key: buildModelSelectionKey(role),
       label: `${labelBase} model`,
@@ -111,7 +111,6 @@ export const buildModelSelectionEntries = (): ConfigEntry[] =>
       defaultValue: MODEL_SELECTION_DEFAULTS[role],
       scopes: {
         global: scope(true, true, "superadmin", "select"),
-        server: scope(true, false, "admin", "select"),
       },
       ui: { type: "select", options: MODEL_SELECTION_OPTIONS[role] },
     };

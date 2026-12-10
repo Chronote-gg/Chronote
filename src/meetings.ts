@@ -28,6 +28,7 @@ import {
 import type { SessionReservation } from "./types/meetingHistoryTransition";
 import type { AcquireSessionLeaseInput } from "./services/meetingLease";
 import { startMeetingSession } from "./services/meetingStart";
+import { RecordingStartStoppedError } from "./services/voiceSession";
 import { AudioSnippet } from "./types/audio";
 import {
   openOutputFile,
@@ -42,12 +43,7 @@ import {
 } from "./constants";
 import { v4 as uuidv4 } from "uuid";
 import { ChatEntry } from "./types/chat";
-import {
-  buildParticipantSnapshot,
-  formatUserMention,
-  fromMember,
-  fromUser,
-} from "./utils/participants";
+import { formatUserMention, fromMember, fromUser } from "./utils/participants";
 import { config } from "./services/configService";
 import { resolveMeetingRuntimeConfig } from "./services/meetingConfigService";
 import {
@@ -503,6 +499,8 @@ export type MeetingSessionHooks = {
   initialization?: MeetingInitialization;
   /** Aborted when the lease is lost; set before capture can begin. */
   ownershipSignal?: AbortSignal;
+  /** Waits for a usable voice connection before capture writes or subscriptions. */
+  beforeCapture?(assertOccupied: () => void): Promise<void>;
   /** Called once the receiver is subscribed, which is where a start ends. */
   onReceiving?(): void;
 };
@@ -628,12 +626,19 @@ export async function buildMeetingSession(
   if (options.skipAutoRecordCancellation) {
     meeting.runtimeConfig.autoRecordCancellation.enabled = false;
   }
-  signal.throwIfAborted();
-  prepareMeetingOutputs(meeting, liveAudioPlayer);
-  watchConnectionErrors(meeting, connection, textChannel, isAutoRecording);
-  await snapshotInitialParticipants(meeting, voiceChannel, attendance);
+  const enableVoiceErrorNotices = watchConnectionErrors(
+    meeting,
+    connection,
+    textChannel,
+    isAutoRecording,
+  );
 
   signal.throwIfAborted();
+  if (meeting.captureAudio) await waitForInitialCapture(voiceChannel, hooks);
+  signal.throwIfAborted();
+  enableVoiceErrorNotices();
+  snapshotInitialParticipants(meeting, voiceChannel, attendance);
+  prepareMeetingOutputs(meeting, liveAudioPlayer);
   if (meeting.captureAudio) {
     await subscribeInitialMembers(meeting, voiceChannel);
     listenForSpeaking(meeting, receiver);
@@ -746,9 +751,11 @@ function watchConnectionErrors(
   textChannel: TextChannel,
   isAutoRecording: boolean,
 ) {
+  let noticesEnabled = false;
   connection.on("error", (error) => {
     if (meeting.finishing || meeting.finished) return;
     console.error("Voice connection error:", error);
+    if (!noticesEnabled) return;
     void runMeetingNoticeMutation(
       meeting,
       () =>
@@ -766,26 +773,33 @@ function watchConnectionErrors(
       });
     });
   });
+  return () => {
+    noticesEnabled = true;
+  };
 }
 
-/** Not async, so the caller's await lands on the `Promise.all` itself. */
+async function waitForInitialCapture(
+  voiceChannel: VoiceBasedChannel,
+  hooks: MeetingSessionHooks,
+) {
+  const assertOccupied = () => {
+    const recorderId = voiceChannel.guild.client.user?.id;
+    if (!voiceChannel.members.some((member) => member.user.id !== recorderId))
+      throw new RecordingStartStoppedError(true);
+  };
+  await hooks.beforeCapture?.(assertOccupied);
+  assertOccupied();
+}
+
 function snapshotInitialParticipants(
   meeting: MeetingData,
   voiceChannel: VoiceBasedChannel,
   attendance: Set<string>,
 ) {
-  return Promise.all(
-    voiceChannel.members.map(async (member) => {
-      const participant = await buildParticipantSnapshot(
-        voiceChannel.guild,
-        member.user.id,
-      );
-      if (participant) {
-        meeting.participants.set(member.user.id, participant);
-        attendance.add(formatUserMention(member.user.id));
-      }
-    }),
-  );
+  for (const member of voiceChannel.members.values()) {
+    meeting.participants.set(member.user.id, fromMember(member));
+    attendance.add(formatUserMention(member.user.id));
+  }
 }
 
 function subscribeInitialMembers(

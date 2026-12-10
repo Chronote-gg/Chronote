@@ -30,6 +30,7 @@ export type DaveLossTimingSummary = {
 
 const RTP_TICKS_PER_MS = 48;
 const MAX_NEIGHBOR_AGE_MS = 1000;
+const MAX_CAPTURE_JITTER_MS = 60;
 const OPUS_FRAME_TICKS = 120;
 
 function adjacencyIssue(
@@ -54,6 +55,21 @@ function validOpusDuration(ticks?: number): ticks is number {
     ticks > 0 &&
     ticks <= OPUS_MAX_PACKET_MS * RTP_TICKS_PER_MS &&
     ticks % OPUS_FRAME_TICKS === 0
+  );
+}
+
+export function hasContinuousDecodedRtp(
+  previous: VoicePacketTiming,
+  previousDecodedTicks: number,
+  next: VoicePacketTiming,
+): boolean {
+  return (
+    !next.marker &&
+    !adjacencyIssue(previous, next) &&
+    validOpusDuration(previousDecodedTicks) &&
+    next.receivedAtMs - previous.receivedAtMs <=
+      previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS &&
+    ticksBetween(previous, next) === previousDecodedTicks
   );
 }
 

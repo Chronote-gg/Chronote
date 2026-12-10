@@ -6,6 +6,7 @@ import {
   isLangfuseEnabled,
 } from "../services/langfuseClient";
 import { getModelChoice } from "../services/modelFactory";
+import { isRetiredModel } from "../config/modelChoices";
 import {
   generateOpenAINotes,
   MEETING_TEXT_MAX_REQUESTS,
@@ -50,7 +51,10 @@ const ExpectedOutputSchema = expectedOutputSchema({
 
 type EvalInput = z.infer<typeof EvalInputSchema>;
 
-const generateNotesForEval = async (input: EvalInput): Promise<string> => {
+const generateNotesForEval = async (
+  input: EvalInput,
+  model: string,
+): Promise<string> => {
   const { messages, langfusePrompt } = await getLangfuseChatPrompt({
     name: config.langfuse.notesPromptName,
     variables: {
@@ -71,7 +75,6 @@ const generateNotesForEval = async (input: EvalInput): Promise<string> => {
     },
   });
 
-  const { model } = getModelChoice("notes");
   const modelParams = resolveChatParamsForRole({ role: "notes", model });
   return generateOpenAINotes({
     model,
@@ -92,6 +95,11 @@ async function run() {
     throw new Error("Langfuse keys are required to run evals.");
   }
 
+  const model =
+    process.env.LANGFUSE_EVAL_MODEL?.trim() || getModelChoice("notes").model;
+  if (isRetiredModel("notes", model)) {
+    throw new Error(`Cannot evaluate retired notes model: ${model}`);
+  }
   const datasetName = process.env.LANGFUSE_EVAL_DATASET || "meeting-notes";
   const experimentName =
     process.env.LANGFUSE_EVAL_EXPERIMENT ||
@@ -107,7 +115,7 @@ async function run() {
   const result = await dataset.runExperiment({
     name: experimentName,
     task: async (item) =>
-      generateNotesForEval(EvalInputSchema.parse(item.input)),
+      generateNotesForEval(EvalInputSchema.parse(item.input), model),
     evaluators: [
       async ({ input, output, expectedOutput }) => {
         const parsedInput = EvalInputSchema.parse(input);

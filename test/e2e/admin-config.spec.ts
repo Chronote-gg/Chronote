@@ -21,3 +21,24 @@ test("admin config toggles update", async ({
   await onLabel.click();
   await expect(entry.locator('input[type="radio"][value="on"]')).toBeChecked();
 });
+
+test("global Models menu exposes supported choices", async ({
+  serverSelectPage,
+  nav,
+  adminConfigPage,
+  page,
+}) => {
+  await serverSelectPage.goto();
+  await serverSelectPage.openServerByName(mockGuilds.ddm.name);
+  await nav.goToAdminConfig();
+  await adminConfigPage.waitForLoaded();
+  await adminConfigPage.expandGroup("Models");
+
+  const entry = adminConfigPage.entryByKey("models.notes");
+  await entry.getByLabel("models.notes").click();
+  const choices = page.getByRole("option");
+  await expect(choices.filter({ hasText: "Gpt 6.1 Terra" })).toBeVisible();
+  await expect(choices.filter({ hasText: /Gpt 5 (Mini|Nano)/i })).toHaveCount(
+    0,
+  );
+});

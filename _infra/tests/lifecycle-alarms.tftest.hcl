@@ -28,13 +28,18 @@ run "lifecycle_alarms_route_by_name_and_notify" {
   variables { alert_email = "alerts@example.com" }
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.lifecycle) == 11 && alltrue([for a in values(aws_cloudwatch_metric_alarm.lifecycle) : a.namespace == "meeting-notes-prod/Lifecycle" && length(coalesce(a.dimensions, {})) == 0 && a.statistic == "Sum"])
+    condition     = length(aws_cloudwatch_metric_alarm.lifecycle) == 12 && alltrue([for a in values(aws_cloudwatch_metric_alarm.lifecycle) : a.namespace == "meeting-notes-prod/Lifecycle" && length(coalesce(a.dimensions, {})) == 0 && a.statistic == "Sum"])
     error_message = "Every lifecycle alarm must sum the dimensionless metric in the environment's Lifecycle namespace."
   }
 
   assert {
     condition     = alltrue([for a in concat(values(aws_cloudwatch_metric_alarm.lifecycle), aws_cloudwatch_metric_alarm.deploy_drain_timeout, aws_cloudwatch_metric_alarm.speech_detector_unavailable_share) : a.alarm_actions == toset(["arn:aws:sns:us-east-1:123456789012:meeting-notes-prod-critical-alerts"])])
     error_message = "Every lifecycle alarm must notify through the critical alerts topic."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.lifecycle["recording_voice_start_failed"].threshold == 1 && aws_cloudwatch_metric_alarm.lifecycle["recording_voice_start_failed"].comparison_operator == "GreaterThanOrEqualToThreshold" && aws_cloudwatch_metric_alarm.lifecycle["recording_voice_start_failed"].period == 300 && aws_cloudwatch_metric_alarm.lifecycle["recording_voice_start_failed"].evaluation_periods == 1 && aws_cloudwatch_metric_alarm.lifecycle["recording_voice_start_failed"].treat_missing_data == "notBreaching"
+    error_message = "One recording start blocked by unavailable voice must alarm, and silence must not alarm."
   }
 
   assert {
@@ -105,7 +110,7 @@ run "parked_environment_has_no_worker_silence_alarms" {
     ECS_DESIRED_COUNT = 0
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.lifecycle) == 9 && length(setintersection(keys(aws_cloudwatch_metric_alarm.lifecycle), ["no_eligible_worker", "finisher_scan_missing"])) == 0
+    condition     = length(aws_cloudwatch_metric_alarm.lifecycle) == 10 && length(setintersection(keys(aws_cloudwatch_metric_alarm.lifecycle), ["no_eligible_worker", "finisher_scan_missing"])) == 0
     error_message = "A parked environment must keep every lifecycle alarm except the two that alarm on worker silence."
   }
 }

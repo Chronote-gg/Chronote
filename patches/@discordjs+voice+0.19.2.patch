@@ -331,7 +331,7 @@ index 63c6dfb..c817877 100644
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
 -  decrypt(packet, userId) {
-+  decrypt(packet, userId, diagnostics) {
++  decrypt(packet, userId, diagnostics, allowRecovery = true) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
 +      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
@@ -357,9 +357,10 @@ index 63c6dfb..c817877 100644
        if (!this.reinitializing && this.pendingTransitions.size === 0) {
          this.consecutiveFailures++;
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
-         if (this.consecutiveFailures > this.failureTolerance) {
+-        if (this.consecutiveFailures > this.failureTolerance) {
++        if (allowRecovery && this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {
@@ -502,7 +503,7 @@ index 63c6dfb..c817877 100644
 +    // VoiceConnection becomes Connecting while UDP and DAVE remain active during resume.
 +    if ((this.voiceConnection.state.status === "ready" /* Ready */ || this.voiceConnection.state.status === "connecting" /* Connecting */) && (this.voiceConnection.state.networking.state.code === 4 /* Ready */ || this.voiceConnection.state.networking.state.code === 5 /* Resuming */)) {
 +      diagnostics.daveDecryptDecision = "no-session";
-+      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
++      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics, networkState.code === 4 /* Ready */);
 +    }
 +    const rtp = buffer.length >= 12 && (buffer[0] >>> 6) === 2 ? Object.freeze({
 +      ssrc: buffer.readUInt32BE(8),
@@ -700,7 +701,7 @@ index 4a5678c..608aaac 100644
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
 -  decrypt(packet, userId) {
-+  decrypt(packet, userId, diagnostics) {
++  decrypt(packet, userId, diagnostics, allowRecovery = true) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
 +      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
@@ -726,9 +727,10 @@ index 4a5678c..608aaac 100644
        if (!this.reinitializing && this.pendingTransitions.size === 0) {
          this.consecutiveFailures++;
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
-         if (this.consecutiveFailures > this.failureTolerance) {
+-        if (this.consecutiveFailures > this.failureTolerance) {
++        if (allowRecovery && this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {
@@ -871,7 +873,7 @@ index 4a5678c..608aaac 100644
 +    // VoiceConnection becomes Connecting while UDP and DAVE remain active during resume.
 +    if ((this.voiceConnection.state.status === "ready" /* Ready */ || this.voiceConnection.state.status === "connecting" /* Connecting */) && (this.voiceConnection.state.networking.state.code === 4 /* Ready */ || this.voiceConnection.state.networking.state.code === 5 /* Resuming */)) {
 +      diagnostics.daveDecryptDecision = "no-session";
-+      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
++      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics, networkState.code === 4 /* Ready */);
 +    }
 +    const rtp = buffer.length >= 12 && (buffer[0] >>> 6) === 2 ? Object.freeze({
 +      ssrc: buffer.readUInt32BE(8),

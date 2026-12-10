@@ -742,7 +742,7 @@ test("a recording frozen on a retired text model recovers on the role defaults",
   if (f.content.context.settings.availability !== "available")
     throw new Error("settings");
   const retired = {
-    model: "gpt-4o-mini",
+    model: "gpt-5-mini-2025-08-07",
     provider: "openai" as const,
     params: { temperature: 0 },
   };
@@ -785,7 +785,7 @@ test("a recording frozen on a retired text model recovers on the role defaults",
   });
   expect(warn).toHaveBeenCalledWith(
     "Recovery text model superseded.",
-    expect.objectContaining({ role: "notes", frozenModel: "gpt-4o-mini" }),
+    expect.objectContaining({ role: "notes", frozenModel: retired.model }),
   );
   warn.mockRestore();
 });

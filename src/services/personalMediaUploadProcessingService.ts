@@ -13,7 +13,6 @@ import {
   probeMediaDurationSeconds,
   runFfmpeg,
 } from "./personalUploadAudio";
-import { withTranscriptionInput } from "./transcriptionInput";
 import {
   diarizeRecordingSourceIfEnabled,
   isDiarizedTranscript,
@@ -23,7 +22,6 @@ import { assertNotionOutcomeKnown } from "./notionOperationLifetime";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
-import type { TranscriptionCreateParamsNonStreaming } from "openai/resources/audio";
 import type {
   MeetingHistory,
   PersonalMediaUploadJobRecord,
@@ -47,9 +45,12 @@ import {
   uploadObjectToS3,
 } from "./storageService";
 import { ensureTempBaseDir } from "./tempFileService";
-import { createOpenAIClient } from "./openaiClient";
+import { transcribePersonalUploadFile } from "./personalUploadTranscriptionRequest";
 import { generateOpenAINotes } from "./openaiTextService";
-import { getModelChoice } from "./modelFactory";
+import {
+  resolveGlobalModel,
+  resolveGlobalTextModel,
+} from "./modelChoiceService";
 import { resolveChatParamsForRole } from "./openaiModelParams";
 import { getLangfuseChatPrompt } from "./langfusePromptService";
 import { NO_ROLES_AVAILABLE_TEXT } from "./notesPromptService";
@@ -206,41 +207,19 @@ export const resolveTranscriptionInputs = async (
   return chunks;
 };
 
-const transcribeAudioFile = async (filePath: string, signal?: AbortSignal) => {
-  signal?.throwIfAborted();
-  const modelChoice = getModelChoice("transcription");
-  const openAIClient = createOpenAIClient({
-    traceName: "personal-media-upload-transcription",
-    generationName: "personal-media-upload-transcription",
-    tags: ["feature:personal_upload", "feature:transcription"],
-  });
-  return withTranscriptionInput(filePath, async (input) => {
-    const request: TranscriptionCreateParamsNonStreaming<"json"> = {
-      file: input,
-      model: modelChoice.model,
-      temperature: 0,
-      response_format: "json",
-    };
-    const transcription = await openAIClient.audio.transcriptions.create(
-      request,
-      signal ? { signal } : undefined,
-    );
-    signal?.throwIfAborted();
-    return transcription.text ?? "";
-  });
-};
-
 export const transcribeAudioFiles = async (
   filePaths: string[],
   acceptPartial: boolean,
   signal?: AbortSignal,
 ): Promise<PersonalTranscriptionResult> => {
+  if (!filePaths.length) return { text: "", failedChunks: 0 };
+  const model = await resolveGlobalModel("transcription", signal);
   const chunks: string[] = [];
   let failedChunks = 0;
   for (const filePath of filePaths) {
     let transcript: string;
     try {
-      transcript = await transcribeAudioFile(filePath, signal);
+      transcript = await transcribePersonalUploadFile(filePath, model, signal);
     } catch (error) {
       signal?.throwIfAborted();
       if (!acceptPartial) throw error;
@@ -297,8 +276,15 @@ const generateSummariesForNotes = async (
   notes: string,
 ) => {
   if (!notes) return {};
+  const signal = processingSignals.get(job);
+  const { model, params } = await resolveGlobalTextModel(
+    "meetingSummary",
+    signal,
+  );
   return generateMeetingSummaries({
-    signal: processingSignals.get(job),
+    signal,
+    modelOverride: model,
+    modelParams: params,
     guildId: job.meetingGuildId,
     notes,
     serverName: PERSONAL_UPLOAD_SERVER_NAME,
@@ -975,14 +961,15 @@ const generatePersonalUploadNotes = async (input: {
       transcript: input.transcript,
     },
   });
-  const modelChoice = getModelChoice("notes");
+  const { model, params } = await resolveGlobalTextModel("notes", input.signal);
   const chatParams = resolveChatParamsForRole({
     role: "notes",
-    model: modelChoice.model,
+    model,
+    config: params,
   });
   input.signal?.throwIfAborted();
   const content = await generateOpenAINotes({
-    model: modelChoice.model,
+    model,
     input: messages,
     modelParams: chatParams,
     signal: input.signal,
