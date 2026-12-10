@@ -98,19 +98,26 @@ export const Restore: Story = {
   },
 };
 
-export const DeliveryPending: Story = {
-  render: () => (
+function rosterStory(message?: string) {
+  return (
     <MeetingAccessModal
       onClose={() => undefined}
       rosterStatus={
         <MeetingAccessRosterStatus
-          message="Meeting access is temporarily unavailable. Try again shortly."
+          message={message}
           onRetry={() => undefined}
           onClose={() => undefined}
         />
       }
     />
-  ),
+  );
+}
+
+export const DeliveryPending: Story = {
+  render: () =>
+    rosterStory(
+      "Meeting access is temporarily unavailable. Try again shortly.",
+    ),
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
     await expect(within(dialog).getByRole("alert")).toHaveTextContent(
@@ -120,17 +127,7 @@ export const DeliveryPending: Story = {
 };
 
 export const LoadingRoster: Story = {
-  render: () => (
-    <MeetingAccessModal
-      onClose={() => undefined}
-      rosterStatus={
-        <MeetingAccessRosterStatus
-          onRetry={() => undefined}
-          onClose={() => undefined}
-        />
-      }
-    />
-  ),
+  render: () => rosterStory(),
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
     await expect(within(dialog).getByRole("status")).toHaveTextContent(
