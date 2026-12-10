@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@mantine/core";
+import { ActionIcon, Tooltip } from "@mantine/core";
 import { useDebouncedValue, useFocusReturn } from "@mantine/hooks";
 import { IconLock } from "@tabler/icons-react";
 import { trpc } from "../../services/trpc";
@@ -154,16 +154,22 @@ export function ManageMeetingAccess({
 
   return (
     <>
-      <Button
-        variant="light"
-        leftSection={<IconLock size={16} />}
-        onClick={() => {
-          update.reset();
-          onOpenedChange(true);
-        }}
+      <Tooltip
+        label="Manage access"
+        events={{ hover: true, focus: true, touch: false }}
       >
-        Manage access
-      </Button>
+        <ActionIcon
+          variant="light"
+          size="lg"
+          aria-label="Manage access"
+          onClick={() => {
+            update.reset();
+            onOpenedChange(true);
+          }}
+        >
+          <IconLock size={16} />
+        </ActionIcon>
+      </Tooltip>
       {opened ? (
         <MeetingAccessEditor
           input={input}
