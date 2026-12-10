@@ -1,3 +1,5 @@
+import type { MeetingHistory } from "../../types/db";
+import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -188,6 +190,14 @@ const requireMeeting = async (serverId: string, meetingId: string) => {
   return meeting;
 };
 
+function ensureNotionPublicationAllowed(meeting: MeetingHistory) {
+  if (isRestrictedGuildMeeting(meeting))
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Notion export is unavailable while this meeting is restricted.",
+    });
+}
+
 const requireAccessibleMeeting = async (params: {
   accessToken?: string;
   serverId: string;
@@ -339,6 +349,7 @@ export const notionRouter = router({
       });
       const meeting = await requireMeeting(input.serverId, input.meetingId);
       ensurePersonalAutomationOwner({ meeting, userId: ctx.user.id });
+      ensureNotionPublicationAllowed(meeting);
       try {
         const exported = await retryNotionAutomationExport(meeting);
         return {
@@ -393,6 +404,7 @@ export const notionRouter = router({
         meetingId: input.meetingId,
         userId: ctx.user.id,
       });
+      ensureNotionPublicationAllowed(meeting);
       try {
         const exported = await exportMeetingToNotion({
           userId: ctx.user.id,
@@ -425,6 +437,7 @@ export const notionRouter = router({
         meetingId: input.meetingId,
         userId: ctx.user.id,
       });
+      ensureNotionPublicationAllowed(meeting);
       try {
         const exported = await syncMeetingToNotion({
           userId: ctx.user.id,

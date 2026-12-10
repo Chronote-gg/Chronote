@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { randomUUID } from "node:crypto";
 import { runRuntimeApiOperation } from "./runtimeApiOperationService";
 import {
@@ -226,6 +227,10 @@ const getRunnableAutomationConfig = async ({
   signal,
   finishing = false,
 }: RunAutoExportParams) => {
+  if (isRestrictedGuildMeeting(meeting)) {
+    if (force) throwAutomationNotEligible();
+    return undefined;
+  }
   if (!appConfig.notion.enabled) {
     if (force) throwNotionNotConfigured();
     return undefined;
@@ -319,6 +324,17 @@ const runAutoExport = async (params: RunAutoExportParams) => {
     return exported;
   } catch (error) {
     assertNotionOutcomeKnown(error, params.signal);
+    if (
+      error instanceof NotionApiError &&
+      error.code === "meeting_access_changed"
+    ) {
+      if (!existing)
+        await runNotionMutation(params.signal, () =>
+          repository.deleteAutomationMeetingExport(key),
+        );
+      if (params.force) throw error;
+      return undefined;
+    }
     await writeFailure({
       config,
       meeting: params.meeting,
@@ -369,7 +385,12 @@ export const maybeAutoSyncMeetingNotes = async (
   signal?: AbortSignal,
 ) => {
   signal?.throwIfAborted();
-  if (!appConfig.notion.enabled || hasUnfinishedRecovery(meeting)) return;
+  if (
+    !appConfig.notion.enabled ||
+    isRestrictedGuildMeeting(meeting) ||
+    hasUnfinishedRecovery(meeting)
+  )
+    return;
 
   signal?.throwIfAborted();
   const config = await getAutomationConfig(meeting.guildId, signal);
@@ -399,6 +420,11 @@ export const maybeAutoSyncMeetingNotes = async (
     await clearConfigError(config, signal);
   } catch (error) {
     assertNotionOutcomeKnown(error, signal);
+    if (
+      error instanceof NotionApiError &&
+      error.code === "meeting_access_changed"
+    )
+      return;
     await writeFailure({ config, meeting, existing, error, signal });
   }
 };

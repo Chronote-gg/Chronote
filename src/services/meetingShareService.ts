@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { randomBytes } from "crypto";
 import { getMeetingShareRepository } from "../repositories/meetingShareRepository";
 import type {
@@ -33,6 +34,7 @@ const buildShareRecord = (options: {
   sharedByUserId: string;
   sharedByTag?: string;
   rotatedAt?: string;
+  accessVersion?: number;
 }): MeetingShareRecord => ({
   pk: buildPartitionKey(options.guildId),
   sk: buildShareSortKey(options.shareId),
@@ -45,6 +47,7 @@ const buildShareRecord = (options: {
   sharedByUserId: options.sharedByUserId,
   sharedByTag: options.sharedByTag,
   rotatedAt: options.rotatedAt,
+  accessVersion: options.accessVersion,
 });
 
 const buildByMeetingRecord = (options: {
@@ -53,6 +56,7 @@ const buildByMeetingRecord = (options: {
   shareId: string;
   visibility: MeetingShareVisibility;
   updatedAt: string;
+  accessVersion?: number;
 }): MeetingShareByMeetingRecord => ({
   pk: buildPartitionKey(options.guildId),
   sk: buildMeetingSortKey(options.meetingId),
@@ -62,6 +66,7 @@ const buildByMeetingRecord = (options: {
   shareId: options.shareId,
   visibility: options.visibility,
   updatedAt: options.updatedAt,
+  accessVersion: options.accessVersion,
 });
 
 const resolveMissingShareState = (
@@ -74,14 +79,15 @@ const resolveMissingShareState = (
 export async function getMeetingShareStateForMeetingService(params: {
   guildId: string;
   meetingId: string;
+  accessVersion?: number;
 }): Promise<MeetingShareState> {
   const repo = getMeetingShareRepository();
   const byMeeting = await repo.getByMeetingId(params.guildId, params.meetingId);
-  if (!byMeeting) {
+  if (!byMeeting || byMeeting.accessVersion !== params.accessVersion) {
     return resolveMissingShareState("private");
   }
   const share = await repo.getByShareId(params.guildId, byMeeting.shareId);
-  if (!share) {
+  if (!share || share.accessVersion !== params.accessVersion) {
     return resolveMissingShareState("private");
   }
   return {
@@ -94,6 +100,12 @@ export async function getMeetingShareStateForMeetingService(params: {
   };
 }
 
+const shareConflict = () =>
+  new TRPCError({
+    code: "CONFLICT",
+    message: "Meeting sharing changed. Refresh and try again.",
+  });
+
 export async function setMeetingShareVisibilityService(params: {
   guildId: string;
   meetingId: string;
@@ -101,18 +113,24 @@ export async function setMeetingShareVisibilityService(params: {
   sharedByUserId: string;
   sharedByTag?: string;
   forceRotate?: boolean;
+  accessVersion?: number;
 }): Promise<MeetingShareState> {
   const repo = getMeetingShareRepository();
   const existing = await repo.getByMeetingId(params.guildId, params.meetingId);
 
+  if (existing && (existing.accessVersion ?? 0) > (params.accessVersion ?? 0))
+    throw shareConflict();
+
   if (params.visibility === "private") {
-    if (existing) {
-      await repo.delete({
+    if (
+      existing &&
+      !(await repo.delete({
         guildId: params.guildId,
         meetingId: params.meetingId,
         shareId: existing.shareId,
-      });
-    }
+      }))
+    )
+      throw shareConflict();
     return resolveMissingShareState("private");
   }
 
@@ -121,18 +139,11 @@ export async function setMeetingShareVisibilityService(params: {
 
   const shouldReuse =
     existing != null &&
+    existing.accessVersion === params.accessVersion &&
     existing.visibility === requestedVisibility &&
     params.forceRotate !== true;
   const shareId = shouldReuse ? existing.shareId : generateShareId();
   const rotated = Boolean(existing && !shouldReuse);
-
-  if (existing && rotated) {
-    await repo.delete({
-      guildId: params.guildId,
-      meetingId: params.meetingId,
-      shareId: existing.shareId,
-    });
-  }
 
   const shareRecord = buildShareRecord({
     guildId: params.guildId,
@@ -143,6 +154,7 @@ export async function setMeetingShareVisibilityService(params: {
     sharedByUserId: params.sharedByUserId,
     sharedByTag: params.sharedByTag,
     rotatedAt: rotated ? now : undefined,
+    accessVersion: params.accessVersion,
   });
   const byMeetingRecord = buildByMeetingRecord({
     guildId: params.guildId,
@@ -150,8 +162,14 @@ export async function setMeetingShareVisibilityService(params: {
     shareId,
     visibility: requestedVisibility,
     updatedAt: now,
+    accessVersion: params.accessVersion,
   });
-  await repo.write({ share: shareRecord, byMeeting: byMeetingRecord });
+  const updated = await repo.write({
+    share: shareRecord,
+    byMeeting: byMeetingRecord,
+    expectedShareId: existing?.shareId,
+  });
+  if (!updated) throw shareConflict();
 
   return {
     visibility: requestedVisibility,
@@ -167,8 +185,14 @@ export async function getMeetingShareRecordByShareIdService(params: {
   guildId: string;
   shareId: string;
 }): Promise<MeetingShareRecord | undefined> {
-  return getMeetingShareRepository().getByShareId(
-    params.guildId,
-    params.shareId,
-  );
+  const repo = getMeetingShareRepository();
+  const share = await repo.getByShareId(params.guildId, params.shareId);
+  if (!share) return undefined;
+  const current = await repo.getByMeetingId(params.guildId, share.meetingId);
+  if (
+    current?.shareId !== share.shareId ||
+    current.accessVersion !== share.accessVersion
+  )
+    return undefined;
+  return share;
 }

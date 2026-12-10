@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { MeetingData } from "../types/meeting-data";
 import { listRecentMeetingsForGuildService } from "./meetingHistoryService";
 import { config } from "./configService";
@@ -77,9 +78,12 @@ export async function buildLiveResponderContext(
 
   // Past meetings: filter by tags if present, then by same channel, then recency
   const maxPast = config.liveVoice.pastMeetingsMax;
-  let pastMeetings = await listRecentMeetingsForGuildService(
+  const recentMeetings = await listRecentMeetingsForGuildService(
     meeting.guildId,
     maxPast * 2, // overfetch a bit then trim
+  );
+  let pastMeetings = recentMeetings.filter(
+    (history) => !isRestrictedGuildMeeting(history),
   );
 
   const meetingTags = normalizeTags(meeting.tags || []) ?? [];

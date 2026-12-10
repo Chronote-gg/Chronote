@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexRepository";
 import type { MeetingHistory } from "../types/db";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import type { MeetingBrowseFilters } from "../types/meetingBrowse";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
@@ -547,6 +548,7 @@ export async function listMcpMeetings(input: ListMcpMeetingsInput) {
         input.startDate ?? MIN_TIMESTAMP_ISO,
         input.endDate ?? MAX_TIMESTAMP_ISO,
         scanLimit,
+        true,
       )
     : await listRecentMeetingsForGuildService(input.guildId, scanLimit, {
         includeArchived: input.includeArchived,
@@ -736,9 +738,10 @@ function createBrowseAuthorizer({
         };
         accessContexts.set(meeting.guildId, context);
       }
-      // Only recorded attendance permits former-member access; pointers do not.
+      // Meeting access is checked against the current row, regardless of source.
       if (
         !personal &&
+        !isRestrictedGuildMeeting(meeting) &&
         !(
           context.attendeeOverrideEnabled &&
           isRecordedMeetingAttendee(meeting, input.userId)

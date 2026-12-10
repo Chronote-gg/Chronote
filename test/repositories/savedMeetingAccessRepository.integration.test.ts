@@ -1,0 +1,112 @@
+import { GetItemCommand, PutItemCommand } from "@aws-sdk/client-dynamodb";
+import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
+import { updateSavedMeetingAccess } from "../../src/repositories/savedMeetingAccessRepository";
+import type { MeetingHistory } from "../../src/types/db";
+import {
+  createScratchTable,
+  describeLocalDynamo,
+  localDynamoClient,
+} from "./localDynamo.fixture";
+
+const key = {
+  guildId: "100000000000000001",
+  channelId_timestamp: "100000000000000002#2026-12-10T00:00:00Z",
+};
+const saved: MeetingHistory = {
+  ...key,
+  channelId: "100000000000000002",
+  meetingId: "fixture",
+  status: "complete",
+  duration: 120,
+  timestamp: "2026-12-10T00:00:00Z",
+  participants: [],
+  transcribeMeeting: true,
+  generateNotes: true,
+  notes: "fixture",
+  updateDeliveryQueue: "meeting-update:v1",
+  updateDeliveryDueAt: 100,
+};
+
+describeLocalDynamo("saved meeting access in DynamoDB", () => {
+  const client = localDynamoClient();
+  let table: Awaited<ReturnType<typeof createScratchTable>>;
+  beforeEach(async () => {
+    table = await createScratchTable(client, "saved-meeting-access", {
+      AttributeDefinitions: [
+        { AttributeName: "guildId", AttributeType: "S" },
+        { AttributeName: "channelId_timestamp", AttributeType: "S" },
+      ],
+      KeySchema: [
+        { AttributeName: "guildId", KeyType: "HASH" },
+        { AttributeName: "channelId_timestamp", KeyType: "RANGE" },
+      ],
+    });
+  });
+  afterEach(async () => table.dispose());
+  afterAll(() => client.destroy());
+
+  const seed = (row: object) =>
+    client.send(
+      new PutItemCommand({
+        TableName: table.TableName,
+        Item: marshall(row),
+      }),
+    );
+  const read = async () => {
+    const { Item } = await client.send(
+      new GetItemCommand({
+        TableName: table.TableName,
+        Key: marshall(key),
+        ConsistentRead: true,
+      }),
+    );
+    return Item ? unmarshall(Item) : undefined;
+  };
+
+  it("commits one concurrent restriction, clears pending publication, and increments the version on restore", async () => {
+    await seed(saved);
+    const first = ["100000000000000003"];
+    const second = ["100000000000000004"];
+    const results = await Promise.all([
+      updateSavedMeetingAccess(saved, first, client, table.TableName),
+      updateSavedMeetingAccess(saved, second, client, table.TableName),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const current = await read();
+    expect(current).toMatchObject({
+      restrictedUserIds: results[0] ? first : second,
+      accessVersion: 1,
+      notes: saved.notes,
+    });
+    expect(current).not.toHaveProperty("updateDeliveryQueue");
+    expect(current).not.toHaveProperty("updateDeliveryDueAt");
+    expect(
+      await updateSavedMeetingAccess(saved, null, client, table.TableName),
+    ).toBe(false);
+    expect(
+      await updateSavedMeetingAccess(
+        { ...saved, accessVersion: 1 },
+        null,
+        client,
+        table.TableName,
+      ),
+    ).toBe(true);
+    expect(await read()).toMatchObject({
+      accessVersion: 2,
+      notes: saved.notes,
+    });
+    expect(await read()).not.toHaveProperty("restrictedUserIds");
+    expect(await read()).not.toHaveProperty("updateDeliveryQueue");
+  });
+
+  it("refuses a delivery claim acquired after the administrator read the meeting", async () => {
+    await seed({
+      ...saved,
+      updateDelivery: { progress: { attempt: { attemptId: "racing" } } },
+    });
+    expect(
+      await updateSavedMeetingAccess(saved, [], client, table.TableName),
+    ).toBe(false);
+    expect(await read()).not.toHaveProperty("restrictedUserIds");
+  });
+});

@@ -1,3 +1,5 @@
+import type { MeetingShareRecord } from "../../types/db";
+import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { CONFIG_KEYS } from "../../config/keys";
@@ -155,6 +157,22 @@ const ensureUserCanShareMeeting = async (options: {
   });
 };
 
+const requireShareableMeeting = async (guildId: string, meetingId: string) => {
+  const history = await getMeetingHistoryService(guildId, meetingId);
+  if (!history || isRestrictedGuildMeeting(history)) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+  }
+  return history;
+};
+
+const requireCurrentShare = async (share: MeetingShareRecord) => {
+  const history = await requireShareableMeeting(share.guildId, share.meetingId);
+  if (history.accessVersion !== share.accessVersion) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
+  }
+  return history;
+};
+
 const settings = guildMemberProcedure
   .input(z.object({ serverId: z.string() }))
   .query(async ({ ctx, input }) => {
@@ -169,13 +187,10 @@ const getShareState = guildMemberProcedure
     const { meetingSharingPolicy } = await resolveMeetingSharePolicy(
       input.serverId,
     );
-    const history = await getMeetingHistoryService(
+    const history = await requireShareableMeeting(
       input.serverId,
       input.meetingId,
     );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
     await ensureUserCanShareMeeting({
       accessToken: ctx.user.accessToken ?? "",
       guildId: input.serverId,
@@ -186,6 +201,7 @@ const getShareState = guildMemberProcedure
     const state = await getMeetingShareStateForMeetingService({
       guildId: input.serverId,
       meetingId: input.meetingId,
+      accessVersion: history.accessVersion,
     });
     return { meetingSharingPolicy, state };
   });
@@ -211,13 +227,10 @@ const setVisibility = guildMemberProcedure
         message: "Public sharing acknowledgment required",
       });
     }
-    const history = await getMeetingHistoryService(
+    const history = await requireShareableMeeting(
       input.serverId,
       input.meetingId,
     );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
 
     await ensureUserCanShareMeeting({
       accessToken: ctx.user.accessToken ?? "",
@@ -230,6 +243,7 @@ const setVisibility = guildMemberProcedure
     const next = await setMeetingShareVisibilityService({
       guildId: input.serverId,
       meetingId: input.meetingId,
+      accessVersion: history.accessVersion,
       visibility: input.visibility,
       sharedByUserId: ctx.user.id,
       sharedByTag: buildRequesterTag(ctx.user),
@@ -251,13 +265,10 @@ const rotate = guildMemberProcedure
         message: "Sharing is disabled for this server",
       });
     }
-    const history = await getMeetingHistoryService(
+    const history = await requireShareableMeeting(
       input.serverId,
       input.meetingId,
     );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
     await ensureUserCanShareMeeting({
       accessToken: ctx.user.accessToken ?? "",
       guildId: input.serverId,
@@ -269,6 +280,7 @@ const rotate = guildMemberProcedure
     const current = await getMeetingShareStateForMeetingService({
       guildId: input.serverId,
       meetingId: input.meetingId,
+      accessVersion: history.accessVersion,
     });
     if (current.visibility === "private") {
       throw new TRPCError({
@@ -283,6 +295,7 @@ const rotate = guildMemberProcedure
     const next = await setMeetingShareVisibilityService({
       guildId: input.serverId,
       meetingId: input.meetingId,
+      accessVersion: history.accessVersion,
       visibility: effectiveVisibility,
       sharedByUserId: ctx.user.id,
       sharedByTag: buildRequesterTag(ctx.user),
@@ -308,13 +321,7 @@ const getSharedMeeting = guildMemberProcedure
     }
     ensureShareRecordAllowedByPolicy(meetingSharingPolicy, share.visibility);
 
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      share.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
+    const history = await requireCurrentShare(share);
     const channelId = resolveMeetingChannelId(history);
     const allowed = await ensureUserCanViewChannel({
       guildId: input.serverId,
@@ -334,7 +341,9 @@ const getSharedMeeting = guildMemberProcedure
       });
     }
 
-    const payload = await buildSharedMeetingPayloadService(history);
+    const current = await requireCurrentShare(share);
+    const payload = await buildSharedMeetingPayloadService(current);
+    await requireCurrentShare(share);
     return {
       ...payload,
       share: {
@@ -363,14 +372,9 @@ const getPublicMeeting = publicProcedure
     if (!share || share.visibility !== "public") {
       throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
     }
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      share.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
+    const history = await requireCurrentShare(share);
     const payload = await buildSharedMeetingPayloadService(history);
+    await requireCurrentShare(share);
     return {
       ...payload,
       share: {

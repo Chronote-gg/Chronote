@@ -71,6 +71,16 @@ export function resolveRemoteLeaseStatus(
   return lease.status ?? MEETING_STATUS.IN_PROGRESS;
 }
 
+function hasEndedStream(status: LiveMeetingStatusPayload["status"]) {
+  return (
+    status === MEETING_STATUS.COMPLETE ||
+    status === MEETING_STATUS.CANCELLED ||
+    status === MEETING_STATUS.INTERRUPTED ||
+    status === MEETING_STATUS.FAILED ||
+    status === "unavailable"
+  );
+}
+
 function resolveRemoteEndedAt(
   status: LiveMeetingStatusPayload["status"],
   lease?: ActiveMeetingLease | null,
@@ -270,6 +280,10 @@ export function registerLiveMeetingRoutes(app: express.Express) {
         res.status(404).json({ error: "Meeting not found" });
         return;
       }
+      if (meeting?.finished || meeting?.cancelled) {
+        res.status(404).json({ error: "Live meeting has ended." });
+        return;
+      }
       const targetVoiceChannelId = meeting
         ? meeting.voiceChannel.id
         : fallbackLease!.voiceChannelId;
@@ -403,12 +417,16 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             },
             events: [],
           };
-      if (meeting) {
+      if (meeting && !hasEndedStream(initPayload.meeting.status)) {
         const initialEvents = buildLiveMeetingTimelineEvents(meeting);
         for (const event of initialEvents) {
           previousEvents.set(event.id, JSON.stringify(event));
         }
         initPayload.events = initialEvents;
+      }
+      if (meeting && hasEndedStream(initPayload.meeting.status)) {
+        res.end();
+        return;
       }
       sendEvent("init", initPayload);
       emitAttendees();
@@ -444,11 +462,6 @@ export function registerLiveMeetingRoutes(app: express.Express) {
 
       const tick = async () => {
         try {
-          if (meeting) {
-            emitEvents(buildLiveMeetingTimelineEvents(meeting));
-            emitAttendees();
-          }
-
           let nextStatus: LiveMeetingStatusPayload["status"];
           let endedAt: string | undefined;
           let description: MeetingLiveDescription | null | undefined;
@@ -472,6 +485,10 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             endedAt = resolveRemoteEndedAt(nextStatus, cachedRemoteLease);
           }
 
+          if (meeting && !hasEndedStream(nextStatus)) {
+            emitEvents(buildLiveMeetingTimelineEvents(meeting));
+            emitAttendees();
+          }
           emitDescription(nextStatus, description);
 
           if (nextStatus !== lastStatus) {
@@ -488,15 +505,7 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             };
             sendEvent("status", payload);
           }
-          if (
-            nextStatus === MEETING_STATUS.COMPLETE ||
-            nextStatus === MEETING_STATUS.CANCELLED ||
-            nextStatus === MEETING_STATUS.INTERRUPTED ||
-            nextStatus === MEETING_STATUS.FAILED ||
-            nextStatus === "unavailable"
-          ) {
-            cleanup();
-          }
+          if (hasEndedStream(nextStatus)) cleanup();
         } catch (error) {
           console.error("Live meeting stream tick failed", {
             guildId,

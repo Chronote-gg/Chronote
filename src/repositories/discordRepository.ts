@@ -47,6 +47,10 @@ export type DiscordRepository = {
   listBotGuilds: () => Promise<DiscordGuild[]>;
   listGuildChannels: (guildId: string) => Promise<DiscordChannel[]>;
   listGuildRoles: (guildId: string) => Promise<DiscordRole[]>;
+  searchGuildMembers: (
+    guildId: string,
+    query: string,
+  ) => Promise<DiscordGuildMember[]>;
   getGuildMember: (
     guildId: string,
     userId: string,
@@ -124,6 +128,23 @@ const realRepository: DiscordRepository = {
       return (await resp.json()) as DiscordRole[];
     });
   },
+  async searchGuildMembers(guildId, query) {
+    const validGuildId = assertDiscordSnowflake(guildId, "guild id");
+    const params = new URLSearchParams({ query, limit: "20" });
+    return withDiscordRetry(async () => {
+      const resp = await fetch(
+        `https://discord.com/api/guilds/${validGuildId}/members/search?${params}`,
+        { headers: { Authorization: `Bot ${config.discord.botToken}` } },
+      );
+      if (!resp.ok) {
+        throw new DiscordApiError(
+          resp.status,
+          "Unable to search guild members",
+        );
+      }
+      return (await resp.json()) as DiscordGuildMember[];
+    });
+  },
   async getGuildMember(guildId: string, userId: string) {
     const validGuildId = assertDiscordSnowflake(guildId, "guild id");
     const validUserId = assertDiscordSnowflake(userId, "user id");
@@ -143,6 +164,20 @@ const realRepository: DiscordRepository = {
 };
 
 const mockRepository: DiscordRepository = {
+  async searchGuildMembers(guildId, query) {
+    const prefix = `${guildId}#`;
+    const normalizedQuery = query.toLowerCase();
+    return Array.from(getMockStore().membersByGuild.entries())
+      .filter(
+        ([key, member]) =>
+          key.startsWith(prefix) &&
+          [member.nick, member.user?.username].some((name) =>
+            name?.toLowerCase().startsWith(normalizedQuery),
+          ),
+      )
+      .slice(0, 20)
+      .map(([, member]) => member);
+  },
   async getGuild(guildId) {
     const store = getMockStore();
     const guild = store.botGuilds.find((item) => item.id === guildId);

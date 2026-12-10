@@ -27,7 +27,7 @@ const submitSummary = manageGuildProcedure
         : username;
     const displayName = user.global_name ?? username;
 
-    await submitMeetingSummaryFeedback({
+    const feedback = await submitMeetingSummaryFeedback({
       guildId: input.serverId,
       channelIdTimestamp: input.meetingId,
       userId: user.id,
@@ -37,6 +37,12 @@ const submitSummary = manageGuildProcedure
       comment: input.comment,
       source: "web",
     });
+    if (!feedback.ok) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Meeting access required.",
+      });
+    }
 
     return { ok: true };
   });

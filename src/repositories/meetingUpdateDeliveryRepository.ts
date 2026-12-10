@@ -6,6 +6,7 @@ import {
   armRetryPublication,
   awaitsRetryPublication,
   publicationMutationExcluded,
+  meetingUpdatePublicationPaused,
   publicationSnapshot,
   publicationSnapshotCondition,
   type MeetingPublicationSnapshot,
@@ -173,7 +174,11 @@ export function claimDelivery(
   row: MeetingHistory,
   input: MeetingClaim,
 ): MeetingUpdateDelivery | undefined {
-  if (publicationMutationExcluded(publicationSnapshot(row))) return undefined;
+  if (
+    meetingUpdatePublicationPaused(row) ||
+    publicationMutationExcluded(publicationSnapshot(row))
+  )
+    return undefined;
   if (!contentMatches(row, input) || !row.updateDelivery) return undefined;
   const before = meetingUpdateDeliverySchema.parse(row.updateDelivery);
   const attempt = preparedMeetingUpdateAttemptSchema.parse(input.attempt);

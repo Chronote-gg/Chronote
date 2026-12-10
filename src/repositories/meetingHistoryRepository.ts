@@ -57,6 +57,7 @@ export type MeetingHistoryRepository = Pick<
     endTimestamp: string,
     limit?: number,
     signal?: AbortSignal,
+    confirmCurrent?: boolean,
   ) => Promise<MeetingHistory[]>;
   listRecentByChannel: (
     guildId: string,
@@ -109,6 +110,29 @@ const ownedOperations = {
     >
   ) => getMeetingUpdateDeliveryRepository().updateContentAndDelivery(...args),
 };
+// GuildTimestampIndex is eventually consistent. Its rows identify candidates;
+// only the current base-table rows can authorize content returned to a reader.
+async function readCurrentMeetingRows(
+  meetings: MeetingHistory[],
+  signal?: AbortSignal,
+) {
+  const current: MeetingHistory[] = [];
+  const batchSize = 10;
+  for (let index = 0; index < meetings.length; index += batchSize) {
+    signal?.throwIfAborted();
+    const batch = await Promise.all(
+      meetings
+        .slice(index, index + batchSize)
+        .map((meeting) =>
+          getMeetingHistoryRecord(meeting.guildId, meeting.channelId_timestamp),
+        ),
+    );
+    signal?.throwIfAborted();
+    current.push(...batch.filter((meeting) => meeting !== undefined));
+  }
+  return current;
+}
+
 const realRepository: MeetingHistoryRepository = {
   inventoryGuildShareMetadataPage: inventoryGuildShareIndexMetadataPage,
   getGuildShareMetadataStrong: getGuildShareIndexMetadataStrong,
@@ -117,9 +141,8 @@ const realRepository: MeetingHistoryRepository = {
   write: writeMeetingHistory,
   get: getMeetingHistoryRecord,
   listRecentByGuild: async (guildId, limit, options) => {
-    const meetings = await getRecentMeetingsForGuild(
-      guildId,
-      limit,
+    const meetings = await readCurrentMeetingRows(
+      await getRecentMeetingsForGuild(guildId, limit, options?.signal),
       options?.signal,
     );
     const active = meetings.filter(
@@ -133,14 +156,18 @@ const realRepository: MeetingHistoryRepository = {
     endTimestamp,
     limit,
     signal,
+    confirmCurrent,
   ) => {
-    const meetings = await getMeetingsForGuildInRange(
+    const candidates = await getMeetingsForGuildInRange(
       guildId,
       startTimestamp,
       endTimestamp,
       limit,
       signal,
     );
+    const meetings = confirmCurrent
+      ? await readCurrentMeetingRows(candidates, signal)
+      : candidates;
     return meetings.filter(
       (meeting) => meeting.status !== MEETING_STATUS.CANCELLED,
     );

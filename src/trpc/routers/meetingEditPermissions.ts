@@ -9,6 +9,7 @@ import {
   type MeetingAccessMissingPermission,
 } from "../../services/meetingAccessService";
 import type { MeetingHistory } from "../../types/db";
+import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import {
   isPersonalMeeting,
   resolveMeetingOwnerUserId,
@@ -101,7 +102,9 @@ export const ensurePortalUserCanAccessMeeting = async (options: {
       code: "FORBIDDEN",
       message: formatMeetingAccessErrorMessage({
         missing: decision.missing,
-        attendeeOverrideEnabled: options.attendeeOverrideEnabled,
+        attendeeOverrideEnabled:
+          options.attendeeOverrideEnabled ||
+          isRestrictedGuildMeeting(options.meeting),
       }),
     });
   }

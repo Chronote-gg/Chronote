@@ -1873,6 +1873,7 @@ export async function getRecentMeetingsForChannel(
   signal?.throwIfAborted();
   const params = {
     TableName: tableName("MeetingHistoryTable"),
+    ConsistentRead: true,
     KeyConditionExpression:
       "guildId = :guildId AND begins_with(channelId_timestamp, :channelId)",
     ExpressionAttributeValues: marshall({
@@ -1967,6 +1968,7 @@ export async function getMeetingHistory(
   const params = {
     TableName: tableName("MeetingHistoryTable"),
     Key: marshall({ guildId, channelId_timestamp }),
+    ConsistentRead: true,
   };
   const command = new GetItemCommand(params);
   const result = await dynamoDbClient.send(command);
@@ -2579,18 +2581,27 @@ export async function listAskMessages(
   const pk = buildAskPartitionKey(userId, guildId);
   const params = {
     TableName: tableName("AskConversationTable"),
+    ConsistentRead: true,
     KeyConditionExpression: "pk = :pk and begins_with(sk, :prefix)",
     ExpressionAttributeValues: marshall({
       ":pk": pk,
       ":prefix": `MSG#${conversationId}#`,
     }),
   };
-  const command = new QueryCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Items) {
-    return result.Items.map((item) => unmarshall(item) as AskMessageRecord);
-  }
-  return [];
+  const messages: AskMessageRecord[] = [];
+  let cursor: Record<string, AttributeValue> | undefined;
+  do {
+    const result = await dynamoDbClient.send(
+      new QueryCommand({ ...params, ExclusiveStartKey: cursor }),
+    );
+    messages.push(
+      ...(result.Items ?? []).map(
+        (item) => unmarshall(item) as AskMessageRecord,
+      ),
+    );
+    cursor = result.LastEvaluatedKey;
+  } while (cursor);
+  return messages;
 }
 
 export async function writeAskConversation(
@@ -2692,6 +2703,7 @@ export async function getMeetingShareByShareId(
   const params = {
     TableName: tableName("MeetingShareTable"),
     Key: marshall({ pk, sk }),
+    ConsistentRead: true,
   };
   const command = new GetItemCommand(params);
   const result = await dynamoDbClient.send(command);
@@ -2710,6 +2722,7 @@ export async function getMeetingShareByMeetingId(
   const params = {
     TableName: tableName("MeetingShareTable"),
     Key: marshall({ pk, sk }),
+    ConsistentRead: true,
   };
   const command = new GetItemCommand(params);
   const result = await dynamoDbClient.send(command);
@@ -2732,13 +2745,25 @@ export async function writeMeetingShare(
 
 export async function writeMeetingShareByMeeting(
   record: MeetingShareByMeetingRecord,
-): Promise<void> {
+  expectedShareId: string | undefined,
+): Promise<boolean> {
   const params = {
     TableName: tableName("MeetingShareTable"),
     Item: marshall(record, { removeUndefinedValues: true }),
+    ConditionExpression: expectedShareId
+      ? "shareId = :expected"
+      : "attribute_not_exists(pk)",
+    ExpressionAttributeValues: expectedShareId
+      ? marshall({ ":expected": expectedShareId })
+      : undefined,
   };
-  const command = new PutItemCommand(params);
-  await dynamoDbClient.send(command);
+  try {
+    await dynamoDbClient.send(new PutItemCommand(params));
+    return true;
+  } catch (error) {
+    if (isConditionalCheckFailed(error)) return false;
+    throw error;
+  }
 }
 
 export async function deleteMeetingShareByShareId(
@@ -2758,15 +2783,23 @@ export async function deleteMeetingShareByShareId(
 export async function deleteMeetingShareByMeetingId(
   guildId: string,
   meetingId: string,
-): Promise<void> {
+  expectedShareId: string,
+): Promise<boolean> {
   const pk = buildMeetingSharePartitionKey(guildId);
   const sk = buildMeetingShareMeetingKey(meetingId);
   const params = {
     TableName: tableName("MeetingShareTable"),
     Key: marshall({ pk, sk }),
+    ConditionExpression: "shareId = :expected",
+    ExpressionAttributeValues: marshall({ ":expected": expectedShareId }),
   };
-  const command = new DeleteItemCommand(params);
-  await dynamoDbClient.send(command);
+  try {
+    await dynamoDbClient.send(new DeleteItemCommand(params));
+    return true;
+  } catch (error) {
+    if (isConditionalCheckFailed(error)) return false;
+    throw error;
+  }
 }
 
 export async function writeFeedback(record: FeedbackRecord): Promise<void> {

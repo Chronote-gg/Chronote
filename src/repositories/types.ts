@@ -22,7 +22,15 @@ export type DiscordRole = {
 
 export type DiscordGuildMember = {
   joined_at?: string;
-  user?: { id: string; bot?: boolean };
+  nick?: string | null;
+  avatar?: string | null;
+  user?: {
+    id: string;
+    bot?: boolean;
+    username?: string;
+    global_name?: string | null;
+    avatar?: string | null;
+  };
   roles: string[];
   permissions?: string;
 };

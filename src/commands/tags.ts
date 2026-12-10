@@ -1,4 +1,8 @@
 import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
+import {
   ActionRowBuilder,
   ButtonInteraction,
   ModalBuilder,
@@ -73,7 +77,10 @@ export async function handleEditTagsButton(interaction: ButtonInteraction) {
         interaction.guildId,
         50,
       );
-      const top = topTags(recent, 8);
+      const top = topTags(
+        recent.filter((row) => !isRestrictedGuildMeeting(row)),
+        8,
+      );
       if (top.length) {
         suggested = `Common tags: ${top.join(", ")}`;
       }
@@ -134,7 +141,15 @@ export async function handleEditTagsHistoryButton(
     interaction.guildId!,
     channelIdTimestamp,
   );
-  const currentTags = history?.tags?.join(", ") ?? "";
+  if (
+    !history ||
+    (isRestrictedGuildMeeting(history) &&
+      !isExplicitMeetingReader(history, interaction.user.id))
+  ) {
+    await interaction.reply({ content: "Meeting not found.", ephemeral: true });
+    return;
+  }
+  const currentTags = history.tags?.join(", ") ?? "";
 
   const modal = new ModalBuilder()
     .setCustomId(`${TAG_HISTORY_PREFIX}_modal:${encoded}`)
@@ -162,6 +177,18 @@ export async function handleEditTagsHistoryModal(
 ): Promise<void> {
   const [, encoded] = interaction.customId.split(":");
   const channelIdTimestamp = Buffer.from(encoded, "base64").toString("utf-8");
+  const history = await getMeetingHistoryService(
+    interaction.guildId!,
+    channelIdTimestamp,
+  );
+  if (
+    !history ||
+    (isRestrictedGuildMeeting(history) &&
+      !isExplicitMeetingReader(history, interaction.user.id))
+  ) {
+    await interaction.reply({ content: "Meeting not found.", ephemeral: true });
+    return;
+  }
 
   const raw = interaction.fields.getTextInputValue(TAG_INPUT_ID);
   const tags = normalizeTags(parseTags(raw)) || [];

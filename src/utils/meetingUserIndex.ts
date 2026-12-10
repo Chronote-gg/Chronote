@@ -75,7 +75,12 @@ const resolveMeetingIndexAccessReason = (
 export const buildMeetingUserIndexRecords = (
   meeting: MeetingHistory,
 ): MeetingUserIndexRecord[] =>
-  resolveMeetingIndexUserIds(meeting).map((userId) => ({
+  [
+    ...new Set([
+      ...resolveMeetingIndexUserIds(meeting),
+      ...(meeting.restrictedUserIds ?? []),
+    ]),
+  ].map((userId) => ({
     userId,
     userTimestamp: buildMeetingUserTimestamp(meeting),
     guildId: meeting.guildId,
@@ -88,7 +93,10 @@ export const buildMeetingUserIndexRecords = (
 export const isMeetingIndexedForUser = (
   meeting: MeetingHistory,
   userId: string,
-) => resolveMeetingIndexUserIds(meeting).includes(userId);
+) =>
+  (meeting.restrictedUserIds ?? resolveMeetingIndexUserIds(meeting)).includes(
+    userId,
+  );
 
 export const assertRawMeetingIndexUserId = (userId: string) => {
   if (userId.trim().startsWith("GUILD_SHARE#"))

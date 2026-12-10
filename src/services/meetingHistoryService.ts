@@ -54,12 +54,15 @@ export async function listMeetingsForGuildInRangeService(
   startTimestamp: string,
   endTimestamp: string,
   limit?: number,
+  confirmCurrent?: boolean,
 ) {
   return getMeetingHistoryRepository().listByGuildTimestampRange(
     guildId,
     startTimestamp,
     endTimestamp,
     limit,
+    undefined,
+    confirmCurrent,
   );
 }
 
@@ -69,6 +72,7 @@ const MAX_TIMESTAMP_ISO = "9999-12-31T23:59:59.999Z";
 export async function listAllMeetingsForGuildService(
   guildId: string,
   signal?: AbortSignal,
+  confirmCurrent?: boolean,
 ) {
   return getMeetingHistoryRepository().listByGuildTimestampRange(
     guildId,
@@ -76,6 +80,7 @@ export async function listAllMeetingsForGuildService(
     MAX_TIMESTAMP_ISO,
     undefined,
     signal,
+    confirmCurrent,
   );
 }
 

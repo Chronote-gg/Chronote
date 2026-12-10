@@ -12,6 +12,7 @@ import {
   nextCanonicalFieldRevisions,
   validateCanonicalFieldRevisions,
 } from "../types/meetingCanonicalContent";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -108,7 +109,11 @@ export function withDelivery(
   const due = meetingUpdateDeliveryNextCheck(next.updateDelivery);
   delete next.updateDeliveryQueue;
   delete next.updateDeliveryDueAt;
-  if (due !== undefined && history.publicationRepair?.kind !== "running") {
+  if (
+    due !== undefined &&
+    history.publicationRepair?.kind !== "running" &&
+    !isRestrictedGuildMeeting(history)
+  ) {
     next.updateDeliveryQueue = MEETING_UPDATE_DELIVERY_QUEUE;
     next.updateDeliveryDueAt = due;
   }

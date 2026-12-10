@@ -215,6 +215,14 @@ describe("meeting delivery", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("does not publish a restricted meeting to Discord", async () => {
+    const { discord, outcome } = await deliverLiveRow(
+      history({ restrictedUserIds: [] }),
+    );
+    expect(outcome).toEqual({ kind: "not_applicable" });
+    expect(discord.requests).toEqual([]);
+  });
+
   it("render from row equals render from live meeting for the same content", async () => {
     const rendered = buildMeetingResultMessages(
       presentationFromMeeting(liveMeeting() as unknown as MeetingData),

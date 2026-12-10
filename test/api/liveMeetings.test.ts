@@ -409,6 +409,24 @@ test("streams remote status event with endedAt", async () => {
   }
 });
 
+test("does not serve a completed meeting's retained in-memory timeline", async () => {
+  mockedGetMeeting.mockReturnValue({ ...makeMeeting(), finished: true });
+  mockedEnsureUserInGuild.mockResolvedValue(true);
+  mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
+  mockedBuildLiveMeetingTimelineEvents.mockReturnValue([makeEvent()]);
+
+  const { server, baseUrl } = createServer(true);
+  try {
+    const response = await requestJson(
+      baseUrl + "/api/live/guild-1/meeting-1/stream",
+    );
+    expect(response.statusCode).toBe(404);
+    expect(mockedBuildLiveMeetingTimelineEvents).not.toHaveBeenCalled();
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test("streams init payload for live meeting", async () => {
   const meeting = makeMeeting();
   mockedGetMeeting.mockReturnValue(meeting);

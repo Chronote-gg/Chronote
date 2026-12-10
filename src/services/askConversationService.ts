@@ -9,6 +9,11 @@ import type {
 import { nowIso } from "../utils/time";
 import { config } from "./configService";
 import { renderAskAnswer, stripCitationTags } from "./askCitations";
+import { getMeetingHistoryService } from "./meetingHistoryService";
+import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
 
 const DEFAULT_TITLE = "New question";
 
@@ -98,10 +103,43 @@ const buildShareRecord = (options: {
 const isSharedVisibility = (visibility?: AskConversationVisibility) =>
   visibility === "server" || visibility === "public";
 
+export async function canReadSavedAskSources(
+  guildId: string,
+  messages: Array<Pick<AskMessage, "sourceMeetingIds" | "citations">>,
+  viewerUserId?: string,
+) {
+  const sources = new Map<string, { serverId: string; id: string }>();
+  for (const message of messages) {
+    const refs = new Map<string, string>(
+      (message.sourceMeetingIds ?? []).map((id) => [id, guildId]),
+    );
+    for (const citation of message.citations ?? [])
+      refs.set(citation.meetingId, citation.serverId ?? guildId);
+    for (const [id, serverId] of refs)
+      sources.set(JSON.stringify([serverId, id]), { serverId, id });
+  }
+  for (const { serverId, id } of sources.values()) {
+    const meeting = await getMeetingHistoryService(serverId, id);
+    if (
+      meeting &&
+      isRestrictedGuildMeeting(meeting) &&
+      (!viewerUserId || !isExplicitMeetingReader(meeting, viewerUserId))
+    )
+      return false;
+  }
+  return true;
+}
+
 export async function listAskConversations(userId: string, guildId: string) {
   const repo = getAskConversationRepository();
   const conversations = await repo.listConversations(userId, guildId);
-  return conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const readable: AskConversation[] = [];
+  for (const conversation of conversations) {
+    const messages = await repo.listMessages(userId, guildId, conversation.id);
+    if (await canReadSavedAskSources(guildId, messages, userId))
+      readable.push(conversation);
+  }
+  return readable.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function listSharedAskConversations(
@@ -110,10 +148,19 @@ export async function listSharedAskConversations(
 ) {
   const repo = getAskConversationRepository();
   const conversations = await repo.listSharedConversations(guildId);
-  return conversations
-    .filter((conv) => conv.ownerUserId !== viewerUserId)
-    .filter((conv) => !conv.archivedAt)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const shareable = [];
+  for (const conversation of conversations) {
+    if (conversation.ownerUserId === viewerUserId || conversation.archivedAt)
+      continue;
+    if (
+      await getSharedConversationWithMessages(
+        guildId,
+        conversation.conversationId,
+      )
+    )
+      shareable.push(conversation);
+  }
+  return shareable.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function getAskConversationWithMessages(
@@ -131,6 +178,8 @@ export async function getAskConversationWithMessages(
     return undefined;
   }
   const messages = await repo.listMessages(userId, guildId, conversationId);
+  if (!(await canReadSavedAskSources(guildId, messages, userId)))
+    return undefined;
   const portalBaseUrl = resolvePortalBaseUrl();
   return {
     conversation,
@@ -162,6 +211,7 @@ export async function getSharedConversationWithMessages(
     guildId,
     conversationId,
   );
+  if (!(await canReadSavedAskSources(guildId, messages))) return undefined;
   const portalBaseUrl = resolvePortalBaseUrl();
   return {
     conversation,
@@ -170,6 +220,21 @@ export async function getSharedConversationWithMessages(
     ),
     shared,
   };
+}
+
+async function visibleConversationMetadata(
+  userId: string,
+  guildId: string,
+  conversation: AskConversation,
+) {
+  const messages = await getAskConversationRepository().listMessages(
+    userId,
+    guildId,
+    conversation.id,
+  );
+  return (await canReadSavedAskSources(guildId, messages, userId))
+    ? conversation
+    : { ...conversation, summary: "" };
 }
 
 export async function renameAskConversation(
@@ -202,7 +267,7 @@ export async function renameAskConversation(
       }),
     );
   }
-  return updated;
+  return visibleConversationMetadata(userId, guildId, updated);
 }
 
 export async function setAskConversationVisibility(params: {
@@ -220,6 +285,14 @@ export async function setAskConversationVisibility(params: {
   }
   const now = nowIso();
   const isShared = isSharedVisibility(visibility);
+  if (
+    isShared &&
+    !(await canReadSavedAskSources(
+      guildId,
+      await repo.listMessages(userId, guildId, conversationId),
+    ))
+  )
+    return undefined;
   const updated: AskConversation = {
     ...existing,
     visibility,
@@ -244,7 +317,7 @@ export async function setAskConversationVisibility(params: {
   } else {
     await repo.deleteSharedConversation(guildId, conversationId);
   }
-  return updated;
+  return visibleConversationMetadata(userId, guildId, updated);
 }
 
 export async function setAskConversationArchived(params: {
@@ -280,7 +353,7 @@ export async function setAskConversationArchived(params: {
       }),
     );
   }
-  return updated;
+  return visibleConversationMetadata(userId, guildId, updated);
 }
 
 export async function askWithConversation(params: {

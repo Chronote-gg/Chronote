@@ -514,6 +514,8 @@ export interface MeetingHistory {
   ownershipScope?: MeetingOwnershipScope; // Defaults to guild for legacy records
   ownerUserId?: string; // Personal meeting owner; separate from Discord starter metadata
   accessGrants?: MeetingAccessGrant[]; // Explicit personal meeting share grants
+  restrictedUserIds?: string[]; // Guild meetings only. An empty list grants no access.
+  accessVersion?: number;
   meetingCreatorId?: string; // User ID that started the meeting
   isAutoRecording?: boolean; // Whether this meeting was auto-started
   guidedDemo?: boolean;
@@ -657,6 +659,7 @@ export interface MeetingShareRecord {
   sharedByUserId: string;
   sharedByTag?: string;
   rotatedAt?: string;
+  accessVersion?: number;
 }
 
 export interface MeetingShareByMeetingRecord {
@@ -668,4 +671,5 @@ export interface MeetingShareByMeetingRecord {
   shareId: string;
   visibility: MeetingShareVisibility;
   updatedAt: string;
+  accessVersion?: number;
 }

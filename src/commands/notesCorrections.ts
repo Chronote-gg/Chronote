@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { updateMeeting } from "../services/meetingUpdateService";
 import { approvedCorrectionMutation } from "../services/approvedMeetingCorrection";
 import { UnresolvedNotionMutation } from "../services/notionOperationLifetime";
@@ -68,6 +69,7 @@ type PendingCorrection = {
   originalNotes: string;
   newNotes: string;
   notesVersion: number;
+  accessVersion?: number;
   requesterId: string;
   suggestion: SuggestionHistoryEntry;
 };
@@ -79,6 +81,22 @@ type CorrectionSummariesResult = {
     meetingName?: string;
   };
 };
+
+const correctionUnavailable =
+  "This correction is unavailable. Open the meeting in Chronote to see whether you can edit the notes.";
+
+async function canContinueDiscordCorrection(
+  guildId: string,
+  meetingKey: string,
+  accessVersion: number | undefined,
+) {
+  const latest = await getMeetingHistoryService(guildId, meetingKey);
+  return (
+    latest !== undefined &&
+    !isRestrictedGuildMeeting(latest) &&
+    latest.accessVersion === accessVersion
+  );
+}
 
 const pendingCorrections = new Map<string, PendingCorrection>();
 
@@ -305,6 +323,11 @@ export async function handleNotesCorrectionModal(
       return;
     }
 
+    if (isRestrictedGuildMeeting(history)) {
+      signal?.throwIfAborted();
+      await interaction.editReply({ content: correctionUnavailable });
+      return;
+    }
     const suggestion = interaction.fields.getTextInputValue(
       "correction_suggestion",
     );
@@ -354,6 +377,17 @@ export async function handleNotesCorrectionModal(
       signal,
     });
 
+    signal?.throwIfAborted();
+    const canContinue = await canContinueDiscordCorrection(
+      guildId,
+      channelIdTimestamp,
+      history.accessVersion,
+    );
+    signal?.throwIfAborted();
+    if (!canContinue) {
+      await interaction.editReply({ content: correctionUnavailable });
+      return;
+    }
     const diff = buildCompactDiff(history.notes, newNotes);
     const token = uuidv4();
 
@@ -383,6 +417,7 @@ export async function handleNotesCorrectionModal(
       originalNotes: history.notes,
       newNotes,
       notesVersion: baseNotesVersion,
+      accessVersion: history.accessVersion,
       requesterId: interaction.user.id,
       suggestion: suggestionEntry,
     });
@@ -431,6 +466,15 @@ async function applyCorrection(
   pending: PendingCorrection,
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; errorMessage?: string }> {
+  if (
+    !(await canContinueDiscordCorrection(
+      pending.guildId,
+      pending.channelIdTimestamp,
+      pending.accessVersion,
+    ))
+  )
+    return { ok: false, errorMessage: correctionUnavailable };
+  signal?.throwIfAborted();
   const newVersion = pending.notesVersion + 1;
   const { summaries } = await buildCorrectionSummaries(
     interaction,
@@ -450,6 +494,7 @@ async function applyCorrection(
       ...summaries,
     }),
     actor: { editedBy: interaction.user.id },
+    expectedAccess: { version: pending.accessVersion },
     notesEdit: {
       expectedNotesVersion: pending.notesVersion,
       source: { type: "notes_correction", correctionId },

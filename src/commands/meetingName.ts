@@ -1,3 +1,7 @@
+import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
 import { updateMeeting } from "../services/meetingUpdateService";
 import {
   ActionRowBuilder,
@@ -48,7 +52,11 @@ export async function handleRenameMeetingButton(
     interaction.guildId!,
     channelIdTimestamp,
   );
-  if (!history) {
+  if (
+    !history ||
+    (isRestrictedGuildMeeting(history) &&
+      !isExplicitMeetingReader(history, interaction.user.id))
+  ) {
     await interaction.reply({
       content: "Meeting not found.",
       ephemeral: true,
@@ -96,7 +104,11 @@ export async function handleRenameMeetingModal(
     interaction.guildId!,
     channelIdTimestamp,
   );
-  if (!history) {
+  if (
+    !history ||
+    (isRestrictedGuildMeeting(history) &&
+      !isExplicitMeetingReader(history, interaction.user.id))
+  ) {
     await interaction.reply({
       content: "Meeting not found.",
       ephemeral: true,

@@ -2,6 +2,7 @@ import {
   initialMeetingUpdatePolicy,
   publicationSnapshot,
 } from "../types/meetingPublication";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { randomUUID } from "node:crypto";
 import type { MeetingHistory } from "../types/db";
 import type {
@@ -29,6 +30,7 @@ export type MeetingUpdateActionInput = {
   key: MeetingUpdateKey;
   mutation: MeetingUpdateMutation;
   actor: Pick<NotesEdit, "editedBy">;
+  expectedAccess?: { version?: number };
   notesEdit?: Omit<NotesEdit, "editedBy">;
   regeneration?: MeetingContentWrite["regeneration"];
   signal?: AbortSignal;
@@ -109,7 +111,13 @@ export function createMeetingUpdateService(deps: Dependencies) {
     const before = await read(() =>
       deps.repository.getStrong(input.key, signal),
     );
-    if (!before) return { kind: "conflict" };
+    if (
+      !before ||
+      (input.expectedAccess &&
+        (isRestrictedGuildMeeting(before) ||
+          before.accessVersion !== input.expectedAccess.version))
+    )
+      return { kind: "conflict" };
     const revisions = readMeetingUpdateRevisions(before);
     if (expectedNotesVersionMoved(input, revisions.notesVersion))
       return { kind: "conflict" };

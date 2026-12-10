@@ -141,11 +141,19 @@ The portal's **Teach Chronote** workflow requires **Manage Server**. It can prop
 
 The web portal uses Discord OAuth. Users land on **My Meetings** first, then can open direct meeting links or use **View servers** to browse Server Library for one server at a time. Users can read meetings through their current Discord channel permissions or the server's Attendee access setting.
 
-Current server owners and members with Discord's **Administrator** permission can also read server-owned meeting history, including meetings they did not attend and meetings whose original voice or notes channel was deleted. **Manage Server** or **Manage Channels** alone does not grant this access. This works independently of the Attendee access setting and applies to past and future server meetings.
+Current server owners and members with Discord's **Administrator** permission can also read server-owned meeting history, including meetings they did not attend and meetings whose original voice or notes channel was deleted. A restricted meeting uses its own access list. **Manage Server** or **Manage Channels** alone does not grant this access. This works independently of the Attendee access setting and applies to past and future server meetings.
 
 Chronote verifies current server authority on each request. If you lose ownership, Administrator or server membership, this access route ends on a later request. Your existing attendee or channel permissions may still allow access. If Discord cannot verify authority, Chronote grants no access through that check; retry if rate limited.
 
-Restricted Remote MCP and service-account tokens still need their current channel permissions and must stay within their channel allowlists. Personal recordings keep their existing ownership and sharing rules. Reading a meeting does not grant permission to edit it or publish it elsewhere. Archive and attended-only filters still apply.
+#### Restrict access to a saved meeting
+
+Server owners and Discord administrators can open a saved server meeting and choose **Manage access**. Switch to **Restricted** to start with the people recorded in voice or meeting chat. Remove anyone who should not have access, or search the server to add someone by Discord username or nickname. The picker shows their profile photo and account name.
+
+Only the selected accounts can open the restricted meeting in Chronote, even if other people can read the Discord channel. Use **Restore server access** to apply current server rules again. Administrators can reopen **Manage access** from the original meeting link, even when they are outside the selected list.
+
+Restricting access invalidates existing Chronote share links. Discord posts, completed exports, downloads and media links already issued may still be accessible. An export already in progress may finish. Restoring server access does not restore revoked links or post the notes again.
+
+Restricted Remote MCP and service-account tokens cannot open restricted meetings. For other meetings they still need their current channel permissions and must stay within their channel allowlists. Personal recordings keep their existing ownership and sharing rules. Reading a meeting does not grant permission to edit it or publish it elsewhere. Archive and attended-only filters still apply.
 
 Server artifact settings are checked after meeting access. A user may be allowed to open a meeting while its transcript, audio recording, or both are unavailable.
 

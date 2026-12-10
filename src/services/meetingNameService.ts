@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import type { MeetingHistory } from "../types/db";
 import {
   listAllMeetingsForGuildService,
@@ -63,11 +64,15 @@ export async function resolveUniqueMeetingName(params: {
   desiredName: string;
   excludeMeetingId?: string;
 }): Promise<string> {
-  const meetings = await listAllMeetingsForGuildService(params.guildId);
+  const meetings = await listAllMeetingsForGuildService(
+    params.guildId,
+    undefined,
+    true,
+  );
   const existing = new Set<string>();
   for (const meeting of meetings) {
     if (
-      params.excludeMeetingId &&
+      isRestrictedGuildMeeting(meeting) ||
       meeting.meetingId === params.excludeMeetingId
     ) {
       continue;
@@ -126,7 +131,7 @@ export async function listRecentMeetingNamesForPrompt(params: {
   const seen = new Set<string>();
   for (const meeting of meetings) {
     if (
-      params.excludeMeetingId &&
+      isRestrictedGuildMeeting(meeting) ||
       meeting.meetingId === params.excludeMeetingId
     ) {
       continue;

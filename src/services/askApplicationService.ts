@@ -2,8 +2,16 @@ import { createAskRunService, runIdentity } from "./askRunService";
 import { answerQuestionService } from "./askService";
 import type { AskAgentProvenance } from "./askAgentTools";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import type { AskRunInput, AskRunScope, AskRunSnapshot } from "../types/askRun";
-import { persistCompletedAskRun } from "./askConversationService";
+import {
+  isAskRunActive,
+  type AskRunInput,
+  type AskRunScope,
+  type AskRunSnapshot,
+} from "../types/askRun";
+import {
+  canReadSavedAskSources,
+  persistCompletedAskRun,
+} from "./askConversationService";
 import { config } from "./configService";
 
 type PrivateState = { history: AgentMessage[]; provenance: AskAgentProvenance };
@@ -48,13 +56,32 @@ async function project(
   scope: AskRunScope,
   run: AskRunSnapshot,
 ): Promise<AskApplicationSnapshot> {
-  if (run.status !== "completed" || !run.result)
-    return { ...run, result: undefined };
+  if (run.status !== "completed" || !run.result) {
+    return {
+      ...run,
+      text: isAskRunActive(run.status) ? run.text : "",
+      result: undefined,
+    };
+  }
   const sourceMeetingIds = Array.isArray(run.result.sourceMeetingIds)
     ? run.result.sourceMeetingIds.filter(
         (id): id is string => typeof id === "string",
       )
     : [];
+  if (
+    !(await canReadSavedAskSources(
+      scope.guildId,
+      [
+        {
+          sourceMeetingIds,
+          citations: run.result.citations,
+        },
+      ],
+      scope.userId,
+    ))
+  ) {
+    return { ...run, text: "", status: "failed", result: undefined };
+  }
   const result = await persistCompletedAskRun({
     ...scope,
     requestId: run.requestId,

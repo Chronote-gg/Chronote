@@ -1,6 +1,7 @@
 import type { MeetingHistory } from "../types/db";
 import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { isRecordedMeetingAttendee } from "../utils/meetingUserIndex";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { resolveAttendeeAccessEnabled } from "./attendeeAccessSetting";
 import { getGuildMemberCached } from "./discordCacheService";
 import { isDiscordApiError } from "./discordService";
@@ -94,6 +95,7 @@ export const ensureMcpMeetingAccess = async (options: {
   if (
     (!options.accessContext || options.restricted) &&
     !personal &&
+    !isRestrictedGuildMeeting(options.meeting) &&
     !(
       !options.restricted &&
       accessContext.attendeeOverrideEnabled &&
@@ -111,6 +113,7 @@ export const ensureMcpMeetingAccess = async (options: {
     guildAuthorityOverrideEnabled:
       !options.restricted && accessContext.guildAuthorityOverrideEnabled,
     accessContext: accessContext.accessContext,
+    ...(options.restricted ? { restrictedMeetingAccessEnabled: false } : {}),
   };
   let decision = await checkUserMeetingAccess({
     ...accessParams,

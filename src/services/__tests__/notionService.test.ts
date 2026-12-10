@@ -8,6 +8,11 @@ const { withTestNotionOwner } = jest.requireActual<{
     run: (signal: AbortSignal) => Promise<T>,
   ) => Promise<T>;
 }>("../../../test/fixtures/notionOwner");
+jest.mock("../../repositories/meetingHistoryRepository", () => ({
+  getMeetingHistoryRepository: () => ({ getStrong: mockGetStrong }),
+}));
+const mockGetStrong = jest.fn();
+
 import type { MeetingHistory } from "../../types/db";
 import {
   buildMeetingNotionMarkdown,
@@ -107,6 +112,7 @@ describe("buildMeetingNotionMarkdown", () => {
 
 describe("notionService", () => {
   beforeEach(() => {
+    mockGetStrong.mockReset().mockResolvedValue(meeting);
     resetNotionIntegrationMemoryRepository();
   });
 
@@ -141,6 +147,32 @@ describe("notionService", () => {
     );
     expect(createRequest.markdown).toContain("## Notes");
     expect(createRequest.markdown).toContain("Ship the MVP first");
+  });
+
+  it("cancels an export when the canonical access version changes", async () => {
+    const notionFetch = jest
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(tokenResponse));
+    setNotionFetchForTests(notionFetch);
+    await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+
+    mockGetStrong.mockResolvedValue({ ...meeting, accessVersion: 2 });
+    await expect(
+      exportMeetingToNotion({ userId, meeting }),
+    ).rejects.toMatchObject({
+      code: "meeting_access_changed",
+    });
+    expect(notionFetch).toHaveBeenCalledTimes(1);
+
+    notionFetch.mockResolvedValueOnce(
+      jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
+    );
+    await expect(
+      exportMeetingToNotion({
+        userId,
+        meeting: { ...meeting, accessVersion: 2 },
+      }),
+    ).resolves.toMatchObject({ notionPageId: "page-1" });
   });
 
   it("escapes Markdown brackets in Notion page text", async () => {

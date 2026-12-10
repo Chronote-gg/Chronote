@@ -6,6 +6,10 @@ import {
 import { isRecordedMeetingAttendee } from "../utils/meetingUserIndex";
 import type { MeetingHistory } from "../types/db";
 import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
+import {
   isPersonalMeeting,
   resolvePersonalMeetingAccess,
 } from "../utils/meetingOwnership";
@@ -33,6 +37,7 @@ export type MeetingAccessDecision =
         | "guild_owner"
         | "guild_administrator"
         | "attendee"
+        | "meeting_allowlist"
         | "channel_permissions"
         | "owner"
         | "user_share"
@@ -51,6 +56,7 @@ type MeetingAccessRecord = Pick<
   | "notesChannelId"
   | "ownerUserId"
   | "ownershipScope"
+  | "restrictedUserIds"
   | "participants"
   | "attendees"
   | "textChannelId"
@@ -87,6 +93,7 @@ export async function ensureUserCanAccessMeeting(options: {
   sharedGuildIds?: string[];
   accessContext?: MeetingAccessContext;
   guildAuthorityOverrideEnabled?: boolean;
+  restrictedMeetingAccessEnabled?: boolean;
 }): Promise<boolean | null> {
   const decision = await checkUserMeetingAccess(options);
   return decision.allowed;
@@ -129,6 +136,7 @@ export async function checkUserMeetingAccess(options: {
   sharedGuildIds?: string[];
   accessContext?: MeetingAccessContext;
   guildAuthorityOverrideEnabled?: boolean;
+  restrictedMeetingAccessEnabled?: boolean;
 }): Promise<MeetingAccessDecision> {
   const { guildId, userId, meeting } = options;
   const attendeeOverrideEnabled = options.attendeeOverrideEnabled !== false;
@@ -146,6 +154,12 @@ export async function checkUserMeetingAccess(options: {
   }
 
   if (meeting.guildId !== guildId) return { allowed: false, missing: [] };
+  if (isRestrictedGuildMeeting(meeting)) {
+    return options.restrictedMeetingAccessEnabled !== false &&
+      isExplicitMeetingReader(meeting, userId)
+      ? { allowed: true, via: "meeting_allowlist" }
+      : { allowed: false, missing: [] };
+  }
 
   if (attendeeOverrideEnabled && isRecordedMeetingAttendee(meeting, userId)) {
     return { allowed: true, via: "attendee" };

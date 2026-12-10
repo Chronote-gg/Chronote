@@ -61,6 +61,7 @@ import {
   type MeetingShareVisibility,
 } from "../../../features/meetingShares/MeetingShareModal";
 import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalMeetingShareModal";
+import { ManageMeetingAccess } from "../../../features/meetingAccess/ManageMeetingAccess";
 import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
@@ -130,7 +131,8 @@ const isTrpcErrorWithCode = (
   Boolean(error && typeof error === "object" && "data" in error);
 
 const isSharePermissionError = (error: unknown) =>
-  isTrpcErrorWithCode(error) && error.data?.code === "FORBIDDEN";
+  isTrpcErrorWithCode(error) &&
+  (error.data?.code === "FORBIDDEN" || error.data?.code === "NOT_FOUND");
 
 function liveCaptureProps(
   meeting: NonNullable<ReturnType<typeof useMeetingDetail>["meeting"]>,
@@ -208,6 +210,7 @@ export default function MeetingDetailDrawer({
   const initializedMeetingIdRef = useRef<string | null>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [accessEditorOpen, setAccessEditorOpen] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [personalShareModalOpen, setPersonalShareModalOpen] = useState(false);
   const [personalShareError, setPersonalShareError] = useState<string | null>(
@@ -300,7 +303,8 @@ export default function MeetingDetailDrawer({
   const shareDisabled =
     detail?.ownershipScope === "personal"
       ? !personalShareManageable
-      : isSharePermissionError(shareStateQuery.error);
+      : shareStateQuery.isLoading ||
+        isSharePermissionError(shareStateQuery.error);
   const notionStatusQuery = trpc.notion.status.useQuery();
   const notionExportStatusQuery = trpc.notion.exportStatus.useQuery(
     {
@@ -1053,10 +1057,41 @@ export default function MeetingDetailDrawer({
     )
   ) : null;
 
+  const manageAccess =
+    opened &&
+    canManageSelectedGuild &&
+    selectedMeetingId &&
+    selectedGuildId &&
+    !selectedGuildId.startsWith("personal:") &&
+    detail?.ownershipScope !== "personal" &&
+    ![
+      MEETING_STATUS.STARTING,
+      MEETING_STATUS.IN_PROGRESS,
+      MEETING_STATUS.PROCESSING,
+    ].some((status) => status === displayStatus) ? (
+      <ManageMeetingAccess
+        serverId={selectedGuildId}
+        meetingId={selectedMeetingId}
+        opened={accessEditorOpen}
+        onOpenedChange={setAccessEditorOpen}
+        onSaved={() => {
+          const input = {
+            serverId: selectedGuildId,
+            meetingId: selectedMeetingId,
+          };
+          // Clear cached protected data before fetching under the new rules.
+          void trpcUtils.meetings.detail.reset(input);
+          void trpcUtils.meetingShares.getShareState.reset(input);
+          void invalidateMeetingLists();
+        }}
+      />
+    ) : null;
+
   return (
     <Drawer
       opened={opened}
       onClose={handleCloseDrawer}
+      closeOnEscape={!accessEditorOpen}
       position="right"
       size={fullScreen ? "100%" : "xl"}
       offset={drawerOffset}
@@ -1173,9 +1208,10 @@ export default function MeetingDetailDrawer({
             onSave={handleSetPersonalShareGrants}
           />
           {detailError ? (
-            <Center py="xl">
+            <Stack align="center" py="xl">
               <Text c="dimmed">{resolveDetailErrorMessage(detailError)}</Text>
-            </Center>
+              {manageAccess}
+            </Stack>
           ) : detailLoading ? (
             <Center py="xl">
               <Loader color="brand" />
@@ -1206,6 +1242,7 @@ export default function MeetingDetailDrawer({
                     personalShareMutation.isPending
                   }
                   shareDisabled={shareDisabled}
+                  manageAccess={manageAccess}
                   fullScreen={fullScreen}
                   onEndMeeting={preflightEndMeeting}
                   onDownload={handleDownload}

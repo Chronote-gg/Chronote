@@ -1,4 +1,5 @@
 import {
+  meetingUpdatePublicationPaused,
   originalPublicationUnsettled,
   publicationSnapshot,
 } from "../types/meetingPublication";
@@ -10,6 +11,7 @@ import {
 
 type Delivery = NonNullable<MeetingHistory["updateDelivery"]>;
 export type MeetingUpdatePublicReason =
+  | "access_changed"
   | "repair_publication_unsettled"
   | Extract<Delivery["policy"], { kind: "held" }>["reason"]
   | Extract<
@@ -48,6 +50,13 @@ export function projectMeetingUpdateDelivery(
     syncedRevision: null,
     lastSuccess: delivery?.lastSuccess ?? null,
   };
+  if (meetingUpdatePublicationPaused(history))
+    return {
+      ...revisions,
+      status: "held",
+      reason: "access_changed",
+      pollable: false,
+    };
   if (history.publicationRepair?.kind === "running")
     return {
       ...revisions,

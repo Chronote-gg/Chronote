@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { defaultMeetingFinishDeps } from "./meetingFinishDefaults";
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { promises as fs } from "node:fs";
@@ -676,6 +677,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     const row = a.row;
     if (
       row.status === MEETING_STATUS.FAILED ||
+      isRestrictedGuildMeeting(row) ||
       deliverySettled(row) ||
       a.options.deliver === false
     )

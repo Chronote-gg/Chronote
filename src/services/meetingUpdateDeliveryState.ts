@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { MEETING_UPDATE_CLAIM_LEASE_SECONDS } from "../repositories/meetingUpdateDeliveryRepository";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -323,6 +324,7 @@ export function createDeliveryContext(
     const progress = own(row);
     assertPointers(row);
     if (
+      isRestrictedGuildMeeting(row) ||
       row.updateDelivery.policy.kind !== "active" ||
       progress.kind !== "running" ||
       progress.claim.leaseExpiresAt <= now() ||
