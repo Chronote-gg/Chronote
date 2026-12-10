@@ -19,6 +19,10 @@ export type MeetingAccessState = {
   version: number;
   members: AccessMember[];
   manageable: boolean;
+  serverRules?: {
+    attendeeAccessEnabled: boolean | null;
+    requiresNotesChannelAccess: boolean;
+  };
 };
 
 type EditorProps = {
@@ -46,6 +50,19 @@ function sameAccess(
     selectedIds.size === original.members.length &&
     original.members.every(({ id }) => selectedIds.has(id))
   );
+}
+
+function describeServerRules(rules: MeetingAccessState["serverRules"]) {
+  const channelAccess =
+    rules?.requiresNotesChannelAccess === false
+      ? "members who can join the original voice channel"
+      : "members who can join the original voice channel and read the notes channel";
+  const base = `The server owner, administrators, and ${channelAccess} can open this meeting.`;
+  if (rules?.attendeeAccessEnabled === true)
+    return `${base} Recorded attendees can also open it.`;
+  if (rules?.attendeeAccessEnabled === false)
+    return `${base} Attending alone does not grant access.`;
+  return `${base} The current Attendee access setting could not be verified.`;
 }
 
 function MeetingAccessForm({
@@ -79,6 +96,7 @@ function MeetingAccessForm({
             data-autofocus={!restricted || undefined}
             value="server"
             label="Use current server rules"
+            description={describeServerRules(state.serverRules)}
             disabled={saving}
           />
           <Radio

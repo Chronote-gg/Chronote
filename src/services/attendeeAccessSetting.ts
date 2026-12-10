@@ -5,10 +5,9 @@ import {
 } from "./unifiedConfigService";
 
 /** The caller decides whether an unreadable setting grants or denies attendee access. */
-export async function readAttendeeAccessSetting(
-  guildId: string,
-  whenUnreadable: boolean,
-): Promise<boolean> {
+export async function readAttendeeAccessSetting<
+  Fallback extends boolean | null,
+>(guildId: string, whenUnreadable: Fallback): Promise<boolean | Fallback> {
   try {
     const snapshot = await resolveConfigSnapshot({ guildId });
     return getSnapshotBoolean(

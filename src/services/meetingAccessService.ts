@@ -74,7 +74,7 @@ const resolveVoiceChannelId = (meeting: {
   return channelId?.trim() ? channelId.trim() : null;
 };
 
-const resolveSummaryTextChannelId = (meeting: {
+export const resolveSummaryTextChannelId = (meeting: {
   textChannelId?: string | null;
   notesChannelId?: string | null;
 }): string | null => {

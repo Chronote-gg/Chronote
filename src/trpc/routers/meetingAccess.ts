@@ -9,6 +9,8 @@ import {
   canManageSavedMeetingAccess,
   updateSavedMeetingAccess,
 } from "../../repositories/savedMeetingAccessRepository";
+import { readAttendeeAccessSetting } from "../../services/attendeeAccessSetting";
+import { resolveSummaryTextChannelId } from "../../services/meetingAccessService";
 import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
@@ -188,14 +190,23 @@ export const meetingAccessRouter = router({
     .query(async ({ ctx, input }) => {
       const meeting = await getManagedMeeting(input, ctx.user.id);
       const manageable = canManageSavedMeetingAccess(meeting);
+      const loadEditor = manageable && input.includeMembers === true;
+      const [members, attendeeAccessEnabled] = loadEditor
+        ? await Promise.all([
+            selectedMembers(meeting),
+            readAttendeeAccessSetting(meeting.guildId, null),
+          ])
+        : [[], null];
       return {
         manageable,
         restricted: meeting.restrictedUserIds !== undefined,
         version: meeting.accessVersion ?? 0,
-        members:
-          manageable && input.includeMembers === true
-            ? await selectedMembers(meeting)
-            : [],
+        members,
+        serverRules: {
+          attendeeAccessEnabled,
+          requiresNotesChannelAccess:
+            resolveSummaryTextChannelId(meeting) !== null,
+        },
       };
     }),
 

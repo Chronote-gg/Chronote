@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 import { meetingAccessRouter } from "./meetingAccess";
 import type { TrpcContext } from "../context";
 import type { MeetingHistory } from "../../types/db";
+import { readAttendeeAccessSetting } from "../../services/attendeeAccessSetting";
 import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
@@ -13,6 +14,7 @@ import { updateSavedMeetingAccess } from "../../repositories/savedMeetingAccessR
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
 
 jest.mock("../../services/discordCacheService");
+jest.mock("../../services/attendeeAccessSetting");
 jest.mock("../../services/guildHistoryAuthorityService");
 jest.mock("../../repositories/meetingHistoryRepository");
 jest.mock("../../repositories/discordRepository");
@@ -67,6 +69,7 @@ beforeEach(() => {
     via: "guild_administrator",
   });
   update.mockResolvedValue(true);
+  jest.mocked(readAttendeeAccessSetting).mockResolvedValue(false);
 });
 
 test("starts with voice and chat participants and omits meeting content from admin state", async () => {
@@ -77,6 +80,10 @@ test("starts with voice and chat participants and omits meeting content from adm
     manageable: true,
     restricted: false,
     version: 0,
+    serverRules: {
+      attendeeAccessEnabled: false,
+      requiresNotesChannelAccess: false,
+    },
     members: [
       { id: voiceUser, label: "voice", username: "voice" },
       { id: chatUser, label: chatUser },

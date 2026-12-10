@@ -24,6 +24,10 @@ const state: MeetingAccessState = {
   restricted: true,
   members: members.slice(0, 2),
   version: 1,
+  serverRules: {
+    attendeeAccessEnabled: true,
+    requiresNotesChannelAccess: true,
+  },
 };
 
 type EditorArgs = Extract<
@@ -67,7 +71,17 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Inherited: Story = {
-  args: { state: { ...state, restricted: false, version: 0 } },
+  args: {
+    state: {
+      ...state,
+      restricted: false,
+      version: 0,
+      serverRules: {
+        attendeeAccessEnabled: false,
+        requiresNotesChannelAccess: true,
+      },
+    },
+  },
 };
 
 export const SearchMobile: Story = {
@@ -82,6 +96,15 @@ export const SearchMobile: Story = {
     await expect(match.querySelector("img")).toHaveAttribute(
       "src",
       "/logo192.png",
+    );
+  },
+};
+
+export const MemberPillHover: Story = {
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    await userEvent.hover(
+      within(dialog).getByRole("button", { name: "Remove Hannah Ortiz" }),
     );
   },
 };

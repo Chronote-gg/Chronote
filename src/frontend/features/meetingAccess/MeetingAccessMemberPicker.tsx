@@ -10,6 +10,7 @@ import {
 } from "@mantine/core";
 import type { ComboboxRenderPillInput } from "@mantine/core";
 import type { AccessMember } from "./MeetingAccessModal";
+import classes from "./MeetingAccessMemberPicker.module.css";
 
 export const MAX_SELECTED_MEMBERS = 500;
 
@@ -39,9 +40,11 @@ function MemberPill({
 }: ComboboxRenderPillInput & { member?: AccessMember }) {
   return (
     <Pill
+      classNames={{ root: classes.pill, label: classes.label }}
       withRemoveButton={!disabled}
       onRemove={onRemove}
       removeButtonProps={{
+        className: classes.remove,
         "aria-hidden": false,
         "aria-label": `Remove ${option.label}`,
       }}
