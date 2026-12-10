@@ -182,12 +182,14 @@ export async function updateMeetingNameService(params: {
 export async function updateMeetingTagsService(
   guildId: string,
   channelIdTimestamp: string,
-  tags?: string[],
+  tags: string[],
+  expectedAccessVersion: number,
 ) {
-  await getMeetingHistoryRepository().updateTags(
+  return getMeetingHistoryRepository().updateTags(
     guildId,
     channelIdTimestamp,
     tags,
+    expectedAccessVersion,
   );
 }
 
@@ -196,6 +198,7 @@ export async function updateMeetingArchiveService(params: {
   channelId_timestamp: string;
   archived: boolean;
   archivedByUserId: string;
+  expectedAccessVersion?: number;
 }) {
   return getMeetingHistoryRepository().updateArchive(params);
 }

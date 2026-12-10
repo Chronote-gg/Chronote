@@ -286,7 +286,7 @@ async function visibleConversationMetadata(
   );
   return (await canReadSavedAskSources(guildId, messages, userId))
     ? conversation
-    : { ...conversation, summary: "" };
+    : { ...conversation, title: DEFAULT_TITLE, summary: "" };
 }
 
 async function writeConversationAndCurrentShare(
@@ -513,7 +513,11 @@ export async function askWithConversation(params: {
     conversationId: conversation.id,
     answer: renderedAnswer,
     sourceMeetingIds,
-    conversation: updatedConversation,
+    conversation: await visibleConversationMetadata(
+      userId,
+      guildId,
+      updatedConversation,
+    ),
     messages: [
       renderMessageForDisplay({
         message: userMessage,
@@ -599,7 +603,7 @@ export async function persistCompletedAskRun(params: {
   }
   return {
     conversationId,
-    conversation: current,
+    conversation: await visibleConversationMetadata(userId, guildId, current),
     answer: renderAskAnswer({
       text: result.answer,
       citations,

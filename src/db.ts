@@ -1,3 +1,4 @@
+import { meetingAccessVersionCondition } from "./repositories/meetingAccessVersionCondition";
 import { updateMeetingArchiveInDynamo } from "./repositories/meetingArchiveStorage";
 import {
   AttributeValue,
@@ -2533,6 +2534,7 @@ export async function updateMeetingArchive(params: {
   channelId_timestamp: string;
   archived: boolean;
   archivedByUserId: string;
+  expectedAccessVersion?: number;
 }): Promise<boolean> {
   return updateMeetingArchiveInDynamo(
     dynamoDbClient,
@@ -2746,25 +2748,33 @@ export async function listFeedbackByTargetType(params: {
 export async function updateMeetingTags(
   guildId: string,
   channelId_timestamp: string,
-  tags?: string[],
-): Promise<void> {
-  const params: UpdateItemCommand["input"] = {
-    TableName: tableName("MeetingHistoryTable"),
-    Key: marshall({ guildId, channelId_timestamp }),
-    UpdateExpression: "SET #tags = :tags",
-    ExpressionAttributeNames: {
-      "#tags": "tags",
-    },
-    ExpressionAttributeValues: marshall(
-      {
-        ":tags": tags ?? [],
-      },
-      { removeUndefinedValues: false },
-    ),
-  };
-
-  const command = new UpdateItemCommand(params);
-  await dynamoDbClient.send(command);
+  tags: string[],
+  expectedAccessVersion: number,
+): Promise<boolean> {
+  const names = { "#timestamp": "channelId_timestamp", "#tags": "tags" };
+  const values = { ":tags": tags };
+  const accessCondition = meetingAccessVersionCondition(
+    expectedAccessVersion,
+    names,
+    values,
+  );
+  try {
+    await dynamoDbClient.send(
+      new UpdateItemCommand({
+        TableName: tableName("MeetingHistoryTable"),
+        Key: marshall({ guildId, channelId_timestamp }),
+        UpdateExpression: "SET #tags = :tags",
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: marshall(values),
+        ConditionExpression: `attribute_exists(#timestamp) AND ${accessCondition}`,
+      }),
+    );
+    return true;
+  } catch (error) {
+    if ((error as { name?: string }).name === "ConditionalCheckFailedException")
+      return false;
+    throw error;
+  }
 }
 
 export async function updateMeetingAccessGrants(params: {

@@ -115,8 +115,10 @@ import {
   router,
 } from "../trpc";
 import {
+  assertPortalMeetingAccessVersion,
   ensurePortalUserCanAccessMeeting,
   ensurePortalUserCanEditMeetingNotes,
+  portalMeetingEditTarget,
   ensurePortalUserCanManageMeetingChannel,
   parseChannelIdTimestamp,
 } from "./meetingEditPermissions";
@@ -848,13 +850,12 @@ const updateNotes = authedProcedure
     }
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: {
         kind: "notes",
         notes: markdownNotes,
         notesDelta: input.delta,
       },
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: expectedVersion,
         source: { type: "web_editor" },
@@ -944,9 +945,8 @@ const importNotes = authedProcedure
     }
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: { kind: "notes", notes: markdownNotes, notesDelta: null },
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: expectedVersion,
         source: {
@@ -995,6 +995,7 @@ const setArchived = authedProcedure
       channelId_timestamp: input.meetingId,
       archived: input.archived,
       archivedByUserId: ctx.user.id,
+      expectedAccessVersion: history.accessVersion ?? 0,
     });
   });
 
@@ -1035,9 +1036,8 @@ const rename = authedProcedure
       excludeMeetingId: history.meetingId,
     });
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: { kind: "rename", meetingName },
-      actor: { editedBy: ctx.user.id },
     });
     if (saved.kind === "conflict")
       throw new TRPCError({
@@ -1134,6 +1134,7 @@ const suggestNotesCorrection = correctionProcedure
       }),
     );
 
+    await ctx.operation.read(() => assertPortalMeetingAccessVersion(history));
     cleanupExpiredPendingNotesCorrections();
     const diff = buildUnifiedDiffForUi(history.notes, newNotes);
     const notesDiff = boundDictionaryTeachingNotesDiff(diff);
@@ -1300,14 +1301,13 @@ const applyNotesCorrection = correctionProcedure
     const summaryLabel = summaries.summaryLabel ?? history.summaryLabel;
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: approvedCorrectionMutation({
         history,
         notes: pending.newNotes,
         summarySentence,
         summaryLabel,
       }),
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: pending.notesVersion,
         source: { type: "notes_correction", correctionId },

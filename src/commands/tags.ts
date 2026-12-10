@@ -199,11 +199,19 @@ export async function handleEditTagsHistoryModal(
   const raw = interaction.fields.getTextInputValue(TAG_INPUT_ID);
   const tags = normalizeTags(parseTags(raw)) || [];
 
-  await updateMeetingTagsService(
+  const updated = await updateMeetingTagsService(
     interaction.guildId!,
     channelIdTimestamp,
-    tags.length ? tags : [],
+    tags,
+    history.accessVersion ?? 0,
   );
+  if (!updated) {
+    await interaction.reply({
+      content: "Meeting changed. Reopen the meeting and try again.",
+      ephemeral: true,
+    });
+    return;
+  }
 
   await interaction.reply({
     content: tags.length ? `Tags updated: ${tags.join(", ")}` : "Tags cleared.",

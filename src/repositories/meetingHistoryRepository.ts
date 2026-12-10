@@ -76,12 +76,14 @@ export type MeetingHistoryRepository = Pick<
     channelId_timestamp: string;
     archived: boolean;
     archivedByUserId: string;
+    expectedAccessVersion?: number;
   }) => Promise<boolean>;
   updateTags: (
     guildId: string,
     channelIdTimestamp: string,
-    tags?: string[],
-  ) => Promise<void>;
+    tags: string[],
+    expectedAccessVersion: number,
+  ) => Promise<boolean>;
   updateAccessGrants: (params: {
     guildId: string;
     channelId_timestamp: string;
@@ -311,20 +313,23 @@ const mockRepository: MeetingHistoryRepository = {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, limit);
   },
-  async updateTags(guildId, channelIdTimestamp, tags) {
+  async updateTags(guildId, channelIdTimestamp, tags, expectedAccessVersion) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     const idx = items.findIndex(
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
-    if (idx === -1) return;
-    items[idx] = { ...items[idx], tags: tags ?? [] };
+    if (idx === -1 || (items[idx].accessVersion ?? 0) !== expectedAccessVersion)
+      return false;
+    items[idx] = { ...items[idx], tags };
     getMockStore().meetingHistoryByGuild.set(guildId, items);
+    return true;
   },
   async updateArchive({
     guildId,
     channelId_timestamp,
     archived,
     archivedByUserId,
+    expectedAccessVersion,
   }) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     const idx = items.findIndex(
@@ -333,6 +338,11 @@ const mockRepository: MeetingHistoryRepository = {
     if (idx === -1) return false;
     const now = new Date().toISOString();
     const existing = items[idx];
+    if (
+      expectedAccessVersion !== undefined &&
+      (existing.accessVersion ?? 0) !== expectedAccessVersion
+    )
+      return false;
     if (existing.publicationRepair?.kind === "running")
       throw new PublicationArchiveConflict();
     items[idx] = {

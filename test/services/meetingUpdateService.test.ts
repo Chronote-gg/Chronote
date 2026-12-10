@@ -108,6 +108,22 @@ test("only a new eligible edit after restoring access requeues Discord publicati
   expect(renamed.accessPublicationPaused).toBeUndefined();
   expect(renamed.updateDeliveryDueAt).toEqual(expect.any(Number));
 });
+test("a current allowed edit can save notes to a restricted meeting", async () => {
+  const row = fixture();
+  expect(await updateSavedMeetingAccess(row, ["synthetic-editor"])).toBe(true);
+  const result = await updateMeeting({
+    key,
+    actor: { editedBy: "synthetic-editor" },
+    expectedAccess: { version: 1 },
+    mutation: { kind: "notes", notes: "Restricted notes" },
+    notesEdit: { expectedNotesVersion: 1 },
+  });
+  expect(result).toMatchObject({
+    kind: "saved",
+    history: { notes: "Restricted notes", accessVersion: 1 },
+  });
+  expect(maybeAutoSyncMeetingNotes).not.toHaveBeenCalled();
+});
 test("notes conflict preserves canonical content and intent and invokes no Notion hook", async () => {
   const row = fixture();
   row.notesVersion = 3;

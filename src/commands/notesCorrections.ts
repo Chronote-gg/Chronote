@@ -504,7 +504,7 @@ async function applyCorrection(
       ...summaries,
     }),
     actor: { editedBy: interaction.user.id },
-    expectedAccess: { version: pending.accessVersion },
+    expectedAccess: { version: pending.accessVersion, unrestrictedOnly: true },
     notesEdit: {
       expectedNotesVersion: pending.notesVersion,
       source: { type: "notes_correction", correctionId },

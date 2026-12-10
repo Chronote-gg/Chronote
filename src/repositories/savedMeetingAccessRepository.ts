@@ -4,14 +4,15 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { marshall } from "@aws-sdk/util-dynamodb";
 import { config } from "../services/configService";
+import type { MeetingUpdateProgress } from "../types/meetingUpdateDelivery";
 import type { MeetingHistory } from "../types/db";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { getMockStore } from "./mockStore";
 
-const hasDeliveryAttempt = (meeting: MeetingHistory) =>
-  Boolean(
-    meeting.updateDelivery && "attempt" in meeting.updateDelivery.progress,
-  );
+// An uncertain attempt records an unknown past outcome and has no scheduled
+// work. Retain that evidence while allowing access to be restricted.
+const hasActiveDeliveryAttempt = (progress?: MeetingUpdateProgress) =>
+  Boolean(progress && "attempt" in progress && progress.kind !== "uncertain");
 
 export function canManageSavedMeetingAccess(meeting: MeetingHistory): boolean {
   const ended =
@@ -22,7 +23,7 @@ export function canManageSavedMeetingAccess(meeting: MeetingHistory): boolean {
   return (
     ended &&
     !meeting.finish &&
-    !hasDeliveryAttempt(meeting) &&
+    !hasActiveDeliveryAttempt(meeting.updateDelivery?.progress) &&
     meeting.publicationRepair?.kind !== "running"
   );
 }
@@ -75,7 +76,7 @@ function accessWrite(
         ? "attribute_not_exists(#status) AND #duration > :zero"
         : "#status = :status",
       "attribute_not_exists(#finish)",
-      "attribute_not_exists(updateDelivery.#progress.#attempt)",
+      "(attribute_not_exists(updateDelivery.#progress.#attempt) OR updateDelivery.#progress.#kind = :uncertain)",
       "(attribute_not_exists(publicationRepair.#kind) OR publicationRepair.#kind <> :running)",
     ].join(" AND "),
     UpdateExpression: restore
@@ -96,6 +97,7 @@ function accessWrite(
         ":zero": legacy ? 0 : undefined,
         ":status": status ?? undefined,
         ":running": "running",
+        ":uncertain": "uncertain",
         ":users": restrictedUserIds ?? undefined,
         ":paused": restore ? undefined : true,
       },

@@ -115,6 +115,7 @@ export async function handleRenameMeetingModal(
     },
     mutation: { kind: "rename", meetingName },
     actor: { editedBy: interaction.user.id },
+    expectedAccess: { version: history.accessVersion },
   });
   if (saved.kind === "conflict") {
     await interaction.reply({

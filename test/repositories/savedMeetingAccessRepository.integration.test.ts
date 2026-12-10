@@ -95,6 +95,26 @@ describeLocalDynamo("saved meeting access in DynamoDB", () => {
     expect(await read()).not.toHaveProperty("updateDeliveryQueue");
   });
 
+  it("permits access restriction when a previous delivery outcome is uncertain", async () => {
+    const progress = { kind: "uncertain", attempt: { attemptId: "prior" } };
+    const meeting = { ...saved, updateDelivery: { progress } };
+    await seed(meeting);
+    expect(
+      await updateSavedMeetingAccess(
+        meeting as MeetingHistory,
+        [],
+        client,
+        table.TableName,
+      ),
+    ).toBe(true);
+    expect(await read()).toMatchObject({
+      accessVersion: 1,
+      restrictedUserIds: [],
+      accessPublicationPaused: true,
+      updateDelivery: { progress },
+    });
+  });
+
   it("refuses a delivery claim acquired after the administrator read the meeting", async () => {
     await seed({
       ...saved,

@@ -30,7 +30,7 @@ export type MeetingUpdateActionInput = {
   key: MeetingUpdateKey;
   mutation: MeetingUpdateMutation;
   actor: Pick<NotesEdit, "editedBy">;
-  expectedAccess?: { version?: number };
+  expectedAccess?: { version?: number; unrestrictedOnly?: true };
   notesEdit?: Omit<NotesEdit, "editedBy">;
   regeneration?: MeetingContentWrite["regeneration"];
   signal?: AbortSignal;
@@ -85,8 +85,8 @@ function expectedAccessMoved(
 ): boolean {
   return Boolean(
     expected &&
-    (isRestrictedGuildMeeting(history) ||
-      history.accessVersion !== expected.version),
+    (history.accessVersion !== expected.version ||
+      (expected.unrestrictedOnly && isRestrictedGuildMeeting(history))),
   );
 }
 
