@@ -7,6 +7,7 @@ import {
 } from "../../src/services/askApplicationService";
 import { answerQuestionService } from "../../src/services/askService";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
+import { getAskConversationRepository } from "../../src/repositories/askConversationRepository";
 import { config } from "../../src/services/configService";
 import type { AskRequest } from "../../src/services/askService";
 jest.mock("../../src/services/askService", () => ({
@@ -177,5 +178,48 @@ it("rechecks all running text sources before replaying a saved delta", async () 
     });
   } finally {
     await stopAskApplicationRun(run);
+  }
+});
+
+it("withholds a completed run whose source is restricted during persistence", async () => {
+  const store = getMockStore();
+  const guildId = store.userGuilds[0].id;
+  const row = store.meetingHistoryByGuild.get(guildId)![0];
+  const input = {
+    userId: store.user.id,
+    guildId,
+    conversationId: "revoke-during-projection",
+    requestId: "send",
+    question: "What was decided?",
+  };
+  jest.mocked(answerQuestionService).mockResolvedValueOnce({
+    answer: "Private decision",
+    sourceMeetingIds: [row.channelId_timestamp],
+  });
+  const accepted = await startAskApplicationRun(input);
+  const run = { ...input, runId: accepted.runId };
+  let completed = await getAskApplicationRun(run);
+  for (let n = 0; n < 20 && completed.status !== "completed"; n++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    completed = await getAskApplicationRun(run);
+  }
+  expect(completed.result?.answer).toBe("Private decision");
+
+  const repository = getAskConversationRepository();
+  const write = repository.writeCompletedConversation.bind(repository);
+  const hook = jest
+    .spyOn(repository, "writeCompletedConversation")
+    .mockImplementationOnce(async (...args) => {
+      await write(...args);
+      row.restrictedUserIds = [];
+    });
+  try {
+    const projection = await getAskApplicationRun(run);
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(projection).toMatchObject({ status: "failed", text: "" });
+    expect(projection.result).toBeUndefined();
+    expect(JSON.stringify(projection)).not.toContain("Private decision");
+  } finally {
+    hook.mockRestore();
   }
 });

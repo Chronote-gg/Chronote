@@ -73,20 +73,18 @@ async function project(
         (id): id is string => typeof id === "string",
       )
     : [];
-  if (
-    !(await canReadSavedAskSources(
-      scope.guildId,
-      [
-        {
-          sourceMeetingIds,
-          citations: run.result.citations,
-        },
-      ],
-      scope.userId,
-    ))
-  ) {
-    return { ...visible, text: "", status: "failed", result: undefined };
-  }
+  const sourceMessages = [
+    { sourceMeetingIds, citations: run.result.citations },
+  ];
+  const canRead = () =>
+    canReadSavedAskSources(scope.guildId, sourceMessages, scope.userId);
+  const denied = {
+    ...visible,
+    text: "",
+    status: "failed" as const,
+    result: undefined,
+  };
+  if (!(await canRead())) return denied;
   const result = await persistCompletedAskRun({
     ...scope,
     requestId: run.requestId,
@@ -99,7 +97,7 @@ async function project(
       sourceMeetingIds,
     },
   });
-  return { ...visible, result };
+  return (await canRead()) ? { ...visible, result } : denied;
 }
 export async function startAskApplicationRun(input: AskRunInput) {
   if (!config.ask.agentEnabled && !config.mock.enabled)
