@@ -93,7 +93,7 @@ export type MeetingLeaseDeps = {
   nowMs(): number;
   /** Runs `run` once after `delayMs` and returns a function that cancels it. */
   schedule(run: () => Promise<void>, delayMs: number): () => void;
-  /** Bounds one repository call. Defaults to `LIFECYCLE.leaseHeartbeatMs`. */
+  /** Bounds one repository call. Defaults to `LIFECYCLE.leaseRequestMs`. */
   requestSignal?(): AbortSignal;
   delay?(ms: number): Promise<void>;
 };
@@ -206,7 +206,7 @@ function carriedEndRequestFor(
 export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
   const requestSignal =
     deps.requestSignal ??
-    (() => AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs));
+    (() => AbortSignal.timeout(LIFECYCLE.leaseRequestMs));
   const delay = deps.delay ?? ((ms: number) => sleep(ms));
   const held = new Map<string, HeldLease>();
   const heldFor = (reservation: SessionReservation) => {

@@ -12,6 +12,8 @@ export const LIFECYCLE = {
   // Same value as ACTIVE_MEETING_LEASE_SECONDS so old and new lease writers agree.
   leaseSeconds: 30,
   leaseHeartbeatMs: 10_000,
+  // Bounds one lease or meeting row request. A renewal settles before the next heartbeat is scheduled.
+  leaseRequestMs: 10_000,
   leaseTtlGraceSeconds: 120,
   // Added to the meeting duration cap so a full-length meeting can still close.
   leaseCapGraceMs: 15 * 60_000,
