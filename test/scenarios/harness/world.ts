@@ -1,7 +1,9 @@
+import { diagLoad } from "./diagLoad";
 import childProcess, { type ChildProcess } from "node:child_process";
 import type * as DynamoSdk from "@aws-sdk/client-dynamodb";
 import type * as DiscordJs from "discord.js";
 import type * as DiscordVoice from "@discordjs/voice";
+import type * as JsTiktoken from "js-tiktoken";
 import type * as PrismMedia from "prism-media";
 import type * as LifecycleTiming from "../../../src/services/lifecycleTiming";
 import type * as StorageService from "../../../src/services/storageService";
@@ -103,6 +105,9 @@ export type World = {
 export const SCENARIO_LIFECYCLE_OVERRIDES = {
   leaseSeconds: 2,
   leaseHeartbeatMs: 500,
+  // The Jest process blocks its own event loop for up to a few seconds while a worker's modules
+  // load, and a timer due during the block fires before the response it bounds is read.
+  leaseRequestMs: 5_000,
   registryHeartbeatMs: 500,
   finisherScanMs: 1_000,
   finishBackoffSeconds: [1, 2, 3],
@@ -120,6 +125,28 @@ export type WorkerOptions = {
     Record<keyof typeof LifecycleTiming.LIFECYCLE, number | readonly number[]>
   >;
 };
+
+let tiktoken: typeof JsTiktoken | undefined;
+const encodings = new Map<string, JsTiktoken.Tiktoken>();
+
+/** Encodings are read-only once built, and building one takes a quarter of a second, so workers share them. */
+function sharedTiktoken(): typeof JsTiktoken {
+  tiktoken ??= jest.requireActual<typeof JsTiktoken>("js-tiktoken");
+  const actual = tiktoken;
+  return {
+    ...actual,
+    getEncoding(encoding, extendedSpecialTokens) {
+      if (extendedSpecialTokens)
+        return actual.getEncoding(encoding, extendedSpecialTokens);
+      let built = encodings.get(encoding);
+      if (!built) {
+        built = actual.getEncoding(encoding);
+        encodings.set(encoding, built);
+      }
+      return built;
+    },
+  };
+}
 
 /**
  * One simulated worker's liveness. `block` holds its DynamoDB requests until
@@ -282,6 +309,7 @@ export function installWorkerSeams(
       jest.requireActual<typeof DiscordVoice>("@discordjs/voice"),
     ),
   );
+  jest.doMock("js-tiktoken", sharedTiktoken);
   jest.doMock("prism-media", () =>
     passthroughOpus(jest.requireActual<typeof PrismMedia>("prism-media")),
   );
@@ -297,7 +325,10 @@ export function installWorkerSeams(
 
 export async function createWorld(): Promise<World> {
   // Loaded here, not at the top, because the worker entry imports this module's seams.
-  const { startScenarioWorker } = await import("./worker");
+  const { startScenarioWorker } = await diagLoad(
+    "createWorld.importWorker",
+    () => import("./worker"),
+  );
   const tables = await createScenarioTables();
   const previousPrefix = process.env.DDB_TABLE_PREFIX;
   process.env.DDB_TABLE_PREFIX = tables.prefix;

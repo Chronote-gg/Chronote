@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { diagLoad } from "./harness/diagLoad";
 import type { VoiceConnection } from "@discordjs/voice";
 import type * as MeetingStart from "../../src/services/meetingStart";
 import type * as MeetingClose from "../../src/services/meetingClose";
@@ -79,19 +80,21 @@ function loadWorker(world: World): Promise<Modules> {
           config,
           input,
         ] = await seams.run(() =>
-          Promise.all([
-            import("../../src/services/meetingStart"),
-            import("../../src/services/meetingClose"),
-            import("../../src/services/meetingLease"),
-            import("../../src/services/meetingFinish"),
-            import("../../src/repositories/meetingFinishRepository"),
-            import("../../src/repositories/meetingHistoryTransitions"),
-            import("../../src/services/recordingCheckpointCapture"),
-            import("../../src/services/recordingCheckpointService"),
-            import("../../src/audio"),
-            import("../../src/services/meetingConfigService"),
-            import("../../src/services/meetingFinishInput"),
-          ]),
+          diagLoad("lifecycle.loadWorker", () =>
+            Promise.all([
+              import("../../src/services/meetingStart"),
+              import("../../src/services/meetingClose"),
+              import("../../src/services/meetingLease"),
+              import("../../src/services/meetingFinish"),
+              import("../../src/repositories/meetingFinishRepository"),
+              import("../../src/repositories/meetingHistoryTransitions"),
+              import("../../src/services/recordingCheckpointCapture"),
+              import("../../src/services/recordingCheckpointService"),
+              import("../../src/audio"),
+              import("../../src/services/meetingConfigService"),
+              import("../../src/services/meetingFinishInput"),
+            ]),
+          ),
         );
         resolve({
           seams,

@@ -1,3 +1,4 @@
+import { diagLoad } from "./harness/diagLoad";
 import type * as LifecycleTiming from "../../src/services/lifecycleTiming";
 import type * as MeetingFinisher from "../../src/services/meetingFinisher";
 import type * as MeetingFinish from "../../src/services/meetingFinish";
@@ -89,13 +90,15 @@ async function startLoopWorker(
       isEligible: () => true,
     }));
     const [finisher, finish, input, bindings, leases] = await seams.run(() =>
-      Promise.all([
-        import("../../src/services/meetingFinisher"),
-        import("../../src/services/meetingFinish"),
-        import("../../src/services/meetingFinishInput"),
-        import("../../src/repositories/meetingFinishRepository"),
-        import("../../src/repositories/meetingLeaseRepository"),
-      ]),
+      diagLoad("finisher.startLoopWorker", () =>
+        Promise.all([
+          import("../../src/services/meetingFinisher"),
+          import("../../src/services/meetingFinish"),
+          import("../../src/services/meetingFinishInput"),
+          import("../../src/repositories/meetingFinishRepository"),
+          import("../../src/repositories/meetingLeaseRepository"),
+        ]),
+      ),
     );
     const leaseRepository = leases.getMeetingLeaseRepository();
     worker = {
@@ -137,7 +140,14 @@ async function waitFor(
 ): Promise<void> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (!(await done())) {
-    if (Date.now() > deadline) throw new Error(`Timed out: ${description}`);
+    // DIAGNOSTIC ONLY, do not merge: report the wait and the event-loop reading.
+    if (Date.now() > deadline) {
+      const message = `Timed out: ${description} (waited ${Date.now() - deadline + WAIT_TIMEOUT_MS} ms; ${(globalThis as { __diagLoopReading?: () => string }).__diagLoopReading?.() ?? "n/a"})`;
+      process.stderr.write(
+        `[diag-wait-timeout] ${new Date().toISOString()} ${message} test=${expect.getState().currentTestName ?? "-"}\n`,
+      );
+      throw new Error(message);
+    }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }
@@ -201,7 +211,10 @@ async function meetingWithCheckpoint(
   let fixtures: typeof RecoveryFixtures | undefined;
   await jest.isolateModulesAsync(async () => {
     installWorkerSeams(world, { instanceId: "scenario-fixture", release: 1 });
-    fixtures = await import("../services/meetingRecoveryFixtures");
+    fixtures = await diagLoad(
+      "finisher.recoveryFixtures",
+      () => import("../services/meetingRecoveryFixtures"),
+    );
   });
   if (!fixtures) throw new Error("expected the recovery fixtures");
   const { pcmArtifact, recoveryFixture } = fixtures;
@@ -337,6 +350,11 @@ test("two workers scan at once: each stranded meeting is finished once and its n
     return loops.every((loop) => loop.activeFinishCount() === 0) && finished();
   });
 
+  // DIAGNOSTIC ONLY, do not merge: log extra finish attempts with the event-loop reading.
+  if (attempts.length !== ids.length)
+    process.stderr.write(
+      `[diag-finisher-attempts] ${new Date().toISOString()} attempts=${attempts.length} expected=${ids.length} repeated=${attempts.filter((id, index) => attempts.indexOf(id) !== index).join(",")} ${(globalThis as { __diagLoopReading?: () => string }).__diagLoopReading?.() ?? "n/a"}\n`,
+    );
   expect([...attempts].sort()).toEqual([...ids].sort());
   const rows = await world.rows.history(FINISH_GUILD_ID);
   const expected = rows.reduce(

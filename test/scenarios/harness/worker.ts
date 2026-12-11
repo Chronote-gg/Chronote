@@ -1,3 +1,4 @@
+import { diagLoad } from "./diagLoad";
 import { randomUUID } from "node:crypto";
 // discord.js requires some structures lazily. After a worker's isolated registry closes those
 // requires resolve in the shared one, which must already hold the library loaded from its entry.
@@ -117,8 +118,11 @@ export function startScenarioWorker(
   // registry, which caches the mocks it builds there; an isolated registry still finds a mock
   // cached in the shared one, so a later worker would receive an earlier worker's fakes.
   // The shared registry starts again, from discord.js's own entry as noted above.
-  jest.resetModules();
-  jest.requireActual("discord.js");
+  // DIAGNOSTIC ONLY, do not merge: the body runs synchronously inside this call.
+  void diagLoad("startScenarioWorker.resetModules", async () => {
+    jest.resetModules();
+    jest.requireActual("discord.js");
+  });
   // Resolved only once the isolated registry has closed, so the next worker can open its own.
   return jest
     .isolateModulesAsync(async () => {
@@ -138,16 +142,20 @@ export function startScenarioWorker(
         { ...WORKER_ENV, ...options.env },
         () =>
           seams.run(() =>
-            Promise.all([
-              import("../../../src/apps/worker") as Promise<typeof WorkerApp>,
-              import("../../../src/services/discordClientAccessor") as Promise<
-                typeof ClientAccessor
-              >,
-              import("discord.js") as Promise<typeof DiscordJs>,
-            ]),
+            diagLoad("startScenarioWorker.import", () =>
+              Promise.all([
+                import("../../../src/apps/worker") as Promise<typeof WorkerApp>,
+                import("../../../src/services/discordClientAccessor") as Promise<
+                  typeof ClientAccessor
+                >,
+                import("discord.js") as Promise<typeof DiscordJs>,
+              ]),
+            ),
           ),
       );
-      const started = await seams.run(() => app.startWorker({ mode: "bot" }));
+      const started = await diagLoad("startScenarioWorker.appStartWorker", () =>
+        seams.run(() => app.startWorker({ mode: "bot" })),
+      );
       const finish = onNotesWakeup
         ? await seams.run(
             () => import("../../../src/services/checkpointFinishWorkers"),
