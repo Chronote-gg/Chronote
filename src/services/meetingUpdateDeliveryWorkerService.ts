@@ -1,3 +1,4 @@
+import { meetingUpdatePublicationPaused } from "../types/meetingPublication";
 import type {
   MeetingUpdateDeliveryRepository,
   MeetingDuePage,
@@ -91,7 +92,8 @@ export function createMeetingUpdateDeliveryWorker(deps: Dependencies) {
       offset--;
       return false;
     }
-    if (!row?.updateDelivery) return true;
+    if (!row?.updateDelivery || meetingUpdatePublicationPaused(row))
+      return true;
     const due = meetingUpdateDeliveryNextCheck(row.updateDelivery);
     if (due !== undefined && due <= deps.now())
       process(key, "attempt" in row.updateDelivery.progress);

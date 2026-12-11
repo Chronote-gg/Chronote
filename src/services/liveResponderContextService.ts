@@ -1,5 +1,10 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { MeetingData } from "../types/meeting-data";
-import { listRecentMeetingsForGuildService } from "./meetingHistoryService";
+import {
+  getMeetingHistoryService,
+  listRecentMeetingsForGuildService,
+} from "./meetingHistoryService";
+import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
 import { normalizeTags } from "../utils/tags";
 import { formatParticipantLabel } from "../utils/participants";
@@ -69,31 +74,39 @@ export interface LiveResponderContext {
   };
 }
 
+async function listSharedResponderMeetings(meeting: MeetingData) {
+  const maxPast = config.liveVoice.pastMeetingsMax;
+  if (!maxPast) return [];
+  const tags = normalizeTags(meeting.tags || []) ?? [];
+  const matches = (history: MeetingHistory) =>
+    !history.archivedAt &&
+    history.status !== "cancelled" &&
+    (!meeting.channelId || history.channelId === meeting.channelId) &&
+    (!tags.length || history.tags?.some((tag) => tags.includes(tag)));
+  const candidates = await listRecentMeetingsForGuildService(
+    meeting.guildId,
+    maxPast * 2,
+  );
+  const pastMeetings: MeetingHistory[] = [];
+  for (const candidate of candidates.filter(matches)) {
+    const history = await getMeetingHistoryService(
+      meeting.guildId,
+      candidate.channelId_timestamp,
+    );
+    if (history && matches(history) && !isRestrictedGuildMeeting(history))
+      pastMeetings.push(history);
+    if (pastMeetings.length >= maxPast) break;
+  }
+  return pastMeetings;
+}
+
 export async function buildLiveResponderContext(
   meeting: MeetingData,
   latest: LatestUtterance,
 ): Promise<LiveResponderContext> {
   const windowLines = collectWindowLines(meeting);
 
-  // Past meetings: filter by tags if present, then by same channel, then recency
-  const maxPast = config.liveVoice.pastMeetingsMax;
-  let pastMeetings = await listRecentMeetingsForGuildService(
-    meeting.guildId,
-    maxPast * 2, // overfetch a bit then trim
-  );
-
-  const meetingTags = normalizeTags(meeting.tags || []) ?? [];
-  if (meetingTags.length) {
-    pastMeetings = pastMeetings.filter(
-      (m) => m.tags && m.tags.some((t) => meetingTags.includes(t)),
-    );
-  }
-  if (meeting.channelId) {
-    pastMeetings = pastMeetings.filter(
-      (m) => m.channelId === meeting.channelId,
-    );
-  }
-  pastMeetings = pastMeetings.slice(0, maxPast);
+  const pastMeetings = await listSharedResponderMeetings(meeting);
 
   const pastBlocks = pastMeetings.map((m) => {
     const date = formatLongDate(m.timestamp);

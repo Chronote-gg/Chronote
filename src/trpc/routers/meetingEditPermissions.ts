@@ -9,10 +9,21 @@ import {
   type MeetingAccessMissingPermission,
 } from "../../services/meetingAccessService";
 import type { MeetingHistory } from "../../types/db";
+import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import {
   isPersonalMeeting,
   resolveMeetingOwnerUserId,
 } from "../../utils/meetingOwnership";
+
+export const portalMeetingEditTarget = (
+  input: { serverId: string; meetingId: string },
+  history: Pick<MeetingHistory, "accessVersion">,
+  userId: string,
+) => ({
+  key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+  actor: { editedBy: userId },
+  expectedAccess: { version: history.accessVersion },
+});
 
 export const parseChannelIdTimestamp = (channelIdTimestamp: string) => {
   const hashIndex = channelIdTimestamp.indexOf("#");
@@ -39,6 +50,20 @@ export const getMeetingOrThrow = async (
   }
   return history;
 };
+
+export async function assertPortalMeetingAccessVersion(
+  meeting: MeetingHistory,
+) {
+  const current = await getMeetingOrThrow(
+    meeting.guildId,
+    meeting.channelId_timestamp,
+  );
+  if (current.accessVersion !== meeting.accessVersion)
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "Meeting access changed. Refresh and retry.",
+    });
+}
 
 const formatMeetingAccessErrorMessage = (options: {
   missing: MeetingAccessMissingPermission[];
@@ -101,7 +126,9 @@ export const ensurePortalUserCanAccessMeeting = async (options: {
       code: "FORBIDDEN",
       message: formatMeetingAccessErrorMessage({
         missing: decision.missing,
-        attendeeOverrideEnabled: options.attendeeOverrideEnabled,
+        attendeeOverrideEnabled:
+          options.attendeeOverrideEnabled ||
+          isRestrictedGuildMeeting(options.meeting),
       }),
     });
   }

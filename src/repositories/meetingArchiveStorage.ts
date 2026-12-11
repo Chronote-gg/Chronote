@@ -4,6 +4,7 @@ import {
   UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
+import { meetingAccessVersionCondition } from "./meetingAccessVersionCondition";
 import { PublicationArchiveConflict } from "../types/meetingPublication";
 export async function updateMeetingArchiveInDynamo(
   client: DynamoDBClient,
@@ -13,6 +14,7 @@ export async function updateMeetingArchiveInDynamo(
     channelId_timestamp: string;
     archived: boolean;
     archivedByUserId: string;
+    expectedAccessVersion?: number;
   },
 ): Promise<boolean> {
   const now = new Date().toISOString();
@@ -49,6 +51,11 @@ export async function updateMeetingArchiveInDynamo(
     .filter(Boolean)
     .join(" ");
 
+  const accessCondition = meetingAccessVersionCondition(
+    params.expectedAccessVersion,
+    expressionAttributeNames,
+    values,
+  );
   const request: UpdateItemCommand["input"] = {
     TableName: table,
     Key: marshall({
@@ -60,8 +67,13 @@ export async function updateMeetingArchiveInDynamo(
     ExpressionAttributeValues: marshall(values, {
       removeUndefinedValues: true,
     }),
-    ConditionExpression:
-      "attribute_exists(#channelIdTimestamp) AND (attribute_not_exists(#publicationRepair.#publicationKind) OR #publicationRepair.#publicationKind <> :runningPublication)",
+    ConditionExpression: [
+      "attribute_exists(#channelIdTimestamp)",
+      "(attribute_not_exists(#publicationRepair.#publicationKind) OR #publicationRepair.#publicationKind <> :runningPublication)",
+      accessCondition,
+    ]
+      .filter(Boolean)
+      .join(" AND "),
   };
 
   const command = new UpdateItemCommand(request);

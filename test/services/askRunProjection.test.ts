@@ -131,35 +131,59 @@ describe("completed Ask run projection", () => {
       (await repo.getConversation(userId, guildId, shared.id))?.visibility,
     ).toBe("private");
   });
-  it("does not replace a newer conversation summary when an older run is reprojected", async () => {
+  it("rechecks newer conversation metadata when replaying an older allowed answer", async () => {
     const store = getMockStore();
-    const base = {
-      userId: store.user.id,
-      guildId: store.userGuilds[0].id,
+    const userId = store.user.id;
+    const guildId = store.userGuilds[0].id;
+    const [olderSource, newerSource] =
+      store.meetingHistoryByGuild.get(guildId) ?? [];
+    if (!olderSource || !newerSource)
+      throw new Error("Missing meeting fixtures");
+    const olderRun = {
+      userId,
+      guildId,
       conversationId: "ordered",
+      requestId: "old",
       question: "Question",
       createdAt: "2026-11-17T00:00:00.000Z",
+      completedAt: "2026-11-17T00:00:02.000Z",
+      result: {
+        answer: "Old answer",
+        sourceMeetingIds: [olderSource.channelId_timestamp],
+      },
     };
+    await persistCompletedAskRun(olderRun);
     await persistCompletedAskRun({
-      ...base,
+      ...olderRun,
       requestId: "new",
       completedAt: "2026-11-17T00:00:04.000Z",
-      result: { answer: "New answer" },
+      result: {
+        answer: "New answer",
+        sourceMeetingIds: [newerSource.channelId_timestamp],
+      },
     });
-    await persistCompletedAskRun({
-      ...base,
-      requestId: "old",
-      completedAt: "2026-11-17T00:00:02.000Z",
-      result: { answer: "Old answer" },
+
+    newerSource.restrictedUserIds = [];
+    const restricted = await persistCompletedAskRun(olderRun);
+    expect(restricted).toMatchObject({
+      answer: "Old answer",
+      conversation: { summary: "", title: "New question" },
     });
+    expect(restricted.messages.at(-1)?.text).toBe("Old answer");
     expect(
       (
         await getAskConversationRepository().getConversation(
-          base.userId,
-          base.guildId,
-          base.conversationId,
+          userId,
+          guildId,
+          olderRun.conversationId,
         )
       )?.summary,
     ).toBe("New answer");
+
+    delete newerSource.restrictedUserIds;
+    await expect(persistCompletedAskRun(olderRun)).resolves.toMatchObject({
+      answer: "Old answer",
+      conversation: { summary: "New answer", title: "Question" },
+    });
   });
 });

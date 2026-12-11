@@ -35,6 +35,7 @@ export type ExecuteAskAgentInput = {
   provenance?: AskAgentProvenance;
   signal?: AbortSignal;
   onTextDelta?: (delta: string) => void;
+  onStreamSources?: (sources: MeetingRef[]) => void;
   onToolActivity?: (toolName: string) => void;
 };
 
@@ -181,6 +182,15 @@ async function restoredAskHistory(
   return history;
 }
 
+function reportStreamSources(
+  options: ExecuteAskAgentInput,
+  tools: ReturnType<typeof createAskAgentTools>,
+) {
+  options.onStreamSources?.(
+    tools.snapshot().evidence.map((item) => item.meeting),
+  );
+}
+
 function timedQuestion(
   question: string,
   history: AgentMessage[],
@@ -315,6 +325,7 @@ async function executeAskAgentInner(options: ExecuteAskAgentInput) {
         throw new Error(
           "Ask context limit reached. Start a fresh conversation.",
         );
+      reportStreamSources(options, tools);
       return current;
     },
   });

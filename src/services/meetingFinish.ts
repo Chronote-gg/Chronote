@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { defaultMeetingFinishDeps } from "./meetingFinishDefaults";
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { promises as fs } from "node:fs";
@@ -664,11 +665,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
       });
   }
 
-  /**
-   * Step 4. Undefined when there is nothing to deliver. A meeting with no
-   * usable speech goes through the same summary card as notes, carrying the
-   * no-speech notice, so it shares the marker, readback and retry rules.
-   */
+  /** Step 4. No-speech notices use the usual summary card, readback and retries. */
   async function deliver(
     a: Attempt,
     input: FinishInput | undefined,
@@ -676,6 +673,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
     const row = a.row;
     if (
       row.status === MEETING_STATUS.FAILED ||
+      isRestrictedGuildMeeting(row) ||
       deliverySettled(row) ||
       a.options.deliver === false
     )

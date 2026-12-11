@@ -2,6 +2,7 @@ import {
   initialMeetingUpdatePolicy,
   publicationSnapshot,
 } from "../types/meetingPublication";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { randomUUID } from "node:crypto";
 import type { MeetingHistory } from "../types/db";
 import type {
@@ -29,6 +30,7 @@ export type MeetingUpdateActionInput = {
   key: MeetingUpdateKey;
   mutation: MeetingUpdateMutation;
   actor: Pick<NotesEdit, "editedBy">;
+  expectedAccess?: { version?: number; unrestrictedOnly?: true };
   notesEdit?: Omit<NotesEdit, "editedBy">;
   regeneration?: MeetingContentWrite["regeneration"];
   signal?: AbortSignal;
@@ -53,13 +55,18 @@ async function syncAcknowledgedNotes(input: {
   signal: AbortSignal | undefined;
   read: RuntimeApiOperation["read"];
 }): Promise<void> {
-  if (!input.action.notesEdit) return;
+  if (
+    !input.action.notesEdit ||
+    isRestrictedGuildMeeting(input.saved) ||
+    (input.action.regeneration && input.saved.accessPublicationPaused)
+  )
+    return;
   const { deps, action, saved, signal, read } = input;
   try {
     const current = await read(() =>
       deps.repository.getStrong(action.key, signal),
     );
-    if (!current) return;
+    if (!current || current.accessVersion !== saved.accessVersion) return;
     signal?.throwIfAborted();
     await deps.syncNotes(current, signal);
   } catch (error) {
@@ -70,6 +77,17 @@ async function syncAcknowledgedNotes(input: {
       error,
     });
   }
+}
+
+function expectedAccessMoved(
+  expected: MeetingUpdateActionInput["expectedAccess"],
+  history: MeetingHistory,
+): boolean {
+  return Boolean(
+    expected &&
+    (history.accessVersion !== expected.version ||
+      (expected.unrestrictedOnly && isRestrictedGuildMeeting(history))),
+  );
 }
 
 function expectedNotesVersionMoved(
@@ -109,7 +127,8 @@ export function createMeetingUpdateService(deps: Dependencies) {
     const before = await read(() =>
       deps.repository.getStrong(input.key, signal),
     );
-    if (!before) return { kind: "conflict" };
+    if (!before || expectedAccessMoved(input.expectedAccess, before))
+      return { kind: "conflict" };
     const revisions = readMeetingUpdateRevisions(before);
     if (expectedNotesVersionMoved(input, revisions.notesVersion))
       return { kind: "conflict" };

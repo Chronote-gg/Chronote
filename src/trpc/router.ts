@@ -13,6 +13,7 @@ import { adminEntitlementsRouter } from "./routers/adminEntitlements";
 import { adminFeedbackRouter } from "./routers/adminFeedback";
 import { meetingsRouter } from "./routers/meetings";
 import { meetingSharesRouter } from "./routers/meetingShares";
+import { meetingAccessRouter } from "./routers/meetingAccess";
 import { notionRouter } from "./routers/notion";
 import { personalUploadsRouter } from "./routers/personalUploads";
 import { pricingRouter } from "./routers/pricing";
@@ -34,6 +35,7 @@ export const appRouter = router({
   adminFeedback: adminFeedbackRouter,
   meetings: meetingsRouter,
   meetingShares: meetingSharesRouter,
+  meetingAccess: meetingAccessRouter,
   notion: notionRouter,
   personalUploads: personalUploadsRouter,
   pricing: pricingRouter,

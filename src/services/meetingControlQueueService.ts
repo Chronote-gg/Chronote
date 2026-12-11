@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { getActiveMeetingLeaseForGuild, isLeaseActive } from "./meetingLease";
 import { getMeetingControlCommandRepository } from "../repositories/meetingControlCommandRepository";
+import { MEETING_STATUS } from "../types/meetingLifecycle";
+import { MEETING_CONTROL_COMMAND_TYPES } from "../types/meetingControl";
 import type {
   MeetingControlCommand,
   MeetingControlCommandInput,
@@ -36,17 +38,37 @@ const nowIso = () => new Date().toISOString();
 const sleep = (durationMs: number) =>
   new Promise((resolve) => setTimeout(resolve, durationMs));
 
-const toSnapshot = (
+async function canReplayLiveTranscript(command: MeetingControlCommand) {
+  if (
+    command.commandType !== MEETING_CONTROL_COMMAND_TYPES.GET_LIVE_TRANSCRIPT ||
+    !command.result
+  )
+    return true;
+  if (!("events" in command.result)) return false;
+  const { meetingId, serverId } = command.result;
+  const lease = await getActiveMeetingLeaseForGuild(serverId);
+  return Boolean(
+    lease &&
+    lease.meetingId === meetingId &&
+    isLeaseActive(lease) &&
+    lease.status === MEETING_STATUS.IN_PROGRESS,
+  );
+}
+
+async function toSnapshot(
   command: MeetingControlCommand,
-): MeetingControlCommandSnapshot => ({
-  requestId: command.requestId,
-  queueStatus: command.queueStatus,
-  commandType: command.commandType,
-  createdAt: command.createdAt,
-  updatedAt: command.updatedAt,
-  result: command.result,
-  error: command.error,
-});
+): Promise<MeetingControlCommandSnapshot> {
+  const canReadResult = await canReplayLiveTranscript(command);
+  return {
+    requestId: command.requestId,
+    queueStatus: canReadResult ? command.queueStatus : "failed",
+    commandType: command.commandType,
+    createdAt: command.createdAt,
+    updatedAt: command.updatedAt,
+    result: canReadResult ? command.result : undefined,
+    error: canReadResult ? command.error : "Live meeting has ended.",
+  };
+}
 
 /** The live meeting a server command is addressed to, read once at enqueue so a late execution cannot reach a newer meeting. */
 export async function resolveLiveMeetingTarget(guildId?: string) {

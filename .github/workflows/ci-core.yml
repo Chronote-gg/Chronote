@@ -350,7 +350,8 @@ jobs:
   e2e:
     name: E2E Tests
     if: inputs.run_e2e
-    runs-on: ubuntu-latest
+    # The Ubuntu 26.04 image can omit the apt sources Chromium dependency setup needs.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       FRONTEND_SITE_URL: http://127.0.0.1:5173

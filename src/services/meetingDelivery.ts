@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { ChannelType } from "discord-api-types/v10";
 import { ButtonBuilder, ButtonStyle } from "discord.js";
 import { z } from "zod";
@@ -461,7 +462,8 @@ export async function deliverMeeting(input: {
 }): Promise<DeliveryOutcome> {
   const { history, signal } = input;
   const channelId = history.textChannelId;
-  if (!channelId) return { kind: "not_applicable" };
+  if (!channelId || isRestrictedGuildMeeting(history))
+    return { kind: "not_applicable" };
   const transport = input.transport ?? defaultTransport();
   const save = async (patch: DeliveryPatch) => {
     signal.throwIfAborted();

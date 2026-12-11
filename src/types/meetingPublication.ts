@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { stableJson } from "../utils/stableJson";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -26,6 +27,8 @@ export type RepairPublicationOwner = z.infer<
 >;
 export const PUBLICATION_SNAPSHOT_FIELDS = [
   "meetingId",
+  "accessVersion",
+  "accessPublicationPaused",
   "ownerInstanceId",
   "executionVersion",
   "canonicalWriter",
@@ -274,9 +277,14 @@ export function unpublishedLifecycleDelivery(
   );
 }
 
+export function meetingUpdatePublicationPaused(row: MeetingHistory) {
+  return isRestrictedGuildMeeting(row) || row.accessPublicationPaused === true;
+}
+
 /** Discord shows at most the failure notice: no summary, notes or delivery was ever recorded. */
 function neverPublished(row: MeetingHistory): boolean {
   return (
+    !isRestrictedGuildMeeting(row) &&
     row.ownershipScope !== "personal" &&
     row.textChannelId !== undefined &&
     !row.summaryMessageId &&
@@ -298,6 +306,7 @@ export function publishesAfterRetry(
   return (
     row.lifecycleVersion === 2 &&
     row.status === "failed" &&
+    !meetingUpdatePublicationPaused(row) &&
     neverPublished(row) &&
     Boolean(notes?.trim())
   );
