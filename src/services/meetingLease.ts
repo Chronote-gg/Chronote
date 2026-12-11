@@ -205,8 +205,7 @@ function carriedEndRequestFor(
 
 export function createMeetingLeaseService(deps: MeetingLeaseDeps) {
   const requestSignal =
-    deps.requestSignal ??
-    (() => AbortSignal.timeout(LIFECYCLE.leaseRequestMs));
+    deps.requestSignal ?? (() => AbortSignal.timeout(LIFECYCLE.leaseRequestMs));
   const delay = deps.delay ?? ((ms: number) => sleep(ms));
   const held = new Map<string, HeldLease>();
   const heldFor = (reservation: SessionReservation) => {
