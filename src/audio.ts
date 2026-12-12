@@ -54,7 +54,9 @@ import {
   logDaveReceiveSummary,
   recordDaveDrop,
   recordDaveDecryptFailure,
+  recordDaveAuthenticatedReadyStreakBreak,
   startDaveReceiveTiming,
+  type DaveDecryptDropDiagnostics,
   type DaveLossTiming,
   type VoicePacketTiming,
   type VoiceReceiverDiagnostics,
@@ -581,10 +583,13 @@ export async function subscribeToUserVoice(
     const opusDecoder = new OpusDiagnosticDecoder(
       meeting.connection.receiver,
       { rate: RECORD_SAMPLE_RATE, channels: CHANNELS, frameSize: FRAME_SIZE },
-      (rtp, samples) => {
+      (rtp, samples, authenticatedReadyStreakBreak) => {
         if (createdState?.suppressResubscribe) return;
-        if (isCaptureActive(meeting) && !meeting.ownershipSignal?.aborted)
-          lossTiming.decoded(rtp, samples * (48_000 / RECORD_SAMPLE_RATE));
+        if (!isCaptureActive(meeting) || meeting.ownershipSignal?.aborted)
+          return;
+        lossTiming.decoded(rtp, samples * (48_000 / RECORD_SAMPLE_RATE));
+        if (authenticatedReadyStreakBreak)
+          recordDaveAuthenticatedReadyStreakBreak(meeting);
       },
     );
 
@@ -643,10 +648,14 @@ export async function subscribeToUserVoice(
       lossTiming.drop(rtp);
       recordDaveDrop(meeting, "pendingPackets", diagnostics, reset);
     };
-    const onDaveDecryptDrop = (rtp?: VoicePacketTiming, failure?: unknown) => {
+    const onDaveDecryptDrop = (
+      rtp?: VoicePacketTiming,
+      failure?: unknown,
+      diagnostics?: DaveDecryptDropDiagnostics,
+    ) => {
       if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
         return;
-      recordDaveDecryptFailure(meeting, failure);
+      recordDaveDecryptFailure(meeting, failure, diagnostics);
       lossTiming.drop(rtp);
     };
     opusStream.on("davePendingInput", onDavePendingInput);

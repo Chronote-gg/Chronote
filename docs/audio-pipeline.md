@@ -46,6 +46,12 @@ not written to recording manifests. RTP can establish sample continuity from an
 observed capture time. Unproven cursor corrections still make exact wall-clock
 alignment unknown.
 
+The capture-stop DAVE summary separates decrypt drops by receiver phase and
+counts decrypt-triggered resets and packets rejected while waiting after such a
+reset. It also counts decoded authenticated packets received in Ready that
+cleared a native failure streak. These are meeting-level counts. They do not
+tie a recovery to a speaker or estimate how much audio the drop removed.
+
 ## File types and naming
 
 All files live under `tmp/meetings/m/<meetingId>/`.
