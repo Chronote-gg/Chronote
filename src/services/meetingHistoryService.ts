@@ -29,8 +29,9 @@ export async function writeMeetingHistoryService(history: MeetingHistory) {
 export async function getMeetingHistoryService(
   guildId: string,
   channelIdTimestamp: string,
+  signal?: AbortSignal,
 ) {
-  return getMeetingHistoryRepository().get(guildId, channelIdTimestamp);
+  return getMeetingHistoryRepository().get(guildId, channelIdTimestamp, signal);
 }
 
 export async function listRecentMeetingsForGuildService(
@@ -39,6 +40,7 @@ export async function listRecentMeetingsForGuildService(
   options?: {
     archivedOnly?: boolean;
     includeArchived?: boolean;
+    confirmCurrent?: boolean;
     signal?: AbortSignal;
   },
 ) {
@@ -54,12 +56,15 @@ export async function listMeetingsForGuildInRangeService(
   startTimestamp: string,
   endTimestamp: string,
   limit?: number,
+  confirmCurrent?: boolean,
 ) {
   return getMeetingHistoryRepository().listByGuildTimestampRange(
     guildId,
     startTimestamp,
     endTimestamp,
     limit,
+    undefined,
+    confirmCurrent,
   );
 }
 
@@ -177,12 +182,14 @@ export async function updateMeetingNameService(params: {
 export async function updateMeetingTagsService(
   guildId: string,
   channelIdTimestamp: string,
-  tags?: string[],
+  tags: string[],
+  expectedAccessVersion: number,
 ) {
-  await getMeetingHistoryRepository().updateTags(
+  return getMeetingHistoryRepository().updateTags(
     guildId,
     channelIdTimestamp,
     tags,
+    expectedAccessVersion,
   );
 }
 
@@ -191,6 +198,7 @@ export async function updateMeetingArchiveService(params: {
   channelId_timestamp: string;
   archived: boolean;
   archivedByUserId: string;
+  expectedAccessVersion?: number;
 }) {
   return getMeetingHistoryRepository().updateArchive(params);
 }

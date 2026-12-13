@@ -41,6 +41,7 @@ export type MeetingHistoryRepository = Pick<
   get: (
     guildId: string,
     channelIdTimestamp: string,
+    signal?: AbortSignal,
   ) => Promise<MeetingHistory | undefined>;
   listRecentByGuild: (
     guildId: string,
@@ -48,6 +49,7 @@ export type MeetingHistoryRepository = Pick<
     options?: {
       archivedOnly?: boolean;
       includeArchived?: boolean;
+      confirmCurrent?: boolean;
       signal?: AbortSignal;
     },
   ) => Promise<MeetingHistory[]>;
@@ -57,6 +59,7 @@ export type MeetingHistoryRepository = Pick<
     endTimestamp: string,
     limit?: number,
     signal?: AbortSignal,
+    confirmCurrent?: boolean,
   ) => Promise<MeetingHistory[]>;
   listRecentByChannel: (
     guildId: string,
@@ -73,12 +76,14 @@ export type MeetingHistoryRepository = Pick<
     channelId_timestamp: string;
     archived: boolean;
     archivedByUserId: string;
+    expectedAccessVersion?: number;
   }) => Promise<boolean>;
   updateTags: (
     guildId: string,
     channelIdTimestamp: string,
-    tags?: string[],
-  ) => Promise<void>;
+    tags: string[],
+    expectedAccessVersion: number,
+  ) => Promise<boolean>;
   updateAccessGrants: (params: {
     guildId: string;
     channelId_timestamp: string;
@@ -109,6 +114,33 @@ const ownedOperations = {
     >
   ) => getMeetingUpdateDeliveryRepository().updateContentAndDelivery(...args),
 };
+// GuildTimestampIndex is eventually consistent. Its rows identify candidates;
+// only the current base-table rows can authorize content returned to a reader.
+async function readCurrentMeetingRows(
+  meetings: MeetingHistory[],
+  signal?: AbortSignal,
+) {
+  const current: MeetingHistory[] = [];
+  const batchSize = 10;
+  for (let index = 0; index < meetings.length; index += batchSize) {
+    signal?.throwIfAborted();
+    const batch = await Promise.all(
+      meetings
+        .slice(index, index + batchSize)
+        .map((meeting) =>
+          getMeetingHistoryRecord(
+            meeting.guildId,
+            meeting.channelId_timestamp,
+            signal,
+          ),
+        ),
+    );
+    signal?.throwIfAborted();
+    current.push(...batch.filter((meeting) => meeting !== undefined));
+  }
+  return current;
+}
+
 const realRepository: MeetingHistoryRepository = {
   inventoryGuildShareMetadataPage: inventoryGuildShareIndexMetadataPage,
   getGuildShareMetadataStrong: getGuildShareIndexMetadataStrong,
@@ -117,11 +149,14 @@ const realRepository: MeetingHistoryRepository = {
   write: writeMeetingHistory,
   get: getMeetingHistoryRecord,
   listRecentByGuild: async (guildId, limit, options) => {
-    const meetings = await getRecentMeetingsForGuild(
+    const candidates = await getRecentMeetingsForGuild(
       guildId,
       limit,
       options?.signal,
     );
+    const meetings = options?.confirmCurrent
+      ? await readCurrentMeetingRows(candidates, options.signal)
+      : candidates;
     const active = meetings.filter(
       (meeting) => meeting.status !== MEETING_STATUS.CANCELLED,
     );
@@ -133,14 +168,18 @@ const realRepository: MeetingHistoryRepository = {
     endTimestamp,
     limit,
     signal,
+    confirmCurrent,
   ) => {
-    const meetings = await getMeetingsForGuildInRange(
+    const candidates = await getMeetingsForGuildInRange(
       guildId,
       startTimestamp,
       endTimestamp,
       limit,
       signal,
     );
+    const meetings = confirmCurrent
+      ? await readCurrentMeetingRows(candidates, signal)
+      : candidates;
     return meetings.filter(
       (meeting) => meeting.status !== MEETING_STATUS.CANCELLED,
     );
@@ -229,7 +268,8 @@ const mockRepository: MeetingHistoryRepository = {
     }
     store.meetingHistoryByGuild.set(history.guildId, existing);
   },
-  async get(guildId, channelIdTimestamp) {
+  async get(guildId, channelIdTimestamp, signal) {
+    signal?.throwIfAborted();
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     return items.find(
       (item) => item.channelId_timestamp === channelIdTimestamp,
@@ -273,20 +313,23 @@ const mockRepository: MeetingHistoryRepository = {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, limit);
   },
-  async updateTags(guildId, channelIdTimestamp, tags) {
+  async updateTags(guildId, channelIdTimestamp, tags, expectedAccessVersion) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     const idx = items.findIndex(
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
-    if (idx === -1) return;
-    items[idx] = { ...items[idx], tags: tags ?? [] };
+    if (idx === -1 || (items[idx].accessVersion ?? 0) !== expectedAccessVersion)
+      return false;
+    items[idx] = { ...items[idx], tags };
     getMockStore().meetingHistoryByGuild.set(guildId, items);
+    return true;
   },
   async updateArchive({
     guildId,
     channelId_timestamp,
     archived,
     archivedByUserId,
+    expectedAccessVersion,
   }) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     const idx = items.findIndex(
@@ -295,6 +338,11 @@ const mockRepository: MeetingHistoryRepository = {
     if (idx === -1) return false;
     const now = new Date().toISOString();
     const existing = items[idx];
+    if (
+      expectedAccessVersion !== undefined &&
+      (existing.accessVersion ?? 0) !== expectedAccessVersion
+    )
+      return false;
     if (existing.publicationRepair?.kind === "running")
       throw new PublicationArchiveConflict();
     items[idx] = {

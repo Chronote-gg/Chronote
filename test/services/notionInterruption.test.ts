@@ -34,6 +34,7 @@ const meeting = {
   generateNotes: true,
 } satisfies MeetingHistory;
 async function fixture() {
+  getMockStore().meetingHistoryByGuild.set(meeting.guildId, [{ ...meeting }]);
   resetNotionIntegrationMemoryRepository();
   jest.spyOn(config.notion, "enabled", "get").mockReturnValue(true);
   const fetch = jest.fn().mockResolvedValueOnce(

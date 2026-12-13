@@ -10,6 +10,7 @@ import {
   updateMeetingNameService,
 } from "../../src/services/meetingHistoryService";
 import { getMeetingUpdateDeliveryRepository } from "../../src/db";
+import { updateSavedMeetingAccess } from "../../src/repositories/savedMeetingAccessRepository";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { maybeAutoSyncMeetingNotes } from "../../src/services/notionAutomationService";
 import { updateMeeting } from "../../src/services/meetingUpdateService";
@@ -80,6 +81,48 @@ test("acknowledged notes save retains canonical audit and durable requested body
   expect(
     jest.mocked(maybeAutoSyncMeetingNotes).mock.calls[0][0].contentRevision,
   ).toBe(2);
+});
+test("only a new eligible edit after restoring access requeues Discord publication", async () => {
+  const repository = getMeetingUpdateDeliveryRepository();
+  const initial = fixture();
+  expect(await updateSavedMeetingAccess(initial, [])).toBe(true);
+  expect(await edit()).toBe(true);
+  const restricted = (await repository.getStrong(key))!;
+  expect(restricted).toMatchObject({ accessPublicationPaused: true });
+  expect(restricted.updateDeliveryDueAt).toBeUndefined();
+  expect(maybeAutoSyncMeetingNotes).not.toHaveBeenCalled();
+
+  expect(await updateSavedMeetingAccess(restricted, null)).toBe(true);
+  expect(await repository.getStrong(key)).toMatchObject({
+    accessVersion: 2,
+    accessPublicationPaused: true,
+  });
+  expect(
+    (await repository.getStrong(key))?.updateDeliveryDueAt,
+  ).toBeUndefined();
+
+  expect(
+    await updateMeetingNameService({ ...key, meetingName: "Updated title" }),
+  ).toBe(true);
+  const renamed = (await repository.getStrong(key))!;
+  expect(renamed.accessPublicationPaused).toBeUndefined();
+  expect(renamed.updateDeliveryDueAt).toEqual(expect.any(Number));
+});
+test("a current allowed edit can save notes to a restricted meeting", async () => {
+  const row = fixture();
+  expect(await updateSavedMeetingAccess(row, ["synthetic-editor"])).toBe(true);
+  const result = await updateMeeting({
+    key,
+    actor: { editedBy: "synthetic-editor" },
+    expectedAccess: { version: 1 },
+    mutation: { kind: "notes", notes: "Restricted notes" },
+    notesEdit: { expectedNotesVersion: 1 },
+  });
+  expect(result).toMatchObject({
+    kind: "saved",
+    history: { notes: "Restricted notes", accessVersion: 1 },
+  });
+  expect(maybeAutoSyncMeetingNotes).not.toHaveBeenCalled();
 });
 test("notes conflict preserves canonical content and intent and invokes no Notion hook", async () => {
   const row = fixture();

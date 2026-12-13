@@ -41,3 +41,19 @@ export async function createScratchTable(
     },
   };
 }
+
+export function createMeetingHistoryScratchTable(
+  client: DynamoDBClient,
+  name: string,
+) {
+  return createScratchTable(client, name, {
+    AttributeDefinitions: [
+      { AttributeName: "guildId", AttributeType: "S" },
+      { AttributeName: "channelId_timestamp", AttributeType: "S" },
+    ],
+    KeySchema: [
+      { AttributeName: "guildId", KeyType: "HASH" },
+      { AttributeName: "channelId_timestamp", KeyType: "RANGE" },
+    ],
+  });
+}

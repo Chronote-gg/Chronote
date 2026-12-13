@@ -75,7 +75,7 @@ export async function handleSummaryFeedbackUp(interaction: ButtonInteraction) {
   }
 
   await interaction.deferReply({ ephemeral: true });
-  await submitMeetingSummaryFeedback({
+  const feedback = await submitMeetingSummaryFeedback({
     guildId: interaction.guildId,
     channelIdTimestamp,
     userId: interaction.user.id,
@@ -84,7 +84,9 @@ export async function handleSummaryFeedbackUp(interaction: ButtonInteraction) {
     rating: "up",
   });
 
-  await interaction.editReply("Thanks for the feedback.");
+  await interaction.editReply(
+    feedback.ok ? "Thanks for the feedback." : "Meeting access required.",
+  );
 }
 
 export async function handleSummaryFeedbackDown(
@@ -147,7 +149,7 @@ export async function handleSummaryFeedbackModal(
   );
 
   await interaction.deferReply({ ephemeral: true });
-  await submitMeetingSummaryFeedback({
+  const feedback = await submitMeetingSummaryFeedback({
     guildId: interaction.guildId,
     channelIdTimestamp,
     userId: interaction.user.id,
@@ -157,7 +159,9 @@ export async function handleSummaryFeedbackModal(
     comment,
   });
 
-  await interaction.editReply("Thanks for the feedback.");
+  await interaction.editReply(
+    feedback.ok ? "Thanks for the feedback." : "Meeting access required.",
+  );
 }
 
 export function buildSummaryFeedbackButtonIds(channelIdTimestamp: string) {

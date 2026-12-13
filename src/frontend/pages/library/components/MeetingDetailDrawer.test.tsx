@@ -1,5 +1,8 @@
 import {
   useMeetingDetailMock,
+  mockResetDetail,
+  mockResetShare,
+  mockInvalidateMeetingLists,
   buildMeeting,
   buildDetail,
   buildUseMeetingDetailResult,
@@ -23,6 +26,49 @@ describe("MeetingDetailDrawer summary copy", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
 
   beforeEach(() => resetDrawerFixtures(writeTextMock));
+
+  it("offers access management on a canonical link whose meeting content is forbidden", () => {
+    useMeetingDetailMock.mockReturnValue({
+      ...buildUseMeetingDetailResult(),
+      detail: null,
+      meeting: null,
+      detailError: Object.assign(new Error("Meeting content is restricted."), {
+        data: { code: "FORBIDDEN" },
+      }),
+    });
+    renderDrawer();
+    expect(screen.getByText("Meeting content is restricted.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Manage access" })).toBeVisible();
+    expect(screen.queryByTestId("meeting-download")).not.toBeInTheDocument();
+  });
+
+  it("clears the matching meeting and share queries on access save", () => {
+    renderDrawer();
+    fireEvent.click(screen.getByRole("button", { name: "Manage access" }));
+    expect(mockResetDetail).toHaveBeenCalledWith({
+      serverId: "g1",
+      meetingId: "m1",
+    });
+    expect(mockResetShare).toHaveBeenCalledWith({
+      serverId: "g1",
+      meetingId: "m1",
+    });
+    expect(mockInvalidateMeetingLists).toHaveBeenCalled();
+  });
+
+  it("does not offer access management without server management permission", () => {
+    renderDrawer({ canManageSelectedGuild: false });
+    expect(
+      screen.queryByRole("button", { name: "Manage access" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer access management for a personal meeting", () => {
+    renderDrawer({ selectedGuildId: "personal:u" });
+    expect(
+      screen.queryByRole("button", { name: "Manage access" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("shows unavailable status with a recheck in both drawer layouts while canonical history stays live", async () => {
     const retry = jest.fn();

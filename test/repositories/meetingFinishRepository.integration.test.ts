@@ -8,6 +8,7 @@ import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { createDynamoMeetingFinishRepository } from "../../src/repositories/meetingFinishRepository";
 import type { MeetingHistory } from "../../src/types/db";
 import {
+  createMeetingHistoryScratchTable,
   createScratchTable,
   describeLocalDynamo,
   localDynamoClient,
@@ -21,16 +22,10 @@ import {
 async function createFinishTables(
   client: DynamoDBClient,
 ): Promise<MeetingFinishHarness> {
-  const history = await createScratchTable(client, "meeting-history", {
-    AttributeDefinitions: [
-      { AttributeName: "guildId", AttributeType: "S" },
-      { AttributeName: "channelId_timestamp", AttributeType: "S" },
-    ],
-    KeySchema: [
-      { AttributeName: "guildId", KeyType: "HASH" },
-      { AttributeName: "channelId_timestamp", KeyType: "RANGE" },
-    ],
-  });
+  const history = await createMeetingHistoryScratchTable(
+    client,
+    "meeting-history",
+  );
   const lease = await createScratchTable(client, "active-meeting", {
     AttributeDefinitions: [{ AttributeName: "guildId", AttributeType: "S" }],
     KeySchema: [{ AttributeName: "guildId", KeyType: "HASH" }],

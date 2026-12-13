@@ -1,6 +1,7 @@
 import {
   askWithConversation,
   getAskConversationWithMessages,
+  getSharedConversationWithMessages,
   listAskConversations,
   listSharedAskConversations,
   renameAskConversation,
@@ -150,6 +151,58 @@ describe("askConversationService flow", () => {
         (conv) => conv.conversationId === privateConversation.id,
       ),
     ).toBe(false);
+  });
+
+  it("rechecks meeting access for saved answers, including existing shares", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const userId = store.user.id;
+    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
+    if (!meeting) throw new Error("Missing meeting fixture");
+    mockedAnswerQuestionService.mockResolvedValue({
+      answer: "This answer derives from the meeting.",
+      sourceMeetingIds: [meeting.channelId_timestamp],
+    });
+    const { conversationId } = await askWithConversation({
+      userId,
+      guildId,
+      question: "What happened?",
+    });
+    const share = () =>
+      setAskConversationVisibility({
+        userId,
+        guildId,
+        conversationId,
+        visibility: "server",
+      });
+    expect((await share())?.visibility).toBe("server");
+    expect(
+      await getSharedConversationWithMessages(guildId, conversationId),
+    ).toBeDefined();
+
+    meeting.restrictedUserIds = [userId];
+    expect(
+      await getSharedConversationWithMessages(guildId, conversationId),
+    ).toBeUndefined();
+    expect(
+      (await listSharedAskConversations(guildId, "viewer")).some(
+        (item) => item.conversationId === conversationId,
+      ),
+    ).toBe(false);
+    expect(await share()).toBeUndefined();
+    expect(
+      await getAskConversationWithMessages(userId, guildId, conversationId),
+    ).toBeDefined();
+
+    meeting.restrictedUserIds = [];
+    expect(
+      await getAskConversationWithMessages(userId, guildId, conversationId),
+    ).toBeUndefined();
+
+    delete meeting.restrictedUserIds;
+    expect(
+      await getSharedConversationWithMessages(guildId, conversationId),
+    ).toBeDefined();
   });
 
   it("propagates rename to shared records", async () => {

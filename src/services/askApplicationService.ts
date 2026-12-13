@@ -2,8 +2,16 @@ import { createAskRunService, runIdentity } from "./askRunService";
 import { answerQuestionService } from "./askService";
 import type { AskAgentProvenance } from "./askAgentTools";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import type { AskRunInput, AskRunScope, AskRunSnapshot } from "../types/askRun";
-import { persistCompletedAskRun } from "./askConversationService";
+import {
+  type AskRunInput,
+  type AskRunScope,
+  type AskRunSnapshot,
+} from "../types/askRun";
+import {
+  canReadSavedAskSources,
+  canReadSavedAskSourceRefs,
+  persistCompletedAskRun,
+} from "./askConversationService";
 import { config } from "./configService";
 
 type PrivateState = { history: AgentMessage[]; provenance: AskAgentProvenance };
@@ -25,6 +33,7 @@ function service() {
         provenance: prior?.provenance,
         signal: input.signal,
         onTextDelta: input.onTextDelta,
+        onStreamSources: input.onStreamSources,
         onToolActivity: input.onToolActivity,
       });
       return {
@@ -41,20 +50,41 @@ function service() {
     },
   }));
 }
-export type AskApplicationSnapshot = Omit<AskRunSnapshot, "result"> & {
+export type AskApplicationSnapshot = Omit<
+  AskRunSnapshot,
+  "result" | "streamSources"
+> & {
   result?: Awaited<ReturnType<typeof persistCompletedAskRun>>;
 };
 async function project(
   scope: AskRunScope,
   run: AskRunSnapshot,
 ): Promise<AskApplicationSnapshot> {
-  if (run.status !== "completed" || !run.result)
-    return { ...run, result: undefined };
+  const { streamSources, ...visible } = run;
+  if (run.status !== "completed" || !run.result) {
+    const allowText =
+      run.text &&
+      streamSources &&
+      (await canReadSavedAskSourceRefs(streamSources, scope.userId));
+    return { ...visible, text: allowText ? run.text : "", result: undefined };
+  }
   const sourceMeetingIds = Array.isArray(run.result.sourceMeetingIds)
     ? run.result.sourceMeetingIds.filter(
         (id): id is string => typeof id === "string",
       )
     : [];
+  const sourceMessages = [
+    { sourceMeetingIds, citations: run.result.citations },
+  ];
+  const canRead = () =>
+    canReadSavedAskSources(scope.guildId, sourceMessages, scope.userId);
+  const denied = {
+    ...visible,
+    text: "",
+    status: "failed" as const,
+    result: undefined,
+  };
+  if (!(await canRead())) return denied;
   const result = await persistCompletedAskRun({
     ...scope,
     requestId: run.requestId,
@@ -67,7 +97,7 @@ async function project(
       sourceMeetingIds,
     },
   });
-  return { ...run, result };
+  return (await canRead()) ? { ...visible, result } : denied;
 }
 export async function startAskApplicationRun(input: AskRunInput) {
   if (!config.ask.agentEnabled && !config.mock.enabled)

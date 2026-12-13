@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Badge, Button, Group, Stack, Text } from "@mantine/core";
 import {
   IconArchive,
@@ -20,6 +21,7 @@ type MeetingDetailHeaderProps = {
   archivePending: boolean;
   sharePending: boolean;
   shareDisabled: boolean;
+  manageAccess?: ReactNode;
   fullScreen: boolean;
   onEndMeeting: () => void;
   onDownload: () => void;
@@ -37,6 +39,7 @@ export default function MeetingDetailHeader({
   archivePending,
   sharePending,
   shareDisabled,
+  manageAccess,
   fullScreen,
   onEndMeeting,
   onDownload,
@@ -75,6 +78,7 @@ export default function MeetingDetailHeader({
         >
           Share
         </Button>
+        {manageAccess}
         {canManageMeetingMetadata ? (
           <Button
             variant="subtle"

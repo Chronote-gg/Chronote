@@ -25,12 +25,13 @@ export type MeetingShareRepository = {
   write: (records: {
     share: MeetingShareRecord;
     byMeeting: MeetingShareByMeetingRecord;
-  }) => Promise<void>;
+    expectedShareId?: string;
+  }) => Promise<boolean>;
   delete: (params: {
     guildId: string;
     meetingId: string;
     shareId: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 };
 
 const realRepository: MeetingShareRepository = {
@@ -40,17 +41,24 @@ const realRepository: MeetingShareRepository = {
   async getByMeetingId(guildId, meetingId) {
     return getMeetingShareByMeetingId(guildId, meetingId);
   },
-  async write({ share, byMeeting }) {
-    await Promise.all([
-      writeMeetingShare(share),
-      writeMeetingShareByMeeting(byMeeting),
-    ]);
+  async write({ share, byMeeting, expectedShareId }) {
+    await writeMeetingShare(share);
+    const updated = await writeMeetingShareByMeeting(
+      byMeeting,
+      expectedShareId,
+    );
+    if (updated && expectedShareId && expectedShareId !== share.shareId)
+      await deleteMeetingShareByShareId(share.guildId, expectedShareId);
+    return updated;
   },
   async delete({ guildId, meetingId, shareId }) {
-    await Promise.all([
-      deleteMeetingShareByShareId(guildId, shareId),
-      deleteMeetingShareByMeetingId(guildId, meetingId),
-    ]);
+    const deleted = await deleteMeetingShareByMeetingId(
+      guildId,
+      meetingId,
+      shareId,
+    );
+    if (deleted) await deleteMeetingShareByShareId(guildId, shareId);
+    return deleted;
   },
 };
 
@@ -69,21 +77,33 @@ const mockRepository: MeetingShareRepository = {
     const key = buildMeetingKey(guildId, meetingId);
     return getMockStore().meetingSharesByMeetingKey.get(key);
   },
-  async write({ share, byMeeting }) {
+  async write({ share, byMeeting, expectedShareId }) {
     const store = getMockStore();
+    const meetingKey = buildMeetingKey(byMeeting.guildId, byMeeting.meetingId);
+    if (
+      store.meetingSharesByMeetingKey.get(meetingKey)?.shareId !==
+      expectedShareId
+    )
+      return false;
     store.meetingSharesByShareKey.set(
       buildShareKey(share.guildId, share.shareId),
       share,
     );
-    store.meetingSharesByMeetingKey.set(
-      buildMeetingKey(byMeeting.guildId, byMeeting.meetingId),
-      byMeeting,
-    );
+    store.meetingSharesByMeetingKey.set(meetingKey, byMeeting);
+    if (expectedShareId && expectedShareId !== share.shareId)
+      store.meetingSharesByShareKey.delete(
+        buildShareKey(share.guildId, expectedShareId),
+      );
+    return true;
   },
   async delete({ guildId, meetingId, shareId }) {
     const store = getMockStore();
+    const meetingKey = buildMeetingKey(guildId, meetingId);
+    if (store.meetingSharesByMeetingKey.get(meetingKey)?.shareId !== shareId)
+      return false;
     store.meetingSharesByShareKey.delete(buildShareKey(guildId, shareId));
-    store.meetingSharesByMeetingKey.delete(buildMeetingKey(guildId, meetingId));
+    store.meetingSharesByMeetingKey.delete(meetingKey);
+    return true;
   },
 };
 

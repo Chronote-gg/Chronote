@@ -303,6 +303,64 @@ describe("meetingShares router", () => {
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+  test.each(["getSharedMeeting", "getPublicMeeting"] as const)(
+    "%s rejects restricted meetings and revoked legacy links",
+    async (procedure) => {
+      const input = { serverId: "guild-1", shareId: "share-1" };
+      mockedGetMeetingHistory.mockResolvedValue(
+        buildMeeting({ restrictedUserIds: [], accessVersion: 1 }),
+      );
+      await expect(
+        buildCaller().meetingShares[procedure](input),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      mockedGetMeetingHistory.mockResolvedValue(
+        buildMeeting({ accessVersion: 2 }),
+      );
+      await expect(
+        buildCaller().meetingShares[procedure](input),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+      expect(mockedBuildSharedPayload).not.toHaveBeenCalled();
+    },
+  );
+
+  test("rejects a restriction applied while the shared payload is loading", async () => {
+    mockedBuildSharedPayload.mockImplementationOnce(async () => {
+      mockedGetMeetingHistory.mockResolvedValue(
+        buildMeeting({ restrictedUserIds: [], accessVersion: 1 }),
+      );
+      return sharedPayload;
+    });
+    await expect(
+      buildCaller().meetingShares.getPublicMeeting({
+        serverId: "guild-1",
+        shareId: "share-1",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("does not publish or rotate a link for a restricted meeting", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(
+      buildMeeting({ restrictedUserIds: [] }),
+    );
+    const input = { serverId: "guild-1", meetingId: "meeting-1" };
+    await expect(
+      buildCaller().meetingShares.setVisibility({
+        ...input,
+        visibility: "server",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      buildCaller().meetingShares.rotate(input),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(mockedSetVisibility).not.toHaveBeenCalled();
+  });
+
   test("shared endpoint requires channel view access", async () => {
     mockedEnsureUserCanViewChannel.mockResolvedValue(false);
 

@@ -95,3 +95,21 @@ test("isMeetingNameAutoSynced detects default sync state", () => {
   expect(isMeetingNameAutoSynced("Weekly sync", "Weekly sync")).toBe(true);
   expect(isMeetingNameAutoSynced("Custom name", "Weekly sync")).toBe(false);
 });
+
+test("omits a restricted name from naming prompts and collision suffixes", async () => {
+  const store = getMockStore();
+  const guildId = store.userGuilds[0]!.id;
+  const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
+  if (!meeting) throw new Error("Missing history fixture");
+  meeting.meetingName = "Restricted planning topic";
+  meeting.restrictedUserIds = [];
+  expect(await listRecentMeetingNamesForPrompt({ guildId })).not.toContain(
+    meeting.meetingName,
+  );
+  expect(
+    await resolveUniqueMeetingName({
+      guildId,
+      desiredName: meeting.meetingName,
+    }),
+  ).toBe(meeting.meetingName);
+});

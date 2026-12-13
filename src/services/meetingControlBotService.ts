@@ -449,6 +449,8 @@ const executeGetLiveTranscript = async (
       "Live transcript is only available on the meeting owner runtime.",
     );
   }
+  if (live.meeting.finished || live.meeting.cancelled)
+    throw new MeetingControlExecutionError("Live meeting has ended.");
   const allEvents = buildLiveMeetingTimelineEvents(live.meeting).filter(
     (event) =>
       (event.type === "voice" ||

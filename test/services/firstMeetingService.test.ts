@@ -75,13 +75,24 @@ beforeEach(() => {
 test("selects_latest_accessible_candidate", async () => {
   const privateMeetingTitle = "Private leadership discussion";
   const accessibleHistoryId = `${channelId}#2026-10-18T12:00:00.000Z`;
-  jest.mocked(listRecentMeetingsForGuildService).mockResolvedValue([
+  const candidates = [
     history({ meetingName: privateMeetingTitle, channelId: "private" }),
     history({
       channelId_timestamp: accessibleHistoryId,
       timestamp: "2026-10-18T12:00:00.000Z",
     }),
-  ]);
+  ];
+  jest.mocked(listRecentMeetingsForGuildService).mockResolvedValue(candidates);
+  jest
+    .mocked(getMeetingHistoryService)
+    .mockImplementation(async (_guild, id) => {
+      const row = candidates.find(
+        (candidate) => candidate.channelId_timestamp === id,
+      );
+      return row?.channelId === "private"
+        ? { ...row, restrictedUserIds: [] }
+        : row;
+    });
   jest
     .mocked(ensureUserCanConnectChannel)
     .mockImplementation(async ({ channelId }) => channelId !== "private");
