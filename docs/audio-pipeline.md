@@ -46,6 +46,15 @@ not written to recording manifests. RTP can establish sample continuity from an
 observed capture time. Unproven cursor corrections still make exact wall-clock
 alignment unknown.
 
+The capture-stop DAVE summary separates decrypt drops by receiver phase and
+counts decrypt-triggered resets and packets rejected while waiting after such a
+reset. `authenticatedReadyStreakBreaks` counts authenticated packets that clear a
+failure streak while the receiver is Ready and decode successfully during active
+capture. The streak may have started before Ready. A zero count cannot rule out
+recovery. A packet can clear the streak but fail to decode or arrive after the
+worker loses ownership. These meeting-level counts cannot identify a speaker
+or measure lost speech.
+
 ## File types and naming
 
 All files live under `tmp/meetings/m/<meetingId>/`.

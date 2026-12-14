@@ -66,7 +66,7 @@ index 1d88f49..1632e7d 100644
      /**
       * Debug event for Networking.
       *
-@@ -1343,6 +1361,22 @@ declare class SpeakingMap extends EventEmitter {
+@@ -1343,6 +1361,23 @@ declare class SpeakingMap extends EventEmitter {
   * @beta
   */
  declare class VoiceReceiver {
@@ -75,6 +75,7 @@ index 1d88f49..1632e7d 100644
 +        rtp?: { ssrc: number; sequence: number; timestamp: number; marker: boolean; receivedAtMs: number };
 +        connectionStatus: string;
 +        networkingCode: number | null;
++        daveAuthenticatedReadyStreakBreak?: boolean;
 +        daveSessionPresent: boolean;
 +        daveNativeSessionPresent: boolean;
 +        daveReady: boolean | null;
@@ -89,7 +90,7 @@ index 1d88f49..1632e7d 100644
      /**
       * The attached connection of this receiver.
       */
-@@ -1568,6 +1602,7 @@ interface VoiceConnectionDestroyedState {
+@@ -1568,6 +1603,7 @@ interface VoiceConnectionDestroyedState {
   */
  type VoiceConnectionState = VoiceConnectionConnectingState | VoiceConnectionDestroyedState | VoiceConnectionDisconnectedState | VoiceConnectionReadyState | VoiceConnectionSignallingState;
  interface VoiceConnection extends EventEmitter {
@@ -165,7 +166,7 @@ index 1d88f49..1632e7d 100644
      /**
       * Debug event for Networking.
       *
-@@ -1343,6 +1361,22 @@ declare class SpeakingMap extends EventEmitter {
+@@ -1343,6 +1361,23 @@ declare class SpeakingMap extends EventEmitter {
   * @beta
   */
  declare class VoiceReceiver {
@@ -174,6 +175,7 @@ index 1d88f49..1632e7d 100644
 +        rtp?: { ssrc: number; sequence: number; timestamp: number; marker: boolean; receivedAtMs: number };
 +        connectionStatus: string;
 +        networkingCode: number | null;
++        daveAuthenticatedReadyStreakBreak?: boolean;
 +        daveSessionPresent: boolean;
 +        daveNativeSessionPresent: boolean;
 +        daveReady: boolean | null;
@@ -188,7 +190,7 @@ index 1d88f49..1632e7d 100644
      /**
       * The attached connection of this receiver.
       */
-@@ -1568,6 +1602,7 @@ interface VoiceConnectionDestroyedState {
+@@ -1568,6 +1603,7 @@ interface VoiceConnectionDestroyedState {
   */
  type VoiceConnectionState = VoiceConnectionConnectingState | VoiceConnectionDestroyedState | VoiceConnectionDisconnectedState | VoiceConnectionReadyState | VoiceConnectionSignallingState;
  interface VoiceConnection extends EventEmitter {
@@ -326,7 +328,7 @@ index 63c6dfb..c817877 100644
        return { transitionId, success: false };
      }
    }
-@@ -945,19 +978,33 @@ var DAVESession = class extends import_node_events2.EventEmitter {
+@@ -945,19 +978,38 @@ var DAVESession = class extends import_node_events2.EventEmitter {
     * @param userId - The user id that sent the packet
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
@@ -349,8 +351,13 @@ index 63c6dfb..c817877 100644
 +    }
      try {
        const buffer = this.session.decrypt(userId, import_davey.default.MediaType.AUDIO, packet);
++      const clearedFailureStreak = this.consecutiveFailures > 0;
        this.consecutiveFailures = 0;
-+      if (diagnostics) diagnostics.daveDecryptDecision = buffer.equals(packet) ? "native-decrypt-unchanged" : "native-decrypt-returned";
++      if (diagnostics) {
++        const authenticated = !buffer.equals(packet);
++        diagnostics.daveDecryptDecision = authenticated ? "native-decrypt-returned" : "native-decrypt-unchanged";
++        if (authenticated && clearedFailureStreak && diagnostics.networkingCode === 4 /* Ready */) diagnostics.daveAuthenticatedReadyStreakBreak = true;
++      }
        return buffer;
      } catch (error) {
 +      if (diagnostics) diagnostics.daveDecryptFailure = classifyDaveDecryptFailure(error);
@@ -364,7 +371,7 @@ index 63c6dfb..c817877 100644
            else throw error;
          }
        } else if (this.reinitializing) {
-@@ -966,15 +1013,24 @@ var DAVESession = class extends import_node_events2.EventEmitter {
+@@ -966,15 +1018,24 @@ var DAVESession = class extends import_node_events2.EventEmitter {
          this.emit("debug", `Failed to decrypt a packet (${this.pendingTransitions.size} pending transition[s])`);
        }
      }
@@ -389,7 +396,7 @@ index 63c6dfb..c817877 100644
 +    }
    }
  };
-@@ -1348,6 +1404,7 @@ var Networking = class extends import_node_events5.EventEmitter {
+@@ -1348,6 +1409,7 @@ var Networking = class extends import_node_events5.EventEmitter {
      this.onWsDebug = this.onWsDebug.bind(this);
      this.onUdpDebug = this.onUdpDebug.bind(this);
      this.onUdpClose = this.onUdpClose.bind(this);
@@ -397,7 +404,7 @@ index 63c6dfb..c817877 100644
      this.onDaveDebug = this.onDaveDebug.bind(this);
      this.onDaveKeyPackage = this.onDaveKeyPackage.bind(this);
      this.onDaveInvalidateTransition = this.onDaveInvalidateTransition.bind(this);
-@@ -1406,6 +1463,7 @@ var Networking = class extends import_node_events5.EventEmitter {
+@@ -1406,6 +1468,7 @@ var Networking = class extends import_node_events5.EventEmitter {
        oldDave.off("keyPackage", this.onDaveKeyPackage);
        oldDave.off("invalidateTransition", this.onDaveInvalidateTransition);
        oldDave.destroy();
@@ -405,7 +412,7 @@ index 63c6dfb..c817877 100644
      }
      const oldState = this._state;
      this._state = newState;
-@@ -1452,9 +1510,10 @@ to ${stringifyState2(newState)}`);
+@@ -1452,9 +1515,10 @@ to ${stringifyState2(newState)}`);
      );
      session.on("error", this.onChildError);
      session.on("debug", this.onDaveDebug);
@@ -417,7 +424,7 @@ index 63c6dfb..c817877 100644
      return session;
    }
    /**
-@@ -1660,21 +1719,31 @@ to ${stringifyState2(newState)}`);
+@@ -1660,21 +1724,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -453,7 +460,7 @@ index 63c6dfb..c817877 100644
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1697,6 +1766,9 @@ to ${stringifyState2(newState)}`);
+@@ -1697,6 +1771,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -463,7 +470,7 @@ index 63c6dfb..c817877 100644
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -2027,6 +2099,10 @@ var VoiceReceiver = class {
+@@ -2027,6 +2104,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -474,7 +481,7 @@ index 63c6dfb..c817877 100644
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2104,10 +2180,42 @@ var VoiceReceiver = class {
+@@ -2104,10 +2185,46 @@ var VoiceReceiver = class {
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -515,13 +522,17 @@ index 63c6dfb..c817877 100644
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
 +      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset, rtp);
 +    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
-+      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure);
++      const after = daveSession?.resetDiagnostics;
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure, {
++        networkingCode: diagnostics.networkingCode,
++        daveDecryptReset: after !== reset && after?.reason === "decrypt-failures"
++      });
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze({ ...diagnostics, ...(rtp && { rtp }) }));
      return packet;
    }
    /**
-@@ -2155,7 +2263,9 @@ var VoiceReceiver = class {
+@@ -2155,7 +2272,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -532,7 +543,7 @@ index 63c6dfb..c817877 100644
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2229,6 +2339,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2229,6 +2348,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -540,7 +551,7 @@ index 63c6dfb..c817877 100644
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2267,6 +2378,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2267,6 +2387,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -548,7 +559,7 @@ index 63c6dfb..c817877 100644
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2374,6 +2486,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2374,6 +2495,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -556,7 +567,7 @@ index 63c6dfb..c817877 100644
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2460,6 +2573,9 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2460,6 +2582,9 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
     *
     * @param transitionId - The transition id
     */
@@ -696,7 +707,7 @@ index 4a5678c..608aaac 100644
        return { transitionId, success: false };
      }
    }
-@@ -885,19 +918,33 @@ var DAVESession = class extends EventEmitter2 {
+@@ -885,19 +918,38 @@ var DAVESession = class extends EventEmitter2 {
     * @param userId - The user id that sent the packet
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
@@ -719,8 +730,13 @@ index 4a5678c..608aaac 100644
 +    }
      try {
        const buffer = this.session.decrypt(userId, Davey.MediaType.AUDIO, packet);
++      const clearedFailureStreak = this.consecutiveFailures > 0;
        this.consecutiveFailures = 0;
-+      if (diagnostics) diagnostics.daveDecryptDecision = buffer.equals(packet) ? "native-decrypt-unchanged" : "native-decrypt-returned";
++      if (diagnostics) {
++        const authenticated = !buffer.equals(packet);
++        diagnostics.daveDecryptDecision = authenticated ? "native-decrypt-returned" : "native-decrypt-unchanged";
++        if (authenticated && clearedFailureStreak && diagnostics.networkingCode === 4 /* Ready */) diagnostics.daveAuthenticatedReadyStreakBreak = true;
++      }
        return buffer;
      } catch (error) {
 +      if (diagnostics) diagnostics.daveDecryptFailure = classifyDaveDecryptFailure(error);
@@ -734,7 +750,7 @@ index 4a5678c..608aaac 100644
            else throw error;
          }
        } else if (this.reinitializing) {
-@@ -906,15 +953,24 @@ var DAVESession = class extends EventEmitter2 {
+@@ -906,15 +958,24 @@ var DAVESession = class extends EventEmitter2 {
          this.emit("debug", `Failed to decrypt a packet (${this.pendingTransitions.size} pending transition[s])`);
        }
      }
@@ -759,7 +775,7 @@ index 4a5678c..608aaac 100644
 +    }
    }
  };
-@@ -1288,6 +1344,7 @@ var Networking = class extends EventEmitter5 {
+@@ -1288,6 +1349,7 @@ var Networking = class extends EventEmitter5 {
      this.onWsDebug = this.onWsDebug.bind(this);
      this.onUdpDebug = this.onUdpDebug.bind(this);
      this.onUdpClose = this.onUdpClose.bind(this);
@@ -767,7 +783,7 @@ index 4a5678c..608aaac 100644
      this.onDaveDebug = this.onDaveDebug.bind(this);
      this.onDaveKeyPackage = this.onDaveKeyPackage.bind(this);
      this.onDaveInvalidateTransition = this.onDaveInvalidateTransition.bind(this);
-@@ -1346,6 +1403,7 @@ var Networking = class extends EventEmitter5 {
+@@ -1346,6 +1408,7 @@ var Networking = class extends EventEmitter5 {
        oldDave.off("keyPackage", this.onDaveKeyPackage);
        oldDave.off("invalidateTransition", this.onDaveInvalidateTransition);
        oldDave.destroy();
@@ -775,7 +791,7 @@ index 4a5678c..608aaac 100644
      }
      const oldState = this._state;
      this._state = newState;
-@@ -1392,9 +1450,10 @@ to ${stringifyState2(newState)}`);
+@@ -1392,9 +1455,10 @@ to ${stringifyState2(newState)}`);
      );
      session.on("error", this.onChildError);
      session.on("debug", this.onDaveDebug);
@@ -787,7 +803,7 @@ index 4a5678c..608aaac 100644
      return session;
    }
    /**
-@@ -1600,21 +1659,31 @@ to ${stringifyState2(newState)}`);
+@@ -1600,21 +1664,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -823,7 +839,7 @@ index 4a5678c..608aaac 100644
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1637,6 +1706,9 @@ to ${stringifyState2(newState)}`);
+@@ -1637,6 +1711,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -833,7 +849,7 @@ index 4a5678c..608aaac 100644
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -1967,6 +2039,10 @@ var VoiceReceiver = class {
+@@ -1967,6 +2044,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -844,7 +860,7 @@ index 4a5678c..608aaac 100644
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2044,10 +2120,42 @@ var VoiceReceiver = class {
+@@ -2044,10 +2125,46 @@ var VoiceReceiver = class {
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -885,13 +901,17 @@ index 4a5678c..608aaac 100644
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
 +      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset, rtp);
 +    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
-+      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure);
++      const after = daveSession?.resetDiagnostics;
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure, {
++        networkingCode: diagnostics.networkingCode,
++        daveDecryptReset: after !== reset && after?.reason === "decrypt-failures"
++      });
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze({ ...diagnostics, ...(rtp && { rtp }) }));
      return packet;
    }
    /**
-@@ -2095,7 +2203,9 @@ var VoiceReceiver = class {
+@@ -2095,7 +2212,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -902,7 +922,7 @@ index 4a5678c..608aaac 100644
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2169,6 +2279,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2169,6 +2288,7 @@ var VoiceConnection = class extends EventEmitter8 {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -910,7 +930,7 @@ index 4a5678c..608aaac 100644
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2207,6 +2318,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2207,6 +2327,7 @@ var VoiceConnection = class extends EventEmitter8 {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -918,7 +938,7 @@ index 4a5678c..608aaac 100644
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2314,6 +2426,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2314,6 +2435,7 @@ var VoiceConnection = class extends EventEmitter8 {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -926,7 +946,7 @@ index 4a5678c..608aaac 100644
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2400,6 +2513,9 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2400,6 +2522,9 @@ var VoiceConnection = class extends EventEmitter8 {
     *
     * @param transitionId - The transition id
     */

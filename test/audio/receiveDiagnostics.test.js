@@ -114,7 +114,10 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     daveTransitionAgoMs: expect.any(Number),
   });
   expect(onDrop).toHaveBeenCalledTimes(1);
-  expect(onDrop).toHaveBeenCalledWith(undefined, "other");
+  expect(onDrop).toHaveBeenCalledWith(undefined, "other", {
+    networkingCode: 4,
+    daveDecryptReset: false,
+  });
 
   dave.session.ready = false;
   const onPending = jest.fn();
@@ -210,6 +213,7 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
       receivedAtMs: expect.any(Number),
     },
     960,
+    undefined,
   );
   expect(onDrop).toHaveBeenCalledWith(
     {
@@ -220,6 +224,7 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
       receivedAtMs: expect.any(Number),
     },
     "other",
+    { networkingCode: 4, daveDecryptReset: false },
   );
   expect(onPending).toHaveBeenCalledWith(
     expect.objectContaining({ daveDecryptDecision: "not-ready" }),

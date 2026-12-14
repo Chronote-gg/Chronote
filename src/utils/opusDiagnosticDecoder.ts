@@ -25,6 +25,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     private onDecoded?: (
       rtp: VoiceReceiverDiagnostics["rtp"],
       samples: number,
+      authenticatedReadyStreakBreak?: boolean,
     ) => void,
   ) {
     super(options);
@@ -85,7 +86,11 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
       : this.decodedBytes;
     if (!this.onDecoded || decodedBytes === undefined) return;
     try {
-      this.onDecoded(receiver?.rtp, decodedBytes / (2 * this.channels));
+      this.onDecoded(
+        receiver?.rtp,
+        decodedBytes / (2 * this.channels),
+        receiver?.daveAuthenticatedReadyStreakBreak,
+      );
     } catch {
       this.onDecoded = undefined;
       console.warn("DAVE decoded timing disabled for a voice subscription");

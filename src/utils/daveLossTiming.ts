@@ -1,4 +1,4 @@
-import type { VoiceReceiver } from "@discordjs/voice";
+import { NetworkingStatusCode, type VoiceReceiver } from "@discordjs/voice";
 import type { MeetingData } from "../types/meeting-data";
 import { AUDIO_LOSS_WARNING_MS } from "./captureIncomplete";
 
@@ -203,9 +203,24 @@ export class DaveLossTiming {
 type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
 type DaveDecryptFailure =
   "noDecryptor" | "passthroughDisabled" | "cryptorRejected" | "other";
+export type DaveDecryptDropDiagnostics = Pick<
+  VoiceReceiverDiagnostics,
+  "networkingCode"
+> & { daveDecryptReset?: boolean };
+
+function emptyReceiverRecovery() {
+  return {
+    decryptDropsByPhase: { ready: 0, resuming: 0, other: 0 },
+    decryptTriggeredResets: 0,
+    pendingAfterDecryptReset: 0,
+    authenticatedReadyStreakBreaks: 0,
+  };
+}
+
 type DaveReceiveSummary = DaveLossTimingSummary &
   Record<DaveDropKind, number> & {
     decryptFailureCounts: Partial<Record<DaveDecryptFailure, number>>;
+    receiverRecovery: ReturnType<typeof emptyReceiverRecovery>;
     firstDropAgeMs?: number;
     lastDropAgeMs?: number;
     lastLoggedReset?: object;
@@ -220,6 +235,7 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
     pendingPackets: 0,
     decryptFailedPackets: 0,
     decryptFailureCounts: {},
+    receiverRecovery: emptyReceiverRecovery(),
     adjacentDecodedPacketDurationCounts: {},
     rtpEstimateMs: 0,
     rtpEstimatedPackets: 0,
@@ -247,22 +263,48 @@ function decryptFailureCategory(failure: unknown): DaveDecryptFailure {
 export function recordDaveDecryptFailure(
   meeting: MeetingData,
   failure: unknown,
+  diagnostics?: DaveDecryptDropDiagnostics,
 ) {
-  const counts = getDaveReceiveSummary(meeting).decryptFailureCounts;
+  const { decryptFailureCounts: counts, receiverRecovery } =
+    getDaveReceiveSummary(meeting);
+  const phase = receiverPhase(diagnostics?.networkingCode);
+  receiverRecovery.decryptDropsByPhase[phase]++;
+  if (diagnostics?.daveDecryptReset) receiverRecovery.decryptTriggeredResets++;
   const category = decryptFailureCategory(failure);
   counts[category] = (counts[category] ?? 0) + 1;
   recordDaveDrop(meeting, "decryptFailedPackets");
 }
 
+function receiverPhase(code?: number | null) {
+  switch (code) {
+    case NetworkingStatusCode.Ready:
+      return "ready";
+    case NetworkingStatusCode.Resuming:
+      return "resuming";
+    default:
+      return "other";
+  }
+}
+
+export function recordDaveAuthenticatedReadyStreakBreak(meeting: MeetingData) {
+  getDaveReceiveSummary(meeting).receiverRecovery
+    .authenticatedReadyStreakBreaks++;
+}
+
 export function recordDaveDrop(
   meeting: MeetingData,
   kind: DaveDropKind,
-  diagnostics?: object,
+  diagnostics?: Partial<Pick<VoiceReceiverDiagnostics, "daveResetReason">>,
   reset?: object,
 ) {
   const loss = getDaveReceiveSummary(meeting);
   const ageMs = Math.max(0, Date.now() - meeting.startTime.getTime());
   loss[kind]++;
+  if (
+    kind === "pendingPackets" &&
+    diagnostics?.daveResetReason === "decrypt-failures"
+  )
+    loss.receiverRecovery.pendingAfterDecryptReset++;
   loss.firstDropAgeMs ??= ageMs;
   loss.lastDropAgeMs = ageMs;
   meeting.audioData.daveLossUpperBoundMs =
@@ -289,6 +331,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
     pendingPackets,
     decryptFailedPackets,
     decryptFailureCounts,
+    receiverRecovery,
     adjacentDecodedPacketDurationCounts,
     rtpEstimateMs,
     rtpEstimatedPackets,
@@ -311,6 +354,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
         pendingPackets + decryptFailedPackets - rtpEstimatedPackets,
       rtpUnestimatedPacketCounts,
       decryptFailureCounts,
+      receiverRecovery,
       captureWallMs: meeting.captureStartedAt
         ? Math.max(0, Date.now() - meeting.captureStartedAt.getTime())
         : null,
