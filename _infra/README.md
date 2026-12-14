@@ -363,8 +363,9 @@ the new task. To restore 60 GiB, clear the switch, apply and redeploy.
 
 `ENABLE_FINISHER_INDEX` creates the projected index on the numeric lifecycle
 version. Check for unexpected types first. Leave `USE_FINISHER_INDEX` off
-until the backfill is complete and DynamoDB reports `FinisherLifecycleIndex`
-as `ACTIVE`. Every version 2 row shares one partition key. The query reads the
+until [DescribeTable](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GlobalSecondaryIndexDescription.html)
+reports `IndexStatus=ACTIVE` for `FinisherLifecycleIndex` and `Backfilling` is
+absent or false. Every version 2 row shares one partition key. The query reads the
 whole projected set, so read cost grows with history and index writes can
 throttle table updates. Check `ConsumedWriteCapacityUnits`, `WriteThrottleEvents`
 and `OnlineIndexThrottleEvents` on the table and index during backfill and
@@ -374,7 +375,9 @@ index removal separately with the owner after restoring table scans.
 
 Enable reads and deploy only after checking write capacity. Compare table
 and index read units in `Meeting finisher discovery reads` over normal passes
-and a full 15-minute repair interval. Exercise a retry, abandoned capture
+and a full 15-minute repair interval. Verify the first strong repair or fallback
+completes before relying on the scan heartbeat. An index query cannot establish
+the first heartbeat after startup. Exercise a retry, abandoned capture
 and pending delivery. A slow repair resumes after its last complete page,
 leaving alternate ticks for discovery. Check `FinisherRepairPending` and
 `FinisherScanCompleted` independently. If repairs fail or fallback persists,

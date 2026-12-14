@@ -1,3 +1,10 @@
+variable "PRODUCTION_TUNNEL_CAPACITY_VERIFIED" {
+  description = "Confirm a 1,920 MiB worker and 128 MiB connector passed the recording and shutdown rehearsal before prepare."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "PRODUCTION_TUNNEL_STAGE" {
   description = "off keeps the existing ALB. prepare adds the parallel route. serve changes DNS. retire removes the already detached ALB."
   type        = string
@@ -8,6 +15,7 @@ variable "PRODUCTION_TUNNEL_STAGE" {
     condition = var.PRODUCTION_TUNNEL_STAGE == "off" ? (
       var.environment != "prod" || var.ENABLE_API_ALB
       ) : (
+      var.PRODUCTION_TUNNEL_CAPACITY_VERIFIED &&
       contains(["prepare", "serve", "retire"], var.PRODUCTION_TUNNEL_STAGE) &&
       var.environment == "prod" && var.github_environment == "production" &&
       var.project_name == "meeting-notes" && var.aws_region == "us-east-1" &&
@@ -16,7 +24,7 @@ variable "PRODUCTION_TUNNEL_STAGE" {
       var.ENABLE_API_ALB == (var.PRODUCTION_TUNNEL_STAGE != "retire") &&
       (var.ENABLE_API_ALB || (!var.ENABLE_API_ALB_DELETION_PROTECTION && !var.enable_production_introduction_roles))
     )
-    error_message = "Only the production API with email alerts may use the tunnel. Keep the ALB until retire. Remove introduction authority and disable deletion protection separately first."
+    error_message = "Set PRODUCTION_TUNNEL_CAPACITY_VERIFIED only after the recording rehearsal. Only the production API with email alerts may use the tunnel. Keep the ALB until retire. Remove introduction authority and disable deletion protection separately first."
   }
 }
 
@@ -164,12 +172,12 @@ data "aws_ecs_service" "production_ingress" {
 }
 
 data "aws_ecs_task_definition" "production_ingress" {
-  count           = local.production_tunnel_active ? 1 : 0
+  count           = local.production_tunnel_enabled ? 1 : 0
   task_definition = data.aws_ecs_service.production_ingress[0].task_definition
 
   lifecycle {
     postcondition {
-      condition = anytrue([for container in jsondecode(self.container_definitions) :
+      condition = !local.production_tunnel_active || anytrue([for container in jsondecode(self.container_definitions) :
         container.name == "production-cloudflared" &&
         try(container.command, []) == local.production_tunnel_command &&
         try(container.secrets[0].valueFrom, "") == var.PRODUCTION_TUNNEL_SECRET_ARN

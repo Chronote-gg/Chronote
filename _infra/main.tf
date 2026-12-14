@@ -1838,7 +1838,7 @@ resource "aws_ecs_task_definition" "app_task" {
       name        = "${local.name_prefix}-bot"
       image       = aws_ecr_repository.app_ecr_repo.repository_url
       cpu         = local.bot_task_cpu - (local.api_tunnel_enabled ? 64 : 0)
-      memory      = local.bot_task_memory - (local.sandbox_tunnel_enabled ? 128 : 0)
+      memory      = local.bot_task_memory - (local.api_tunnel_enabled ? 128 : 0)
       essential   = true
       stopTimeout = 120
       portMappings = [
@@ -2183,10 +2183,7 @@ resource "aws_ecs_task_definition" "app_task" {
           name      = "DEEPGRAM_API_KEY"
           valueFrom = aws_secretsmanager_secret.deepgram_api_key.arn
       }] : [])
-      }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {},
-      local.production_tunnel_enabled ? { healthCheck = local.production_tunnel_app_health } : {},
-      # Reserve space for the connector without lowering the worker's ceiling.
-    local.production_tunnel_enabled ? { memoryReservation = local.bot_task_memory - local.production_tunnel_container.memory } : {})
+    }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {}, local.production_tunnel_enabled ? { healthCheck = local.production_tunnel_app_health } : {})
   ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : [], local.production_tunnel_enabled ? [local.production_tunnel_container] : []))
 }
 

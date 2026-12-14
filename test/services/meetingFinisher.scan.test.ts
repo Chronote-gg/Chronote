@@ -290,11 +290,14 @@ describe("the finisher scan dead-man line", () => {
   test("read totals survive the heartbeat throttle without meeting identifiers", async () => {
     const world = setup([]);
     const scan = world.deps.repository.scan;
+    const first = { source: "repair", tableUnits: 2, indexUnits: 0 } as const;
     const reads = { source: "index", tableUnits: 2, indexUnits: 0.5 } as const;
+    let initial = true;
     jest
       .spyOn(world.deps.repository, "scan")
       .mockImplementation((signal, report) => {
-        report?.(reads);
+        report?.(initial ? first : reads);
+        initial = false;
         return scan(signal);
       });
     await world.scan();
@@ -307,7 +310,7 @@ describe("the finisher scan dead-man line", () => {
         ([line]) => line === "Meeting finisher discovery reads",
       );
     expect(usage).toEqual([
-      ["Meeting finisher discovery reads", reads],
+      ["Meeting finisher discovery reads", first],
       ["Meeting finisher discovery reads", reads],
     ]);
   });
@@ -320,6 +323,7 @@ describe("the finisher scan dead-man line", () => {
       { source: "repair", tableUnits: 60, indexUnits: 0, repairPending: true },
       { source: "index", tableUnits: 0, indexUnits: 1, repairPending: true },
       { source: "repair", tableUnits: 20, indexUnits: 0 },
+      { source: "index", tableUnits: 0, indexUnits: 1, repairPending: true },
     ] as const;
     let pass = 0;
     jest
@@ -328,18 +332,16 @@ describe("the finisher scan dead-man line", () => {
         report?.(reads[pass++]);
         return scan(signal);
       });
-    await world.scan();
-    expect(scanLogs()).toHaveLength(0);
-    world.advance(60);
-    await world.scan();
-    expect(scanLogs()).toHaveLength(1);
-    world.advance(60);
-    await world.scan();
-    expect(scanLogs()).toHaveLength(2);
+    for (const heartbeats of [0, 0, 1, 2]) {
+      await world.scan();
+      expect(scanLogs()).toHaveLength(heartbeats);
+      world.advance(60);
+    }
     expect(emitted.mock.calls.map(([name]) => name)).toEqual([
       "FinisherRepairPending",
       "FinisherRepairPending",
       "FinisherScanCompleted",
+      "FinisherRepairPending",
       "FinisherScanCompleted",
     ]);
   });

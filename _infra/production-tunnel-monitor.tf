@@ -1,6 +1,10 @@
 locals {
   production_probe_name      = "${local.name_prefix}-tunnel-probe"
   production_probe_namespace = "${local.name_prefix}/Ingress"
+  production_probe_containers = flatten([
+    for definition in data.aws_ecs_task_definition.production_ingress :
+    jsondecode(definition.container_definitions)[*].name
+  ])
 
   # Keep the target error threshold and both edge time scales. A public
   # request alone cannot catch a failed connector behind a healthy replica.
@@ -149,6 +153,13 @@ resource "aws_lambda_function" "production_tunnel_probe" {
       EDGE         = aws_cloudfront_distribution.production_tunnel_api[0].domain_name
       DISTRIBUTION = aws_cloudfront_distribution.production_tunnel_api[0].id
       ACTIVE       = tostring(local.production_tunnel_active)
+      # During the first prepare only, a protected ALB-only worker can keep
+      # recording alongside the new task. Never exempt a connector revision.
+      ALB_ONLY_DEFINITION = (
+        !local.production_tunnel_active &&
+        contains(local.production_probe_containers, "${local.name_prefix}-bot") &&
+        !contains(local.production_probe_containers, "production-cloudflared")
+      ) ? data.aws_ecs_service.production_ingress[0].task_definition : ""
     }
   }
 

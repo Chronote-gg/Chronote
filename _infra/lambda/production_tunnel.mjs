@@ -76,12 +76,22 @@ export async function routeHealthy(env, request = fetchHealth) {
 
 // An older, still-recording task can answer /health throughout a rollout.
 // Inspect both generations, including a stopped nonessential connector.
-export function connectorsHealthy(tasks, now) {
+export function connectorsHealthy(tasks, now, albOnlyDefinition) {
   let checked = 0;
   for (const task of tasks) {
+    // ECS can start stopping a task between ListTasks and DescribeTasks.
+    if (task.desiredStatus === "STOPPED") continue;
     const connector = task.containers?.find(
       (container) => container.name === "production-cloudflared",
     );
+    // The saved prepare plan identified this exact definition as ALB-only.
+    // Never ignore a stopped connector or count the old task as healthy.
+    if (
+      !connector &&
+      albOnlyDefinition &&
+      task.taskDefinitionArn === albOnlyDefinition
+    )
+      continue;
     if (
       task.lastStatus === "RUNNING" &&
       task.healthStatus === "HEALTHY" &&
@@ -96,9 +106,18 @@ export function connectorsHealthy(tasks, now) {
   return checked > 0;
 }
 
-async function connectorHealth({ CLUSTER, SERVICE }, now) {
+function missingClient(name) {
+  // Do not emit the exception, request details or resource identifiers.
+  console.error("Tunnel probe could not load the " + name + " SDK client");
+  throw new Error("SDK client unavailable");
+}
+
+async function connectorHealth(
+  { CLUSTER, SERVICE, ACTIVE, ALB_ONLY_DEFINITION },
+  now,
+) {
   const { ECSClient, ListTasksCommand, DescribeTasksCommand } =
-    await import("@aws-sdk/client-ecs");
+    await import("@aws-sdk/client-ecs").catch(() => missingClient("ECS"));
   const client = new ECSClient({ maxAttempts: 2 });
   const { taskArns, nextToken } = await client.send(
     new ListTasksCommand({ cluster: CLUSTER, serviceName: SERVICE }),
@@ -110,7 +129,11 @@ async function connectorHealth({ CLUSTER, SERVICE }, now) {
   return (
     !failures?.length &&
     tasks?.length === taskArns.length &&
-    connectorsHealthy(tasks, now)
+    connectorsHealthy(
+      tasks,
+      now,
+      ACTIVE === "false" ? ALB_ONLY_DEFINITION : undefined,
+    )
   );
 }
 
@@ -139,7 +162,9 @@ export function edgeErrors(requests, rates, end) {
 
 async function readEdge({ DISTRIBUTION }, now) {
   const { CloudWatchClient, GetMetricStatisticsCommand } =
-    await import("@aws-sdk/client-cloudwatch");
+    await import("@aws-sdk/client-cloudwatch").catch(() =>
+      missingClient("CloudWatch"),
+    );
   const client = new CloudWatchClient({ maxAttempts: 2 });
   const end = Math.floor(now / MINUTE) * MINUTE - 2 * MINUTE;
   const sample = async (MetricName, statistic) => {

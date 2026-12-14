@@ -70,20 +70,22 @@ mock_provider "archive" {}
 mock_provider "random" {}
 
 variables {
-  GITHUB_TOKEN                      = "mock"
-  DISCORD_CLIENT_ID                 = "mock"
-  ENABLE_ELASTICACHE                = false
-  API_DOMAIN                        = "api.chronote.gg"
-  HOSTED_ZONE_NAME                  = "chronote.gg"
-  API_CERT_ARN                      = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
-  alert_email                       = "alerts@example.test"
-  PRODUCTION_TUNNEL_ID              = "22222222-2222-2222-2222-222222222222"
-  PRODUCTION_TUNNEL_SECRET_ARN      = "arn:aws:secretsmanager:us-east-1:123456789012:secret:meeting-notes-prod/cloudflare-tunnel-22222222-2222-2222-2222-222222222222-aBc123"
-  PRODUCTION_TUNNEL_CLIENT_CERT_ARN = "arn:aws:acm:us-east-1:123456789012:certificate/33333333-3333-3333-3333-333333333333"
+  GITHUB_TOKEN                        = "mock"
+  DISCORD_CLIENT_ID                   = "mock"
+  ENABLE_ELASTICACHE                  = false
+  API_DOMAIN                          = "api.chronote.gg"
+  HOSTED_ZONE_NAME                    = "chronote.gg"
+  API_CERT_ARN                        = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+  alert_email                         = "alerts@example.test"
+  PRODUCTION_TUNNEL_CAPACITY_VERIFIED = true
+  PRODUCTION_TUNNEL_ID                = "22222222-2222-2222-2222-222222222222"
+  PRODUCTION_TUNNEL_SECRET_ARN        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:meeting-notes-prod/cloudflare-tunnel-22222222-2222-2222-2222-222222222222-aBc123"
+  PRODUCTION_TUNNEL_CLIENT_CERT_ARN   = "arn:aws:acm:us-east-1:123456789012:certificate/33333333-3333-3333-3333-333333333333"
 }
 
 run "default_keeps_the_alb" {
   command = plan
+  variables { PRODUCTION_TUNNEL_CAPACITY_VERIFIED = false }
   plan_options {
     target = [aws_route53_record.api_alias, aws_iam_role_policy.production_tunnel, aws_cloudwatch_metric_alarm.production_tunnel, aws_lambda_function.production_tunnel_probe]
   }
@@ -99,9 +101,24 @@ run "default_keeps_the_alb" {
   }
 }
 
+run "unverified_worker_capacity_keeps_the_connector_off" {
+  command = plan
+  variables {
+    PRODUCTION_TUNNEL_STAGE             = "prepare"
+    PRODUCTION_TUNNEL_CAPACITY_VERIFIED = false
+  }
+  plan_options { target = [aws_ecs_task_definition.app_task] }
+  expect_failures = [var.PRODUCTION_TUNNEL_STAGE]
+}
+
 run "parallel_ingress" {
   command = plan
   variables { PRODUCTION_TUNNEL_STAGE = "prepare" }
+  override_data {
+    target          = data.aws_ecs_task_definition.production_ingress
+    override_during = plan
+    values          = { container_definitions = "[{\"name\":\"meeting-notes-prod-bot\"}]" }
+  }
   plan_options {
     target = [aws_route53_record.api_alias, aws_iam_role_policy.production_tunnel, aws_cloudwatch_metric_alarm.production_tunnel, aws_lambda_function.production_tunnel_probe, data.aws_ecs_service.production_ingress]
   }
@@ -115,7 +132,8 @@ run "parallel_ingress" {
         aws_cloudwatch_metric_alarm.production_tunnel[key].threshold == 5
       ]) &&
       one(aws_cloudfront_distribution.production_tunnel_api[0].origin).custom_origin_config[0].origin_mtls_config[0].client_certificate_arn == var.PRODUCTION_TUNNEL_CLIENT_CERT_ARN &&
-      aws_lambda_function.production_tunnel_probe[0].environment[0].variables.ACTIVE == "false"
+      aws_lambda_function.production_tunnel_probe[0].environment[0].variables.ACTIVE == "false" &&
+      aws_lambda_function.production_tunnel_probe[0].environment[0].variables.ALB_ONLY_DEFINITION == data.aws_ecs_service.production_ingress[0].task_definition
     )
     error_message = "Prepare must keep DNS on the ALB while creating the parallel mTLS edge."
   }
@@ -143,10 +161,11 @@ run "serve_preserves_the_alb" {
   command = plan
   variables { PRODUCTION_TUNNEL_STAGE = "serve" }
   plan_options {
-    target = [aws_route53_record.api_alias, data.aws_ecs_task_definition.production_ingress]
+    target = [aws_route53_record.api_alias, data.aws_ecs_task_definition.production_ingress, aws_lambda_function.production_tunnel_probe]
   }
   assert {
     condition = (
+      aws_lambda_function.production_tunnel_probe[0].environment[0].variables.ALB_ONLY_DEFINITION == "" &&
       aws_route53_record.api_alias[0].alias[0].zone_id == "EDGE" && length(aws_lb.api_alb) == 1
     )
     error_message = "Keep the ALB available for rollback after switching DNS."
@@ -167,8 +186,7 @@ run "render_the_tunnel_task" {
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].secrets[0].valueFrom == var.PRODUCTION_TUNNEL_SECRET_ARN &&
       !contains([for secret in jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].secrets : secret.valueFrom], var.PRODUCTION_TUNNEL_SECRET_ARN) &&
       aws_ecs_task_definition.app_task.memory == "2048" &&
-      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].memory == 2048 &&
-      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].memoryReservation == 1920 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].memory == 1920 &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].memory == 128 &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].memoryReservation == 64 &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].stopTimeout == 120 &&

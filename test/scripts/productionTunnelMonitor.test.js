@@ -103,6 +103,8 @@ test.each([env.EDGE, env.API])(
 test("both generations need healthy connectors after their startup grace", () => {
   const now = Date.now();
   const current = {
+    desiredStatus: "RUNNING",
+    taskDefinitionArn: "worker:8",
     startedAt: new Date(now - 360_000),
     lastStatus: "RUNNING",
     healthStatus: "HEALTHY",
@@ -121,6 +123,26 @@ test("both generations need healthy connectors after their startup grace", () =>
   assert.equal(connectorsHealthy([current, newTask], now + 345_000), true);
   assert.equal(connectorsHealthy([current, newTask], now + 360_000), false);
   assert.equal(connectorsHealthy([current, current], now), true);
+
+  const previous = {
+    ...current,
+    taskDefinitionArn: "worker:7",
+    containers: [],
+  };
+  const closing = { ...previous, desiredStatus: "STOPPED" };
+  const pair = [current, previous];
+  assert.equal(connectorsHealthy(pair, now), false);
+  assert.equal(connectorsHealthy(pair, now, "worker:6"), false);
+  assert.equal(connectorsHealthy(pair, now, "worker:7"), true);
+  assert.equal(connectorsHealthy([previous], now, "worker:7"), false);
+  assert.equal(connectorsHealthy([current, closing], now), true);
+  assert.equal(connectorsHealthy([closing], now), false);
+
+  const failed = {
+    ...previous,
+    containers: [{ name: "production-cloudflared", lastStatus: "STOPPED" }],
+  };
+  assert.equal(connectorsHealthy([current, failed], now, "worker:7"), false);
 });
 
 test("minute weighting distinguishes bursts from a trickle and refuses missing telemetry", () => {
