@@ -356,12 +356,18 @@ test("a meeting whose worker died while recording is adopted after the grace, fi
   });
   const b = await startLoopWorker(world, "scenario-worker-b");
 
-  await b.run(() => b.finisher.runFinisherScan(new AbortController().signal));
-  // The scan starts an adoption candidate without awaiting it; it declines once it reads the manifest.
+  // Loading a worker can outlast the short scenario grace. Check the first
+  // scan at the end of the saved audio, then let the real loop take over.
+  const checkpointAt =
+    Date.parse((await onlyRow(world)).timestamp) + SAVED_AUDIO_MS;
+  const readCoverage = jest.fn(b.finisher.manifestCoverageReader());
+  const early = b.loop({ nowMs: () => checkpointAt, readCoverage });
+  await b.run(() => early.runFinisherScan(new AbortController().signal));
   await waitFor(
     "the declined candidate ends",
-    () => b.finisher.activeFinishCount() === 0,
+    () => early.activeFinishCount() === 0,
   );
+  expect(readCoverage).toHaveBeenCalledTimes(1);
   expect((await onlyRow(world)).status).toBe("in_progress");
 
   b.run(() => b.finisher.startMeetingFinisher());
