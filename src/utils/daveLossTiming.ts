@@ -201,7 +201,8 @@ export class DaveLossTiming {
 }
 
 type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
-export type RtpDiscardKind = "rtpNonMediaPackets" | "rtpShortDatagrams";
+export type RtpDiscardKind =
+  "rtpNonMediaPackets" | "rtpShortDatagrams" | "rtpInvalidLengthPackets";
 type DaveDecryptFailure =
   "noDecryptor" | "passthroughDisabled" | "cryptorRejected" | "other";
 export type DaveDecryptDropDiagnostics = Pick<
@@ -235,6 +236,7 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
   const summary: DaveReceiveSummary = {
     rtpNonMediaPackets: 0,
     rtpShortDatagrams: 0,
+    rtpInvalidLengthPackets: 0,
     pendingPackets: 0,
     decryptFailedPackets: 0,
     decryptFailureCounts: {},
@@ -352,6 +354,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       meetingId: meeting.meetingId,
       rtpNonMediaPackets: loss.rtpNonMediaPackets,
       rtpShortDatagrams: loss.rtpShortDatagrams,
+      rtpInvalidLengthPackets: loss.rtpInvalidLengthPackets,
       pendingPackets,
       decryptFailedPackets,
       audioUpperBoundMs,

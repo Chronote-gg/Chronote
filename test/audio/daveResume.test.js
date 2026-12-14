@@ -180,13 +180,19 @@ test.each([
   [0xb0, 0xbede, 0],
   [0xb0, 0xbede, 24],
   // The last byte claims eight padding bytes but just six follow the extension.
-  [0xb0, 0x1000, 0, Buffer.from([0, 0, 0, 0, 0, 8])],
+  [0xb0, 0x1000, 0, Buffer.from([0, 0, 0, 0, 0, 8]), "rtpInvalidLength"],
   [0xb1, 0x1000, 8],
   [0x90, 0xbede, 0],
   [0x80, 0, 0],
 ])(
   "RTP flags %i and extension %i skip empty media but preserve the next padded packet",
-  (flags, extension, padding, emptyBody = Buffer.alloc(0)) => {
+  (
+    flags,
+    extension,
+    padding,
+    emptyBody = Buffer.alloc(0),
+    event = "rtpNonMedia",
+  ) => {
     const dave = { decrypt: jest.fn((data) => data) };
     const connection = new EventEmitter();
     connection.state = {
@@ -196,7 +202,12 @@ test.each([
     const receiver = new VoiceReceiver(connection);
     const stream = receiver.subscribe("speaker");
     const empty = jest.fn();
-    stream.on("rtpNonMedia", empty);
+    stream.on(event, empty);
+    const unexpected = jest.fn();
+    stream.on(
+      event === "rtpNonMedia" ? "rtpInvalidLength" : "rtpNonMedia",
+      unexpected,
+    );
     const receive = (bytes, sequence, size = padding) =>
       receiver.parsePacket(
         packetWithPadding(flags, extension, bytes, size, sequence),
@@ -214,6 +225,7 @@ test.each([
       expect(receive(media, 2, validPadding)).toEqual(media);
       expect(dave.decrypt).toHaveBeenCalledTimes(1);
       expect(empty).toHaveBeenCalledTimes(1);
+      expect(unexpected).not.toHaveBeenCalled();
     } finally {
       stream.destroy();
     }

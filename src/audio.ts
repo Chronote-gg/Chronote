@@ -667,14 +667,17 @@ export async function subscribeToUserVoice(
     };
     const onRtpNonMedia = () => countRtpDiscard("rtpNonMediaPackets");
     const onRtpShort = () => countRtpDiscard("rtpShortDatagrams");
+    const onInvalidLength = () => countRtpDiscard("rtpInvalidLengthPackets");
     opusStream.on("rtpNonMedia", onRtpNonMedia);
     opusStream.on("rtpShortDatagram", onRtpShort);
+    opusStream.on("rtpInvalidLength", onInvalidLength);
     opusStream.on("davePendingInput", onDavePendingInput);
     opusStream.on("daveDecryptDrop", onDaveDecryptDrop);
     const opusListenerCleanups = [
       () => opusStream.removeListener("error", onOpusError),
       () => opusStream.removeListener("rtpNonMedia", onRtpNonMedia),
       () => opusStream.removeListener("rtpShortDatagram", onRtpShort),
+      () => opusStream.removeListener("rtpInvalidLength", onInvalidLength),
       () => opusStream.removeListener("davePendingInput", onDavePendingInput),
       () => opusStream.removeListener("daveDecryptDrop", onDaveDecryptDrop),
     ];

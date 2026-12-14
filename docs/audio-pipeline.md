@@ -31,9 +31,10 @@ confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
 Discord can negotiate AES-GCM or XChaCha20-Poly1305 for the voice transport.
-The receiver waits for the default export of `libsodium-wrappers` to finish
-initializing before it selects XChaCha20-Poly1305. AES-GCM can proceed
-independently. A closed or replaced socket cannot resume the handshake.
+The receiver waits up to five seconds for the shared encryption provider to
+initialize. It selects XChaCha20-Poly1305 only when the default export of
+`libsodium-wrappers` is ready. AES-GCM can proceed independently. A closed
+or replaced socket cannot resume the handshake.
 A datagram too short to hold the declared RTP header, authentication tag and
 nonce suffix cannot authenticate. The receiver ignores it without starting
 a speaker or closing an existing subscription. The stop summary counts it
@@ -42,10 +43,12 @@ Opus and matches an active subscription. This unverified count cannot
 establish a sender, a DAVE drop or a duration.
 
 After transport authentication, the receiver removes RTP extensions and
-padding before sending media to DAVE. If the declared lengths leave no usable
-bytes, the receiver counts the packet in `rtpNonMediaPackets` and excludes it
-from the audio loss ceiling. The capture-stop count includes malformed
-lengths and cannot establish how much speech a sender intended to transmit.
+padding before sending media to DAVE. If these account for the entire
+payload, the receiver counts the packet in `rtpNonMediaPackets`. Declared
+lengths that exceed the payload count separately in `rtpInvalidLengthPackets`.
+Neither category establishes a DAVE rejection or a duration. The DAVE ceiling
+excludes both. Inspect invalid lengths and short datagrams separately even
+when that ceiling is zero.
 
 DAVE rejects frames that fail the protocol frame check when passthrough is
 disabled. That check runs before any key is tried. These rejects still count

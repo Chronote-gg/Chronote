@@ -14,11 +14,10 @@ even when the native receiver never tried a key.
 
 ## Decision
 
-Wait for the sodium default export to initialize before selecting
-XChaCha20-Poly1305. Reject truncated transport envelopes before dispatch
-to a speaker. After transport
-authentication, remove RTP extensions and padding and count packets with no
-usable bytes separately. When the native frame check rejects a
+Wait up to five seconds for sodium to initialize before selecting
+XChaCha20-Poly1305. Reject truncated envelopes before dispatch to a speaker.
+After transport authentication, remove RTP extensions and padding. Count
+empty payloads and impossible declared lengths separately. When the native frame check rejects a
 non-protocol packet because passthrough is disabled, keep rejecting and
 counting it, but leave the recovery counter unchanged. Other decryption
 failures still advance that counter when recovery is eligible.
