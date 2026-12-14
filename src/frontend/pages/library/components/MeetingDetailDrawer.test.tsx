@@ -290,6 +290,52 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).toBeVisible();
   });
 
+  it.each([
+    { audioAccessEnabled: false, audioUrl: "/mock-audio.wav" },
+    { audioAccessEnabled: true, audioUrl: null },
+  ])("hides chapter controls without playable audio (%j)", (audio) => {
+    jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        meeting: buildMeeting({
+          ...audio,
+          chapters: [{ title: "Agenda", seconds: 0 }],
+        }),
+      }),
+    );
+    renderDrawer();
+    expect(
+      screen.getByRole("region", { name: "Meeting transcript" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Agenda")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Play chapter/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses the same recording duration for audio and transcript chapters", () => {
+    jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        meeting: buildMeeting({
+          audioUrl: "/mock-audio.wav",
+          chapters: [
+            { title: "Agenda", seconds: 0 },
+            { title: "After recording", seconds: 20 },
+          ],
+        }),
+      }),
+    );
+    renderDrawer();
+    const audio = document.querySelector("audio")!;
+    jest.spyOn(audio, "duration", "get").mockReturnValue(20);
+    fireEvent.durationChange(audio);
+    expect(
+      screen.getAllByRole("button", { name: "Play chapter, Agenda" }),
+    ).toHaveLength(2);
+    expect(screen.queryByText("After recording")).not.toBeInTheDocument();
+  });
+
   it.each(["verified", "legacy", "mixed", "mobile"])(
     "plays from the transcript with %s playback metadata",
     async (timing) => {

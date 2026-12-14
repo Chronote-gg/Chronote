@@ -18,7 +18,7 @@ import {
   IconSparkles,
   IconUpload,
 } from "@tabler/icons-react";
-import type { ComponentType, ReactNode } from "react";
+import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "../contexts/AuthContext";
 import { type Guild, useGuildContext } from "../contexts/GuildContext";
@@ -133,6 +133,19 @@ export function SiteNavbarView({
   onSelect,
 }: SiteNavbarViewProps) {
   const theme = useMantineTheme();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const activeLinkRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    // Leaving Meetings restores the footer and can clip the selected link.
+    const viewport = viewportRef.current?.getBoundingClientRect();
+    const link = activeLinkRef.current;
+    if (!viewport || !link) return;
+    const { top, bottom } = link.getBoundingClientRect();
+    if (top < viewport.top || bottom > viewport.bottom) {
+      link.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }, [pathname]);
+
   const serverIdFromPath = pathname.match(/\/portal\/server\/([^/]+)/)?.[1];
   const activeScope: MeetingBrowseScope =
     scope ??
@@ -171,6 +184,7 @@ export function SiteNavbarView({
     return (
       <NavLink
         key={item.value}
+        ref={isActive ? activeLinkRef : undefined}
         label={item.label}
         description={resolveItemDescription(item)}
         data-testid={`nav-${item.value}`}
@@ -201,7 +215,12 @@ export function SiteNavbarView({
   };
 
   return (
-    <ScrollArea h="100%" offsetScrollbars data-visual-scroll>
+    <ScrollArea
+      h="100%"
+      viewportRef={viewportRef}
+      offsetScrollbars
+      data-visual-scroll
+    >
       <Stack gap="lg" p="md">
         <NavSection label="Workspace">
           <Stack gap={4}>{PERSONAL_NAV_ITEMS.map(renderNavItem)}</Stack>

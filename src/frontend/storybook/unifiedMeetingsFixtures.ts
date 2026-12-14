@@ -154,7 +154,7 @@ const chapterEvents: MeetingEvent[] = [
     speaker: "Alex",
     time: "0:12",
     text: "We can hand off the review tomorrow.",
-    offsetSeconds: 12.5,
+    offsetSeconds: 12.4,
     speechRanges: [{ start: 12.5, end: 13.15 }],
   },
 ];

@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useMemo,
   type ComponentType,
   type ComponentProps,
   type HTMLAttributes,
@@ -41,6 +42,7 @@ import type {
 } from "../../types/meetingTimeline";
 import type { MeetingChapter } from "../../types/meetingChapters";
 import { formatElapsedSeconds } from "../../utils/time";
+import { groupTranscriptChapters } from "../utils/groupTranscriptChapters";
 import {
   ChapterPlaybackButton,
   type ChapterPlayback,
@@ -144,8 +146,9 @@ function TranscriptChapterHeaders({
           {chapter.title}
         </UnstyledButton>
       </Text>
-      <Text size="xs" c="dimmed">
-        {formatElapsedSeconds(chapter.seconds + recordingStart)}
+      <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+        {recordingStart > 0 ? "Audio " : null}
+        {formatElapsedSeconds(chapter.seconds)}
       </Text>
       <ChapterPlaybackButton chapter={chapter} playback={playback} />
     </Group>
@@ -251,12 +254,9 @@ export default function MeetingTimeline({
   const isFillHeight = height === "100%";
   const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } =
     timelineFilterState(events, activeFilters, showFilters);
-  const chapterGroups = Map.groupBy(chapters, ({ seconds }) =>
-    visibleEvents.find(
-      ({ offsetSeconds = -Infinity }) =>
-        Math.round(offsetSeconds * 1_000) >=
-        Math.round((seconds + recordingStart) * 1_000),
-    ),
+  const chapterGroups = useMemo(
+    () => groupTranscriptChapters(chapters, visibleEvents, recordingStart),
+    [chapters, visibleEvents, recordingStart],
   );
   const scrollAreaProps = isFillHeight
     ? { style: { flex: 1, minHeight: 0 } }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import type { MeetingChapter } from "../../../../types/meetingChapters";
 import type { MeetingEvent } from "../../../../types/meetingTimeline";
@@ -31,7 +31,7 @@ function activePlaybackRows(
 
 export function useMeetingPlayback(
   displayEvents: MeetingEvent[],
-  fullScreen: boolean,
+  { compact, mobile }: { compact: boolean; mobile: boolean },
   selectedMeetingId: string | null | undefined,
   meeting:
     | {
@@ -43,9 +43,17 @@ export function useMeetingPlayback(
     | null
     | undefined,
 ) {
-  const audioUrl = meeting?.audioUrl;
+  const audioUrl = meeting?.audioAccessEnabled ? meeting.audioUrl : undefined;
   const recordingStart = meeting?.audioStartOffsetSeconds ?? 0;
-  const chapters = meeting?.chapters;
+  const [duration, setDuration] = useState(0);
+  const availableChapters = audioUrl ? meeting?.chapters : undefined;
+  const chapters = useMemo(
+    () =>
+      availableChapters?.filter(
+        ({ seconds }) => !duration || seconds < duration,
+      ),
+    [availableChapters, duration],
+  );
   const chapterAnchorPrefix = useId();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackEventIds, setPlaybackEventIds] = useState<string[]>([]);
@@ -53,7 +61,8 @@ export function useMeetingPlayback(
   useEffect(() => {
     setPlaybackEventIds([]);
     setPlayingChapter(undefined);
-  }, [fullScreen, selectedMeetingId, audioUrl]);
+    setDuration(0);
+  }, [compact, mobile, selectedMeetingId, audioUrl]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
     setPlayingChapter(
@@ -106,6 +115,8 @@ export function useMeetingPlayback(
   return {
     audioPanelProps: {
       audioRef,
+      chapters,
+      onDurationChange: setDuration,
       onPlaybackTimeChange: updatePlaybackEvent,
       chapterPlayback,
     },
@@ -113,12 +124,11 @@ export function useMeetingPlayback(
       playbackEventIds,
       onPause: pause,
       chapters,
-      chapterPlayback,
+      chapterPlayback: chapters?.length ? chapterPlayback : undefined,
       recordingStart,
-      onPlayFrom:
-        meeting?.audioAccessEnabled && audioUrl
-          ? (seconds: number) => playAt(Math.max(0, seconds - recordingStart))
-          : undefined,
+      onPlayFrom: audioUrl
+        ? (seconds: number) => playAt(Math.max(0, seconds - recordingStart))
+        : undefined,
     },
   };
 }

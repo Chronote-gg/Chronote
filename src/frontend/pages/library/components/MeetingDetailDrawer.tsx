@@ -850,7 +850,7 @@ export default function MeetingDetailDrawer({
 
   const playback = useMeetingPlayback(
     displayEvents,
-    !layout.compact,
+    layout,
     selectedMeetingId,
     meeting,
   );
@@ -860,7 +860,6 @@ export default function MeetingDetailDrawer({
     <MeetingAudioPanel
       key={meeting.id}
       audioUrl={meeting.audioUrl}
-      chapters={meeting.chapters}
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />

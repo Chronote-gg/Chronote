@@ -15,6 +15,7 @@ type MeetingAudioPanelProps = {
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
   chapterPlayback?: ChapterPlayback;
+  onDurationChange?: (seconds: number) => void;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
 
@@ -22,6 +23,7 @@ export function MeetingAudioPanel({
   audioUrl,
   accessEnabled = true,
   audioRef,
+  onDurationChange,
   onPlaybackTimeChange,
   chapters = [],
   chapterPlayback,
@@ -29,11 +31,7 @@ export function MeetingAudioPanel({
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
   const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const playableChapters = chapters.filter(
-    ({ seconds }) => !duration || seconds < duration,
-  );
-  const activeChapter = playableChapters.findLastIndex(
+  const activeChapter = chapters.findLastIndex(
     ({ seconds }) => seconds <= position,
   );
   return (
@@ -59,7 +57,7 @@ export function MeetingAudioPanel({
           ref={playerRef}
           onDurationChange={(event) => {
             const length = event.currentTarget.duration;
-            setDuration(Number.isFinite(length) ? length : 0);
+            onDurationChange?.(Number.isFinite(length) ? length : 0);
           }}
           controls
           preload="metadata"
@@ -80,7 +78,7 @@ export function MeetingAudioPanel({
           onWaiting={() => onPlaybackTimeChange?.(null)}
           onEnded={() => onPlaybackTimeChange?.(null)}
           onEmptied={() => {
-            setDuration(0);
+            onDurationChange?.(0);
             setPosition(0);
             onPlaybackTimeChange?.(null);
           }}
@@ -93,7 +91,7 @@ export function MeetingAudioPanel({
           Audio isn't available for this meeting yet.
         </Text>
       )}
-      {accessEnabled && audioUrl && playableChapters.length > 0 ? (
+      {accessEnabled && audioUrl && chapters.length > 0 ? (
         <Stack gap="xs" mt="md">
           <Text component="h3" size="sm" fw={600}>
             Chapters
@@ -106,7 +104,7 @@ export function MeetingAudioPanel({
             p={0}
             style={{ listStyle: "none" }}
           >
-            {playableChapters.map((chapter, index) => (
+            {chapters.map((chapter, index) => (
               <Group component="li" key={chapter.seconds} gap={4} wrap="nowrap">
                 <Button
                   fullWidth

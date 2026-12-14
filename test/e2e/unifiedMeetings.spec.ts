@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { assertPageCanScroll } from "./scrollAssertions";
 import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
 
 for (const width of [390, 1280]) {
@@ -24,6 +25,8 @@ for (const width of [390, 1280]) {
     const audioJump = drawer
       .getByRole("button", { name: /^Review handoff/ })
       .first();
+    await expect(audioJump).toContainText("0:00");
+    await expect(heading.locator("..")).toContainText("Audio 0:00");
     await audioJump.scrollIntoViewIfNeeded();
     const before = await scroll.evaluate((node) => node.scrollTop);
     await audioJump.click();
@@ -61,7 +64,38 @@ for (const width of [390, 1280]) {
     await expect(chapterPauses).toHaveCount(0);
   });
 }
-import { assertPageCanScroll } from "./scrollAssertions";
+
+test("switching from fullscreen to mobile clears playback for the replaced player", async ({
+  page,
+  libraryPage,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockUnifiedMeetings(page, { scenario: "chapters" });
+  await page.goto("/portal/meetings");
+  await libraryPage.openFirstMeeting();
+  await libraryPage.drawerFullscreenToggle().click();
+  const drawer = libraryPage.drawer();
+  const audio = drawer.locator("audio");
+  await audio.evaluate((element: HTMLAudioElement) => {
+    element.playbackRate = 0.25;
+  });
+  await drawer
+    .getByRole("button", { name: "Play chapter, Project brief" })
+    .first()
+    .click();
+  const pauses = drawer.getByRole("button", { name: /^Pause chapter,/ });
+  await expect(pauses).toHaveCount(2);
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  await expect(
+    drawer.getByRole("region", { name: "Meeting audio" }),
+  ).toBeVisible();
+  await expect(audio).toHaveJSProperty("paused", true);
+  await expect(pauses).toHaveCount(0);
+  await expect(
+    drawer.locator('[data-event-id][aria-current="true"]'),
+  ).toHaveCount(0);
+});
 
 test("mobile keeps results visible and secondary filters available on demand", async ({
   page,
