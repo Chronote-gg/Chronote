@@ -27,31 +27,34 @@ export function createExternalSender(channelId) {
   ]);
   const groupId = Buffer.alloc(8);
   groupId.writeBigUInt64BE(BigInt(channelId));
+  function signAdd(keyPackage) {
+    const tbs = Buffer.concat([
+      Buffer.from([0, 1, 0, 1]), // MLS 1.0, PublicMessage.
+      vector(groupId),
+      Buffer.alloc(8), // Initial pending group epoch zero.
+      Buffer.from([2, 0, 0, 0, 0]), // External sender index zero.
+      Buffer.from([0, 2, 0, 1]), // Empty authenticated data, proposal, Add.
+      keyPackage,
+    ]);
+    const signature = sign(
+      "sha256",
+      Buffer.concat([
+        vector(Buffer.from("MLS 1.0 FramedContentTBS")),
+        vector(tbs),
+      ]),
+      privateKey,
+    );
+    // External proposals carry a signature, without a membership tag.
+    return Buffer.concat([tbs, vector(signature)]);
+  }
   return {
     package: Buffer.concat([
       vector(publicPoint),
       Buffer.from([0, 1]), // BasicCredential.
       vector(Buffer.from([0])),
     ]),
-    add(keyPackage) {
-      const tbs = Buffer.concat([
-        Buffer.from([0, 1, 0, 1]), // MLS 1.0, PublicMessage.
-        vector(groupId),
-        Buffer.alloc(8), // Initial pending group epoch zero.
-        Buffer.from([2, 0, 0, 0, 0]), // External sender index zero.
-        Buffer.from([0, 2, 0, 1]), // Empty authenticated data, proposal, Add.
-        keyPackage,
-      ]);
-      const signature = sign(
-        "sha256",
-        Buffer.concat([
-          vector(Buffer.from("MLS 1.0 FramedContentTBS")),
-          vector(tbs),
-        ]),
-        privateKey,
-      );
-      // External proposals carry a signature, without a membership tag.
-      return vector(Buffer.concat([tbs, vector(signature)]));
+    add(...keyPackages) {
+      return vector(Buffer.concat(keyPackages.map(signAdd)));
     },
   };
 }

@@ -65,6 +65,27 @@ jobs:
               - 'package.json'
               - 'yarn.lock'
               - 'tsconfig.json'
+            # Keep shared browser dependencies here. The selection test checks the import graph.
+            ui_utils: &ui_utils
+              - 'src/utils/acquisitionDomain.*'
+              - 'src/utils/audioTranscript.*'
+              - 'src/utils/captureIncomplete.*'
+              - 'src/utils/dictionary.*'
+              - 'src/utils/firstMeetingGuide.*'
+              - 'src/utils/formatBytes.*'
+              - 'src/utils/meetingCaptureNotice.*'
+              - 'src/utils/meetingLifecycle.*'
+              - 'src/utils/meetingOwnership.*'
+              - 'src/utils/meetingProcessing.*'
+              - 'src/utils/purchaseAnalytics.*'
+              - 'src/utils/renewalConstants.*'
+              - 'src/utils/summaryUpgrade.*'
+              - 'src/utils/tags.*'
+              - 'src/utils/text.*'
+              - 'src/utils/time.*'
+              - 'src/utils/transcriptionText.*'
+              - 'src/utils/ttsText.*'
+              - 'src/utils/ttsVoices.*'
             # Direct Storybook inputs and CI changes always exercise the job.
             storybook:
               - '.github/workflows/ci.yml'
@@ -73,7 +94,7 @@ jobs:
               - 'src/frontend/**'
               - 'src/config/**'
               - 'src/types/**'
-              - 'src/utils/**'
+              - *ui_utils
               - 'src/constants.ts'
               - 'src/services/meetingUpdateStatus.ts'
               - 'src/trpc/**'
@@ -103,7 +124,7 @@ jobs:
               - 'src/services/workerShutdown.ts'
               - 'src/config/**'
               - 'src/types/**'
-              - 'src/utils/**'
+              - *ui_utils
               - 'src/constants.ts'
               - 'src/services/meetingUpdateStatus.ts'
               - 'src/trpc/**'
@@ -139,9 +160,13 @@ jobs:
 
   ci-selection:
     name: Select optional CI checks
-    # This pin limits selection to same-repo PRs, allows job failure, and times out after two minutes.
-    # Review pin changes before granting access to the Decisions key. The selector's main is protected.
-    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@42be59e9012f505663511cb786174ebc22e8090d
+    if: >-
+      github.event_name == 'pull_request' && github.run_attempt == 1 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !contains(github.event.pull_request.labels.*.name, 'ci:full')
+    # The shared v1 workflow receives only the dedicated key and reads the codemap from the PR base.
+    uses: BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@v1
     permissions:
       contents: read
     with:

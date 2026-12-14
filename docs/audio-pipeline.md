@@ -47,8 +47,11 @@ padding before sending media to DAVE. If these account for the entire
 payload, the receiver counts the packet in `rtpNonMediaPackets`. Declared
 lengths that exceed the payload count separately in `rtpInvalidLengthPackets`.
 Neither category establishes a DAVE rejection or a duration. The DAVE ceiling
-excludes both. Inspect invalid lengths and short datagrams separately even
-when that ceiling is zero.
+excludes both. Any invalid length or short datagram raises the single stop
+summary to warning level, even with a zero DAVE ceiling. The
+`belowWarningThreshold` flag applies only to that ceiling. Empty packets alone
+stay informational. These counters cannot establish missing speech and do not
+change the transcript status on their own.
 
 DAVE rejects frames that fail the protocol frame check when passthrough is
 disabled. That check runs before any key is tried. These rejects still count
@@ -63,14 +66,31 @@ Run the focused regression with
 
 ## Checkpoint audio timing
 
-The capture worker keeps consecutive decoded packets adjacent when their RTP
-sequence, stream, and timestamps agree with the previous packet's PCM duration.
-This prevents arrival jitter from inserting silence into the finished mix.
-Talkspurt boundaries, longer arrival stalls, missing or discontinuous RTP
-timing, and stream changes retain the observed arrival-based timing. RTP headers stay in memory and are
-not written to recording manifests. RTP can establish sample continuity from an
-observed capture time. Unproven cursor corrections still make exact wall-clock
-alignment unknown.
+The worker can publish up to eight adjacent transcript updates in a single
+checkpoint when they are already queued. Each update retains its own verified
+object. The worker never waits to fill a batch, skips an older audio piece,
+or resets the age of unconfirmed audio. A failed batch stays queued in its
+original order until the manifest is confirmed or capture stops.
+
+The worker places consecutive decoded audio together when the RTP stream and
+sequence agree and the timestamp advances by the previous frame's sample count.
+A delay beyond the frame duration plus 60 ms initially leaves a pause. The
+worker can remove it only from an open piece, after the next continuous run
+accounts for the entire gap on both the packet arrival and decoder clocks.
+The delayed packet must arrive within one second of its predecessor. The run
+must catch up within one second of that packet. Capture never waits for it.
+
+A talkspurt marker, missing packet, stream change or clock discontinuity breaks
+the run. Closing the piece seals the timing. The worker keeps the original
+observations and records any correction in `maxCursorAdjustmentMs`. Exact
+wall-clock alignment remains unknown after a correction. RTP headers stay in
+memory.
+
+When a checkpoint capture exists, the stop summary includes `checkpointRtpTiming`.
+`candidates` counts eligible delays, `correctedGaps` counts the ones that caught
+up in time, and `correctedMs` totals the removed pauses. These counters describe
+timing decisions during capture. They cannot measure lost speech or confirm
+publication. See the [timing decision](adr-20261214-checkpoint-audio-timing.md).
 
 The capture-stop DAVE summary separates decrypt drops by receiver phase and
 counts decrypt-triggered resets and packets rejected while waiting after such a

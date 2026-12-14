@@ -34,11 +34,14 @@ function createMembers(bobOptions = {}) {
   return { alice, bob, external };
 }
 
-function prepareWelcome(alice, bob, external, transitionId) {
+function prepareWelcome(alice, bob, external, transitionId, guests = []) {
+  const members = [bob, ...guests];
   const { commit, welcome } = alice.session.processProposals(
     Davey.ProposalsOperationType.APPEND,
-    external.add(bob.session.getSerializedKeyPackage()),
-    [BOB],
+    external.add(
+      ...members.map((member) => member.session.getSerializedKeyPackage()),
+    ),
+    members.map((member) => member.userId),
   );
   const prefix = Buffer.alloc(2);
   prefix.writeUInt16BE(transitionId);
@@ -196,6 +199,56 @@ test("a burst rejected before key authentication preserves the following encrypt
     expect(pending).not.toHaveBeenCalled();
   } finally {
     stream.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+test("sustained frame rejections preserve another speaker until a signaled transition", () => {
+  const { alice, bob, external } = createMembers();
+  const guest = new DAVESession(1, "400", CHANNEL, {});
+  jest.useFakeTimers();
+  try {
+    guest.reinit("initial");
+    guest.setExternalSender(external.package);
+    const welcome = prepareWelcome(alice, bob, external, 1, [guest]);
+    for (const member of [bob, guest]) {
+      expect(member.processWelcome(welcome).success).toBe(true);
+      expect(member.executeTransition(1)).toBe(true);
+      member.session.setPassthroughMode(false, 0);
+    }
+
+    const opus = generatedOpus();
+    const reset = bob.resetDiagnostics;
+    for (let frame = 0; frame < 400; frame++) {
+      expect(bob.decrypt(opus, ALICE)).toBeNull();
+      jest.advanceTimersByTime(20);
+    }
+    expect(bob.session.getDecryptionStats(ALICE)).toMatchObject({
+      failures: 400,
+      attempts: 0,
+      passthroughs: 0,
+    });
+    expect(bob.resetDiagnostics).toBe(reset);
+    expect(bob.protocolVersion).toBe(1);
+    for (let frame = 0; frame < 50; frame++) {
+      const encrypted = guest.session.encryptOpus(opus);
+      expect(bob.decrypt(encrypted, guest.userId)).toEqual(opus);
+    }
+    expect(bob.session.getDecryptionStats(guest.userId)).toMatchObject({
+      successes: 50,
+      passthroughs: 0,
+    });
+
+    expect(
+      bob.prepareTransition({ transition_id: 2, protocol_version: 0 }),
+    ).toBe(true);
+    expect(bob.executeTransition(2)).toBe(true);
+    expect(bob.protocolVersion).toBe(0);
+    expect(bob.decrypt(opus, ALICE)).toEqual(opus);
+  } finally {
+    jest.useRealTimers();
+    guest.destroy();
     alice.destroy();
     bob.destroy();
   }

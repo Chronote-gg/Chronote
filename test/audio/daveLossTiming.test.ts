@@ -1,6 +1,6 @@
 import {
   DaveLossTiming,
-  hasContinuousDecodedRtp,
+  decodedRtpStep,
   type DaveLossTimingSummary,
   type VoicePacketTiming,
 } from "../../src/utils/daveLossTiming";
@@ -25,13 +25,26 @@ test.each([
   ["a missing sequence", packet(3, 960)],
   ["a reordered sequence", packet(0, 960)],
   ["a long wait", packet(2, 960, { receivedAtMs: 1200 })],
-  [
-    "a stall inside the loss-estimation window",
-    packet(2, 960, { receivedAtMs: 181 }),
-  ],
   ["a changed stream", packet(2, 960, { ssrc: 8 })],
 ])("does not close an apparent capture gap across %s", (_reason, next) => {
-  expect(hasContinuousDecodedRtp(packet(1, 0), 960, next)).toBe(false);
+  expect(decodedRtpStep(packet(1, 0), 960, next)).toBe("unrelated");
+});
+
+test("stalls inside the loss-estimation window require further evidence", () => {
+  const first = packet(1, 0);
+  expect(
+    decodedRtpStep(first, 960, packet(2, 960, { receivedAtMs: 180 })),
+  ).toBe("adjacent");
+  expect(
+    decodedRtpStep(first, 960, packet(2, 960, { receivedAtMs: 181 })),
+  ).toBe("delayed");
+  expect(
+    decodedRtpStep(
+      first,
+      960,
+      packet(2, 960, { receivedAtMs: 181, marker: true }),
+    ),
+  ).toBe("unrelated");
 });
 
 function collector() {

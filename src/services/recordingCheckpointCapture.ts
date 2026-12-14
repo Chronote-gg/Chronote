@@ -3,19 +3,18 @@ import { createHash } from "node:crypto";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type {
-  CheckpointArtifactInput,
-  RecordingCoverage,
-} from "../types/recordingCheckpoint";
+import type { CheckpointArtifactInput } from "../types/recordingCheckpoint";
+import type { VoicePacketTiming } from "../utils/daveLossTiming";
 import {
-  hasContinuousDecodedRtp,
-  type VoicePacketTiming,
-} from "../utils/daveLossTiming";
+  createCheckpointTiming,
+  type PieceTiming,
+} from "./recordingCheckpointTiming";
 import { LIFECYCLE } from "./lifecycleTiming";
 
 const PCM_BYTES_PER_SAMPLE_FRAME = 2 * 2;
 const RATE = 48000 * PCM_BYTES_PER_SAMPLE_FRAME;
 const UNSAVED_MS = 60_000;
+const MAX_TRANSCRIPT_DELTAS_PER_COMMIT = 8;
 const MIB = 1024 * 1024;
 // Owned PCM, concatenation, response collector and flattened response scratch.
 export const PCM_RESERVED_COPIES = 4;
@@ -69,39 +68,11 @@ export type CaptureStopDiagnosis = {
   refusedChunkBytes?: number;
 };
 
-type SampleEnd = {
-  end: number;
-  rtp?: VoicePacketTiming;
-  decodedTicks: number;
-};
-
-function placeCheckpointSample(
-  receivedAt: number,
-  captureStartedAt: number,
-  previous?: SampleEnd,
-  rtp?: VoicePacketTiming,
-): { sampleAt: number; unprovenAdjustmentMs: number } {
-  if (
-    previous?.rtp &&
-    rtp &&
-    hasContinuousDecodedRtp(previous.rtp, previous.decodedTicks, rtp)
-  ) {
-    return { sampleAt: previous.end, unprovenAdjustmentMs: 0 };
-  }
-  const sampleAt = Math.max(receivedAt, previous?.end ?? captureStartedAt);
-  return { sampleAt, unprovenAdjustmentMs: sampleAt - receivedAt };
-}
-
-type Piece = {
-  sourceId: string;
+type Piece = PieceTiming & {
   sequence: number;
-  intervals: Extract<RecordingCoverage, { kind: "known" }>["intervals"];
   receivedAt: number;
   bytes: number;
   chunks: Buffer[];
-  observedFirstOffsetMs: number;
-  observedLastOffsetMs: number;
-  maxCursorAdjustmentMs: number;
 };
 type Closed = {
   artifact: CheckpointArtifactInput;
@@ -110,6 +81,25 @@ type Closed = {
   attempts: number;
   supersededFiles?: string[];
 };
+// queueContent can replace snapshots behind the head during a write. Only
+// immutable deltas can safely share a commit. Matching attempts keeps a retry
+// identical even when more deltas arrive.
+function publicationBatch(queue: Closed[]): Closed[] {
+  const head = queue[0];
+  if (head.artifact.kind !== "transcription_delta") return [head];
+  const batch: Closed[] = [];
+  for (const item of queue) {
+    if (
+      batch.length === MAX_TRANSCRIPT_DELTAS_PER_COMMIT ||
+      item.artifact.kind !== "transcription_delta" ||
+      item.attempts !== head.attempts
+    )
+      break;
+    batch.push(item);
+  }
+  return batch;
+}
+
 type Input = {
   directory: string;
   remoteOnly?: boolean;
@@ -129,7 +119,7 @@ type Input = {
 export function createRecordingCheckpointCapture(input: Input) {
   const open = new Map<string, Piece>();
   const sequences = new Map<string, number>();
-  const sampleEnds = new Map<string, SampleEnd>();
+  const timing = createCheckpointTiming(input.startedAt);
   const closed: Closed[] = [];
   let queuedBytes = 0;
   let stopped = false;
@@ -263,10 +253,14 @@ export function createRecordingCheckpointCapture(input: Input) {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
       if (attemptsExhausted(next)) return;
-      next.attempts++;
+      const batch = publicationBatch(closed);
+      for (const item of batch) item.attempts++;
       let confirmed = false;
       try {
-        confirmed = await input.commit([next.artifact], signal);
+        confirmed = await input.commit(
+          batch.map(({ artifact }) => artifact),
+          signal,
+        );
       } catch {
         /* Retain exact bytes and identity. */
       }
@@ -274,12 +268,12 @@ export function createRecordingCheckpointCapture(input: Input) {
         retryAt = attemptsExhausted(next) ? Infinity : Date.now() + 1000;
         return;
       }
-      closed.shift();
-      if (next.artifact.kind === "audio")
+      closed.splice(0, batch.length);
+      if (next.artifact.kind === "audio") {
         queuedBytes -= next.artifact.bytes.byteLength;
-      if (next.artifact.kind === "audio")
         releaseCheckpointPcm(next.artifact.bytes.byteLength);
-      removeConfirmedFiles(next);
+      }
+      batch.forEach(removeConfirmedFiles);
     }
   }
   function startWorker() {
@@ -331,12 +325,6 @@ export function createRecordingCheckpointCapture(input: Input) {
       interrupt(refused, chunk.length);
       return false;
     }
-    const { sampleAt, unprovenAdjustmentMs } = placeCheckpointSample(
-      at,
-      input.startedAt,
-      sampleEnds.get(sourceId),
-      rtp,
-    );
     let piece = open.get(sourceId);
     if (piece && piece.bytes + chunk.length > RATE * 30) {
       close(sourceId);
@@ -362,25 +350,10 @@ export function createRecordingCheckpointCapture(input: Input) {
       };
       open.set(sourceId, piece);
     }
-    piece.observedLastOffsetMs = at - input.startedAt;
-    piece.maxCursorAdjustmentMs = Math.max(
-      piece.maxCursorAdjustmentMs,
-      unprovenAdjustmentMs,
-    );
+    timing.append(piece, at, chunk.length / PCM_BYTES_PER_SAMPLE_FRAME, rtp);
     const startByte = piece.bytes;
     piece.chunks.push(Buffer.from(chunk));
     piece.bytes += chunk.length;
-    const durationMs = (chunk.length * 1000) / RATE;
-    const last = piece.intervals.at(-1);
-    const startOffsetMs = sampleAt - input.startedAt;
-    if (last && last.startOffsetMs + last.durationMs === startOffsetMs)
-      last.durationMs += durationMs;
-    else piece.intervals.push({ sourceId, startOffsetMs, durationMs });
-    sampleEnds.set(sourceId, {
-      end: sampleAt + durationMs,
-      rtp,
-      decodedTicks: chunk.length / PCM_BYTES_PER_SAMPLE_FRAME,
-    });
     queuedBytes += chunk.length;
     // Flush on crossing the threshold, not on every frame while uploads remain queued.
     if (
@@ -513,6 +486,9 @@ export function createRecordingCheckpointCapture(input: Input) {
   }
   return {
     publicationSignal: signal,
+    get rtpGapTiming() {
+      return timing.snapshot();
+    },
     push,
     queueContent,
     finish: () => (finishing ??= finish()),

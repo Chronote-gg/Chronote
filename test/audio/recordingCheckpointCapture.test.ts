@@ -845,3 +845,93 @@ test("accepted PCM returns exact immutable piece offsets before publication", as
     f.capture.releaseSettledBuffers();
   }
 });
+
+function transcriptDelta(sequence: number): CheckpointArtifactInput {
+  return {
+    ...contextSnapshot(sequence),
+    kind: "transcription_delta",
+    sourceId: "transcription_delta",
+  };
+}
+
+test("queued transcript updates do not age audio out while storage keeps confirming writes", async () => {
+  const f = fixture();
+  const deltas = Array.from({ length: 30 }, (_, i) => transcriptDelta(i));
+  f.commit.mockImplementation(
+    (items) =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(true), 1000 + items.length * 100),
+      ),
+  );
+  try {
+    expect(f.capture.push("speaker", pcm())).toBe(true);
+    await jest.advanceTimersByTimeAsync(29_000);
+    for (const delta of deltas)
+      expect(f.capture.queueContent(delta)).toBe(true);
+    await jest.advanceTimersByTimeAsync(32_000);
+
+    expect(f.stopped).not.toHaveBeenCalled();
+    expect(f.capture.pending()).toEqual([]);
+    const writes = f.commit.mock.calls.map(([items]) => items);
+    expect(writes.flat()).toEqual([
+      ...deltas,
+      expect.objectContaining({ kind: "audio", bytes: pcm() }),
+    ]);
+    expect(writes.every((items) => items.length <= 8)).toBe(true);
+    expect(writes.at(-1)).toHaveLength(1);
+  } finally {
+    f.capture.retire();
+  }
+});
+
+test("a failed publication retries the same deltas before publishing later updates", async () => {
+  const f = fixture();
+  f.commit.mockResolvedValueOnce(false);
+  const first = [transcriptDelta(1), transcriptDelta(2)];
+  const later = transcriptDelta(3);
+  try {
+    for (const delta of first) f.capture.queueContent(delta);
+    await f.capture.settled();
+    f.capture.queueContent(later);
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(f.commit.mock.calls.map(([items]) => items)).toEqual([
+      first,
+      first,
+      [later],
+    ]);
+    expect(f.capture.pending()).toEqual([]);
+  } finally {
+    f.capture.retire();
+  }
+});
+
+test.each([false, true])(
+  "transcript batches stop at a context snapshot even if it is replaced mid-write (%s)",
+  async (replaceSnapshot) => {
+    const f = fixture();
+    const first = [transcriptDelta(1), transcriptDelta(2)];
+    const snapshot = contextSnapshot(1);
+    const later = [transcriptDelta(3), transcriptDelta(4)];
+    const replacement = contextSnapshot(2);
+    f.commit.mockImplementationOnce(async () => {
+      if (replaceSnapshot) f.capture.queueContent(replacement);
+      return true;
+    });
+    try {
+      for (const item of [...first, snapshot, ...later])
+        expect(f.capture.queueContent(item)).toBe(true);
+      await f.capture.settled();
+
+      expect(f.commit.mock.calls.map(([items]) => items)).toEqual(
+        replaceSnapshot
+          ? [first, later, [replacement]]
+          : [first, [snapshot], later],
+      );
+      expect(f.capture.pending()).toEqual([]);
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      f.capture.retire();
+    }
+  },
+);

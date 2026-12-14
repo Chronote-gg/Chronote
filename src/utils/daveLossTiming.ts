@@ -28,8 +28,8 @@ export type DaveLossTimingSummary = {
   rtpUnestimatedPacketCounts: Partial<Record<RtpUnestimatedReason, number>>;
 };
 
-const RTP_TICKS_PER_MS = 48;
-const MAX_NEIGHBOR_AGE_MS = 1000;
+export const RTP_TICKS_PER_MS = 48;
+export const MAX_NEIGHBOR_AGE_MS = 1000;
 const MAX_CAPTURE_JITTER_MS = 60;
 const OPUS_FRAME_TICKS = 120;
 
@@ -58,19 +58,22 @@ function validOpusDuration(ticks?: number): ticks is number {
   );
 }
 
-export function hasContinuousDecodedRtp(
+export function decodedRtpStep(
   previous: VoicePacketTiming,
   previousDecodedTicks: number,
   next: VoicePacketTiming,
-): boolean {
-  return (
-    !next.marker &&
-    !adjacencyIssue(previous, next) &&
-    validOpusDuration(previousDecodedTicks) &&
-    next.receivedAtMs - previous.receivedAtMs <=
-      previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS &&
-    ticksBetween(previous, next) === previousDecodedTicks
-  );
+): "adjacent" | "delayed" | "unrelated" {
+  if (
+    next.marker ||
+    adjacencyIssue(previous, next) ||
+    !validOpusDuration(previousDecodedTicks) ||
+    ticksBetween(previous, next) !== previousDecodedTicks
+  )
+    return "unrelated";
+  return next.receivedAtMs - previous.receivedAtMs <=
+    previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS
+    ? "adjacent"
+    : "delayed";
 }
 
 export class DaveLossTiming {
@@ -352,6 +355,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
     "DAVE receive loss summary " +
     JSON.stringify({
       meetingId: meeting.meetingId,
+      checkpointRtpTiming: meeting.recordingCapture?.rtpGapTiming,
       rtpNonMediaPackets: loss.rtpNonMediaPackets,
       rtpShortDatagrams: loss.rtpShortDatagrams,
       rtpInvalidLengthPackets: loss.rtpInvalidLengthPackets,
@@ -374,6 +378,11 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       firstDropAgeMs,
       lastDropAgeMs,
     });
-  if (pendingPackets + decryptFailedPackets > 0) console.warn(message);
+  if (
+    pendingPackets + decryptFailedPackets > 0 ||
+    loss.rtpInvalidLengthPackets > 0 ||
+    loss.rtpShortDatagrams > 0
+  )
+    console.warn(message);
   else console.info(message);
 }
