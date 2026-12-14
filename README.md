@@ -93,7 +93,7 @@ Install [rustup](https://rustup.rs/) and the native linker/build tools for your 
 
 The source and MIT license live in [`native/davey`](native/davey/UPSTREAM.md). `scripts/build-native-davey.mjs` installs the rebuilt N-API binding into the pinned JavaScript package; its loader requires that artifact instead of an unpatched prebuilt fallback. The build targets the host OS and architecture through Cargo. Native execution is verified on Windows x64 and glibc Linux x64; other upstream native targets, including macOS and arm64, are not qualified by those results.
 
-Docker compiles the same source in a Rust builder stage and installs the artifact during Node postinstall. CI's dependency installer builds it even with `--ignore-scripts`, and the unit-test job checks the native parser before Jest. Keep this build path when changing installation or CI settings.
+Docker compiles the same source in a Rust builder stage and installs the artifact during Node postinstall. The unit-test job builds from source and tests the parser before Jest. Other [CI installs](.github/actions/install-dependencies/action.yml) can reuse an exact, loadable build of that source, including Windows visual tests with `--ignore-scripts`. Missing or invalid builds fall back to Cargo. Keep the patched binding and the independent source builds when changing installation or CI settings.
 
 ## Checks
 

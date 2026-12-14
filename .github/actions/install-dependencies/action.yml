@@ -1,0 +1,50 @@
+name: Install Chronote dependencies
+description: Run the normal frozen Yarn install with optional reuse of the patched Davey binding.
+inputs:
+  ignore-scripts:
+    description: Disable Yarn lifecycle scripts for Windows visual tests.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Identify native source and runner image
+      id: source
+      if: >-
+        github.run_attempt == 1 &&
+        ((github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+        (github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ci:full')))
+      shell: bash
+      run: |
+        if [[ -n "$ImageOS" ]] && tree=$(git rev-parse --verify HEAD:native/davey); then
+          echo "target=$ImageOS-$tree" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Cache the patched native binding
+      if: steps.source.outputs.target != ''
+      id: binding
+      uses: actions/cache@v6
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/chronote-davey.node
+        key: davey-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.source.outputs.target }}-${{ hashFiles('.nvmrc', 'scripts/build-native-davey.mjs', 'scripts/ci-install-dependencies.sh', 'patches/@snazzah+davey+*.patch', 'package.json', 'yarn.lock') }}
+
+    - name: Install dependencies and verify Davey
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.binding.outputs.cache-hit }}
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+      run: |
+        artifact="$RUNNER_TEMP/chronote-davey.node"
+        unset DAVEY_NATIVE_ARTIFACT
+        if [[ "$CACHE_HIT" == true && -s "$artifact" ]] &&
+          node -e 'if (typeof require(process.argv[1]).DAVESession !== "function") process.exit(1)' "$artifact"; then
+          export DAVEY_NATIVE_ARTIFACT="$artifact"
+        fi
+
+        args=()
+        if [[ "$IGNORE_SCRIPTS" == true ]]; then args+=(--ignore-scripts); fi
+        bash scripts/ci-install-dependencies.sh "${args[@]}"
+
+        if [[ "$CACHE_HIT" != true ]]; then
+          cp node_modules/@snazzah/davey/chronote-native.node "$artifact" || echo "::warning::Could not stage Davey for reuse."
+        fi

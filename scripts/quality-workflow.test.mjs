@@ -152,11 +152,12 @@ test("diagnostics and deployment checks remain outside strict PR policy", () => 
     steps.filter((step) => step.run === "yarn test:quality").length,
     1,
   );
+  const installIndex = steps.findIndex(
+    (step) => step.uses === "./.github/actions/install-dependencies",
+  );
+  assert.ok(installIndex >= 0);
   assert.ok(
-    steps.findIndex((step) => step.run === "yarn test:quality") >
-      steps.findIndex(
-        (step) => step.run === "bash scripts/ci-install-dependencies.sh",
-      ),
+    steps.findIndex((step) => step.run === "yarn test:quality") > installIndex,
   );
   assert.ok(
     hasVisibleQualityExceptionHeading(read(".github/pull_request_template.md")),
