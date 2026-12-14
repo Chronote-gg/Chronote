@@ -146,6 +146,10 @@ run "production_identity_and_permissions" {
     error_message = "The Production deployment role must support the five-hour drain session."
   }
   assert {
+    condition     = !contains(one([for s in jsondecode(aws_iam_role_policy.production_deploy[0].policy).Statement : s.Action if s.Sid == "ProductionImagePublish"]), "ecr:GetDownloadUrlForLayer")
+    error_message = "Default x86 deployments must retain the existing ECR grants."
+  }
+  assert {
     condition     = jsondecode(aws_iam_role.production_deploy[0].assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
     error_message = "Trust must bind the provider in the deployment account."
   }
@@ -664,5 +668,19 @@ run "finish_worker_release_is_scoped" {
       for gate in values(github_actions_environment_variable.finish_worker_versions) : gate.value == "true" && gate.variable_name == "ENABLE_FINISH_WORKER_VERSIONS"
     ])
     error_message = "Finish-worker pinning must be enabled only for the configured release environments."
+  }
+}
+
+run "arm_can_inspect_only_the_application_repository" {
+  command = plan
+  plan_options { target = [aws_iam_role_policy.production_deploy] }
+  variables {
+    environment          = "prod"
+    github_environment   = "production"
+    ECS_CPU_ARCHITECTURE = "ARM64"
+  }
+  assert {
+    condition     = one([for s in jsondecode(aws_iam_role_policy.production_deploy[0].policy).Statement : s.Resource if contains(flatten([s.Action]), "ecr:GetDownloadUrlForLayer")]) == "arn:aws:ecr:us-east-1:123456789012:repository/meeting-notes-prod-bot-repo"
+    error_message = "ARM image verification may inspect only the application ECR repository."
   }
 }

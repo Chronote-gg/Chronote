@@ -44,6 +44,13 @@ jobs:
               - 'scripts/desktop-*.mjs'
               - 'yarn.lock'
             speech_detector:
+              - '.github/actions/build-ecs/**'
+              - 'native/davey/**'
+              - 'patches/**'
+              - 'scripts/build-native-davey.mjs'
+              - 'scripts/deployment/ecs-platform.cjs'
+              - 'scripts/deployment/smoke-ecs.sh'
+              - 'test/audio/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
               - 'src/audio.ts'

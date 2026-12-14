@@ -31,6 +31,7 @@ import { DynamoSessionStore } from "./services/sessionStore";
 import { getStripeClient } from "./services/stripeClient";
 import { saveGuildInstallerForCurrentMembership } from "./services/guildInstallerService";
 import { passThrough } from "./middleware/passThrough";
+import { productionTunnel } from "./middleware/productionTunnel";
 import { metricsMiddleware, metricsRegistry } from "./metrics";
 import { appRouter } from "./trpc/router";
 import { AuthedProfile, createContext } from "./trpc/context";
@@ -92,6 +93,7 @@ export function setupWebServer(
 
   // Trust first proxy (needed for secure cookies behind ALB/CloudFront)
   app.set("trust proxy", 1);
+  if (config.server.productionTunnel) app.use(productionTunnel);
 
   if (config.mock.enabled) {
     app.use((req, _res, next) => {

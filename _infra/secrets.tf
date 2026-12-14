@@ -15,6 +15,8 @@ resource "aws_secretsmanager_secret" "discord_bot_token" {
 }
 
 resource "aws_secretsmanager_secret" "discord_client_secret" {
+  count                   = var.RETIRE_DISCORD_CLIENT_SECRET_NAME == "" ? 1 : 0
+  recovery_window_in_days = 30
   #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
   name        = "${local.secrets_prefix}/discord-client-secret"
   description = "Discord OAuth client secret"
@@ -113,6 +115,8 @@ resource "aws_secretsmanager_secret" "stripe_secret_key" {
 }
 
 resource "aws_secretsmanager_secret" "stripe_webhook_secret" {
+  count                   = var.RETIRE_STRIPE_WEBHOOK_SECRET_NAME == "" ? 1 : 0
+  recovery_window_in_days = 30
   #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
   name        = "${local.secrets_prefix}/stripe-webhook-secret"
   description = "Stripe webhook signing secret"
@@ -126,9 +130,9 @@ data "aws_iam_policy_document" "ecs_secrets_policy" {
     actions = [
       "secretsmanager:GetSecretValue"
     ]
-    resources = [
+    resources = compact([
       aws_secretsmanager_secret.discord_bot_token.arn,
-      aws_secretsmanager_secret.discord_client_secret.arn,
+      local.discord_client_secret_arn,
       aws_secretsmanager_secret.oauth_secret.arn,
       aws_secretsmanager_secret.notion_client_secret.arn,
       aws_secretsmanager_secret.openai_api_key.arn,
@@ -136,8 +140,8 @@ data "aws_iam_policy_document" "ecs_secrets_policy" {
       aws_secretsmanager_secret.langfuse_public_key.arn,
       aws_secretsmanager_secret.langfuse_secret_key.arn,
       aws_secretsmanager_secret.stripe_secret_key.arn,
-      aws_secretsmanager_secret.stripe_webhook_secret.arn,
-    ]
+      local.stripe_webhook_secret_arn,
+    ])
   }
 }
 
@@ -155,7 +159,7 @@ output "secrets_manager_arns" {
   description = "Secrets Manager ARNs for application secrets"
   value = {
     discord_bot_token     = aws_secretsmanager_secret.discord_bot_token.arn
-    discord_client_secret = aws_secretsmanager_secret.discord_client_secret.arn
+    discord_client_secret = local.discord_client_secret_arn
     oauth_secret          = aws_secretsmanager_secret.oauth_secret.arn
     notion_client_secret  = aws_secretsmanager_secret.notion_client_secret.arn
     openai_api_key        = aws_secretsmanager_secret.openai_api_key.arn
@@ -163,6 +167,6 @@ output "secrets_manager_arns" {
     langfuse_public_key   = aws_secretsmanager_secret.langfuse_public_key.arn
     langfuse_secret_key   = aws_secretsmanager_secret.langfuse_secret_key.arn
     stripe_secret_key     = aws_secretsmanager_secret.stripe_secret_key.arn
-    stripe_webhook_secret = aws_secretsmanager_secret.stripe_webhook_secret.arn
+    stripe_webhook_secret = local.stripe_webhook_secret_arn
   }
 }

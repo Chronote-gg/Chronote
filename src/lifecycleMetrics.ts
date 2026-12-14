@@ -45,6 +45,40 @@ export function emitMetric(
   name: LifecycleMetric,
   dimensions: Record<string, string> = {},
 ): void {
+  writeMetric({ name, unit: "Count", value: 1 }, dimensions);
+}
+
+/** One dimensionless series across task revisions, with raw readings in the log for comparison. */
+export function emitTaskDiskUsage(usedMiB: number, reservedMiB: number): void {
+  writeMetric(
+    {
+      name: "TaskDiskUsedPercent",
+      unit: "Percent",
+      value: (100 * usedMiB) / reservedMiB,
+    },
+    {},
+    { usedMiB, reservedMiB },
+  );
+}
+
+/** Keep the reason in the log and the alarm shared across all workers. */
+export function emitTaskDiskProblem(reason: "sustained" | "missing"): void {
+  writeMetric(
+    { name: "TaskDiskProblem", unit: "Count", value: 1 },
+    {},
+    { reason },
+  );
+}
+
+type Sample =
+  | { name: LifecycleMetric | "TaskDiskProblem"; unit: "Count"; value: 1 }
+  | { name: "TaskDiskUsedPercent"; unit: "Percent"; value: number };
+
+function writeMetric(
+  { name, unit, value }: Sample,
+  dimensions: Record<string, string>,
+  fields: Record<string, number | string> = {},
+): void {
   const namespace = process.env.METRICS_NAMESPACE;
   if (!namespace) return;
   const keys = Object.keys(dimensions);
@@ -55,12 +89,13 @@ export function emitMetric(
         {
           Namespace: namespace,
           Dimensions: keys.length ? [[], keys] : [[]],
-          Metrics: [{ Name: name, Unit: "Count" }],
+          Metrics: [{ Name: name, Unit: unit }],
         },
       ],
     },
     ...dimensions,
-    [name]: 1,
+    ...fields,
+    [name]: value,
   };
   process.stdout.write(JSON.stringify(line) + "\n");
 }

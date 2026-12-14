@@ -29,10 +29,12 @@ import {
   verifyRenewalRecoveryReadiness,
 } from "../services/renewalRecoveryWorkerService";
 import {
+  connectorIsReady,
   startRuntimeHealthServer,
   type RuntimeHealthServer,
 } from "../services/runtimeHealthServer";
 import { getWorkerIdentity } from "../services/runtimeInstanceService";
+import { startTaskDiskMetrics } from "../services/taskDiskMetrics";
 import { getShutdownSignal } from "../services/shutdownSignal";
 import { getStripeClient } from "../services/stripeClient";
 import {
@@ -144,19 +146,32 @@ export async function startWorker(options: {
   setLocalFinishStarter(runLocalFinish);
   await verifyDependencies(mode);
   shutdown.throwIfAborted();
+  const gatewayReady = () =>
+    mode === "api" || config.mock.enabled || isBotGatewayReady();
+  const connector = config.server.productionTunnel
+    ? {
+        canStart: () => !shutdown.aborted && gatewayReady(),
+        ready: () => connectorIsReady(shutdown),
+      }
+    : undefined;
   if (config.runtime.ecs || mode !== "bot")
-    server = await startRuntimeHealthServer(config.server.port);
+    server = await startRuntimeHealthServer(
+      config.server.port,
+      connector?.canStart,
+    );
   shutdown.throwIfAborted();
   if (mode !== "bot") await setupWebServer(server);
   shutdown.throwIfAborted();
   const runsBot = mode !== "api" && !config.mock.enabled;
   if (runsBot) await setupBot();
   shutdown.throwIfAborted();
+  startTaskDiskMetrics(shutdown);
   stopSweep = startLocalSweep(isLocallyLive);
   onFirstEligible(() => startEligibleWork(mode, runsBot));
   await startWorkerRegistry({
     mode,
-    isGatewayReady: () => config.mock.enabled || isBotGatewayReady(),
+    isGatewayReady: gatewayReady,
+    initialConnectorReady: connector?.ready,
     isServerListening: () => server?.server.listening ?? false,
     load: () => ({
       captures: captureCount(),

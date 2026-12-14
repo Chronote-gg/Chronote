@@ -15,6 +15,7 @@ test.each([false, true])(
                 ? [
                     { IndexName: "UpdateDeliveryDueIndex" },
                     { IndexName: "ProcessingRetryDueIndex" },
+                    { IndexName: "FinisherLifecycleIndex" },
                   ]
                 : exists
                   ? [{ IndexName: "RenewalRecoveryDueIndex" }]

@@ -1,5 +1,9 @@
 /** @jest-environment node */
-import { startRuntimeHealthServer } from "../../src/services/runtimeHealthServer";
+import {
+  connectorIsReady,
+  startRuntimeHealthServer,
+} from "../../src/services/runtimeHealthServer";
+import { get } from "node:http";
 import { createConnection } from "node:net";
 
 const mockReady = { hasBeenReady: false, eligible: true };
@@ -96,5 +100,69 @@ test("the ready route is gone and application paths answer 503 until activation"
     expect((await fetch(`${origin}/ready`)).status).toBe(204);
   } finally {
     await server.close();
+  }
+});
+
+test("only this task can start the connector before public readiness", async () => {
+  let gateway = false;
+  const runtime = await startRuntimeHealthServer(0, () => gateway);
+  const address = runtime.server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing test address");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const url = origin + "/internal/connector-start";
+  try {
+    expect((await fetch(url)).status).toBe(503);
+    runtime.activate((_req, res) => res.writeHead(204).end());
+    expect((await fetch(url)).status).toBe(503);
+    gateway = true;
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await fetch(origin + "/health")).status).toBe(503);
+    expect((await fetch(url, { method: "POST" })).status).toBe(404);
+    const forwarded = await new Promise((resolve, reject) => {
+      get(
+        url,
+        {
+          headers: { Host: "origin.example.test" },
+          signal: AbortSignal.timeout(2000),
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      ).on("error", reject);
+    });
+    expect(forwarded).toBe(404);
+    mockReady.hasBeenReady = true;
+    expect((await fetch(origin + "/health")).status).toBe(200);
+  } finally {
+    await runtime.close();
+  }
+});
+
+test("the local connector check requires a bounded HTTP 200 and follows shutdown", async () => {
+  const controller = new AbortController();
+  const request = jest
+    .spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new Error("connection refused"))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response("ready", { status: 200 }));
+  const timeout = jest.spyOn(AbortSignal, "timeout");
+  try {
+    expect(await connectorIsReady(controller.signal)).toBe(false);
+    expect(await connectorIsReady(controller.signal)).toBe(false);
+    expect(await connectorIsReady(controller.signal)).toBe(true);
+    expect(request).toHaveBeenCalledWith("http://127.0.0.1:20241/ready", {
+      redirect: "error",
+      signal: expect.any(AbortSignal),
+    });
+    expect(timeout).toHaveBeenCalledWith(2_000);
+    controller.abort();
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  } finally {
+    request.mockRestore();
+    timeout.mockRestore();
   }
 });

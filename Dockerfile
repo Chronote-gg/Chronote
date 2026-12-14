@@ -32,12 +32,13 @@ ENV ONNXRUNTIME_NODE_INSTALL=skip
 
 # Install dependencies. Package registries can return brief 5xx responses, so
 # keep image builds resilient without hiding persistent failures.
+# Drop the Yarn download cache in this layer so neither release image stores it.
 RUN for attempt in 1 2 3; do \
-      npx yarn install --frozen-lockfile --network-timeout 600000 && exit 0; \
+      npx yarn install --frozen-lockfile --network-timeout 600000 && break; \
       if [ "$attempt" -eq 3 ]; then exit 1; fi; \
       echo "Dependency installation failed on attempt $attempt. Retrying in 15 seconds."; \
       sleep 15; \
-    done
+    done && npx yarn cache clean
 
 # Copy the rest of the application code
 COPY . .
@@ -62,3 +63,5 @@ ENTRYPOINT ["/bin/sh", "-c", "export LAMBDA_TASK_ROOT=/app _HANDLER=\"$1\"; exec
 CMD ["dist/apps/finishWorkers/main.notes"]
 
 FROM bot AS application
+# The optional connector reuses the release image and its architecture.
+COPY --from=docker.io/cloudflare/cloudflared@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6 /usr/local/bin/cloudflared /usr/local/bin/cloudflared

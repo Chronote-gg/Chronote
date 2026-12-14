@@ -286,6 +286,56 @@ describe("the finisher scan dead-man line", () => {
     await world.settle();
   });
 
+  test("read totals survive the heartbeat throttle without meeting identifiers", async () => {
+    const world = setup([]);
+    const scan = world.deps.repository.scan;
+    const reads = { source: "index", tableUnits: 2, indexUnits: 0.5 } as const;
+    jest
+      .spyOn(world.deps.repository, "scan")
+      .mockImplementation((signal, report) => {
+        report?.(reads);
+        return scan(signal);
+      });
+    await world.scan();
+    world.advance(41);
+    await world.scan();
+    expect(scanLogs()).toHaveLength(1);
+    const usage = jest
+      .mocked(console.log)
+      .mock.calls.filter(
+        ([line]) => line === "Meeting finisher discovery reads",
+      );
+    expect(usage).toEqual([
+      ["Meeting finisher discovery reads", reads],
+      ["Meeting finisher discovery reads", reads],
+    ]);
+  });
+
+  test("successful index queries cannot keep the heartbeat healthy after a failed repair", async () => {
+    const world = setup([]);
+    const scan = world.deps.repository.scan;
+    jest
+      .spyOn(world.deps.repository, "scan")
+      .mockImplementationOnce((signal, report) => {
+        report?.({
+          source: "index",
+          tableUnits: 0,
+          indexUnits: 1,
+          repairPending: true,
+        });
+        return scan(signal);
+      })
+      .mockImplementationOnce((signal, report) => {
+        report?.({ source: "repair", tableUnits: 20, indexUnits: 0 });
+        return scan(signal);
+      });
+    await world.scan();
+    expect(scanLogs()).toHaveLength(0);
+    world.advance(60);
+    await world.scan();
+    expect(scanLogs()).toHaveLength(1);
+  });
+
   test("a scan that throws does not log it", async () => {
     const world = setup([row("a")]);
     jest

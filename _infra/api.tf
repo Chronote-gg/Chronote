@@ -1,5 +1,5 @@
 variable "ENABLE_API_ALB" {
-  description = "Provision the public ALB in front of the API. False leaves the bot reachable only outbound (Discord gateway), which is all a bot-only environment needs."
+  description = "Provision the public API ALB. Production can retire it only after a verified tunnel cutover."
   type        = bool
   default     = true
 
@@ -13,7 +13,9 @@ locals {
   # Must be "" and never null when the ALB is absent, because api_base_url
   # interpolates it. coalesce() is wrong here: it rejects empty strings as well
   # as nulls, so it cannot return "". Same length() guard as local.api_cert_arn.
-  api_alb_dns_name = length(aws_lb.api_alb) > 0 ? aws_lb.api_alb[0].dns_name : ""
+  api_alb_dns_name  = length(aws_lb.api_alb) > 0 ? aws_lb.api_alb[0].dns_name : ""
+  api_tunnel_active = local.sandbox_tunnel_active || local.production_tunnel_active
+  api_tunnel_edge   = one(concat(aws_cloudfront_distribution.sandbox_tunnel_api, aws_cloudfront_distribution.production_tunnel_api))
 }
 
 variable "ENABLE_API_ALB_DELETION_PROTECTION" {
@@ -221,16 +223,16 @@ resource "aws_lb_listener" "api_https" {
 }
 
 resource "aws_route53_record" "api_alias" {
-  count = (var.ENABLE_API_ALB || local.sandbox_tunnel_active) && var.API_DOMAIN != "" && var.HOSTED_ZONE_NAME != "" ? 1 : 0
+  count = (var.ENABLE_API_ALB || local.api_tunnel_active) && var.API_DOMAIN != "" && var.HOSTED_ZONE_NAME != "" ? 1 : 0
 
   zone_id = data.aws_route53_zone.api_hosted_zone[0].zone_id
   name    = var.API_DOMAIN
   type    = "A"
 
   alias {
-    name                   = local.sandbox_tunnel_active ? aws_cloudfront_distribution.sandbox_tunnel_api[0].domain_name : aws_lb.api_alb[0].dns_name
-    zone_id                = local.sandbox_tunnel_active ? aws_cloudfront_distribution.sandbox_tunnel_api[0].hosted_zone_id : aws_lb.api_alb[0].zone_id
-    evaluate_target_health = !local.sandbox_tunnel_active
+    name                   = local.api_tunnel_active ? local.api_tunnel_edge.domain_name : aws_lb.api_alb[0].dns_name
+    zone_id                = local.api_tunnel_active ? local.api_tunnel_edge.hosted_zone_id : aws_lb.api_alb[0].zone_id
+    evaluate_target_health = !local.api_tunnel_active
   }
 }
 
@@ -245,7 +247,7 @@ output "api_domain" {
 
 output "deployment_routing" {
   value = {
-    tunnel         = local.sandbox_tunnel_active
+    tunnel         = local.api_tunnel_active
     listener_arn   = length(aws_lb_listener.api_https) > 0 ? aws_lb_listener.api_https[0].arn : ""
     target_group_a = length(aws_lb_target_group.api_tg) > 0 ? aws_lb_target_group.api_tg[0].arn : ""
     target_group_b = length(aws_lb_target_group.api_spare_tg) > 0 ? aws_lb_target_group.api_spare_tg[0].arn : ""

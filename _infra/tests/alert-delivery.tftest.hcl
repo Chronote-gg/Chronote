@@ -48,11 +48,12 @@ run "key_policy_lets_alarms_use_the_topic_key" {
   assert {
     condition = length([
       for s in jsondecode(aws_kms_key_policy.app_general.policy).Statement : s
-      if s.Effect == "Allow"
-      && contains(flatten([try(s.Principal.Service, [])]), "cloudwatch.amazonaws.com")
-      && toset(flatten([s.Action])) == toset(["kms:Decrypt", "kms:GenerateDataKey*"])
-      && !contains(keys(merge(values(try(s.Condition, {}))...)), "kms:CallerAccount")
-      && try(s.Condition.StringEquals["kms:EncryptionContext:aws:sns:topicArn"], "") == "arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"
+      if(s.Effect == "Allow" &&
+        contains(flatten([try(s.Principal.Service, [])]), "cloudwatch.amazonaws.com") &&
+        toset(flatten([s.Action])) == toset(["kms:Decrypt", "kms:GenerateDataKey*"]) &&
+        !contains(keys(merge(values(try(s.Condition, {}))...)), "kms:CallerAccount") &&
+        try(s.Condition.StringEquals["kms:EncryptionContext:aws:sns:topicArn"], "") == "arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"
+      )
     ]) == 1
     error_message = "Exactly one statement must let cloudwatch.amazonaws.com exactly Decrypt and GenerateDataKey* for the critical alerts topic, without kms:CallerAccount."
   }
@@ -63,6 +64,8 @@ run "every_alarm_notifies_the_critical_topic" {
   plan_options {
     target = [
       aws_sns_topic.critical_alerts,
+      aws_cloudwatch_metric_alarm.ecs_no_live_tasks,
+      aws_cloudwatch_metric_alarm.ecs_task_disk,
       aws_cloudwatch_metric_alarm.ecs_no_running_tasks,
       aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak,
       aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical,
@@ -70,6 +73,7 @@ run "every_alarm_notifies_the_critical_topic" {
       aws_cloudwatch_metric_alarm.alb_elb_5xx_errors,
       aws_cloudwatch_metric_alarm.alb_elb_5xx_sustained,
       aws_cloudwatch_metric_alarm.alb_unhealthy_hosts,
+      aws_cloudwatch_metric_alarm.production_tunnel,
       aws_cloudwatch_metric_alarm.checkout_lock_stuck,
       aws_cloudwatch_metric_alarm.lifecycle,
       aws_cloudwatch_metric_alarm.deploy_drain_timeout,
@@ -85,6 +89,8 @@ run "every_alarm_notifies_the_critical_topic" {
   assert {
     condition = alltrue([
       for a in concat(
+        aws_cloudwatch_metric_alarm.ecs_no_live_tasks,
+        values(aws_cloudwatch_metric_alarm.ecs_task_disk),
         aws_cloudwatch_metric_alarm.ecs_no_running_tasks,
         aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak,
         aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical,
@@ -92,6 +98,7 @@ run "every_alarm_notifies_the_critical_topic" {
         aws_cloudwatch_metric_alarm.alb_elb_5xx_errors,
         aws_cloudwatch_metric_alarm.alb_elb_5xx_sustained,
         values(aws_cloudwatch_metric_alarm.alb_unhealthy_hosts),
+        values(aws_cloudwatch_metric_alarm.production_tunnel),
         aws_cloudwatch_metric_alarm.checkout_lock_stuck,
         values(aws_cloudwatch_metric_alarm.lifecycle),
         aws_cloudwatch_metric_alarm.deploy_drain_timeout,
@@ -102,14 +109,14 @@ run "every_alarm_notifies_the_critical_topic" {
         aws_cloudwatch_metric_alarm.speech_detector_unavailable_share,
         aws_cloudwatch_metric_alarm.deepgram_diarization_failed,
       ) :
-      a.alarm_actions == toset(["arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"])
-      && a.ok_actions == toset(["arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"])
+      a.alarm_actions == toset(["arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"]) &&
+      a.ok_actions == toset(["arn:aws:sns:${var.aws_region}:${data.aws_caller_identity.current.account_id}:${aws_sns_topic.critical_alerts[0].name}"])
     ])
     error_message = "Every alarm must send both ALARM and OK to the critical alerts topic."
   }
 
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.ecs_no_running_tasks) == 1 && length(aws_cloudwatch_metric_alarm.alb_elb_5xx_sustained) == 1 && length(aws_cloudwatch_metric_alarm.lifecycle) > 0
+    condition     = length(aws_cloudwatch_metric_alarm.ecs_no_running_tasks) == 1 && length(aws_cloudwatch_metric_alarm.ecs_no_live_tasks) == 1 && length(aws_cloudwatch_metric_alarm.ecs_task_disk) == 3 && length(aws_cloudwatch_metric_alarm.alb_elb_5xx_sustained) == 1 && length(aws_cloudwatch_metric_alarm.lifecycle) > 0
     error_message = "The alarms under test must exist in this configuration, or the check above is vacuous."
   }
 }

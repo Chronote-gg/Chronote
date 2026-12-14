@@ -55,6 +55,24 @@ describe("preflight", () => {
     h.state.service.loadBalancers = [];
     await expect(h.deploy.preflight()).resolves.toBeUndefined();
     expect(h.named("elbv2.describe-listeners")).toHaveLength(0);
+    expect(h.named("ecs.describe-task-definition")).toHaveLength(0);
+  });
+  test("unbound production checks the latest connector before Lambda promotion", async () => {
+    const candidate = taskDefinition(8, NEW_IMAGE);
+    const h = harness({
+      env: { ...env, SECRETS_PREFIX: "meeting-notes-prod" },
+      definitions: { [FAMILY]: candidate },
+    });
+    h.state.service.loadBalancers = [];
+    await expect(h.deploy.preflight()).rejects.toThrow(/checked tunnel/);
+
+    candidate.containerDefinitions.push({
+      name: "production-cloudflared",
+      image: NEW_IMAGE,
+      healthCheck: { command: ["CMD", "node", "probe"] },
+    });
+    await expect(h.deploy.preflight()).resolves.toBeUndefined();
+    expect(h.named("elbv2.describe-listeners")).toHaveLength(0);
   });
 });
 

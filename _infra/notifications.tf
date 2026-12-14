@@ -127,14 +127,6 @@ resource "aws_cloudwatch_metric_alarm" "ecs_no_running_tasks" {
 # serving task reached 21 GB used and 0 free with every alarm in the account
 # green.
 #
-# Both thresholds are fractions of 21.47 GB, which is the decimal-GB reading of
-# the 20 GiB Fargate DEFAULT. `ephemeralStorageSizeInGiB` is not declared on
-# aws_ecs_task_definition.app_task, so that default is what the task gets and
-# `EphemeralStorageReserved` sits flat at 21.47. IF EPHEMERAL STORAGE IS EVER
-# DECLARED OR RAISED, BOTH THRESHOLDS BELOW MUST MOVE WITH IT, or the leak alarm
-# becomes a routine-usage alarm and the ceiling alarm stops meaning "nearly
-# full".
-#
 # The two are a deliberate pair and neither is redundant: they share a metric
 # and dimensions and differ in statistic and time base, so one catches a slow
 # leak over hours and the other an imminent ceiling within five minutes.
@@ -203,6 +195,86 @@ resource "aws_cloudwatch_metric_alarm" "ecs_ephemeral_storage_critical" {
     Project     = "${var.project_name}-discord-bot"
     Environment = var.environment
   }
+}
+
+# Run alongside the Insights alarms until the operator has seen the metrics
+# and both notification transitions. LiveTaskCount includes starting and
+# draining tasks. The independent no_eligible_worker alarm checks readiness.
+locals {
+  task_alerts_enabled = trimspace(var.alert_email) != "" && var.ECS_DESIRED_COUNT > 0
+
+  task_disk_alarms = {
+    problem = {
+      description = "One worker stayed above 75 percent disk use for three hours or failed to read disk usage for five minutes. Check TaskDiskProblem in the worker logs for the cause."
+      metric      = "TaskDiskProblem"
+      statistic   = "Maximum"
+      period      = 300
+      periods     = 1
+      threshold   = 1
+      comparison  = "GreaterThanOrEqualToThreshold"
+      missing     = "notBreaching"
+    }
+    critical = {
+      description = "A task reached 95 percent disk use. Recording and transcription writes can fail even when the worker is healthy."
+      metric      = "TaskDiskUsedPercent"
+      statistic   = "Maximum"
+      period      = 300
+      periods     = 1
+      threshold   = 95
+      comparison  = "GreaterThanOrEqualToThreshold"
+      missing     = "notBreaching"
+    }
+    missing = {
+      description = "No task disk readings. Check the ECS metadata endpoint, worker logs and CloudWatch metric extraction."
+      metric      = "TaskDiskUsedPercent"
+      statistic   = "SampleCount"
+      period      = 300
+      periods     = 1
+      threshold   = 1
+      comparison  = "LessThanThreshold"
+      missing     = "breaching"
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "ecs_no_live_tasks" {
+  count               = local.task_alerts_enabled ? 1 : 0
+  alarm_name          = "${local.name_prefix}-ecs-no-live-tasks"
+  alarm_description   = "ECS reports no live bot tasks or stopped sending task counts. Check service events and worker eligibility."
+  namespace           = "AWS/ECS"
+  metric_name         = "LiveTaskCount"
+  statistic           = "Minimum"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = aws_ecs_service.app_service.name
+  }
+
+  alarm_actions = [aws_sns_topic.critical_alerts[0].arn]
+  ok_actions    = [aws_sns_topic.critical_alerts[0].arn]
+}
+
+# Each worker reports its own reserved capacity. A mixed 60/40 GiB rollout
+# therefore needs no threshold change on this series.
+resource "aws_cloudwatch_metric_alarm" "ecs_task_disk" {
+  for_each            = local.task_alerts_enabled ? local.task_disk_alarms : {}
+  alarm_name          = "${local.name_prefix}-ecs-task-disk-${each.key}"
+  alarm_description   = each.value.description
+  namespace           = local.lifecycle_metrics_namespace
+  metric_name         = each.value.metric
+  statistic           = each.value.statistic
+  period              = each.value.period
+  evaluation_periods  = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = each.value.comparison
+  treat_missing_data  = each.value.missing
+  alarm_actions       = [aws_sns_topic.critical_alerts[0].arn]
+  ok_actions          = [aws_sns_topic.critical_alerts[0].arn]
 }
 
 # --- ALB: HTTP 5xx spike ---

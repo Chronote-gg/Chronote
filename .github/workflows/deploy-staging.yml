@@ -435,80 +435,24 @@ jobs:
           set -euo pipefail
           aws sts get-caller-identity --output json | node scripts/deployment/assert-sandbox-identity.cjs
 
-      - name: Preflight Secrets Manager values
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          set -euo pipefail
-
-          SECRETS_PREFIX="${SECRETS_PREFIX:-}"
-          if [ -z "$SECRETS_PREFIX" ] && [ -n "${ECS_TASK_FAMILY:-}" ]; then
-            SECRETS_PREFIX="${ECS_TASK_FAMILY%-bot-task}"
-          fi
-          if [ -z "$SECRETS_PREFIX" ]; then
-            echo "ERROR: SECRETS_PREFIX is not set and could not be derived."
-            exit 1
-          fi
-
-          SECRETS=(
-            "${SECRETS_PREFIX}/discord-bot-token"
-            "${SECRETS_PREFIX}/discord-client-secret"
-            "${SECRETS_PREFIX}/oauth-secret"
-            "${SECRETS_PREFIX}/openai-api-key"
-            "${SECRETS_PREFIX}/langfuse-public-key"
-            "${SECRETS_PREFIX}/langfuse-secret-key"
-            "${SECRETS_PREFIX}/stripe-secret-key"
-            "${SECRETS_PREFIX}/stripe-webhook-secret"
-          )
-
-          missing=()
-          for secret in "${SECRETS[@]}"; do
-            if ! versions=$(aws secretsmanager list-secret-version-ids --secret-id "$secret" --region "$AWS_REGION" 2>/dev/null); then
-              missing+=("$secret (missing)")
-              continue
-            fi
-            if ! echo "$versions" | jq -e '.Versions[]? | select(.VersionStages | index("AWSCURRENT"))' >/dev/null; then
-              missing+=("$secret (no AWSCURRENT value)")
-            fi
-          done
-
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "ERROR: Missing or unset Secrets Manager values:"
-            printf ' - %s\n' "${missing[@]}"
-            exit 1
-          fi
-
-          echo "Secrets Manager preflight passed."
-
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build, tag, and push image to Amazon ECR
+      - name: Build and pin the tested ECS image
         id: build-image
-        timeout-minutes: 20
+        timeout-minutes: 65
+        uses: ./.github/actions/build-ecs
+        with:
+          registry: ${{ steps.login-ecr.outputs.registry }}
+          repository: ${{ vars.ECR_REPOSITORY }}
+
+      - name: Preflight runtime credential references
+        timeout-minutes: 3
         env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-          IMAGE_TAG: ${{ github.sha }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          set -euo pipefail
-          IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-
-          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" --region "$AWS_REGION" >/dev/null 2>&1; then
-            echo "Image tag already exists, skipping build and push."
-            echo "image=$IMAGE" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          docker build -t "$IMAGE" .
-          docker run --rm "$IMAGE" ls -la dist/index.js || {
-            echo "ERROR: dist/index.js not found in Docker image!"
-            exit 1
-          }
-          docker push "$IMAGE"
-          echo "image=$IMAGE" >> $GITHUB_OUTPUT
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          BASE_REVISION: ${{ steps.build-image.outputs.revision }}
+        run: node scripts/deployment/preflight-credentials.cjs
 
       - name: Build and publish the finish-worker image
         if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
@@ -517,15 +461,7 @@ jobs:
         with:
           registry: ${{ steps.login-ecr.outputs.registry }}
           repository: ${{ vars.ECR_REPOSITORY }}
-
-      - name: Pin candidate image
-        env:
-          IMAGE: ${{ steps.build-image.outputs.image }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-        run: |
-          set -euo pipefail
-          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="${IMAGE##*:}" --query 'imageDetails[0].imageDigest' --output text)
-          echo "CANDIDATE_IMAGE=${IMAGE%:*}@$digest" >> "$GITHUB_ENV"
+          builder: ${{ steps.build-image.outputs.builder }}
 
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
@@ -559,6 +495,9 @@ jobs:
       - name: Roll out candidate revision
         id: rollout
         env:
+          CANDIDATE_IMAGE: ${{ steps.build-image.outputs.image }}
+          IMAGE_PLATFORM: ${{ steps.build-image.outputs.platform }}
+          BASE_REVISION: ${{ steps.build-image.outputs.revision }}
           ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
         run: |
           set -uo pipefail
@@ -566,7 +505,7 @@ jobs:
           set +e
           script=deploy
           if [[ "$SANDBOX_TUNNEL_MODE" == true ]]; then script=sandbox-runtime; fi
-          timeout 5m node "scripts/deployment/$script.cjs" rollout --image "$CANDIDATE_IMAGE" > "$output"
+          timeout 5m node "scripts/deployment/$script.cjs" rollout --image "$CANDIDATE_IMAGE" --platform "$IMAGE_PLATFORM" --base-revision "$BASE_REVISION" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
