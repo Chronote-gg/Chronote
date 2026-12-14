@@ -9,6 +9,7 @@ import { marshall } from "@aws-sdk/util-dynamodb";
 import {
   createFinisherScan,
   FINISHER_INDEX,
+  needsFinisher,
   type FinisherReads,
 } from "../../src/repositories/meetingFinisherScan";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
@@ -135,6 +136,15 @@ describeLocalDynamo("indexed meeting finisher", () => {
       );
       await put(pending);
       const indexed = await run();
+      const fullScan = createFinisherScan(client, TableName, false);
+      const full = await collect(fullScan(new AbortController().signal));
+      const expected = [...marked, pending, ...ignored]
+        .filter((row) => needsFinisher(row, now - LIFECYCLE.abandonSeconds))
+        .map((row) => row.meetingId)
+        .sort();
+      expect(full.map((row) => row.meetingId).sort()).toEqual(expected);
+      expect(indexed).toHaveLength(full.length);
+      expect(indexed).toEqual(expect.arrayContaining(full));
       expect(reads.map((usage) => usage.source)).toEqual(["repair", "index"]);
       const [repair, query] = reads;
       const indexedUnits =

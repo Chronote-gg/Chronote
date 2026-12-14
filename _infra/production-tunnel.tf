@@ -59,9 +59,10 @@ locals {
     { name = "PRODUCTION_API_TUNNEL_ORIGIN", value = local.production_tunnel_origin },
   ] : []
   production_tunnel_app_health = {
-    command     = ["CMD", "node", local.production_tunnel_script, "service"]
-    interval    = 15
-    timeout     = 6
+    command = ["CMD", "node", local.production_tunnel_script, "service"]
+    # Match the ALB cadence and 5s HTTP deadline. Allow 2s for Node startup.
+    interval    = 30
+    timeout     = 7
     retries     = 3
     startPeriod = 300
   }

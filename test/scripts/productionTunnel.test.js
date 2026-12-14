@@ -60,6 +60,7 @@ test("wait starts the connector on the loopback startup signal before registry r
 test("later connector failure is reported independently of recording worker health", async () => {
   const probe = jest.fn(async (url) => url === "http://127.0.0.1:3001/health");
   expect(await check("service", probe)).toBe(true);
+  expect(probe).toHaveBeenCalledWith("http://127.0.0.1:3001/health", 5000);
   expect(await check("connector", probe)).toBe(false);
   expect(probe).toHaveBeenLastCalledWith("http://127.0.0.1:20241/ready");
   expect(await check("service", async () => false)).toBe(false);
