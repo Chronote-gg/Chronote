@@ -199,7 +199,7 @@ index 1d88f49..c16517d 100644
       * Emitted when there is an error emitted from the voice connection
       *
 diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discordjs/voice/dist/index.js
-index 63c6dfb..2af6198 100644
+index 63c6dfb..273e43e 100644
 --- a/node_modules/@discordjs/voice/dist/index.js
 +++ b/node_modules/@discordjs/voice/dist/index.js
 @@ -693,6 +693,13 @@ function getMaxProtocolVersion() {
@@ -532,9 +532,9 @@ index 63c6dfb..2af6198 100644
 +    // The authenticated SRTP header includes CSRCs and the extension preamble.
 +    const first = buffer[0];
 +    const extensionBytes = first & 16 ? buffer.readUInt16BE(14 + 4 * (first & 15)) * 4 : 0;
-+    const padded = Boolean(first & 32);
++    const padded = Boolean(first & 32) && packet.length > extensionBytes;
 +    const paddingBytes = padded ? packet[packet.length - 1] : 0;
-+    if ((!padded || paddingBytes > 0) && extensionBytes + paddingBytes === packet.length) {
++    if (extensionBytes + paddingBytes === packet.length) {
 +      this.subscriptions.get(userId)?.emit("rtpNonMedia");
 +      return null;
      }
@@ -641,7 +641,7 @@ index 63c6dfb..2af6198 100644
      this.emit("transitioned", transitionId);
    }
 diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discordjs/voice/dist/index.mjs
-index 4a5678c..7ed33cc 100644
+index 4a5678c..4835bb5 100644
 --- a/node_modules/@discordjs/voice/dist/index.mjs
 +++ b/node_modules/@discordjs/voice/dist/index.mjs
 @@ -633,6 +633,13 @@ function getMaxProtocolVersion() {
@@ -974,9 +974,9 @@ index 4a5678c..7ed33cc 100644
 +    // The authenticated SRTP header includes CSRCs and the extension preamble.
 +    const first = buffer[0];
 +    const extensionBytes = first & 16 ? buffer.readUInt16BE(14 + 4 * (first & 15)) * 4 : 0;
-+    const padded = Boolean(first & 32);
++    const padded = Boolean(first & 32) && packet.length > extensionBytes;
 +    const paddingBytes = padded ? packet[packet.length - 1] : 0;
-+    if ((!padded || paddingBytes > 0) && extensionBytes + paddingBytes === packet.length) {
++    if (extensionBytes + paddingBytes === packet.length) {
 +      this.subscriptions.get(userId)?.emit("rtpNonMedia");
 +      return null;
      }

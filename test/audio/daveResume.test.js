@@ -190,6 +190,8 @@ function packetWithPadding(
 
 test.each([
   [0xa0, 0, 32],
+  [0xa0, 0, 0],
+  [0xb0, 0xbede, 0],
   [0xb0, 0xbede, 24],
   [0xb1, 0x1000, 8],
   [0x90, 0xbede, 0],
@@ -207,9 +209,9 @@ test.each([
     const stream = receiver.subscribe("speaker");
     const empty = jest.fn();
     stream.on("rtpNonMedia", empty);
-    const receive = (bytes, sequence) =>
+    const receive = (bytes, sequence, size = padding) =>
       receiver.parsePacket(
-        packetWithPadding(flags, extension, bytes, padding, sequence),
+        packetWithPadding(flags, extension, bytes, size, sequence),
         "aead_aes256_gcm_rtpsize",
         Buffer.alloc(12),
         Buffer.alloc(32, 1),
@@ -220,7 +222,8 @@ test.each([
       expect(empty.mock.calls).toEqual([[]]);
       expect(dave.decrypt).not.toHaveBeenCalled();
       const media = Buffer.from([0xf8, 0xff, 0xfe]);
-      expect(receive(media, 2)).toEqual(media);
+      const validPadding = flags & 32 ? padding || 1 : 0;
+      expect(receive(media, 2, validPadding)).toEqual(media);
       expect(dave.decrypt).toHaveBeenCalledTimes(1);
       expect(empty).toHaveBeenCalledTimes(1);
     } finally {
