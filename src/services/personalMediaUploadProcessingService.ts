@@ -7,6 +7,17 @@ import {
   PERSONAL_UPLOAD_CHANNEL_ID,
 } from "./personalUploadMeetingIdentity";
 import { runFfmpegCommand } from "../audio/ffmpegLifecycle";
+import {
+  concatAudioFiles,
+  mixAudioFiles,
+  probeMediaDurationSeconds,
+  runFfmpeg,
+} from "./personalUploadAudio";
+import {
+  diarizeRecordingSourceIfEnabled,
+  isDiarizedTranscript,
+  participantRosterFor,
+} from "./personalRecordingDiarizedSource";
 import { assertNotionOutcomeKnown } from "./notionOperationLifetime";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -156,67 +167,6 @@ type PersonalRecordingSegmentTranscriptArtifact = {
   text: string;
 };
 
-export const runFfmpeg = (
-  inputPath: string,
-  outputPath: string,
-  signal?: AbortSignal,
-) =>
-  runFfmpegCommand(
-    ffmpeg(inputPath)
-      .noVideo()
-      .audioCodec("libmp3lame")
-      .audioBitrate("64k")
-      .audioChannels(1)
-      .audioFrequency(16_000)
-      .output(outputPath),
-    signal,
-  );
-
-const mixAudioFiles = async (
-  inputPaths: string[],
-  outputPath: string,
-  signal?: AbortSignal,
-) => {
-  signal?.throwIfAborted();
-  if (inputPaths.length === 0)
-    throw new Error("No audio files were available to mix.");
-  if (inputPaths.length === 1) {
-    await fs.copyFile(inputPaths[0], outputPath);
-    signal?.throwIfAborted();
-    return;
-  }
-  let command = ffmpeg();
-  for (const inputPath of inputPaths) command = command.input(inputPath);
-  await runFfmpegCommand(
-    command
-      .complexFilter([
-        `amix=inputs=${inputPaths.length}:duration=longest:dropout_transition=0`,
-      ])
-      .audioCodec("libmp3lame")
-      .audioBitrate("64k")
-      .audioChannels(1)
-      .audioFrequency(16_000)
-      .output(outputPath),
-    signal,
-  );
-};
-
-const probeMediaDurationSeconds = (filePath: string, signal?: AbortSignal) =>
-  new Promise<number>((resolve, reject) => {
-    signal?.throwIfAborted();
-    ffmpeg.ffprobe(filePath, (error, metadata) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      if (signal?.aborted) {
-        reject(signal.reason);
-        return;
-      }
-      resolve(Math.max(0, metadata.format.duration ?? 0));
-    });
-  });
-
 const splitAudioFile = async (
   inputPath: string,
   outputDir: string,
@@ -307,11 +257,13 @@ const buildTranscriptArtifactFromSegments = (
 const generateNotesForTranscript = async (
   job: PersonalMediaUploadJobRecord,
   transcript: string,
+  diarized?: boolean,
 ) => {
   if (!transcript.trim()) return "";
   const notes = await generatePersonalUploadNotes({
     transcript,
     title: job.title,
+    diarized,
     signal: processingSignals.get(job),
   });
   if (!notes.trim())
@@ -517,39 +469,6 @@ const downloadAndNormalizeRecordingSource = async (
   return { audioPath, durationSeconds };
 };
 
-const quoteFfmpegConcatPath = (filePath: string) =>
-  filePath.replace(/'/g, "'\\''");
-
-const concatAudioFiles = async (
-  inputPaths: string[],
-  outputPath: string,
-  signal?: AbortSignal,
-) => {
-  signal?.throwIfAborted();
-  if (inputPaths.length === 0) {
-    throw new Error("No recording segments were available to assemble.");
-  }
-  if (inputPaths.length === 1) {
-    await fs.copyFile(inputPaths[0], outputPath);
-    return;
-  }
-  const listPath = `${outputPath}.txt`;
-  await fs.writeFile(
-    listPath,
-    inputPaths
-      .map((inputPath) => `file '${quoteFfmpegConcatPath(inputPath)}'`)
-      .join("\n"),
-  );
-  await runFfmpegCommand(
-    ffmpeg()
-      .input(listPath)
-      .inputOptions(["-f", "concat", "-safe", "0"])
-      .outputOptions(["-c", "copy"])
-      .output(outputPath),
-    signal,
-  );
-};
-
 const downloadAndNormalizeRecordingSegment = async (
   segment: PersonalRecordingSegmentRecord,
   sourceDir: string,
@@ -574,6 +493,7 @@ const downloadAndNormalizeRecordingSegment = async (
   await runFfmpeg(sourcePath, audioPath, signal);
   return {
     audioPath,
+    sourcePath,
     durationSeconds: Math.round(segment.durationMillis / 1000),
   };
 };
@@ -765,6 +685,30 @@ const processPersonalRecordingSegmentSource = async (
 ): Promise<ProcessedPersonalRecordingSource> => {
   const sourceDir = path.join(workDir, source.sourceId);
   await fs.mkdir(sourceDir, { recursive: true });
+  const diarized = await diarizeRecordingSourceIfEnabled(
+    {
+      job,
+      source,
+      segments,
+      sourceDir,
+      signal: processingSignals.get(job),
+      // The final attempt only reuses a saved checkpoint, so a slow or failing
+      // provider cannot cost the recording its last try.
+      allowProviderCall: !acceptsPartialTranscription(job),
+    },
+    {
+      downloadAndNormalize: downloadAndNormalizeRecordingSegment,
+      concatForPlayback: concatAudioFiles,
+      probeDurationSeconds: probeMediaDurationSeconds,
+      updateProgress: () =>
+        updatePersonalRecordingProcessingProgress(job, instanceId),
+      // A getter keeps the claim's timestamp current at each write.
+      get claim() {
+        return personalMediaClaimForJob(job, instanceId);
+      },
+    },
+  );
+  if (diarized) return diarized;
   const processedSegments: Array<{
     audioPath: string;
     durationSeconds: number;
@@ -810,6 +754,7 @@ const finalizePersonalUploadContent = async (
   transcription: MeetingProcessingOutcome["transcription"],
   failedChunks: number,
   includeSegmentProgress: boolean,
+  diarized?: boolean,
 ): Promise<Omit<PersonalUploadProcessingResult, "durationSeconds">> => {
   const processing: MeetingProcessingOutcome = {
     transcription,
@@ -820,6 +765,7 @@ const finalizePersonalUploadContent = async (
     const notes = await generateNotesForTranscript(
       job,
       transcriptArtifact.text,
+      diarized,
     );
     processing.notes = notes ? "generated" : "skipped";
     processing.summary = notes ? "failed" : "skipped";
@@ -926,6 +872,7 @@ const processPersonalRecordingContent = async (
       transcription,
       failedChunks,
       true,
+      isDiarizedTranscript(job, transcriptArtifact.segments),
     )),
     durationSeconds: Math.max(
       0,
@@ -990,6 +937,7 @@ const generatePersonalUploadNotes = async (input: {
   transcript: string;
   title?: string;
   signal?: AbortSignal;
+  diarized?: boolean;
 }) => {
   const { messages, langfusePrompt } = await getLangfuseChatPrompt({
     name: config.langfuse.notesPromptName,
@@ -1001,8 +949,7 @@ const generatePersonalUploadNotes = async (input: {
       chatContextInstruction:
         "No participant chat was captured; rely on transcript and provided context.",
       chatContextBlock: "",
-      participantRoster:
-        "Uploaded personal media. Speaker identities may be unknown.",
+      participantRoster: participantRosterFor(input.diarized),
       serverName: PERSONAL_UPLOAD_SERVER_NAME,
       serverDescription: "Personal Chronote upload.",
       voiceChannelName: PERSONAL_UPLOAD_CHANNEL_NAME,

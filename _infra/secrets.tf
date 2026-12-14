@@ -46,6 +46,36 @@ resource "aws_secretsmanager_secret" "openai_api_key" {
   tags        = local.secrets_tags
 }
 
+resource "aws_secretsmanager_secret" "deepgram_api_key" {
+  #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
+  name        = "${local.secrets_prefix}/deepgram-api-key"
+  description = "Deepgram API key (desktop speaker separation)"
+  kms_key_id  = aws_kms_key.app_general.arn
+  tags        = local.secrets_tags
+}
+
+# A container secret with no version fails every ECS task start, a rollback
+# included, so ENABLE_DEEPGRAM applied before the owner sets the key would take
+# the service down. The placeholder created while the flag is off prevents that:
+# a placeholder key degrades to a Deepgram 401, which falls back to per-segment
+# transcription and raises the DeepgramDiarizationFailed alarm. Once the flag is
+# on, Terraform stops managing the version, so no later apply can recreate it
+# over the real key. Destroying a version that holds AWSCURRENT leaves that
+# label in place, so whichever value is current stays current. Turning the flag
+# off again recreates the placeholder as the current value. This only protects
+# an environment applied at least once with the flag off: where the secret is
+# new, apply with the flag off, or put the key, before setting it on.
+resource "aws_secretsmanager_secret_version" "deepgram_api_key_placeholder" {
+  count     = var.ENABLE_DEEPGRAM ? 0 : 1
+  secret_id = aws_secretsmanager_secret.deepgram_api_key.id
+  # checkov:skip=CKV_SECRET_6: Deliberate non-secret placeholder; the real key is set outside Terraform.
+  secret_string = "placeholder"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 resource "aws_secretsmanager_secret" "langfuse_public_key" {
   #checkov:skip=CKV2_AWS_57 reason: Rotation requires a Lambda; handled manually for now.
   name        = "${local.secrets_prefix}/langfuse-public-key"
@@ -102,6 +132,7 @@ data "aws_iam_policy_document" "ecs_secrets_policy" {
       aws_secretsmanager_secret.oauth_secret.arn,
       aws_secretsmanager_secret.notion_client_secret.arn,
       aws_secretsmanager_secret.openai_api_key.arn,
+      aws_secretsmanager_secret.deepgram_api_key.arn,
       aws_secretsmanager_secret.langfuse_public_key.arn,
       aws_secretsmanager_secret.langfuse_secret_key.arn,
       aws_secretsmanager_secret.stripe_secret_key.arn,
@@ -128,6 +159,7 @@ output "secrets_manager_arns" {
     oauth_secret          = aws_secretsmanager_secret.oauth_secret.arn
     notion_client_secret  = aws_secretsmanager_secret.notion_client_secret.arn
     openai_api_key        = aws_secretsmanager_secret.openai_api_key.arn
+    deepgram_api_key      = aws_secretsmanager_secret.deepgram_api_key.arn
     langfuse_public_key   = aws_secretsmanager_secret.langfuse_public_key.arn
     langfuse_secret_key   = aws_secretsmanager_secret.langfuse_secret_key.arn
     stripe_secret_key     = aws_secretsmanager_secret.stripe_secret_key.arn

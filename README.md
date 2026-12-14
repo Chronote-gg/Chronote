@@ -218,6 +218,7 @@ Portal sign-in reconnects expired sessions and returns to the requested page. It
 - Snippet ASR sends no prompt, and a language hint only when a server pins one; deterministic guards suppress hallucinated text on quiet or non-speech audio.
 - Feature toggle evaluation checklist: `docs/feature-toggles.md`.
 - OpenAI: gpt-transcribe for ASR (`models.transcription`), gpt-6.2-sol for notes, summaries, cleanup, corrections and image prompts, gpt-6.1-terra for Ask, the live voice responder and dictionary teaching, gpt-6-luna for the live gate, auto-record cancellation and image captions, DALL-E 3 for images. Per-role `models.*` settings, including production's global AppConfig pins, take precedence. `NOTES_MODEL` overrides notes generation only; other roles use their existing per-role settings.
+- Deepgram: optional speaker separation for Chronote Desktop system audio (`DEEPGRAM_API_KEY` plus the default-off `transcription.diarization.enabled` flag).
 - Text generation uses OpenAI's Responses API through one shared service for notes, corrections, Ask, live-voice text decisions, captions and dictionary suggestions. See the [Responses and model evaluation design](docs/superpowers/specs/2026-10-21-responses-meeting-evaluation-design.md) for request contracts and model comparisons.
 - Prompt management and tracing: Langfuse for prompt versioning, tracing, and prompt sync scripts.
 - Langfuse transcription traces attach compressed MP3 snippets (mono 16 kHz VBR, 8 MB cap) for observability.
