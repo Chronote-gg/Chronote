@@ -1,6 +1,8 @@
 /** @jest-environment node */
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "@jest/globals";
+import { buildSync } from "esbuild";
+import picomatch from "picomatch";
 import { parse } from "yaml";
 
 const workflow = (name) =>
@@ -13,8 +15,18 @@ const visual = jobs["visual-regression"];
 
 test("asks the shared selector about all optional checks in one call", () => {
   const selector = jobs["ci-selection"];
-  expect(selector.uses).toMatch(
-    /^BITRATE-Labs\/ci-select\/\.github\/workflows\/select-ci\.yml@[0-9a-f]{40}$/,
+  expect(selector.uses).toBe(
+    "BITRATE-Labs/ci-select/.github/workflows/select-ci.yml@v1",
+  );
+  expect(selector.if).toContain("github.run_attempt == 1");
+  expect(selector.if).toContain(
+    "github.event.pull_request.head.repo.full_name == github.repository",
+  );
+  expect(selector.if).toContain(
+    "github.event.pull_request.user.login != 'dependabot[bot]'",
+  );
+  expect(selector.if).toContain(
+    "!contains(github.event.pull_request.labels.*.name, 'ci:full')",
   );
   expect(Object.keys(JSON.parse(selector.with.checks))).toEqual([
     "storybook",
@@ -58,6 +70,42 @@ test("always runs the affected checks when their direct inputs change", () => {
   expect(visual.if).toContain(
     "needs.pr-changes.outputs.visual_direct != 'false'",
   );
+});
+
+test("protects the shared utilities reached by browser code and fixtures", () => {
+  // Ask the existing bundler for runtime dependencies, including re-exports.
+  // Type-only references to the server router do not pull in the whole bot.
+  const roots = [
+    "src/frontend",
+    ".storybook",
+    "test/e2e",
+    "apps/desktop/src",
+    "scripts/visual",
+  ];
+  const { metafile } = buildSync({
+    entryPoints: globSync(
+      roots.map((root) => `${root}/**/*.{js,jsx,mjs,mts,ts,tsx}`),
+    ),
+    bundle: true,
+    packages: "external",
+    platform: "node",
+    format: "esm",
+    loader: { ".png": "file", ".svg": "file", ".woff2": "file" },
+    metafile: true,
+    write: false,
+    outdir: "out",
+  });
+  const utilities = Object.keys(metafile.inputs).filter((path) =>
+    path.startsWith("src/utils/"),
+  );
+  expect(utilities).toContain("src/utils/meetingProcessing.ts");
+  expect(utilities).toContain("src/utils/audioTranscript.ts");
+  for (const paths of [filters.storybook, filters.browser]) {
+    const protectedPath = picomatch(paths.flat(), { dot: true });
+    expect(utilities.filter((path) => !protectedPath(path))).toEqual([]);
+    expect(protectedPath("src/utils/daveLossTiming.ts")).toBe(false);
+    expect(protectedPath("src/utils/opusDiagnosticDecoder.ts")).toBe(false);
+  }
 });
 
 test("uses an explicit skip and keeps Core CI defaults for other callers", () => {
