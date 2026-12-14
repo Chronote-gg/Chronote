@@ -72,7 +72,7 @@ If the active-meeting message persists after a few minutes, use **Support** in t
 
 If you see "Some audio could not be transcribed. These notes may be incomplete," Chronote generated notes from the text it could recover. Review them for missing discussion before relying on them.
 
-Later audio does not fill an earlier recording gap. If part of the capture was unavailable, the meeting remains partial even when later speech is recorded successfully. Retrying saved audio can process what was recorded; it cannot reconstruct speech that was never captured.
+In a Discord meeting, Chronote keeps recording when it can safely resume receiving speech. A partial warning can mean Chronote couldn't verify part of the audio. It doesn't tell you how much speech was lost. If you have access to the recording, listen back to confirm important decisions. Retrying can process saved audio again, but it cannot recover speech that never reached the recording.
 
 A processing-failure message is different from an empty recording. Any existing upload retries run before Chronote reports a terminal upload failure.
 

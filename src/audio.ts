@@ -55,6 +55,7 @@ import {
   recordDaveDrop,
   recordDaveDecryptFailure,
   recordDaveAuthenticatedReadyStreakBreak,
+  recordRtpNonMedia,
   startDaveReceiveTiming,
   type DaveDecryptDropDiagnostics,
   type DaveLossTiming,
@@ -658,10 +659,17 @@ export async function subscribeToUserVoice(
       recordDaveDecryptFailure(meeting, failure, diagnostics);
       lossTiming.drop(rtp);
     };
+    const onRtpNonMedia = () => {
+      if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
+        return;
+      recordRtpNonMedia(meeting);
+    };
+    opusStream.on("rtpNonMedia", onRtpNonMedia);
     opusStream.on("davePendingInput", onDavePendingInput);
     opusStream.on("daveDecryptDrop", onDaveDecryptDrop);
     const opusListenerCleanups = [
       () => opusStream.removeListener("error", onOpusError),
+      () => opusStream.removeListener("rtpNonMedia", onRtpNonMedia),
       () => opusStream.removeListener("davePendingInput", onDavePendingInput),
       () => opusStream.removeListener("daveDecryptDrop", onDaveDecryptDrop),
     ];
