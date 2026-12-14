@@ -19,13 +19,14 @@ mock_provider "random" {}
 mock_provider "archive" {}
 
 variables {
-  GITHUB_TOKEN       = "mock"
-  DISCORD_CLIENT_ID  = "mock"
-  ENABLE_ELASTICACHE = false
-  ENABLE_API_ALB     = true
-  API_DOMAIN         = "api.example.test"
-  API_CERT_ARN       = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
-  alert_email        = "alerts@example.com"
+  GITHUB_TOKEN           = "mock"
+  DISCORD_CLIENT_ID      = "mock"
+  ENABLE_ELASTICACHE     = false
+  ENABLE_API_ALB         = true
+  API_DOMAIN             = "api.example.test"
+  API_CERT_ARN           = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+  alert_email            = "alerts@example.com"
+  ECS_REPLACEMENT_ALERTS = "parallel"
 }
 
 # Alarm publishes failed while this statement carried kms:CallerAccount, which

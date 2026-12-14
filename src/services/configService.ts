@@ -315,6 +315,7 @@ class ConfigService {
   readonly server = {
     port: parseInt(process.env.PORT || "3001", 10),
     productionTunnel: process.env.PRODUCTION_API_TUNNEL === "true",
+    productionTunnelOrigin: process.env.PRODUCTION_API_TUNNEL_ORIGIN,
     nodeEnv: process.env.NODE_ENV || "development",
     sessionSecret: process.env.SESSION_SECRET || process.env.OAUTH_SECRET || "",
     oauthSecret: process.env.OAUTH_SECRET || "",

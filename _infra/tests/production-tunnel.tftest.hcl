@@ -156,6 +156,7 @@ run "render_the_tunnel_task" {
     condition = (
       length(jsondecode(aws_ecs_task_definition.app_task.container_definitions)) == 2 &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].healthCheck.command[3] == "service" &&
+      one([for entry in jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].environment : entry.value if entry.name == "PRODUCTION_API_TUNNEL_ORIGIN"]) == local.production_tunnel_origin &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].healthCheck.command[3] == "connector" &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].essential == false &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].secrets[0].valueFrom == var.PRODUCTION_TUNNEL_SECRET_ARN &&

@@ -330,8 +330,10 @@ CPU and memory, and a deployment with a recording in progress. Rehearse returnin
 to x86. If ECS rejects the service transition, stop and keep the existing
 service. Do not recreate it in place. See [deployment](../docs/deployment.md#worker-rollout-checks).
 
-Keep Container Insights enabled while testing the replacement alarms in
-production. Allow the new worker to report for a full three-hour leak window.
+Deploy the publishing worker with `ECS_REPLACEMENT_ALERTS=off`. Confirm disk,
+task and readiness samples before setting `ECS_REPLACEMENT_ALERTS=parallel`
+in a separate plan. Keep Container Insights enabled during this test. Allow
+the new worker to report for a full three-hour leak window.
 Compare `AWS/ECS` `LiveTaskCount` with running tasks and check
 `WorkerEligibleHeartbeat` separately. Starting and draining tasks can still
 count. Compare the worker's `TaskDiskUsedPercent` in the lifecycle namespace
@@ -343,9 +345,12 @@ A new task's lower usage cannot clear a draining task's condition.
 
 Verify delivery of both ALARM and OK emails for the replacement paths. Check
 for missing samples as well as zero tasks, a rising disk floor and a near-full
-disk. Only then set `ECS_REPLACEMENT_ALERTS_VERIFIED=true` and review a plan
-with `DISABLE_CONTAINER_INSIGHTS=true`. To restore Insights, clear the disable
-switch and confirm the original alarms receive data before relying on them.
+disk. Only then set `ECS_REPLACEMENT_ALERTS=verified` and review a plan
+with `DISABLE_CONTAINER_INSIGHTS=true`. Recheck task counts and email both
+ways after the change. To restore Insights, clear the disable switch and
+confirm the original alarms receive data. Before returning to an image
+without disk reporting, restore the original storage and monitoring first,
+then turn the replacement alarms off.
 
 For the separate 40 GiB production trial, first measure peak usage through a
 long multi-speaker recording, simultaneous processing, cleanup and recovery.
@@ -359,10 +364,20 @@ the new task. To restore 60 GiB, clear the switch, apply and redeploy.
 `ENABLE_FINISHER_INDEX` creates the projected index on the numeric lifecycle
 version. Check for unexpected types first. Leave `USE_FINISHER_INDEX` off
 until the backfill is complete and DynamoDB reports `FinisherLifecycleIndex`
-as `ACTIVE`. Then enable reads and deploy. Compare consumed table and index
-units in `Meeting finisher discovery reads` over normal passes and a full
-15-minute repair interval. Exercise a retry,
-abandoned capture and pending delivery. If repairs fail or fallback persists,
+as `ACTIVE`. Every version 2 row shares one partition key. The query reads the
+whole projected set, so read cost grows with history and index writes can
+throttle table updates. Check `ConsumedWriteCapacityUnits`, `WriteThrottleEvents`
+and `OnlineIndexThrottleEvents` on the table and index during backfill and
+peak recording traffic. Stop the rollout if writes throttle or meeting
+transitions fail. Disabling reads alone does not stop index writes. Review
+index removal separately with the owner after restoring table scans.
+
+Enable reads and deploy only after checking write capacity. Compare table
+and index read units in `Meeting finisher discovery reads` over normal passes
+and a full 15-minute repair interval. Exercise a retry, abandoned capture
+and pending delivery. A slow repair resumes after its last complete page,
+leaving alternate ticks for discovery. Check `FinisherRepairPending` and
+`FinisherScanCompleted` independently. If repairs fail or fallback persists,
 disable reads and redeploy while keeping the index in place.
 
 ### S3 Bucket Keys for new writes

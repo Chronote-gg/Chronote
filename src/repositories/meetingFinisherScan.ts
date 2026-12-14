@@ -2,6 +2,7 @@ import {
   type DynamoDBClient,
   GetItemCommand,
   type GetItemCommandOutput,
+  type ScanCommandOutput,
   paginateQuery,
   paginateScan,
 } from "@aws-sdk/client-dynamodb";
@@ -112,6 +113,14 @@ function takeCandidate(
   return row;
 }
 
+function* scanRows(page: ScanCommandOutput, { signal, emitted }: Pass) {
+  for (const item of page.Items ?? []) {
+    if (signal.aborted) return;
+    const row = unmarshall(item) as FinisherRow;
+    if (!emitted.has(identity(row))) yield row;
+  }
+}
+
 export function createFinisherScan(
   client: DynamoDBClient,
   TableName: string,
@@ -119,11 +128,17 @@ export function createFinisherScan(
 ): FinisherScan {
   let repairAt = 0;
   let repairPending = false;
+  let repairCursor: ScanCommandOutput["LastEvaluatedKey"];
 
-  async function* strongScan({ signal, since, reads, emitted }: Pass) {
+  async function* strongScan(pass: Pass) {
+    const { signal, since, reads } = pass;
     const e = new Expression();
+    // Checkpoint only complete pages. Reserve half a pass for slow requests
+    // and row handling. A fallback still has to cover the entire table.
+    const scheduled = reads.source === "repair";
+    const pauseAt = Date.now() + LIFECYCLE.finisherScanTimeoutMs / 2;
     const pages = paginateScan(
-      { client },
+      { client, startingToken: scheduled ? repairCursor : undefined },
       {
         TableName,
         ConsistentRead: true,
@@ -139,12 +154,12 @@ export function createFinisherScan(
         reads.tableUnits,
         page.ConsumedCapacity?.CapacityUnits,
       );
-      for (const item of page.Items ?? []) {
-        if (signal.aborted) return;
-        const row = unmarshall(item) as FinisherRow;
-        if (!emitted.has(identity(row))) yield row;
-      }
+      yield* scanRows(page, pass);
       if (signal.aborted) return;
+      if (scheduled) {
+        repairCursor = page.LastEvaluatedKey;
+        if (repairCursor && Date.now() >= pauseAt) return;
+      }
     }
   }
 
@@ -214,6 +229,23 @@ export function createFinisherScan(
     }
   }
 
+  async function* scanTable(pass: Pass, startedAt: number) {
+    // Leave a tick for indexed discovery before resuming a slow repair.
+    repairPending = useIndex;
+    repairAt = startedAt + 2 * LIFECYCLE.finisherScanMs;
+    try {
+      yield* strongScan(pass);
+    } catch (error) {
+      if (pass.signal.aborted) return;
+      throw error;
+    }
+    if (pass.signal.aborted) return;
+    if (pass.reads.source === "repair" && repairCursor) return;
+    repairCursor = undefined;
+    repairPending = false;
+    repairAt = startedAt + LIFECYCLE.finisherRepairMs;
+  }
+
   return async function* scan(signal, report) {
     if (signal.aborted) return;
     const now = Date.now();
@@ -230,21 +262,8 @@ export function createFinisherScan(
     };
     if (reads.source === "index") yield* tryIndex(pass);
     if (signal.aborted) return;
-    if (reads.source !== "index") {
-      // A slow repair must not keep the next indexed pass from running.
-      repairPending = useIndex;
-      repairAt = now + 2 * LIFECYCLE.finisherScanMs;
-      try {
-        yield* strongScan(pass);
-      } catch (error) {
-        if (signal.aborted) return;
-        throw error;
-      }
-      if (signal.aborted) return;
-      repairAt = now + LIFECYCLE.finisherRepairMs;
-      repairPending = false;
-    }
-    // Keep processing indexed work, but a failed repair leaves history unchecked.
+    if (reads.source !== "index") yield* scanTable(pass, now);
+    if (signal.aborted) return;
     if (repairPending) reads.repairPending = true;
     report?.(reads);
   };

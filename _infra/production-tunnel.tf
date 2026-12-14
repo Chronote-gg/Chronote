@@ -46,7 +46,10 @@ locals {
   production_tunnel_secret  = "arn:aws:secretsmanager:us-east-1:${data.aws_caller_identity.current.account_id}:secret:${local.name_prefix}/cloudflare-tunnel-${var.PRODUCTION_TUNNEL_ID}"
   production_tunnel_script  = "scripts/deployment/production-tunnel.cjs"
   api_tunnel_enabled        = local.sandbox_tunnel_enabled || local.production_tunnel_enabled
-  production_tunnel_env     = local.production_tunnel_enabled ? [{ name = "PRODUCTION_API_TUNNEL", value = "true" }] : []
+  production_tunnel_env = local.production_tunnel_enabled ? [
+    { name = "PRODUCTION_API_TUNNEL", value = "true" },
+    { name = "PRODUCTION_API_TUNNEL_ORIGIN", value = local.production_tunnel_origin },
+  ] : []
   production_tunnel_app_health = {
     command     = ["CMD", "node", local.production_tunnel_script, "service"]
     interval    = 15

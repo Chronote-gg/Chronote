@@ -618,11 +618,14 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
 
   async function scanRows(signal: AbortSignal) {
     const counts = { seen: 0, taken: 0, failed: 0 };
-    let repairPending = false;
+    let partialRepair = false;
     const rows = deps.repository.scan(signal, (reads) => {
       // A fast query can finish less than a minute after a slow repair.
       console.log("Meeting finisher discovery reads", reads);
-      repairPending = reads.repairPending === true;
+      if (reads.repairPending) {
+        emitMetric(LIFECYCLE_METRICS.finisherRepairPending);
+        partialRepair = reads.source === "repair";
+      }
     });
     for await (const row of rows) {
       // A pass abandoned at its deadline may wake later; it must not take another row.
@@ -643,8 +646,8 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     // Every row failing (a lease table permission or key regression) is a failed scan.
     if (counts.seen > 0 && counts.failed === counts.seen)
       throw new Error(`Every one of ${counts.seen} scanned rows failed`);
-    // Successful index queries must not hide repeated strong repair failures.
-    if (!repairPending) logScanCompleted(counts);
+    // A complete index query is healthy discovery. A repair slice alone is not.
+    if (!partialRepair) logScanCompleted(counts);
   }
 
   /** Only a pass that completed discovery and handled its candidates logs this. */

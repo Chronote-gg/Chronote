@@ -213,6 +213,62 @@ test("an interrupted repair stays pending through index queries until strong dis
   ]);
 });
 
+test("a long repair yields to discovery and resumes after its last complete page", async () => {
+  const { send, run, report, clock } = fixture();
+  const cursor = marshall(keyOf(a));
+  send
+    .mockImplementationOnce(async () => {
+      clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanTimeoutMs - 1);
+      return { ...page(80, [marshall(a)]), LastEvaluatedKey: cursor };
+    })
+    .mockResolvedValueOnce(page(0.5))
+    .mockResolvedValueOnce(page(20, [marshall(b)]))
+    .mockResolvedValueOnce(page(90));
+  expect(await run()).toEqual([a]);
+  expect(send).toHaveBeenCalledTimes(1);
+  clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanMs);
+  await run();
+  expect(send.mock.calls[1][0]).toBeInstanceOf(QueryCommand);
+  clock.mockReturnValue(nowMs + 2 * LIFECYCLE.finisherScanMs);
+  expect(await run()).toEqual([b]);
+  expect(send.mock.calls[2][0].input).toMatchObject({
+    ExclusiveStartKey: cursor,
+  });
+  clock.mockReturnValue(
+    nowMs + 2 * LIFECYCLE.finisherScanMs + LIFECYCLE.finisherRepairMs,
+  );
+  await run();
+  expect(send.mock.calls[3][0].input).not.toMatchObject({
+    ExclusiveStartKey: cursor,
+  });
+  expect(report.mock.calls.map(([r]) => [r.source, !!r.repairPending])).toEqual(
+    [
+      ["repair", true],
+      ["index", true],
+      ["repair", false],
+      ["repair", false],
+    ],
+  );
+});
+
+test("a failed index restarts strong fallback at the beginning during a partial repair", async () => {
+  const { send, run, clock } = fixture();
+  send
+    .mockImplementationOnce(async () => {
+      clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanTimeoutMs - 1);
+      return { ...page(50), LastEvaluatedKey: marshall(keyOf(a)) };
+    })
+    .mockRejectedValueOnce(new Error("index unavailable"))
+    .mockResolvedValueOnce(page(100, [marshall(a)]));
+  await run();
+  clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanMs);
+  expect(await run()).toEqual([a]);
+  expect(send.mock.calls[2][0]).toBeInstanceOf(ScanCommand);
+  expect(send.mock.calls[2][0].input).not.toMatchObject({
+    ExclusiveStartKey: marshall(keyOf(a)),
+  });
+});
+
 test("a later index page fails over without offering the same meeting twice", async () => {
   const { send, run, report } = await afterStartup();
   send

@@ -93,7 +93,8 @@ export function setupWebServer(
 
   // Trust first proxy (needed for secure cookies behind ALB/CloudFront)
   app.set("trust proxy", 1);
-  if (config.server.productionTunnel) app.use(productionTunnel);
+  if (config.server.productionTunnel)
+    app.use(productionTunnel(config.server.productionTunnelOrigin));
 
   if (config.mock.enabled) {
     app.use((req, _res, next) => {

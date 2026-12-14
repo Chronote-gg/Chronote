@@ -201,7 +201,7 @@ resource "aws_cloudwatch_metric_alarm" "ecs_ephemeral_storage_critical" {
 # and both notification transitions. LiveTaskCount includes starting and
 # draining tasks. The independent no_eligible_worker alarm checks readiness.
 locals {
-  task_alerts_enabled = trimspace(var.alert_email) != "" && var.ECS_DESIRED_COUNT > 0
+  task_alerts_enabled = var.ECS_REPLACEMENT_ALERTS != "off" && trimspace(var.alert_email) != "" && var.ECS_DESIRED_COUNT > 0
 
   task_disk_alarms = {
     problem = {

@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { getEventListeners } from "node:events";
+import * as metrics from "../../src/lifecycleMetrics";
 import { config } from "../../src/services/configService";
 import * as dispatch from "../../src/services/dispatchNotesFinish";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
@@ -311,22 +312,20 @@ describe("the finisher scan dead-man line", () => {
     ]);
   });
 
-  test("successful index queries cannot keep the heartbeat healthy after a failed repair", async () => {
+  test("a partial repair reports its own signal while indexed discovery stays live", async () => {
     const world = setup([]);
+    const emitted = jest.spyOn(metrics, "emitMetric");
     const scan = world.deps.repository.scan;
+    const reads = [
+      { source: "repair", tableUnits: 60, indexUnits: 0, repairPending: true },
+      { source: "index", tableUnits: 0, indexUnits: 1, repairPending: true },
+      { source: "repair", tableUnits: 20, indexUnits: 0 },
+    ] as const;
+    let pass = 0;
     jest
       .spyOn(world.deps.repository, "scan")
-      .mockImplementationOnce((signal, report) => {
-        report?.({
-          source: "index",
-          tableUnits: 0,
-          indexUnits: 1,
-          repairPending: true,
-        });
-        return scan(signal);
-      })
-      .mockImplementationOnce((signal, report) => {
-        report?.({ source: "repair", tableUnits: 20, indexUnits: 0 });
+      .mockImplementation((signal, report) => {
+        report?.(reads[pass++]);
         return scan(signal);
       });
     await world.scan();
@@ -334,6 +333,15 @@ describe("the finisher scan dead-man line", () => {
     world.advance(60);
     await world.scan();
     expect(scanLogs()).toHaveLength(1);
+    world.advance(60);
+    await world.scan();
+    expect(scanLogs()).toHaveLength(2);
+    expect(emitted.mock.calls.map(([name]) => name)).toEqual([
+      "FinisherRepairPending",
+      "FinisherRepairPending",
+      "FinisherScanCompleted",
+      "FinisherScanCompleted",
+    ]);
   });
 
   test("a scan that throws does not log it", async () => {

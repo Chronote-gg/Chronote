@@ -120,6 +120,16 @@ run "sandbox_keeps_existing_capacity" {
   }
 }
 
+run "no_replacement_pages_before_the_worker_publishes" {
+  command = plan
+  plan_options { target = [aws_cloudwatch_metric_alarm.ecs_no_live_tasks, aws_cloudwatch_metric_alarm.ecs_task_disk] }
+  variables { alert_email = "alerts@example.com" }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.ecs_no_live_tasks) + length(aws_cloudwatch_metric_alarm.ecs_task_disk) == 0
+    error_message = "An infrastructure plan before the publishing release must not create missing-data pages."
+  }
+}
+
 run "verified_cutover_keeps_readiness_and_disk_alarms" {
   command = plan
   plan_options {
@@ -132,9 +142,9 @@ run "verified_cutover_keeps_readiness_and_disk_alarms" {
     ]
   }
   variables {
-    alert_email                     = "alerts@example.com"
-    ECS_REPLACEMENT_ALERTS_VERIFIED = true
-    DISABLE_CONTAINER_INSIGHTS      = true
+    alert_email                = "alerts@example.com"
+    ECS_REPLACEMENT_ALERTS     = "verified"
+    DISABLE_CONTAINER_INSIGHTS = true
   }
 
   assert {
@@ -186,9 +196,9 @@ run "verified_storage_change_keeps_parallel_alerts" {
   command = plan
   plan_options { target = [aws_ecs_task_definition.app_task, aws_ecs_cluster.main, aws_cloudwatch_metric_alarm.ecs_task_disk, aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak, aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical] }
   variables {
-    alert_email                     = "alerts@example.com"
-    ECS_REPLACEMENT_ALERTS_VERIFIED = true
-    USE_VERIFIED_40_GIB_STORAGE     = true
+    alert_email                 = "alerts@example.com"
+    ECS_REPLACEMENT_ALERTS      = "verified"
+    USE_VERIFIED_40_GIB_STORAGE = true
   }
   assert {
     condition     = one(aws_ecs_task_definition.app_task.ephemeral_storage).size_in_gib == 40 && one(aws_ecs_cluster.main.setting).value == "enabled" && length(aws_cloudwatch_metric_alarm.ecs_task_disk) == 3 && aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_leak[0].threshold == 32 && aws_cloudwatch_metric_alarm.ecs_ephemeral_storage_critical[0].threshold == 40.8
@@ -201,6 +211,7 @@ run "no_changes_without_telemetry_proof" {
   plan_options { target = [aws_ecs_task_definition.app_task, aws_ecs_cluster.main] }
   variables {
     alert_email                 = "alerts@example.com"
+    ECS_REPLACEMENT_ALERTS      = "parallel"
     DISABLE_CONTAINER_INSIGHTS  = true
     USE_VERIFIED_40_GIB_STORAGE = true
   }
@@ -211,10 +222,10 @@ run "no_changes_without_email" {
   command = plan
   plan_options { target = [aws_ecs_task_definition.app_task, aws_ecs_cluster.main] }
   variables {
-    alert_discord_channel_id        = "test"
-    ECS_REPLACEMENT_ALERTS_VERIFIED = true
-    DISABLE_CONTAINER_INSIGHTS      = true
-    USE_VERIFIED_40_GIB_STORAGE     = true
+    alert_discord_channel_id    = "test"
+    ECS_REPLACEMENT_ALERTS      = "verified"
+    DISABLE_CONTAINER_INSIGHTS  = true
+    USE_VERIFIED_40_GIB_STORAGE = true
   }
   expect_failures = [var.DISABLE_CONTAINER_INSIGHTS, var.USE_VERIFIED_40_GIB_STORAGE]
 }
@@ -223,10 +234,11 @@ run "parked_sandbox_has_no_task_pages" {
   command = plan
   plan_options { target = [aws_cloudwatch_metric_alarm.ecs_no_live_tasks, aws_cloudwatch_metric_alarm.ecs_task_disk] }
   variables {
-    environment        = "sandbox"
-    github_environment = "sandbox"
-    alert_email        = "alerts@example.com"
-    ECS_DESIRED_COUNT  = 0
+    environment            = "sandbox"
+    github_environment     = "sandbox"
+    alert_email            = "alerts@example.com"
+    ECS_REPLACEMENT_ALERTS = "parallel"
+    ECS_DESIRED_COUNT      = 0
   }
   assert {
     condition     = length(aws_cloudwatch_metric_alarm.ecs_no_live_tasks) + length(aws_cloudwatch_metric_alarm.ecs_task_disk) == 0

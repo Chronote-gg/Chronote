@@ -67,10 +67,15 @@ variable "ECS_DESIRED_COUNT" {
   }
 }
 
-variable "ECS_REPLACEMENT_ALERTS_VERIFIED" {
-  description = "Confirm matching task and disk samples, a live eligible worker heartbeat, and ALARM and OK emails from the replacement alarms before changing production monitoring or storage."
-  type        = bool
-  default     = false
+variable "ECS_REPLACEMENT_ALERTS" {
+  description = "Leave off until the worker publishes task and disk data. Run parallel to test the alarms and email delivery, then set verified."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "parallel", "verified"], var.ECS_REPLACEMENT_ALERTS)
+    error_message = "Use off, parallel or verified for the replacement alarms."
+  }
 }
 
 variable "DISABLE_CONTAINER_INSIGHTS" {
@@ -79,7 +84,7 @@ variable "DISABLE_CONTAINER_INSIGHTS" {
   default     = false
 
   validation {
-    condition     = !var.DISABLE_CONTAINER_INSIGHTS || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS_VERIFIED && trimspace(var.alert_email) != "")
+    condition     = !var.DISABLE_CONTAINER_INSIGHTS || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS == "verified" && trimspace(var.alert_email) != "")
     error_message = "Disabling production Insights requires email alerts and prior verification of the parallel alarms."
   }
 }
@@ -90,7 +95,7 @@ variable "USE_VERIFIED_40_GIB_STORAGE" {
   default     = false
 
   validation {
-    condition     = !var.USE_VERIFIED_40_GIB_STORAGE || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS_VERIFIED && trimspace(var.alert_email) != "")
+    condition     = !var.USE_VERIFIED_40_GIB_STORAGE || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS == "verified" && trimspace(var.alert_email) != "")
     error_message = "Using 40 GiB requires production email alerts, verified replacement telemetry and a successful recording and recovery test."
   }
 }

@@ -17,6 +17,7 @@ export const LIFECYCLE_METRICS = {
   taskProtectionFailed: "TaskProtectionFailed",
   workerEligible: "WorkerEligibleHeartbeat",
   finisherScanCompleted: "FinisherScanCompleted",
+  finisherRepairPending: "FinisherRepairPending",
   renewalRecoveryStalled: "RenewalRecoveryStalled",
   // An ASR response with text but no logprobs, so the quiet-audio guard is off.
   transcriptionMissingLogprobs: "TranscriptionMissingLogprobs",
