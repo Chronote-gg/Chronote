@@ -111,8 +111,9 @@ type Closed = {
   attempts: number;
   supersededFiles?: string[];
 };
-// Only combine adjacent, immutable deltas that are already waiting. Matching
-// attempts keeps a retry identical even when more deltas arrive during a write.
+// queueContent can replace snapshots behind the head during a write. Only
+// immutable deltas can safely share a commit. Matching attempts keeps a retry
+// identical even when more deltas arrive.
 function publicationBatch(queue: Closed[]): Closed[] {
   const head = queue[0];
   if (head.artifact.kind !== "transcription_delta") return [head];

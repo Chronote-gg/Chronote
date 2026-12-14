@@ -905,3 +905,33 @@ test("a failed publication retries the same deltas before publishing later updat
     f.capture.retire();
   }
 });
+
+test.each([false, true])(
+  "transcript batches stop at a context snapshot even if it is replaced mid-write (%s)",
+  async (replaceSnapshot) => {
+    const f = fixture();
+    const first = [transcriptDelta(1), transcriptDelta(2)];
+    const snapshot = contextSnapshot(1);
+    const later = [transcriptDelta(3), transcriptDelta(4)];
+    const replacement = contextSnapshot(2);
+    f.commit.mockImplementationOnce(async () => {
+      if (replaceSnapshot) f.capture.queueContent(replacement);
+      return true;
+    });
+    try {
+      for (const item of [...first, snapshot, ...later])
+        expect(f.capture.queueContent(item)).toBe(true);
+      await f.capture.settled();
+
+      expect(f.commit.mock.calls.map(([items]) => items)).toEqual(
+        replaceSnapshot
+          ? [first, later, [replacement]]
+          : [first, [snapshot], later],
+      );
+      expect(f.capture.pending()).toEqual([]);
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      f.capture.retire();
+    }
+  },
+);
