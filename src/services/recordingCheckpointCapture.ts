@@ -16,6 +16,7 @@ import { LIFECYCLE } from "./lifecycleTiming";
 const PCM_BYTES_PER_SAMPLE_FRAME = 2 * 2;
 const RATE = 48000 * PCM_BYTES_PER_SAMPLE_FRAME;
 const UNSAVED_MS = 60_000;
+const MAX_TRANSCRIPT_DELTAS_PER_COMMIT = 8;
 const MIB = 1024 * 1024;
 // Owned PCM, concatenation, response collector and flattened response scratch.
 export const PCM_RESERVED_COPIES = 4;
@@ -110,6 +111,24 @@ type Closed = {
   attempts: number;
   supersededFiles?: string[];
 };
+// Only combine adjacent, immutable deltas that are already waiting. Matching
+// attempts keeps a retry identical even when more deltas arrive during a write.
+function publicationBatch(queue: Closed[]): Closed[] {
+  const head = queue[0];
+  if (head.artifact.kind !== "transcription_delta") return [head];
+  const batch: Closed[] = [];
+  for (const item of queue) {
+    if (
+      batch.length === MAX_TRANSCRIPT_DELTAS_PER_COMMIT ||
+      item.artifact.kind !== "transcription_delta" ||
+      item.attempts !== head.attempts
+    )
+      break;
+    batch.push(item);
+  }
+  return batch;
+}
+
 type Input = {
   directory: string;
   remoteOnly?: boolean;
@@ -263,10 +282,14 @@ export function createRecordingCheckpointCapture(input: Input) {
     while (closed.length && !signal.aborted) {
       const next = closed[0];
       if (attemptsExhausted(next)) return;
-      next.attempts++;
+      const batch = publicationBatch(closed);
+      for (const item of batch) item.attempts++;
       let confirmed = false;
       try {
-        confirmed = await input.commit([next.artifact], signal);
+        confirmed = await input.commit(
+          batch.map(({ artifact }) => artifact),
+          signal,
+        );
       } catch {
         /* Retain exact bytes and identity. */
       }
@@ -274,12 +297,12 @@ export function createRecordingCheckpointCapture(input: Input) {
         retryAt = attemptsExhausted(next) ? Infinity : Date.now() + 1000;
         return;
       }
-      closed.shift();
-      if (next.artifact.kind === "audio")
+      closed.splice(0, batch.length);
+      if (next.artifact.kind === "audio") {
         queuedBytes -= next.artifact.bytes.byteLength;
-      if (next.artifact.kind === "audio")
         releaseCheckpointPcm(next.artifact.bytes.byteLength);
-      removeConfirmedFiles(next);
+      }
+      batch.forEach(removeConfirmedFiles);
     }
   }
   function startWorker() {

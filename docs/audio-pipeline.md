@@ -37,6 +37,12 @@ Run the focused regression with
 
 ## Checkpoint audio timing
 
+The worker can publish up to eight adjacent transcript updates in a single
+checkpoint when they are already queued. Each update retains its own verified
+object. The worker never waits to fill a batch, skips an older audio piece,
+or resets the age of unconfirmed audio. A failed batch stays queued in its
+original order until the manifest is confirmed or capture stops.
+
 The capture worker keeps consecutive decoded packets adjacent when their RTP
 sequence, stream, and timestamps agree with the previous packet's PCM duration.
 This prevents arrival jitter from inserting silence into the finished mix.
