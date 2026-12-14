@@ -12,6 +12,8 @@ export const LIFECYCLE_METRICS = {
   meetingStuck: "MeetingStuck",
   // Phase: finish or delivery, after their retries ran out.
   meetingFailed: "MeetingFailed",
+  // The voice receiver did not become ready before capture could begin.
+  recordingVoiceStartFailed: "RecordingVoiceStartFailed",
   taskProtectionFailed: "TaskProtectionFailed",
   workerEligible: "WorkerEligibleHeartbeat",
   finisherScanCompleted: "FinisherScanCompleted",

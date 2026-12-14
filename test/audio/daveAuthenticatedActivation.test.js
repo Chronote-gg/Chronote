@@ -6,7 +6,13 @@ import process from "node:process";
 import { EventEmitter } from "node:events";
 import { setImmediate } from "node:timers/promises";
 import { expect, jest, test } from "@jest/globals";
-import { DAVESession, VoiceReceiver, EndBehaviorType } from "@discordjs/voice";
+import {
+  DAVESession,
+  EndBehaviorType,
+  NetworkingStatusCode,
+  VoiceConnectionStatus,
+  VoiceReceiver,
+} from "@discordjs/voice";
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import Davey from "@snazzah/davey";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
@@ -16,10 +22,10 @@ const ALICE = "100";
 const BOB = "200";
 const CHANNEL = "300";
 
-function createMembers() {
+function createMembers(bobOptions = {}) {
   const external = createExternalSender(CHANNEL);
   const alice = new DAVESession(1, ALICE, CHANNEL, {});
-  const bob = new DAVESession(1, BOB, CHANNEL, {});
+  const bob = new DAVESession(1, BOB, CHANNEL, bobOptions);
   for (const member of [alice, bob]) {
     member.reinit("initial");
     member.setExternalSender(external.package);
@@ -136,8 +142,8 @@ test("rejects altered authenticated media rather than returning it as plaintext"
 function createReceiver(dave) {
   const connection = new EventEmitter();
   connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
+    status: VoiceConnectionStatus.Ready,
+    networking: { state: { code: NetworkingStatusCode.Ready, dave } },
   };
   const receiver = new VoiceReceiver(connection);
   let input;
@@ -156,8 +162,164 @@ function createReceiver(dave) {
     input = payload;
     receiver.onUdpMessage(rtp);
   };
-  return { receiver, feed };
+  return { receiver, connection, feed };
 }
+
+test("requests DAVE recovery after repeated failures following an initial welcome", () => {
+  const { alice, bob, external } = createMembers({
+    decryptionFailureTolerance: 1,
+  });
+  const invalidation = jest.fn();
+  const { receiver, feed } = createReceiver(bob);
+  const stream = receiver.subscribe(ALICE);
+  const onDrop = jest.fn();
+  const onPending = jest.fn();
+  stream.on("daveDecryptDrop", onDrop);
+  stream.on("davePendingInput", onPending);
+  bob.on("invalidateTransition", invalidation);
+  try {
+    expect(bob.processWelcome(prepareWelcome(alice, bob, external, 0))).toEqual(
+      { transitionId: 0, success: true },
+    );
+    expect(bob.session.ready).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+
+    const opus = generatedOpus();
+    feed(opus);
+    expect(invalidation).not.toHaveBeenCalled();
+    feed(opus);
+    expect(
+      onDrop.mock.calls.map(([, reason, state]) => [reason, state]),
+    ).toEqual([
+      ["passthroughDisabled", { networkingCode: 4, daveDecryptReset: false }],
+      ["passthroughDisabled", { networkingCode: 4, daveDecryptReset: true }],
+    ]);
+    feed(alice.session.encryptOpus(opus));
+    expect(onPending).toHaveBeenCalledWith(
+      expect.objectContaining({ daveResetReason: "decrypt-failures" }),
+      bob.resetDiagnostics,
+      expect.any(Object),
+    );
+
+    expect(invalidation).toHaveBeenCalledTimes(1);
+    expect(invalidation).toHaveBeenCalledWith(0, bob.resetDiagnostics);
+    expect(bob.resetDiagnostics.reason).toBe("decrypt-failures");
+    expect(bob.session.ready).toBe(false);
+
+    alice.prepareEpoch({ epoch: 1, protocol_version: 1 });
+    expect(
+      bob.processWelcome(prepareWelcome(alice, bob, external, 1)).success,
+    ).toBe(true);
+    expect(bob.executeTransition(1)).toBe(true);
+    expect(bob.decrypt(alice.session.encryptOpus(opus), ALICE)).toEqual(opus);
+  } finally {
+    stream.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+test("authenticated audio during voice resume clears the deferred failure streak", () => {
+  const { alice, bob, external } = createMembers({
+    decryptionFailureTolerance: 1,
+  });
+  const { connection, receiver, feed } = createReceiver(bob);
+  const stream = receiver.subscribe(ALICE);
+  const onDrop = jest.fn();
+  stream.on("daveDecryptDrop", onDrop);
+  const opus = generatedOpus();
+  try {
+    const welcome = prepareWelcome(alice, bob, external, 0);
+    expect(bob.processWelcome(welcome).success).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+    const reset = bob.resetDiagnostics;
+    connection.state.status = VoiceConnectionStatus.Connecting;
+    connection.state.networking.state.code = NetworkingStatusCode.Resuming;
+
+    feed(opus);
+    feed(opus);
+    expect(stream.read()).toBeNull();
+    expect(onDrop.mock.calls.map(([, , state]) => state)).toEqual(
+      Array(2).fill({ networkingCode: 5, daveDecryptReset: false }),
+    );
+    feed(alice.session.encryptOpus(opus));
+    const duringResume = stream.read();
+    expect(duringResume?.equals(opus)).toBe(true);
+    expect(
+      receiver.packetDiagnostics.get(duringResume)
+        .daveAuthenticatedReadyStreakBreak,
+    ).toBeUndefined();
+
+    connection.state.status = VoiceConnectionStatus.Ready;
+    connection.state.networking.state.code = NetworkingStatusCode.Ready;
+    feed(opus);
+    expect(bob.session.ready).toBe(true);
+    expect(bob.resetDiagnostics).toBe(reset);
+    feed(alice.session.encryptOpus(opus));
+    const afterReadyDrop = stream.read();
+    expect(afterReadyDrop?.equals(opus)).toBe(true);
+    expect(
+      receiver.packetDiagnostics.get(afterReadyDrop)
+        .daveAuthenticatedReadyStreakBreak,
+    ).toBe(true);
+    feed(alice.session.encryptOpus(opus));
+    expect(
+      receiver.packetDiagnostics.get(stream.read())
+        .daveAuthenticatedReadyStreakBreak,
+    ).toBeUndefined();
+  } finally {
+    stream.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+test("classifies genuine native failures after voice becomes ready", () => {
+  const { alice, bob, external } = createMembers();
+  const opus = generatedOpus();
+  const { receiver } = createReceiver(bob);
+  const known = receiver.subscribe(ALICE);
+  const outsideGroup = "400";
+  const unknown = receiver.subscribe(outsideGroup);
+  const onKnownDrop = jest.fn();
+  const onUnknownDrop = jest.fn();
+  known.on("daveDecryptDrop", onKnownDrop);
+  unknown.on("daveDecryptDrop", onUnknownDrop);
+  try {
+    expect(
+      bob.processWelcome(prepareWelcome(alice, bob, external, 0)).success,
+    ).toBe(true);
+    expect(bob.session.ready).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+    receiver.decrypt = () => opus;
+
+    expect(
+      receiver.parsePacket(Buffer.alloc(16), "unused", null, null, ALICE),
+    ).toBeNull();
+    expect(onKnownDrop).toHaveBeenCalledWith(undefined, "passthroughDisabled", {
+      networkingCode: 4,
+      daveDecryptReset: false,
+    });
+    expect(
+      receiver.parsePacket(
+        Buffer.alloc(16),
+        "unused",
+        null,
+        null,
+        outsideGroup,
+      ),
+    ).toBeNull();
+    expect(onUnknownDrop).toHaveBeenCalledWith(undefined, "noDecryptor", {
+      networkingCode: 4,
+      daveDecryptReset: false,
+    });
+  } finally {
+    known.destroy();
+    unknown.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
 
 test("the same decoder handles plaintext before welcome and authenticated Opus after welcome", async () => {
   const { alice, bob, external } = createMembers();
@@ -471,14 +633,19 @@ test("CJS and ESM wrappers authenticate real two-member activation with passthro
         const pendingRejected = bob.decrypt(ciphertext, '100') === null;
         const pendingPlaintext = bob.decrypt(opus, '100').equals(opus);
         const joined = bob.processWelcome(Buffer.concat([Buffer.from([0,1]), welcome])).success;
+        const activated = bob.executeTransition(1);
         bob.session.setPassthroughMode(false, 0);
-        const plaintext = bob.decrypt(ciphertext, '100');
+        const drop = { networkingCode: 4 };
+        bob.decrypt(opus, '100', drop);
+        const recovered = { networkingCode: 4 };
+        const plaintext = bob.decrypt(ciphertext, '100', recovered);
         const decoder = new prism.opus.Decoder(options);
         const decoded = decoder._decode(plaintext).length > 0;
         decoder.destroy();
         const stats = bob.session.getDecryptionStats('100');
         results.push({ committed, delayed, joined, decoded, pendingRejected, pendingPlaintext,
           matched: plaintext.equals(opus), authenticated: stats.successes === 1 && stats.passthroughs === 0,
+          authStreakBreak: activated && recovered.daveAuthenticatedReadyStreakBreak === true,
           sameEpoch: alice.session.getEpochAuthenticator().equals(bob.session.getEpochAuthenticator()) });
       } finally { alice.destroy(); bob.destroy(); }
     }
@@ -497,6 +664,7 @@ test("CJS and ESM wrappers authenticate real two-member activation with passthro
       decoded: true,
       matched: true,
       authenticated: true,
+      authStreakBreak: true,
       sameEpoch: true,
     }),
   );

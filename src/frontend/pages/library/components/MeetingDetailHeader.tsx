@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Badge, Button, Group, Stack, Text } from "@mantine/core";
 import {
   IconArchive,
@@ -20,8 +21,9 @@ type MeetingDetailHeaderProps = {
   archivePending: boolean;
   sharePending: boolean;
   shareDisabled: boolean;
+  manageAccess?: ReactNode;
   fullScreen: boolean;
-  showFullscreenToggle?: boolean;
+  mobile: boolean;
   onEndMeeting: () => void;
   onDownload: () => void;
   onShare: () => void;
@@ -38,20 +40,35 @@ export default function MeetingDetailHeader({
   archivePending,
   sharePending,
   shareDisabled,
+  manageAccess,
   fullScreen,
-  showFullscreenToggle = true,
+  mobile,
   onEndMeeting,
   onDownload,
   onShare,
   onArchiveToggle,
   onToggleFullScreen,
 }: MeetingDetailHeaderProps) {
+  const actionPadding = mobile ? 8 : undefined;
+  const archiveAction = meeting.archivedAt
+    ? {
+        Icon: IconArchiveOff,
+        label: "Unarchive",
+        testId: "meeting-unarchive",
+      }
+    : { Icon: IconArchive, label: "Archive", testId: "meeting-archive" };
   return (
     <Stack gap={4}>
-      <Group justify="flex-end" align="center" wrap="wrap">
+      <Group
+        justify="flex-end"
+        align="center"
+        wrap="wrap"
+        gap={mobile ? 4 : "md"}
+      >
         {displayStatus === MEETING_STATUS.IN_PROGRESS &&
         canManageSelectedGuild ? (
           <Button
+            px={actionPadding}
             color="red"
             variant="light"
             loading={endMeetingPreflightLoading}
@@ -62,6 +79,7 @@ export default function MeetingDetailHeader({
         ) : null}
         <Button
           variant="light"
+          px={actionPadding}
           leftSection={<IconDownload size={16} />}
           onClick={onDownload}
           data-testid="meeting-download"
@@ -70,6 +88,7 @@ export default function MeetingDetailHeader({
         </Button>
         <Button
           variant="light"
+          px={actionPadding}
           leftSection={<IconLink size={16} />}
           onClick={onShare}
           disabled={sharePending || shareDisabled}
@@ -77,26 +96,20 @@ export default function MeetingDetailHeader({
         >
           Share
         </Button>
+        {manageAccess}
         {canManageMeetingMetadata ? (
           <Button
+            px={actionPadding}
             variant="subtle"
-            leftSection={
-              meeting.archivedAt ? (
-                <IconArchiveOff size={16} />
-              ) : (
-                <IconArchive size={16} />
-              )
-            }
+            leftSection={<archiveAction.Icon size={16} />}
             onClick={onArchiveToggle}
             loading={archivePending}
-            data-testid={
-              meeting.archivedAt ? "meeting-unarchive" : "meeting-archive"
-            }
+            data-testid={archiveAction.testId}
           >
-            {meeting.archivedAt ? "Unarchive" : "Archive"}
+            {archiveAction.label}
           </Button>
         ) : null}
-        {showFullscreenToggle ? (
+        {!mobile ? (
           <Button
             variant={fullScreen ? "outline" : "light"}
             leftSection={<IconFilter size={16} />}

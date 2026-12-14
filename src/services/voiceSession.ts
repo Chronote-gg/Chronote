@@ -8,26 +8,42 @@ import {
 import type { Guild, VoiceBasedChannel } from "discord.js";
 import { setTimeout as sleep } from "node:timers/promises";
 
+export class RecordingVoiceNotReadyError extends Error {
+  constructor() {
+    super(
+      "Recording did not start because Discord voice did not become ready.",
+    );
+  }
+}
+
+export class RecordingStartStoppedError extends Error {
+  constructor(readonly channelEmpty = false) {
+    super(
+      channelEmpty
+        ? "Recording did not start because the voice channel became empty."
+        : "Recording start stopped before capture",
+    );
+  }
+}
+
 export async function waitForVoiceReceiveReady(
   connection: VoiceConnection,
   signal: AbortSignal,
+  stableMs = 0,
+  assertOccupied?: () => void,
 ): Promise<boolean> {
+  let readiness: ReceiveReadiness | undefined;
   while (!signal.aborted) {
+    assertOccupied?.();
     const state = connection.state;
     if (state.status === VoiceConnectionStatus.Destroyed) return false;
-    if (
-      state.status === VoiceConnectionStatus.Ready ||
-      state.status === VoiceConnectionStatus.Connecting
-    ) {
-      const network = state.networking.state;
-      if (
-        (network.code === NetworkingStatusCode.Ready ||
-          network.code === NetworkingStatusCode.Resuming) &&
-        (!network.dave?.protocolVersion || network.dave.session?.ready)
-      ) {
-        return true;
-      }
-    }
+    const now = performance.now();
+    readiness = continueReadiness(
+      readiness,
+      readyNetwork(state, stableMs === 0),
+      now,
+    );
+    if (readiness && now - readiness.since >= stableMs) return true;
     // Native receive can become ready before the public transitioned event.
     try {
       await sleep(20, undefined, { signal });
@@ -36,6 +52,46 @@ export async function waitForVoiceReceiveReady(
     }
   }
   return false;
+}
+
+function readyNetwork(state: VoiceConnection["state"], allowResuming: boolean) {
+  if (
+    state.status !== VoiceConnectionStatus.Ready &&
+    state.status !== VoiceConnectionStatus.Connecting
+  )
+    return undefined;
+  const network = state.networking.state;
+  if (
+    (network.code === NetworkingStatusCode.Ready ||
+      (allowResuming && network.code === NetworkingStatusCode.Resuming)) &&
+    (!network.dave?.protocolVersion || network.dave.session?.ready)
+  ) {
+    return {
+      udp: network.udp,
+      // The pinned voice patch assigns a new diagnostics object for each reset.
+      reset: network.dave?.resetDiagnostics,
+      session: network.dave?.session,
+    };
+  }
+}
+
+type ReadyNetwork = NonNullable<ReturnType<typeof readyNetwork>>;
+type ReceiveReadiness = ReadyNetwork & { since: number };
+
+function continueReadiness(
+  previous: ReceiveReadiness | undefined,
+  current: ReadyNetwork | undefined,
+  now: number,
+): ReceiveReadiness | undefined {
+  if (!current) return undefined;
+  if (
+    previous &&
+    previous.udp === current.udp &&
+    previous.session === current.session &&
+    previous.reset === current.reset
+  )
+    return previous;
+  return { ...current, since: now };
 }
 
 /**

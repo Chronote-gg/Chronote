@@ -39,6 +39,8 @@ function provider() {
     status: "completed",
     conclusion: "success",
   };
+  const e2e = { ...integration, name: "Core CI / E2E Tests" };
+  const jobs = [integration, e2e];
   const testedCommit = { sha: tested, tree: { sha: tree } };
   const responses = new Map([
     [root + "/commits/" + deploy + "/pulls", [pr]],
@@ -48,7 +50,7 @@ function provider() {
         head,
       { workflow_runs: [run] },
     ],
-    [root + "/actions/runs/123/jobs?per_page=100", { jobs: [integration] }],
+    [root + "/actions/runs/123/jobs?per_page=100", { jobs }],
     [root + "/git/commits/" + tested, testedCommit],
     [root + "/git/commits/" + deploy, { sha: deploy, tree: { sha: tree } }],
   ]);
@@ -56,6 +58,8 @@ function provider() {
     pr,
     run,
     integration,
+    e2e,
+    jobs,
     testedCommit,
     get(path) {
       if (!responses.has(path)) throw new Error("No response for " + path);
@@ -103,6 +107,18 @@ test.each([
     "skipped integration",
     ({ integration }) => {
       integration.conclusion = "skipped";
+    },
+  ],
+  [
+    "skipped E2E",
+    ({ e2e }) => {
+      e2e.conclusion = "skipped";
+    },
+  ],
+  [
+    "missing E2E evidence",
+    ({ jobs }) => {
+      jobs.pop();
     },
   ],
   [

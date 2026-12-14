@@ -7,6 +7,7 @@ import { projectMeetingUpdateDelivery } from "../../services/meetingUpdateStatus
 import { myMeetingsInputFields } from "../../types/myMeetingsInput";
 import { requireBotInGuild } from "./ensureBotPresence";
 import { firstMeeting } from "./firstMeeting";
+import { resolveLiveLink } from "./resolveLiveLink";
 
 import { TRPCError } from "@trpc/server";
 import quillDeltaToMarkdownModule from "quill-delta-to-markdown";
@@ -54,7 +55,6 @@ import {
   projectMeetingCapture,
   resolveCaptureStatus,
 } from "../../utils/meetingCaptureNotice";
-
 import { getLangfuseChatPrompt } from "../../services/langfusePromptService";
 import { generateMeetingSummaries } from "../../services/meetingSummaryService";
 import { resolveModelChoicesForContext } from "../../services/modelChoiceService";
@@ -74,10 +74,8 @@ import type {
   SuggestionHistoryEntry,
 } from "../../types/db";
 import type { MeetingEvent } from "../../types/meetingTimeline";
-
 import { MEETING_STATUS } from "../../types/meetingLifecycle";
 import type { TranscriptPayload } from "../../types/transcript";
-
 import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import {
   ensureUserCanAccessMeeting,
@@ -117,8 +115,10 @@ import {
   router,
 } from "../trpc";
 import {
+  assertPortalMeetingAccessVersion,
   ensurePortalUserCanAccessMeeting,
   ensurePortalUserCanEditMeetingNotes,
+  portalMeetingEditTarget,
   ensurePortalUserCanManageMeetingChannel,
   parseChannelIdTimestamp,
 } from "./meetingEditPermissions";
@@ -476,6 +476,7 @@ const list = guildMemberProcedure
       {
         archivedOnly: input.archivedOnly,
         includeArchived: input.includeArchived,
+        confirmCurrent: true,
       },
     );
 
@@ -518,7 +519,6 @@ const list = guildMemberProcedure
       channels = [];
     }
     const channelMap = new Map(channels.map(({ id, name }) => [id, name]));
-    // Resolve notes-derived summaries with one guild role fetch, as detail does.
     const roleNamesByGuildId = new Map([
       [input.serverId, await resolveGuildRoleNames(input.serverId)],
     ]);
@@ -850,13 +850,12 @@ const updateNotes = authedProcedure
     }
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: {
         kind: "notes",
         notes: markdownNotes,
         notesDelta: input.delta,
       },
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: expectedVersion,
         source: { type: "web_editor" },
@@ -946,9 +945,8 @@ const importNotes = authedProcedure
     }
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: { kind: "notes", notes: markdownNotes, notesDelta: null },
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: expectedVersion,
         source: {
@@ -997,6 +995,7 @@ const setArchived = authedProcedure
       channelId_timestamp: input.meetingId,
       archived: input.archived,
       archivedByUserId: ctx.user.id,
+      expectedAccessVersion: history.accessVersion ?? 0,
     });
   });
 
@@ -1037,9 +1036,8 @@ const rename = authedProcedure
       excludeMeetingId: history.meetingId,
     });
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: { kind: "rename", meetingName },
-      actor: { editedBy: ctx.user.id },
     });
     if (saved.kind === "conflict")
       throw new TRPCError({
@@ -1122,8 +1120,8 @@ const suggestNotesCorrection = correctionProcedure
       }),
     );
 
-    const newNotes = await ctx.operation.read(() =>
-      generateCorrectedNotes({
+    const newNotes = await ctx.operation.read(async () => {
+      const corrected = await generateCorrectedNotes({
         signal: ctx.operation.signal,
         currentNotes: history.notes!,
         transcript,
@@ -1133,9 +1131,10 @@ const suggestNotesCorrection = correctionProcedure
         previousSuggestions: history.suggestionsHistory,
         modelParams: modelParams.notesCorrection,
         modelOverride: modelChoices.notesCorrection,
-      }),
-    );
-
+      });
+      await assertPortalMeetingAccessVersion(history);
+      return corrected;
+    });
     cleanupExpiredPendingNotesCorrections();
     const diff = buildUnifiedDiffForUi(history.notes, newNotes);
     const notesDiff = boundDictionaryTeachingNotesDiff(diff);
@@ -1302,14 +1301,13 @@ const applyNotesCorrection = correctionProcedure
     const summaryLabel = summaries.summaryLabel ?? history.summaryLabel;
 
     const saved = await updateMeeting({
-      key: { guildId: input.serverId, channelId_timestamp: input.meetingId },
+      ...portalMeetingEditTarget(input, history, ctx.user.id),
       mutation: approvedCorrectionMutation({
         history,
         notes: pending.newNotes,
         summarySentence,
         summaryLabel,
       }),
-      actor: { editedBy: ctx.user.id },
       notesEdit: {
         expectedNotesVersion: pending.notesVersion,
         source: { type: "notes_correction", correctionId },
@@ -1454,6 +1452,7 @@ export const meetingsRouter = router({
   firstMeeting,
   list,
   myList,
+  resolveLiveLink,
   detail,
   personalShareState,
   setPersonalShareGrants,

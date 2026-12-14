@@ -99,7 +99,7 @@ Starts a recorded meeting in the voice channel you are currently in. You can als
 
 **Requirements**: You must be in a voice channel. The bot needs Connect and Speak permissions in that voice channel, and View Channel, Send Messages, Read Message History, and Embed Links in the text channel. No other meeting can be active in the server.
 
-**Output**: A "Meeting Started" embed with End Meeting and Edit Tags buttons, plus a Live transcript button when the Chronote portal is configured and the server allows transcript access.
+**Output**: A "Meeting Started" embed with End Meeting and Edit Tags buttons. If the portal is configured and the server allows transcript access, **Open meeting** takes you to the meeting details. The transcript updates there during the recording, and the same details show the saved notes after processing.
 
 ### `/autorecord`
 
@@ -387,6 +387,8 @@ Chronote detects the spoken language of uploads and Chronote Desktop recordings,
 ## Chronote Desktop recordings
 
 Chronote Desktop records a personal meeting directly from a Windows computer. It captures your microphone as **Me**, captures system audio as **System/Other**, saves sealed local audio segments while recording, uploads those segments to Chronote, and creates a personal meeting in **My Meetings**.
+
+Once speaker separation is enabled, the other people on the call appear as **Speaker 1**, **Speaker 2** and so on in place of **System/Other**. The labels are assigned automatically by voice and stay consistent within one recording, but they can be wrong and they are not names. **Me** is always your microphone. Use headphones so other people's voices stay out of your **Me** track. A recording falls back to the single **System/Other** label when speaker separation is unavailable for it, for example a recording made before speaker separation was enabled.
 
 Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and upload; no special access is needed.
 

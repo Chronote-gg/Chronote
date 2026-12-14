@@ -7,9 +7,14 @@ import type {
   CheckpointArtifactInput,
   RecordingCoverage,
 } from "../types/recordingCheckpoint";
+import {
+  hasContinuousDecodedRtp,
+  type VoicePacketTiming,
+} from "../utils/daveLossTiming";
 import { LIFECYCLE } from "./lifecycleTiming";
 
-const RATE = 48000 * 2 * 2;
+const PCM_BYTES_PER_SAMPLE_FRAME = 2 * 2;
+const RATE = 48000 * PCM_BYTES_PER_SAMPLE_FRAME;
 const UNSAVED_MS = 60_000;
 const MIB = 1024 * 1024;
 // Owned PCM, concatenation, response collector and flattened response scratch.
@@ -64,6 +69,29 @@ export type CaptureStopDiagnosis = {
   refusedChunkBytes?: number;
 };
 
+type SampleEnd = {
+  end: number;
+  rtp?: VoicePacketTiming;
+  decodedTicks: number;
+};
+
+function placeCheckpointSample(
+  receivedAt: number,
+  captureStartedAt: number,
+  previous?: SampleEnd,
+  rtp?: VoicePacketTiming,
+): { sampleAt: number; unprovenAdjustmentMs: number } {
+  if (
+    previous?.rtp &&
+    rtp &&
+    hasContinuousDecodedRtp(previous.rtp, previous.decodedTicks, rtp)
+  ) {
+    return { sampleAt: previous.end, unprovenAdjustmentMs: 0 };
+  }
+  const sampleAt = Math.max(receivedAt, previous?.end ?? captureStartedAt);
+  return { sampleAt, unprovenAdjustmentMs: sampleAt - receivedAt };
+}
+
 type Piece = {
   sourceId: string;
   sequence: number;
@@ -101,7 +129,7 @@ type Input = {
 export function createRecordingCheckpointCapture(input: Input) {
   const open = new Map<string, Piece>();
   const sequences = new Map<string, number>();
-  const sampleEnds = new Map<string, number>();
+  const sampleEnds = new Map<string, SampleEnd>();
   const closed: Closed[] = [];
   let queuedBytes = 0;
   let stopped = false;
@@ -288,6 +316,7 @@ export function createRecordingCheckpointCapture(input: Input) {
     chunk: Buffer,
     at = Date.now(),
     onAccepted?: (span: PcmSpan) => void,
+    rtp?: VoicePacketTiming,
   ): boolean {
     if (stopped || intakeStopped || signal.aborted) return false;
     const sourceBytes =
@@ -302,7 +331,12 @@ export function createRecordingCheckpointCapture(input: Input) {
       interrupt(refused, chunk.length);
       return false;
     }
-    const sampleAt = Math.max(at, sampleEnds.get(sourceId) ?? input.startedAt);
+    const { sampleAt, unprovenAdjustmentMs } = placeCheckpointSample(
+      at,
+      input.startedAt,
+      sampleEnds.get(sourceId),
+      rtp,
+    );
     let piece = open.get(sourceId);
     if (piece && piece.bytes + chunk.length > RATE * 30) {
       close(sourceId);
@@ -331,7 +365,7 @@ export function createRecordingCheckpointCapture(input: Input) {
     piece.observedLastOffsetMs = at - input.startedAt;
     piece.maxCursorAdjustmentMs = Math.max(
       piece.maxCursorAdjustmentMs,
-      sampleAt - at,
+      unprovenAdjustmentMs,
     );
     const startByte = piece.bytes;
     piece.chunks.push(Buffer.from(chunk));
@@ -342,7 +376,11 @@ export function createRecordingCheckpointCapture(input: Input) {
     if (last && last.startOffsetMs + last.durationMs === startOffsetMs)
       last.durationMs += durationMs;
     else piece.intervals.push({ sourceId, startOffsetMs, durationMs });
-    sampleEnds.set(sourceId, sampleAt + durationMs);
+    sampleEnds.set(sourceId, {
+      end: sampleAt + durationMs,
+      rtp,
+      decodedTicks: chunk.length / PCM_BYTES_PER_SAMPLE_FRAME,
+    });
     queuedBytes += chunk.length;
     // Flush on crossing the threshold, not on every frame while uploads remain queued.
     if (

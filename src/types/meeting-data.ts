@@ -81,8 +81,6 @@ export interface MeetingData {
   startTime: Date;
   /** Actual receive setup time, separate from the stable reservation/history timestamp. */
   captureStartedAt?: Date;
-  /** Voice receive readiness was still unconfirmed when the start grace period ended. */
-  voiceReadinessUnconfirmedAtStart?: true;
   endTime?: Date;
   timeoutTimer?: ReturnType<typeof setTimeout>;
   creator: User;
@@ -145,6 +143,8 @@ export interface MeetingData {
   notesLastEditedAt?: string;
   notesText?: string;
   meetingName?: string;
+  liveDescriptionEdit?: Promise<void>;
+  liveDescription?: import("./liveMeeting").MeetingLiveDescription | null;
   summarySentence?: string;
   summaryLabel?: string;
   participants: Map<string, Participant>;
@@ -153,6 +153,7 @@ export interface MeetingData {
   tags?: string[];
   dictionaryEntries?: DictionaryEntry[];
   startMessageId?: string;
+  retiredStartMessageId?: string;
   summaryMessageId?: string;
   delivery?: MeetingDelivery;
   notesDeliveryTiming?: NotesDeliveryTiming;

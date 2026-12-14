@@ -385,6 +385,18 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     ui: { type: "toggle" },
   },
   {
+    key: CONFIG_KEYS.transcription.diarizationEnabled,
+    label: "Desktop speaker separation",
+    description:
+      "Send the system audio of Chronote Desktop recordings to Deepgram to separate remote speakers. Keep this off until the privacy notice has been published.",
+    category: "Transcription",
+    group: "Experimental",
+    valueType: "boolean",
+    defaultValue: false,
+    scopes: { global: scope(true, true, "superadmin", "toggle") },
+    ui: { type: "toggle" },
+  },
+  {
     key: "context.instructions",
     label: "Context instructions",
     description: "Context instructions applied to meetings.",

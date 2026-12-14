@@ -9,7 +9,10 @@ import {
 } from "@mantine/core";
 import type { MeetingBrowseScope } from "../../types/meetingBrowse";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { MeetingSourceIcon } from "../components/MeetingSources";
+import {
+  MeetingSourceIcon,
+  type MeetingSourcesProps,
+} from "../components/MeetingSources";
 import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { useInvalidateMeetingLists } from "../hooks/useInvalidateMeetingLists";
@@ -22,6 +25,78 @@ import { meetingBrowseScope } from "./hooks/useMeetingBrowse";
 import MeetingDetailDrawer from "./library/components/MeetingDetailDrawer";
 import { UnifiedMeetingControls } from "./UnifiedMeetingControls";
 import { UnifiedMeetingResults } from "./UnifiedMeetingResults";
+
+function MeetingSourcePicker({
+  sources,
+  scope,
+  onSelect,
+}: MeetingSourcesProps) {
+  const sourcesByValue = new Map(
+    sources.map((source) => [`guild:${source.id}`, source]),
+  );
+  const sourceValue =
+    scope.kind === "guild" ? `guild:${scope.serverId}` : scope.kind;
+  const selectedSource = sourcesByValue.get(sourceValue);
+  return (
+    <Select
+      hiddenFrom="sm"
+      aria-label="Meeting source"
+      searchable
+      allowDeselect={false}
+      comboboxProps={{ withinPortal: false }}
+      value={sourceValue}
+      leftSection={
+        selectedSource ? (
+          <MeetingSourceIcon source={selectedSource} compact />
+        ) : undefined
+      }
+      leftSectionWidth={selectedSource ? 40 : undefined}
+      leftSectionPointerEvents="none"
+      renderOption={({ option }) => {
+        const source = sourcesByValue.get(option.value);
+        return source ? (
+          <Group gap="xs" wrap="nowrap">
+            <MeetingSourceIcon source={source} compact />
+            <Text span size="sm" style={{ overflowWrap: "anywhere" }}>
+              {option.label}
+            </Text>
+          </Group>
+        ) : (
+          option.label
+        );
+      }}
+      data={[
+        { value: "all", label: "All meetings" },
+        { value: "personal", label: "Personal recordings" },
+        ...sources.map((source) => ({
+          value: `guild:${source.id}`,
+          label: source.retainedAccess
+            ? `${source.name} (previous server)`
+            : source.name,
+        })),
+        ...(!selectedSource && scope.kind === "guild"
+          ? [
+              {
+                value: sourceValue,
+                label: "Unavailable server",
+              },
+            ]
+          : []),
+      ]}
+      onChange={(value) => {
+        if (!value) return;
+        const next: MeetingBrowseScope =
+          value === "all" || value === "personal"
+            ? { kind: value }
+            : {
+                kind: "guild",
+                serverId: value.slice("guild:".length),
+              };
+        onSelect(next);
+      }}
+    />
+  );
+}
 
 export default function UnifiedMeetingsPage() {
   const search = meetingBrowseSearchSchema.parse(
@@ -38,13 +113,9 @@ export default function UnifiedMeetingsPage() {
   const guild = guilds.find(
     (item) => scope.kind === "guild" && item.id === scope.serverId,
   );
-  const sourcesByValue = new Map(
-    browse.sources.map((source) => [`guild:${source.id}`, source]),
-  );
-  const sourceValue =
-    scope.kind === "guild" ? `guild:${scope.serverId}` : scope.kind;
-  const selectedSource = sourcesByValue.get(sourceValue);
-  const sourceAvailable = scope.kind !== "guild" || Boolean(selectedSource);
+  const sourceAvailable =
+    scope.kind !== "guild" ||
+    browse.sources.some((source) => source.id === scope.serverId);
   const drawerGuild = guilds.find((item) => item.id === search.meetingServerId);
   const invalidateMeetingLists = useInvalidateMeetingLists(
     search.meetingServerId ?? null,
@@ -60,62 +131,12 @@ export default function UnifiedMeetingsPage() {
       data-testid="unified-meetings-page"
     >
       <Title order={2}>Meetings</Title>
-      <Select
-        hiddenFrom="sm"
-        aria-label="Meeting source"
-        searchable
-        allowDeselect={false}
-        comboboxProps={{ withinPortal: false }}
-        value={sourceValue}
-        leftSection={
-          selectedSource ? (
-            <MeetingSourceIcon source={selectedSource} compact />
-          ) : undefined
+      <MeetingSourcePicker
+        sources={browse.sources}
+        scope={scope}
+        onSelect={(next) =>
+          void navigate({ search: selectMeetingSource(search, next) })
         }
-        leftSectionWidth={selectedSource ? 40 : undefined}
-        leftSectionPointerEvents="none"
-        renderOption={({ option }) => {
-          const source = sourcesByValue.get(option.value);
-          return source ? (
-            <Group gap="xs" wrap="nowrap">
-              <MeetingSourceIcon source={source} compact />
-              <Text span size="sm" style={{ overflowWrap: "anywhere" }}>
-                {option.label}
-              </Text>
-            </Group>
-          ) : (
-            option.label
-          );
-        }}
-        data={[
-          { value: "all", label: "All meetings" },
-          { value: "personal", label: "Personal recordings" },
-          ...browse.sources.map((source) => ({
-            value: `guild:${source.id}`,
-            label: source.retainedAccess
-              ? `${source.name} (previous server)`
-              : source.name,
-          })),
-          ...(!sourceAvailable && scope.kind === "guild"
-            ? [
-                {
-                  value: `guild:${scope.serverId}`,
-                  label: "Unavailable server",
-                },
-              ]
-            : []),
-        ]}
-        onChange={(value) => {
-          if (!value) return;
-          const next: MeetingBrowseScope =
-            value === "all" || value === "personal"
-              ? { kind: value }
-              : {
-                  kind: "guild",
-                  serverId: value.slice("guild:".length),
-                };
-          void navigate({ search: selectMeetingSource(search, next) });
-        }}
       />
       {!sourceAvailable ? (
         <Text c="dimmed">

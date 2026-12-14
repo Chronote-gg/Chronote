@@ -2,11 +2,16 @@ import type { VoiceReceiver } from "@discordjs/voice";
 import type { TransformCallback } from "node:stream";
 import prism from "prism-media";
 
-import type { VoiceReceiverDiagnostics } from "./daveLossTiming";
+import type {
+  VoicePacketTiming,
+  VoiceReceiverDiagnostics,
+} from "./daveLossTiming";
 
 export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   private readonly channels: number;
   private decodedBytes?: number;
+  private inputTiming?: VoicePacketTiming;
+  private readonly pcmTiming = new WeakMap<Buffer, VoicePacketTiming>();
 
   failedInput?: {
     opusPacketBytes: number;
@@ -20,16 +25,26 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
     private onDecoded?: (
       rtp: VoiceReceiverDiagnostics["rtp"],
       samples: number,
+      authenticatedReadyStreakBreak?: boolean,
     ) => void,
   ) {
     super(options);
     this.channels = options.channels;
   }
 
-  // Prism emits PCM through push inside _transform.
+  rtpTiming(chunk: Buffer): VoicePacketTiming | undefined {
+    return this.pcmTiming.get(chunk);
+  }
+
+  // Associate metadata before push can synchronously deliver PCM to capture.
   override push(chunk: unknown, encoding?: BufferEncoding): boolean {
-    if (this.onDecoded && Buffer.isBuffer(chunk))
+    if (Buffer.isBuffer(chunk)) {
       this.decodedBytes = chunk.length;
+      if (this.inputTiming) {
+        this.pcmTiming.set(chunk, this.inputTiming);
+        this.inputTiming = undefined;
+      }
+    }
     return super.push(chunk, encoding);
   }
 
@@ -40,6 +55,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   ) {
     this.decodedBytes = undefined;
     const receiver = this.receiver.packetDiagnostics.get(packet);
+    this.inputTiming = receiver?.rtp;
     super._transform(packet, encoding, (error, data) => {
       if (error) {
         this.failedInput = {
@@ -57,6 +73,7 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
         this.reportDecodedPacket(receiver, data);
       }
       done(error, data);
+      this.inputTiming = undefined;
     });
   }
 
@@ -69,7 +86,11 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
       : this.decodedBytes;
     if (!this.onDecoded || decodedBytes === undefined) return;
     try {
-      this.onDecoded(receiver?.rtp, decodedBytes / (2 * this.channels));
+      this.onDecoded(
+        receiver?.rtp,
+        decodedBytes / (2 * this.channels),
+        receiver?.daveAuthenticatedReadyStreakBreak,
+      );
     } catch {
       this.onDecoded = undefined;
       console.warn("DAVE decoded timing disabled for a voice subscription");

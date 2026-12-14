@@ -27,7 +27,7 @@ import {
   getGuildLimits,
   getLimitsForTier,
 } from "../../src/services/subscriptionService";
-import { initializeMeeting } from "../../src/meetings";
+import { getMeeting, hasMeeting, initializeMeeting } from "../../src/meetings";
 import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
@@ -152,21 +152,69 @@ test("auto refusal passes a real trigger to the shared delivery policy", async (
   expect(initializeMeeting).not.toHaveBeenCalled();
 });
 
-test("a manual start with unconfirmed audio readiness retains its confirmation and controls", () => {
+test.each([
+  ["voice-1", false],
+  ["other-voice", true],
+])(
+  "auto-record reports a late local conflict only for a different voice channel (%s)",
+  async (activeVoiceChannelId, sendsNotice) => {
+    mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+    const limits = await getGuildLimits(guild.id);
+    jest.mocked(getGuildLimits).mockImplementationOnce(async () => {
+      // Another local start wins after this attempt already read an empty lease.
+      jest.mocked(hasMeeting).mockReturnValueOnce(true);
+      jest.mocked(getMeeting).mockReturnValueOnce({
+        voiceChannel: { id: activeVoiceChannelId },
+        finished: false,
+      } as MeetingData);
+      return limits;
+    });
+
+    await expect(
+      handleAutoStartMeeting(client, voiceChannel, textChannel),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).not.toHaveBeenCalled();
+    expect(textChannel.send).toHaveBeenCalledTimes(sendsNotice ? 1 : 0);
+    if (sendsNotice) {
+      expect(textChannel.send).toHaveBeenCalledWith(
+        "Cannot start auto-recording in **Voice** - the bot is already recording in another channel.",
+      );
+    }
+  },
+);
+test("a manual start shows the capture time and controls", () => {
   const pending = {
-    voiceReadinessUnconfirmedAtStart: true,
+    captureStartedAt: new Date("2026-10-16T00:00:03Z"),
     voiceChannel,
     startTime: new Date("2026-10-16T00:00:00Z"),
   } as MeetingData;
   const message = buildManualMeetingStartedMessage(pending, null);
   expect(message.embeds[0].toJSON()).toMatchObject({
     title: "Meeting Started",
-    description:
-      "The meeting has started in **Voice**.\nChronote could not confirm audio was ready when the recording started.",
+    description: "The meeting has started in **Voice**.",
+    fields: expect.arrayContaining([
+      {
+        name: "Audio Capture Started",
+        value: `<t:${Date.parse("2026-10-16T00:00:03Z") / 1000}:F>`,
+      },
+    ]),
   });
   expect(message.components[0].components[0].toJSON()).toMatchObject({
     custom_id: "end_meeting",
   });
+});
+
+test("a manual start without attached capture omits the audio timestamp", () => {
+  const meeting = {
+    voiceChannel,
+    startTime: new Date("2026-10-16T00:00:00Z"),
+  } as MeetingData;
+  const message = buildManualMeetingStartedMessage(meeting, null);
+  expect(message.embeds[0].toJSON().fields).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "Audio Capture Started" }),
+    ]),
+  );
 });
 
 test("auto-record skips the start notice if the meeting ends during the artifact access lookup", async () => {
@@ -193,13 +241,44 @@ test("auto-record skips the start notice if the meeting ends during the artifact
   expect(textChannel.send).not.toHaveBeenCalled();
 });
 
-test.each([
-  [false, undefined],
-  [true, undefined],
-  [true, true],
-] as const)(
-  "an auto start enforces the tier cap and only pings the demo starter (demo=%s, pending=%s)",
-  async (guidedDemo, voiceReadinessUnconfirmedAtStart) => {
+test("auto-record briefly backs off after voice readiness fails and limits notices", async () => {
+  const { RecordingVoiceNotReadyError } =
+    await import("../../src/services/voiceSession");
+  const failingChannel = { ...voiceChannel, id: "voice-readiness-test" };
+  const notices = { ...textChannel, id: "voice-readiness-notices" };
+  mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
+  jest
+    .mocked(initializeMeeting)
+    .mockRejectedValueOnce(new RecordingVoiceNotReadyError())
+    .mockRejectedValueOnce(new RecordingVoiceNotReadyError());
+  jest.useFakeTimers();
+  try {
+    await expect(
+      handleAutoStartMeeting(client, failingChannel, notices),
+    ).resolves.toBe(false);
+    await expect(
+      handleAutoStartMeeting(client, { ...failingChannel }, { ...notices }),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(5_000);
+    await expect(
+      handleAutoStartMeeting(client, { ...failingChannel }, { ...notices }),
+    ).resolves.toBe(false);
+    expect(initializeMeeting).toHaveBeenCalledTimes(2);
+    expect(textChannel.send).toHaveBeenCalledTimes(1);
+    expect(textChannel.send).toHaveBeenCalledWith(
+      "Recording did not start because Discord voice did not become ready.",
+    );
+    jest.advanceTimersByTime(60_000);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each([false, true])(
+  "an auto start enforces the tier cap and only pings the demo starter (demo=%s)",
+  async (guidedDemo) => {
     const starter = "200000000000000001";
     const freeLimits = getLimitsForTier("free");
     mockFreeGuildLimits(ROLLING_CAP_ABOVE_RECORDED_USAGE_MINUTES);
@@ -209,7 +288,6 @@ test.each([
       voiceChannel,
       textChannel,
       startTime: new Date("2026-10-16T00:00:00Z"),
-      voiceReadinessUnconfirmedAtStart,
     } as never);
     jest
       .mocked(textChannel.send)
@@ -249,9 +327,7 @@ test.each([
         expect.objectContaining({
           data: expect.objectContaining({
             title: "🔴 Auto-Recording Started",
-            description: voiceReadinessUnconfirmedAtStart
-              ? "Auto-recording has started in **Voice**.\nChronote could not confirm audio was ready when the recording started."
-              : "Auto-recording has started in **Voice**.",
+            description: "Auto-recording has started in **Voice**.",
           }),
         }),
       ],

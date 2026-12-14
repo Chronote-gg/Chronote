@@ -233,7 +233,7 @@ export async function cleanupWithSavedSettings(
       prepared,
       currentFrozenModel(
         "transcriptionCleanup",
-        settings,
+        settings.models.transcriptionCleanup,
         content.manifest.capture.meetingId,
       ),
     );

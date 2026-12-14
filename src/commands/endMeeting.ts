@@ -1,7 +1,10 @@
 import type { ButtonInteraction, Client } from "discord.js";
 import { updateMeetingProcessingMessage } from "../embed";
 import { getMeeting } from "../meetings";
-import { autoRecordJoinSuppressionService } from "../services/autoRecordJoinSuppressionService";
+import {
+  isExplicitAutoRecordStop,
+  persistAutoRecordSuppression,
+} from "../services/meetingAutoRecordStop";
 import { deferInteractionUpdate } from "../services/interactionResponseService";
 import { closeMeeting } from "../services/meetingClose";
 import { saveReplacementStartMessageId } from "../services/meetingStartMessage";
@@ -9,20 +12,16 @@ import type { MeetingData } from "../types/meeting-data";
 import { MEETING_END_REASONS } from "../types/meetingLifecycle";
 import { canUserEndMeeting } from "../utils/meetingPermissions";
 
+export {
+  persistAutoRecordSuppression,
+  persistExplicitMeetingStop,
+} from "../services/meetingAutoRecordStop";
+
 export type EndMeetingFlowOptions = {
   meeting: MeetingData;
   /** The portal and the control queue confirm the suppression before they stop. */
   suppressionPersisted?: boolean;
 };
-
-const EXPLICIT_STOP_REASONS: ReadonlyArray<MeetingData["endReason"]> = [
-  MEETING_END_REASONS.BUTTON,
-  MEETING_END_REASONS.WEB_UI,
-  MEETING_END_REASONS.MCP,
-  MEETING_END_REASONS.LIVE_VOICE,
-  MEETING_END_REASONS.LEAVE_COMMAND,
-  MEETING_END_REASONS.DISMISSED,
-];
 
 export async function handleEndMeetingButton(
   client: Client,
@@ -121,41 +120,4 @@ export async function runEndMeetingFlow(
     ),
     suppression,
   ]);
-}
-
-function isExplicitAutoRecordStop(
-  meeting: MeetingData,
-  endReason: MeetingData["endReason"],
-): boolean {
-  return Boolean(
-    meeting.isAutoRecording && EXPLICIT_STOP_REASONS.includes(endReason),
-  );
-}
-
-/** An explicit stop of an auto-recording keeps the bot out of the channel until it empties. */
-export async function persistExplicitMeetingStop(
-  meeting: MeetingData,
-  endReason: MeetingData["endReason"],
-) {
-  if (!isExplicitAutoRecordStop(meeting, endReason)) return;
-  await persistAutoRecordSuppression(meeting, "explicit_end");
-}
-
-export async function persistAutoRecordSuppression(
-  meeting: MeetingData,
-  reason: "explicit_end" | "forced_disconnect",
-): Promise<boolean> {
-  if (!meeting.isAutoRecording) return false;
-  const members = meeting.voiceChannel?.members;
-  if (!members) return false;
-  const nonBotMemberIds = members
-    .filter((member) => !member.user.bot)
-    .map((member) => member.id);
-  return autoRecordJoinSuppressionService.suppressUntilEmpty({
-    guildId: meeting.guildId,
-    channelId: meeting.voiceChannel.id,
-    nonBotMemberIds,
-    reason,
-    meetingId: meeting.meetingId,
-  });
 }

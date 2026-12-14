@@ -2,10 +2,7 @@ import { MeetingUpdateDeliveryRow } from "./MeetingUpdateDeliveryRow";
 import { useEffect, useRef, useState } from "react";
 import { withMeetingCaptureNotice } from "../../../../utils/meetingCaptureNotice";
 import { useSearch } from "@tanstack/react-router";
-import type { HTMLAttributes } from "react";
 import {
-  ActionIcon,
-  Badge,
   Box,
   Button,
   Center,
@@ -20,13 +17,7 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useMediaQuery } from "@mantine/hooks";
-import {
-  IconFilter,
-  IconPencil,
-  IconUsers,
-  IconSparkles,
-} from "@tabler/icons-react";
-import MeetingTimeline from "../../../components/MeetingTimeline";
+import { IconUsers, IconSparkles } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
@@ -36,7 +27,7 @@ import {
   fetchLiveMeetingStatus,
 } from "../../../services/liveMeetingControl";
 import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
-import type { LiveMeetingStatus } from "../../../../types/liveMeeting";
+import type { LiveMeetingMeta } from "../../../../types/liveMeeting";
 import { MeetingDetailStreamNotice } from "./MeetingDetailStreamNotice";
 import type { MeetingEventType } from "../../../../types/meetingTimeline";
 import { useMeetingPlayback } from "../hooks/useMeetingPlayback";
@@ -52,70 +43,20 @@ import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
 import MeetingAudioPanel from "./MeetingAudioPanel";
 import { MeetingSummaryPanel } from "./MeetingSummaryPanel";
-import MeetingTranscriptUnavailablePanel from "./MeetingTranscriptUnavailablePanel";
 import MeetingNotesEditorModal from "./MeetingNotesEditorModal";
 import MeetingNotesImportModal from "./MeetingNotesImportModal";
-import MeetingFullScreenLayout, {
-  MeetingFullScreenNotes,
-  MeetingTranscriptSurface,
-} from "./MeetingFullScreenLayout";
-import { MobileMeetingSections } from "./MobileMeetingSections";
 import { downloadMeetingExport } from "./meetingExport";
 import {
   MeetingShareModal,
   type MeetingShareVisibility,
 } from "../../../features/meetingShares/MeetingShareModal";
 import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalMeetingShareModal";
+import { MeetingDrawerAccess } from "./MeetingDrawerAccess";
+import { MeetingDrawerTitle } from "./MeetingDrawerTitle";
 import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
-
-const renderDetailStatusBadge = (
-  status?: LiveMeetingStatus,
-  connecting = false,
-) => {
-  if (connecting) return null;
-  switch (status) {
-    case "unavailable":
-      return (
-        <Badge color="yellow" variant="light">
-          Status unavailable
-        </Badge>
-      );
-    case MEETING_STATUS.INTERRUPTED:
-      return (
-        <Badge color="yellow" variant="light">
-          Interrupted
-        </Badge>
-      );
-    case MEETING_STATUS.STARTING:
-      return (
-        <Badge color="blue" variant="light">
-          Starting
-        </Badge>
-      );
-    case MEETING_STATUS.FAILED:
-      return (
-        <Badge color="red" variant="light">
-          Failed
-        </Badge>
-      );
-    case MEETING_STATUS.IN_PROGRESS:
-      return (
-        <Badge color="red" variant="light">
-          Live transcript
-        </Badge>
-      );
-    case MEETING_STATUS.PROCESSING:
-      return (
-        <Badge color="yellow" variant="light">
-          Processing
-        </Badge>
-      );
-    default:
-      return null;
-  }
-};
+import { MeetingDetailContent } from "./MeetingDetailContent";
 
 type MeetingDetailDrawerProps = {
   opened: boolean;
@@ -128,21 +69,57 @@ type MeetingDetailDrawerProps = {
   onClose: () => void;
 };
 
-type ViewportTestIdProps = HTMLAttributes<HTMLDivElement> & {
-  "data-testid": string;
-};
-
 const isTrpcErrorWithCode = (
   error: unknown,
 ): error is { data?: { code?: string } } =>
   Boolean(error && typeof error === "object" && "data" in error);
 
-const isSharePermissionError = (error: unknown) =>
-  isTrpcErrorWithCode(error) && error.data?.code === "FORBIDDEN";
+function meetingShareDisabled(
+  ownershipScope: "guild" | "personal" | undefined,
+  personalShareManageable: boolean,
+  shareQuery: { isLoading: boolean; error: unknown },
+) {
+  if (ownershipScope === "personal") return !personalShareManageable;
+  if (shareQuery.isLoading) return true;
+  const error = shareQuery.error;
+  return (
+    isTrpcErrorWithCode(error) &&
+    (error.data?.code === "FORBIDDEN" || error.data?.code === "NOT_FOUND")
+  );
+}
 
-const timelineViewportProps: ViewportTestIdProps = {
-  "data-testid": "meeting-timeline-scroll-viewport",
-};
+function drawerShareUrl(serverId: string | null, shareId: string | null) {
+  const origin = typeof window !== "undefined" ? window.location.origin : null;
+  if (!origin || !serverId || !shareId) return "";
+  return buildMeetingShareUrl({ origin, serverId, shareId });
+}
+
+function liveCaptureProps(
+  meeting: NonNullable<ReturnType<typeof useMeetingDetail>["meeting"]>,
+  streamMeeting?: LiveMeetingMeta | null,
+) {
+  if (streamMeeting?.meetingId !== meeting.meetingId || !streamMeeting.capture)
+    return {};
+  return {
+    capture: streamMeeting.capture,
+    captureNotice: streamMeeting.captureNotice ?? meeting.captureNotice,
+    captureCoverage: streamMeeting.captureCoverage ?? meeting.captureCoverage,
+    recoveryNotice: streamMeeting.recoveryNotice ?? meeting.recoveryNotice,
+  };
+}
+
+function useDrawerLayout(fullScreen: boolean) {
+  const theme = useMantineTheme();
+  const mobile = !useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, true);
+  const compact = !mobile && !fullScreen;
+  return {
+    mobile,
+    compact,
+    size: compact ? "xl" : "100%",
+    offset: mobile ? 0 : theme.spacing.sm,
+    stackStyle: mobile ? undefined : { flex: 1, minHeight: 0 },
+  };
+}
 
 export default function MeetingDetailDrawer({
   opened,
@@ -157,14 +134,14 @@ export default function MeetingDetailDrawer({
   const theme = useMantineTheme();
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
-  const mobile = !useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, true);
-  const drawerOffset = mobile ? 0 : theme.spacing.sm;
   const search = useSearch({ strict: false });
   const fullScreenFromSearch = search.fullScreen === true;
   const trpcUtils = trpc.useUtils();
 
   const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
+
   const [fullScreen, setFullScreen] = useState(false);
+  const layout = useDrawerLayout(fullScreen);
   const [endMeetingModalOpen, setEndMeetingModalOpen] = useState(false);
   const [endMeetingLoading, setEndMeetingLoading] = useState(false);
   const [endMeetingPreflightLoading, setEndMeetingPreflightLoading] =
@@ -206,6 +183,7 @@ export default function MeetingDetailDrawer({
   const initializedMeetingIdRef = useRef<string | null>(null);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [accessEditorOpen, setAccessEditorOpen] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [personalShareModalOpen, setPersonalShareModalOpen] = useState(false);
   const [personalShareError, setPersonalShareError] = useState<string | null>(
@@ -295,10 +273,11 @@ export default function MeetingDetailDrawer({
   );
   const personalShareMutation =
     trpc.meetings.setPersonalShareGrants.useMutation();
-  const shareDisabled =
-    detail?.ownershipScope === "personal"
-      ? !personalShareManageable
-      : isSharePermissionError(shareStateQuery.error);
+  const shareDisabled = meetingShareDisabled(
+    detail?.ownershipScope,
+    personalShareManageable,
+    shareStateQuery,
+  );
   const notionStatusQuery = trpc.notion.status.useQuery();
   const notionExportStatusQuery = trpc.notion.exportStatus.useQuery(
     {
@@ -334,41 +313,7 @@ export default function MeetingDetailDrawer({
     shareVisibility === "public" && !publicSharingEnabled
       ? "server"
       : shareVisibility;
-  const origin = typeof window !== "undefined" ? window.location.origin : null;
-  const shareUrl =
-    origin && selectedGuildId && shareId
-      ? buildMeetingShareUrl({ origin, serverId: selectedGuildId, shareId })
-      : "";
-
-  const drawerTitle = meeting ? (
-    <Group gap="xs" align="center" wrap="wrap">
-      <Text fw={600} size="lg">
-        {meeting.title}
-      </Text>
-      {canManageSelectedGuild ? (
-        <ActionIcon
-          variant="subtle"
-          aria-label="Rename meeting"
-          onClick={() => setRenameModalOpen(true)}
-        >
-          <IconPencil size={16} />
-        </ActionIcon>
-      ) : null}
-      {meeting.archivedAt ? (
-        <Badge size="sm" variant="light" color="gray">
-          Archived
-        </Badge>
-      ) : null}
-      {renderDetailStatusBadge(
-        displayStatus,
-        liveStreamEnabled && liveStream.status === "connecting",
-      )}
-    </Group>
-  ) : (
-    <Text fw={600} size="lg">
-      Meeting details
-    </Text>
-  );
+  const shareUrl = drawerShareUrl(selectedGuildId, shareId);
 
   useEffect(() => {
     if (!opened) initializedMeetingIdRef.current = null;
@@ -905,7 +850,7 @@ export default function MeetingDetailDrawer({
 
   const playback = useMeetingPlayback(
     displayEvents,
-    fullScreen,
+    !layout.compact,
     selectedMeetingId,
     meeting,
   );
@@ -992,10 +937,14 @@ export default function MeetingDetailDrawer({
         displayStatus === "unavailable" ? (detail?.notes ?? "") : meeting.notes
       }
       {...processingPanelProps(meeting)}
+      {...liveCaptureProps(
+        meeting,
+        liveStreamEnabled ? liveStream.meeting : undefined,
+      )}
       summaryFeedback={summaryFeedback}
       feedbackPending={feedbackMutation.isPending}
       copyDisabled={!canCopySummary}
-      scrollable={!mobile && !fullScreen}
+      scrollable={layout.compact}
       onFeedbackUp={handleSummaryFeedbackUp}
       onFeedbackDown={handleSummaryFeedbackDown}
       onCopySummary={handleCopySummary}
@@ -1024,57 +973,39 @@ export default function MeetingDetailDrawer({
     </Surface>
   ) : null;
 
-  const transcriptUnavailableSection = <MeetingTranscriptUnavailablePanel />;
-  const transcriptSection = meeting?.transcriptAccessEnabled ? (
-    <MeetingTranscriptSurface contained={!mobile}>
-      <MeetingTimeline
-        inlineAttachmentPreviews
-        events={displayEvents}
-        {...playback.timelineProps}
-        activeFilters={activeFilters}
-        onFiltersChange={setActiveFilters}
-        height={mobile ? undefined : "100%"}
-        title="Transcript"
-        emptyLabel={timelineEmptyLabel}
-        viewportProps={timelineViewportProps}
-      />
-    </MeetingTranscriptSurface>
-  ) : (
-    transcriptUnavailableSection
+  const manageAccess = (
+    <MeetingDrawerAccess
+      drawerOpened={opened}
+      serverId={selectedGuildId}
+      meetingId={selectedMeetingId}
+      canManageGuild={canManageSelectedGuild}
+      ownershipScope={detail?.ownershipScope}
+      status={meeting?.status ?? displayStatus}
+      opened={accessEditorOpen}
+      onOpenedChange={setAccessEditorOpen}
+      invalidateMeetingLists={invalidateMeetingLists}
+    />
   );
-
-  const fullScreenCallout = meeting ? (
-    meeting.transcriptAccessEnabled ? (
-      <Surface p="md" tone="soft">
-        <Stack gap="xs">
-          <Text fw={600}>Full transcript</Text>
-          <Text size="sm" c="dimmed">
-            View the speaker timeline and transcript events in fullscreen.
-          </Text>
-          <Button
-            size="xs"
-            variant="light"
-            leftSection={<IconFilter size={14} />}
-            onClick={() => setFullScreen(true)}
-          >
-            Open fullscreen
-          </Button>
-        </Stack>
-      </Surface>
-    ) : (
-      transcriptUnavailableSection
-    )
-  ) : null;
 
   return (
     <Drawer
       opened={opened}
       onClose={handleCloseDrawer}
+      closeOnEscape={!accessEditorOpen}
       position="right"
-      size={mobile || fullScreen ? "100%" : "xl"}
-      offset={drawerOffset}
+      size={layout.size}
+      offset={layout.offset}
       overlayProps={uiOverlays.modal}
-      title={drawerTitle}
+      title={
+        <MeetingDrawerTitle
+          title={meeting?.title}
+          archivedAt={meeting?.archivedAt}
+          canRename={canManageSelectedGuild}
+          status={displayStatus}
+          connecting={liveStreamEnabled && liveStream.status === "connecting"}
+          onRename={() => setRenameModalOpen(true)}
+        />
+      }
       data-testid="meeting-drawer"
       styles={{
         content: {
@@ -1104,7 +1035,7 @@ export default function MeetingDetailDrawer({
             flexDirection: "column",
             flex: 1,
             minHeight: 0,
-            overflowY: mobile ? "auto" : "hidden",
+            overflowY: layout.mobile ? "auto" : "hidden",
           }}
         >
           <MeetingDetailModals
@@ -1186,9 +1117,10 @@ export default function MeetingDetailDrawer({
             onSave={handleSetPersonalShareGrants}
           />
           {detailError ? (
-            <Center py="xl">
+            <Stack align="center" py="xl">
               <Text c="dimmed">{resolveDetailErrorMessage(detailError)}</Text>
-            </Center>
+              {manageAccess}
+            </Stack>
           ) : detailLoading ? (
             <Center py="xl">
               <Loader color="brand" />
@@ -1199,10 +1131,7 @@ export default function MeetingDetailDrawer({
                 meeting={meeting}
                 resolveDelivery={deliveryFeedback.resolveDelivery}
               />
-              <Stack
-                gap="md"
-                style={mobile ? undefined : { flex: 1, minHeight: 0 }}
-              >
+              <Stack gap="md" style={layout.stackStyle}>
                 {liveStreamEnabled ? (
                   <MeetingDetailStreamNotice
                     status={liveStream.status}
@@ -1222,8 +1151,9 @@ export default function MeetingDetailDrawer({
                     personalShareMutation.isPending
                   }
                   shareDisabled={shareDisabled}
+                  manageAccess={manageAccess}
                   fullScreen={fullScreen}
-                  showFullscreenToggle={!mobile}
+                  mobile={layout.mobile}
                   onEndMeeting={preflightEndMeeting}
                   onDownload={handleDownload}
                   onShare={handleOpenShare}
@@ -1250,36 +1180,25 @@ export default function MeetingDetailDrawer({
                   onRotate={handleRotateShare}
                 />
 
-                {mobile ? (
-                  <MobileMeetingSections
-                    notes={summarySection}
-                    audio={audioSection}
-                    transcript={transcriptSection}
-                    attendees={attendeesSection}
-                  />
-                ) : fullScreen ? (
-                  <MeetingFullScreenLayout
-                    left={
-                      <MeetingFullScreenNotes>
-                        {audioSection}
-                        {summarySection}
-                        {attendeesSection}
-                      </MeetingFullScreenNotes>
-                    }
-                    right={transcriptSection}
-                  />
-                ) : (
-                  <Stack
-                    gap="md"
-                    style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
-                    data-testid="meeting-detail-compact-scroll"
-                  >
-                    {audioSection}
-                    {summarySection}
-                    {attendeesSection}
-                    {fullScreenCallout}
-                  </Stack>
-                )}
+                <MeetingDetailContent
+                  mobile={layout.mobile}
+                  fullScreen={fullScreen}
+                  transcriptAccessEnabled={meeting.transcriptAccessEnabled}
+                  liveStreamEnabled={liveStreamEnabled}
+                  liveStream={liveStream}
+                  meetingId={meeting.meetingId}
+                  transcript={{
+                    events: displayEvents,
+                    ...playback.timelineProps,
+                    activeFilters,
+                    onFiltersChange: setActiveFilters,
+                    emptyLabel: timelineEmptyLabel,
+                  }}
+                  audioSection={audioSection}
+                  summarySection={summarySection}
+                  attendeesSection={attendeesSection}
+                  onOpenFullScreen={handleToggleFullScreen}
+                />
               </Stack>
             </>
           ) : null}

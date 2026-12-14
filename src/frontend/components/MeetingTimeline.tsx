@@ -473,7 +473,12 @@ function TimelineBody({
   scrollAreaProps: ComponentProps<typeof ScrollArea>;
   children: ReactNode;
 }) {
-  if (height === undefined) return <Box {...viewportProps}>{children}</Box>;
+  if (height === undefined)
+    return (
+      <Box ref={viewportRef} {...viewportProps}>
+        {children}
+      </Box>
+    );
   return (
     <ScrollArea
       {...scrollAreaProps}

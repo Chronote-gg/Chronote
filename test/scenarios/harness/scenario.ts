@@ -328,13 +328,16 @@ export class Scenario {
   /** One modal submission, delivered to every live worker at once. */
   async modal(
     customId: string,
+    messageId: string,
     fields: Record<string, string>,
     server: ScenarioServer,
     to: ScenarioWorker[] = this.live(),
   ) {
     const id = SnowflakeUtil.generate().toString();
     const [first] = await Promise.all(
-      to.map((worker) => worker.modal(customId, fields, server.speaker, id)),
+      to.map((worker) =>
+        worker.modal(customId, messageId, fields, server.speaker, id),
+      ),
     );
     return { id, responses: first?.responses ?? [] };
   }

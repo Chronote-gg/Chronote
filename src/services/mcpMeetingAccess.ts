@@ -1,6 +1,7 @@
 import type { MeetingHistory } from "../types/db";
 import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { isRecordedMeetingAttendee } from "../utils/meetingUserIndex";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { resolveAttendeeAccessEnabled } from "./attendeeAccessSetting";
 import { getGuildMemberCached } from "./discordCacheService";
 import { isDiscordApiError } from "./discordService";
@@ -71,6 +72,18 @@ const hasPersonalGuildGrants = (meeting: MeetingHistory) =>
 const resolveMcpSharedGuildIds = async (userId: string) =>
   (await listMcpServersForUser(userId)).map((server) => server.id);
 
+export function requiresCurrentGuildMembership(
+  meeting: MeetingHistory,
+  userId: string,
+  attendeeOverrideEnabled: boolean,
+) {
+  return (
+    !isPersonalMeeting(meeting) &&
+    !isRestrictedGuildMeeting(meeting) &&
+    !(attendeeOverrideEnabled && isRecordedMeetingAttendee(meeting, userId))
+  );
+}
+
 export const ensureMcpMeetingAccess = async (options: {
   guildId: string;
   meeting: MeetingHistory;
@@ -91,26 +104,27 @@ export const ensureMcpMeetingAccess = async (options: {
           requireGuildMembership: false,
           restricted: options.restricted,
         }));
+  const attendeeOverrideEnabled =
+    !options.restricted && accessContext.attendeeOverrideEnabled;
   if (
     (!options.accessContext || options.restricted) &&
-    !personal &&
-    !(
-      !options.restricted &&
-      accessContext.attendeeOverrideEnabled &&
-      isRecordedMeetingAttendee(options.meeting, options.userId)
+    requiresCurrentGuildMembership(
+      options.meeting,
+      options.userId,
+      attendeeOverrideEnabled,
     )
-  ) {
+  )
     await assertMcpGuildMembership(options.guildId, options.userId);
-  }
+
   const accessParams = {
     guildId: options.guildId,
     meeting: options.meeting,
     userId: options.userId,
-    attendeeOverrideEnabled:
-      !options.restricted && accessContext.attendeeOverrideEnabled,
+    attendeeOverrideEnabled,
     guildAuthorityOverrideEnabled:
       !options.restricted && accessContext.guildAuthorityOverrideEnabled,
     accessContext: accessContext.accessContext,
+    ...(options.restricted ? { restrictedMeetingAccessEnabled: false } : {}),
   };
   let decision = await checkUserMeetingAccess({
     ...accessParams,

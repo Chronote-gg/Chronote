@@ -74,6 +74,50 @@ describe("meetingAccessService", () => {
       .mockResolvedValue({ allowed: false });
   });
 
+  it("uses a guild meeting allowlist before inherited access checks", async () => {
+    const meeting = createMeeting({
+      attendees: ["<@123>"],
+      restrictedUserIds: ["456"],
+    });
+    const options = { guildId: meeting.guildId, meeting, userId: "456" };
+    await expectAllowedVia(
+      checkUserMeetingAccess(options),
+      "meeting_allowlist",
+    );
+    await expect(
+      checkUserMeetingAccess({ ...options, userId: "123" }),
+    ).resolves.toEqual({ allowed: false, missing: [] });
+    expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+    expect(ensureUserCanConnectChannel).not.toHaveBeenCalled();
+  });
+
+  it("keeps an empty allowlist restricted and disables grants for service credentials", async () => {
+    const meeting = createMeeting({ restrictedUserIds: [] });
+    const options = { guildId: meeting.guildId, meeting, userId: "123" };
+    jest.mocked(resolveGuildHistoryAuthority).mockResolvedValue({
+      allowed: true,
+      via: "guild_owner",
+    });
+    await expect(checkUserMeetingAccess(options)).resolves.toEqual({
+      allowed: false,
+      missing: [],
+    });
+    await expect(
+      checkUserMeetingAccess({
+        ...options,
+        meeting: { ...meeting, restrictedUserIds: [options.userId] },
+        restrictedMeetingAccessEnabled: false,
+      }),
+    ).resolves.toEqual({ allowed: false, missing: [] });
+    await expectAllowedVia(
+      checkUserMeetingAccess({
+        ...options,
+        meeting: { ...meeting, restrictedUserIds: undefined },
+      }),
+      "guild_owner",
+    );
+  });
+
   it("allows personal meeting owners without Discord channel checks", async () => {
     await expectAllowedVia(
       checkUserMeetingAccess({

@@ -1,4 +1,4 @@
-import type { VoiceReceiver } from "@discordjs/voice";
+import { NetworkingStatusCode, type VoiceReceiver } from "@discordjs/voice";
 import type { MeetingData } from "../types/meeting-data";
 import { AUDIO_LOSS_WARNING_MS } from "./captureIncomplete";
 
@@ -10,34 +10,75 @@ export type VoiceReceiverDiagnostics = NonNullable<
 >;
 export type VoicePacketTiming = NonNullable<VoiceReceiverDiagnostics["rtp"]>;
 
+type RtpUnestimatedReason =
+  | "missingRtp"
+  | "missingLeadingDecode"
+  | "missingTrailingDecode"
+  | "missingConfirmation"
+  | "streamChanged"
+  | "sequenceDiscontinuity"
+  | "arrivalDiscontinuity"
+  | "talkspurtMarker"
+  | "timestampCadence";
+
 export type DaveLossTimingSummary = {
   adjacentDecodedPacketDurationCounts: Record<number, number>;
   rtpEstimateMs: number;
   rtpEstimatedPackets: number;
+  rtpUnestimatedPacketCounts: Partial<Record<RtpUnestimatedReason, number>>;
 };
 
 const RTP_TICKS_PER_MS = 48;
 const MAX_NEIGHBOR_AGE_MS = 1000;
+const MAX_CAPTURE_JITTER_MS = 60;
 const OPUS_FRAME_TICKS = 120;
 
-function follows(previous: VoicePacketTiming, next: VoicePacketTiming) {
-  return (
-    previous.ssrc === next.ssrc &&
-    ((previous.sequence + 1) & 0xffff) === next.sequence &&
-    next.receivedAtMs >= previous.receivedAtMs &&
-    next.receivedAtMs - previous.receivedAtMs <= MAX_NEIGHBOR_AGE_MS
-  );
+function adjacencyIssue(
+  previous?: VoicePacketTiming,
+  next?: VoicePacketTiming,
+) {
+  if (!previous || !next) return "missingRtp";
+  if (previous.ssrc !== next.ssrc) return "streamChanged";
+  if (((previous.sequence + 1) & 0xffff) !== next.sequence)
+    return "sequenceDiscontinuity";
+  const age = next.receivedAtMs - previous.receivedAtMs;
+  if (!(age >= 0 && age <= MAX_NEIGHBOR_AGE_MS)) return "arrivalDiscontinuity";
 }
 
 function ticksBetween(previous: VoicePacketTiming, next: VoicePacketTiming) {
   return (next.timestamp - previous.timestamp) >>> 0;
 }
 
+function validOpusDuration(ticks?: number): ticks is number {
+  return (
+    ticks !== undefined &&
+    ticks > 0 &&
+    ticks <= OPUS_MAX_PACKET_MS * RTP_TICKS_PER_MS &&
+    ticks % OPUS_FRAME_TICKS === 0
+  );
+}
+
+export function hasContinuousDecodedRtp(
+  previous: VoicePacketTiming,
+  previousDecodedTicks: number,
+  next: VoicePacketTiming,
+): boolean {
+  return (
+    !next.marker &&
+    !adjacencyIssue(previous, next) &&
+    validOpusDuration(previousDecodedTicks) &&
+    next.receivedAtMs - previous.receivedAtMs <=
+      previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS &&
+    ticksBetween(previous, next) === previousDecodedTicks
+  );
+}
+
 export class DaveLossTiming {
   private previous?: VoicePacketTiming;
   private previousDecodedTicks?: number;
   private drops = 0;
-  private eligible = false;
+  // Count the whole burst against its first observed rejection.
+  private rejection?: RtpUnestimatedReason;
   private candidateTicks = 0;
   private longestIntervalTicks = 0;
   private candidate?: { ticks: number; packets: number };
@@ -54,18 +95,7 @@ export class DaveLossTiming {
   drop(timing?: VoicePacketTiming) {
     this.settleCandidate(timing);
     if (this.drops === 0) {
-      const adjacent =
-        this.previous && timing && follows(this.previous, timing);
-      if (adjacent && this.previousDecodedTicks !== undefined)
-        this.sample(this.previousDecodedTicks);
-      this.leadingDecodedTicks = this.previousDecodedTicks ?? 0;
-      this.eligible = Boolean(
-        this.previous &&
-        timing &&
-        adjacent &&
-        !timing.marker &&
-        ticksBetween(this.previous, timing) === this.previousDecodedTicks,
-      );
+      this.rejection = this.startBurst(timing);
     } else {
       this.addInterval(timing);
     }
@@ -76,65 +106,93 @@ export class DaveLossTiming {
 
   decoded(timing?: VoicePacketTiming, durationTicks?: number) {
     this.settleCandidate(timing);
-    const validDuration =
-      durationTicks !== undefined &&
-      durationTicks > 0 &&
-      durationTicks <= OPUS_MAX_PACKET_MS * RTP_TICKS_PER_MS &&
-      durationTicks % OPUS_FRAME_TICKS === 0;
-    if (this.drops > 0 && validDuration) {
-      if (this.previous && timing && follows(this.previous, timing))
-        this.sample(durationTicks);
-      this.addInterval(timing);
-      // Longer intervals may be DTX. Require cadence supported by a decoded neighbor.
-      if (
-        this.eligible &&
-        this.longestIntervalTicks <=
-          Math.max(durationTicks, this.leadingDecodedTicks)
-      ) {
-        this.candidate = { ticks: this.candidateTicks, packets: this.drops };
-      }
+    const decodedTicks = validOpusDuration(durationTicks)
+      ? durationTicks
+      : undefined;
+    if (this.drops > 0) this.finishBurst(timing, decodedTicks);
+    this.previous = timing;
+    this.previousDecodedTicks = decodedTicks;
+  }
+
+  close() {
+    if (this.drops > 0) this.finishBurst();
+    if (this.candidate) {
+      this.reject(this.candidate.packets, "missingConfirmation");
+      this.candidate = undefined;
     }
-    this.eligible = false;
+  }
+
+  private reject(packets: number, reason: RtpUnestimatedReason) {
+    const counts = this.summary.rtpUnestimatedPacketCounts;
+    counts[reason] = (counts[reason] ?? 0) + packets;
+  }
+
+  private startBurst(
+    timing?: VoicePacketTiming,
+  ): RtpUnestimatedReason | undefined {
+    const decodedTicks = this.previousDecodedTicks;
+    this.leadingDecodedTicks = decodedTicks ?? 0;
+    if (!timing) return "missingRtp";
+    const previous = this.previous;
+    if (decodedTicks === undefined) return "missingLeadingDecode";
+    const issue = adjacencyIssue(previous, timing);
+    if (issue || !previous) return issue ?? "missingRtp";
+    this.sample(decodedTicks);
+    if (timing.marker) return "talkspurtMarker";
+    if (ticksBetween(previous, timing) !== decodedTicks)
+      return "timestampCadence";
+  }
+
+  private finishBurst(timing?: VoicePacketTiming, decodedTicks?: number) {
+    if (decodedTicks === undefined) {
+      this.rejection ??= "missingTrailingDecode";
+    } else {
+      if (!adjacencyIssue(this.previous, timing)) this.sample(decodedTicks);
+      this.addInterval(timing);
+      // Longer intervals may be silence suppression.
+      if (
+        this.longestIntervalTicks >
+        Math.max(decodedTicks, this.leadingDecodedTicks)
+      )
+        this.rejection ??= "timestampCadence";
+    }
+    if (this.rejection) this.reject(this.drops, this.rejection);
+    else this.candidate = { ticks: this.candidateTicks, packets: this.drops };
+    this.rejection = undefined;
     this.drops = 0;
     this.candidateTicks = 0;
     this.longestIntervalTicks = 0;
-    this.previous = timing;
-    this.previousDecodedTicks = validDuration ? durationTicks : undefined;
   }
 
   private settleCandidate(timing?: VoicePacketTiming) {
     const candidate = this.candidate;
     this.candidate = undefined;
     // One more in-order arrival rejects immediate late recovery without buffering packets.
-    if (
-      !candidate ||
-      !this.previous ||
-      !timing ||
-      !follows(this.previous, timing)
-    )
+    if (!candidate) return;
+    const issue = adjacencyIssue(this.previous, timing);
+    if (issue) {
+      this.reject(candidate.packets, issue);
       return;
+    }
     this.summary.rtpEstimateMs += candidate.ticks / RTP_TICKS_PER_MS;
     this.summary.rtpEstimatedPackets += candidate.packets;
   }
 
   private addInterval(timing?: VoicePacketTiming) {
-    if (
-      !this.eligible ||
-      !this.previous ||
-      !timing ||
-      !follows(this.previous, timing) ||
-      timing.marker
-    ) {
-      this.eligible = false;
+    if (this.rejection) return;
+    const previous = this.previous;
+    const issue = adjacencyIssue(previous, timing);
+    if (issue || !previous || !timing) {
+      this.rejection = issue ?? "missingRtp";
       return;
     }
-    const ticks = ticksBetween(this.previous, timing);
-    if (
-      ticks === 0 ||
-      ticks > OPUS_MAX_PACKET_MS * RTP_TICKS_PER_MS ||
-      ticks % OPUS_FRAME_TICKS !== 0
-    ) {
-      this.eligible = false;
+    if (timing.marker) {
+      this.rejection = "talkspurtMarker";
+      return;
+    }
+    const ticks = ticksBetween(previous, timing);
+    if (!validOpusDuration(ticks)) {
+      this.rejection = "timestampCadence";
       return;
     }
     this.candidateTicks += ticks;
@@ -143,8 +201,26 @@ export class DaveLossTiming {
 }
 
 type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
+type DaveDecryptFailure =
+  "noDecryptor" | "passthroughDisabled" | "cryptorRejected" | "other";
+export type DaveDecryptDropDiagnostics = Pick<
+  VoiceReceiverDiagnostics,
+  "networkingCode"
+> & { daveDecryptReset?: boolean };
+
+function emptyReceiverRecovery() {
+  return {
+    decryptDropsByPhase: { ready: 0, resuming: 0, other: 0 },
+    decryptTriggeredResets: 0,
+    pendingAfterDecryptReset: 0,
+    authenticatedReadyStreakBreaks: 0,
+  };
+}
+
 type DaveReceiveSummary = DaveLossTimingSummary &
   Record<DaveDropKind, number> & {
+    decryptFailureCounts: Partial<Record<DaveDecryptFailure, number>>;
+    receiverRecovery: ReturnType<typeof emptyReceiverRecovery>;
     firstDropAgeMs?: number;
     lastDropAgeMs?: number;
     lastLoggedReset?: object;
@@ -158,9 +234,12 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
   const summary: DaveReceiveSummary = {
     pendingPackets: 0,
     decryptFailedPackets: 0,
+    decryptFailureCounts: {},
+    receiverRecovery: emptyReceiverRecovery(),
     adjacentDecodedPacketDurationCounts: {},
     rtpEstimateMs: 0,
     rtpEstimatedPackets: 0,
+    rtpUnestimatedPacketCounts: {},
   };
   daveReceiveLoss.set(meeting, summary);
   return summary;
@@ -170,15 +249,62 @@ export function startDaveReceiveTiming(meeting: MeetingData) {
   return new DaveLossTiming(getDaveReceiveSummary(meeting));
 }
 
+function decryptFailureCategory(failure: unknown): DaveDecryptFailure {
+  switch (failure) {
+    case "noDecryptor":
+    case "passthroughDisabled":
+    case "cryptorRejected":
+      return failure;
+    default:
+      return "other";
+  }
+}
+
+export function recordDaveDecryptFailure(
+  meeting: MeetingData,
+  failure: unknown,
+  diagnostics?: DaveDecryptDropDiagnostics,
+) {
+  const { decryptFailureCounts: counts, receiverRecovery } =
+    getDaveReceiveSummary(meeting);
+  const phase = receiverPhase(diagnostics?.networkingCode);
+  receiverRecovery.decryptDropsByPhase[phase]++;
+  if (diagnostics?.daveDecryptReset) receiverRecovery.decryptTriggeredResets++;
+  const category = decryptFailureCategory(failure);
+  counts[category] = (counts[category] ?? 0) + 1;
+  recordDaveDrop(meeting, "decryptFailedPackets");
+}
+
+function receiverPhase(code?: number | null) {
+  switch (code) {
+    case NetworkingStatusCode.Ready:
+      return "ready";
+    case NetworkingStatusCode.Resuming:
+      return "resuming";
+    default:
+      return "other";
+  }
+}
+
+export function recordDaveAuthenticatedReadyStreakBreak(meeting: MeetingData) {
+  getDaveReceiveSummary(meeting).receiverRecovery
+    .authenticatedReadyStreakBreaks++;
+}
+
 export function recordDaveDrop(
   meeting: MeetingData,
   kind: DaveDropKind,
-  diagnostics?: object,
+  diagnostics?: Partial<Pick<VoiceReceiverDiagnostics, "daveResetReason">>,
   reset?: object,
 ) {
   const loss = getDaveReceiveSummary(meeting);
   const ageMs = Math.max(0, Date.now() - meeting.startTime.getTime());
   loss[kind]++;
+  if (
+    kind === "pendingPackets" &&
+    diagnostics?.daveResetReason === "decrypt-failures"
+  )
+    loss.receiverRecovery.pendingAfterDecryptReset++;
   loss.firstDropAgeMs ??= ageMs;
   loss.lastDropAgeMs = ageMs;
   meeting.audioData.daveLossUpperBoundMs =
@@ -204,9 +330,12 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
   const {
     pendingPackets,
     decryptFailedPackets,
+    decryptFailureCounts,
+    receiverRecovery,
     adjacentDecodedPacketDurationCounts,
     rtpEstimateMs,
     rtpEstimatedPackets,
+    rtpUnestimatedPacketCounts,
     firstDropAgeMs,
     lastDropAgeMs,
   } = loss;
@@ -223,6 +352,9 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       rtpEstimatedPackets,
       rtpUnknownPackets:
         pendingPackets + decryptFailedPackets - rtpEstimatedPackets,
+      rtpUnestimatedPacketCounts,
+      decryptFailureCounts,
+      receiverRecovery,
       captureWallMs: meeting.captureStartedAt
         ? Math.max(0, Date.now() - meeting.captureStartedAt.getTime())
         : null,

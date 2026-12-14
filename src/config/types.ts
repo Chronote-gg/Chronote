@@ -37,7 +37,7 @@ export type ModelParamsByRole = Partial<
   Record<ModelParamRole, ModelParamConfig>
 >;
 export type ConfigGroup =
-  "Recommended" | "Standard" | "Experimental" | "Advanced";
+  "Recommended" | "Standard" | "Models" | "Experimental" | "Advanced";
 export type ConfigScopeRole = "superadmin" | "admin" | "member";
 export type ConfigScopeControl =
   "toggle" | "tri-state" | "select" | "number" | "text";

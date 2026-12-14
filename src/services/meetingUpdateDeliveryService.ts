@@ -1,3 +1,4 @@
+import { meetingUpdatePublicationPaused } from "../types/meetingPublication";
 import { randomUUID } from "node:crypto";
 import { readMeetingUpdateRevisions } from "../types/meetingUpdateDelivery";
 import {
@@ -340,8 +341,9 @@ export function createMeetingUpdateDeliveryService(
     try {
       const row = await ctx.read();
       if (
-        row.updateDelivery.policy.kind !== "active" &&
-        !("attempt" in row.updateDelivery.progress)
+        meetingUpdatePublicationPaused(row) ||
+        (row.updateDelivery.policy.kind !== "active" &&
+          !("attempt" in row.updateDelivery.progress))
       )
         result = ctx.result("blocked", row, "publication_held");
       else result = await acquire(ctx, row, reconcile);

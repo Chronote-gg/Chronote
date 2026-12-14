@@ -10,6 +10,16 @@ on:
         required: false
         type: boolean
         default: true
+      run_storybook:
+        description: Build Storybook and run component tests
+        required: false
+        type: boolean
+        default: true
+      run_e2e:
+        description: Run the Playwright browser journeys
+        required: false
+        type: boolean
+        default: true
       run_speech_detector_eval:
         description: Run the provider-free detector regression on affected pull requests
         required: false
@@ -246,6 +256,10 @@ jobs:
             exit 1
           }
 
+      - name: Verify browser test startup when E2E is skipped
+        if: ${{ !inputs.run_e2e }}
+        run: yarn test:e2e test/e2e/mock-startup.spec.ts --workers=1
+
   desktop-check:
     name: Desktop Check
     if: ${{ inputs.run_desktop }}
@@ -299,6 +313,7 @@ jobs:
 
   storybook-build:
     name: Storybook Build
+    if: inputs.run_storybook
     continue-on-error: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
@@ -334,7 +349,9 @@ jobs:
 
   e2e:
     name: E2E Tests
-    runs-on: ubuntu-latest
+    if: inputs.run_e2e
+    # The Ubuntu 26.04 image can omit the apt sources Chromium dependency setup needs.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       FRONTEND_SITE_URL: http://127.0.0.1:5173

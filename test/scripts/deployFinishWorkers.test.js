@@ -41,6 +41,8 @@ function fixture({
   const states = new Map();
   const revisions = new Map();
   const stale = new Map();
+  const updateReceiptRevision = (name, revision) =>
+    rotatedRevision === name ? name + "-accepted" : revision;
   const commands = {
     sleep: jest.fn(async () => {
       await Promise.resolve();
@@ -92,7 +94,7 @@ function fixture({
         if (wrongDigest !== name)
           images.set(name, args[args.indexOf("--image-uri") + 1]);
         return JSON.stringify({
-          revision: rotatedRevision === name ? name + "-accepted" : revision,
+          revision: updateReceiptRevision(name, revision),
         });
       }
     },

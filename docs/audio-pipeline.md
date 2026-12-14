@@ -30,8 +30,30 @@ production incidents. Keep the failure-only probe until production evidence can
 confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
+During `Resuming`, the receiver still tries to authenticate incoming audio. Repeated decrypt failures wait for an eligible packet after the gateway returns to `Ready` before resetting DAVE, because the gateway cannot receive the invalidation and key package during resume. A successful decrypt clears the streak.
+
 Run the focused regression with
 `yarn test --runInBand --runTestsByPath test/audio/daveResume.test.js --coverage=false`.
+
+## Checkpoint audio timing
+
+The capture worker keeps consecutive decoded packets adjacent when their RTP
+sequence, stream, and timestamps agree with the previous packet's PCM duration.
+This prevents arrival jitter from inserting silence into the finished mix.
+Talkspurt boundaries, longer arrival stalls, missing or discontinuous RTP
+timing, and stream changes retain the observed arrival-based timing. RTP headers stay in memory and are
+not written to recording manifests. RTP can establish sample continuity from an
+observed capture time. Unproven cursor corrections still make exact wall-clock
+alignment unknown.
+
+The capture-stop DAVE summary separates decrypt drops by receiver phase and
+counts decrypt-triggered resets and packets rejected while waiting after such a
+reset. `authenticatedReadyStreakBreaks` counts authenticated packets that clear a
+failure streak while the receiver is Ready and decode successfully during active
+capture. The streak may have started before Ready. A zero count cannot rule out
+recovery. A packet can clear the streak but fail to decode or arrive after the
+worker loses ownership. These meeting-level counts cannot identify a speaker
+or measure lost speech.
 
 ## File types and naming
 

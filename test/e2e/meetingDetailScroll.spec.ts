@@ -69,7 +69,9 @@ test.describe("meeting detail scroll", () => {
 
     await libraryPage.openFirstMeeting();
     const drawerDialog = page.getByRole("dialog");
+    const firstRow = libraryPage.drawerTimelineEvents().first();
     await expect(drawerDialog).toBeVisible();
+    await expect(firstRow).toBeVisible();
 
     await expect(libraryPage.drawerFullscreenToggle()).toHaveCount(0);
     await expect(libraryPage.drawerSummaryViewport()).toHaveCount(0);
@@ -93,7 +95,7 @@ test.describe("meeting detail scroll", () => {
       el.scrollTop = 0;
     });
     await page.getByRole("button", { name: "Transcript", exact: true }).click();
-    await expect(libraryPage.drawerTimelineEvents().first()).toBeInViewport();
+    await expect(firstRow).toBeInViewport();
     expect(
       await timelineViewport.evaluate((el) => ({
         range: el.scrollHeight - el.clientHeight,
@@ -101,7 +103,7 @@ test.describe("meeting detail scroll", () => {
       })),
     ).toEqual({ range: 0, top: 0 });
     const top = await drawerScroll.evaluate((el) => el.scrollTop);
-    await libraryPage.drawerTimelineEvents().first().hover();
+    await firstRow.hover();
     await page.mouse.wheel(0, 400);
     await expect
       .poll(() => drawerScroll.evaluate((el) => el.scrollTop))

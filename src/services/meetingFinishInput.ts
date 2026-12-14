@@ -40,6 +40,7 @@ import {
   INTERRUPTED_CAPTURE_NOTICE,
   InvalidRecoveryContent,
   liveShapedNotesInput,
+  currentFrozenModel,
   readRecoveryContent,
   recoveredTranscriptionOutcome,
   recoverTranscript,
@@ -650,7 +651,11 @@ async function generatedNotesInput(
     settings.availability === "available" &&
     settings.value.models.imageCaption
   ) {
-    const { model, params } = settings.value.models.imageCaption;
+    const { model, params } = currentFrozenModel(
+      "imageCaption",
+      settings.value.models.imageCaption,
+      history.meetingId,
+    );
     await captionChatImages({
       chatLog,
       visionConfig: settings.value.visionCaptions,

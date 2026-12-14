@@ -6,6 +6,10 @@ import {
 import { isRecordedMeetingAttendee } from "../utils/meetingUserIndex";
 import type { MeetingHistory } from "../types/db";
 import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
+import {
   isPersonalMeeting,
   resolvePersonalMeetingAccess,
 } from "../utils/meetingOwnership";
@@ -33,6 +37,7 @@ export type MeetingAccessDecision =
         | "guild_owner"
         | "guild_administrator"
         | "attendee"
+        | "meeting_allowlist"
         | "channel_permissions"
         | "owner"
         | "user_share"
@@ -51,6 +56,7 @@ type MeetingAccessRecord = Pick<
   | "notesChannelId"
   | "ownerUserId"
   | "ownershipScope"
+  | "restrictedUserIds"
   | "participants"
   | "attendees"
   | "textChannelId"
@@ -68,7 +74,7 @@ const resolveVoiceChannelId = (meeting: {
   return channelId?.trim() ? channelId.trim() : null;
 };
 
-const resolveSummaryTextChannelId = (meeting: {
+export const resolveSummaryTextChannelId = (meeting: {
   textChannelId?: string | null;
   notesChannelId?: string | null;
 }): string | null => {
@@ -79,7 +85,7 @@ const resolveSummaryTextChannelId = (meeting: {
   return null;
 };
 
-export async function ensureUserCanAccessMeeting(options: {
+type UserMeetingAccessOptions = {
   guildId: string;
   meeting: MeetingAccessRecord;
   userId: string;
@@ -87,7 +93,12 @@ export async function ensureUserCanAccessMeeting(options: {
   sharedGuildIds?: string[];
   accessContext?: MeetingAccessContext;
   guildAuthorityOverrideEnabled?: boolean;
-}): Promise<boolean | null> {
+  restrictedMeetingAccessEnabled?: boolean;
+};
+
+export async function ensureUserCanAccessMeeting(
+  options: UserMeetingAccessOptions,
+): Promise<boolean | null> {
   const decision = await checkUserMeetingAccess(options);
   return decision.allowed;
 }
@@ -121,31 +132,34 @@ export async function resolvePersonalMeetingSharedGuildIds(options: {
   return allowedGuildIds;
 }
 
-export async function checkUserMeetingAccess(options: {
-  guildId: string;
-  meeting: MeetingAccessRecord;
-  userId: string;
-  attendeeOverrideEnabled?: boolean;
-  sharedGuildIds?: string[];
-  accessContext?: MeetingAccessContext;
-  guildAuthorityOverrideEnabled?: boolean;
-}): Promise<MeetingAccessDecision> {
+function checkSavedMeetingAccess(
+  options: UserMeetingAccessOptions,
+): MeetingAccessDecision | undefined {
+  const { guildId, userId, meeting } = options;
+  if (isPersonalMeeting(meeting)) {
+    const via = resolvePersonalMeetingAccess(
+      meeting,
+      userId,
+      options.sharedGuildIds,
+    );
+    return via ? { allowed: true, via } : { allowed: false, missing: [] };
+  }
+  if (meeting.guildId !== guildId) return { allowed: false, missing: [] };
+  if (isRestrictedGuildMeeting(meeting)) {
+    return options.restrictedMeetingAccessEnabled !== false &&
+      isExplicitMeetingReader(meeting, userId)
+      ? { allowed: true, via: "meeting_allowlist" }
+      : { allowed: false, missing: [] };
+  }
+}
+
+export async function checkUserMeetingAccess(
+  options: UserMeetingAccessOptions,
+): Promise<MeetingAccessDecision> {
+  const savedAccess = checkSavedMeetingAccess(options);
+  if (savedAccess) return savedAccess;
   const { guildId, userId, meeting } = options;
   const attendeeOverrideEnabled = options.attendeeOverrideEnabled !== false;
-
-  const personalAccess = resolvePersonalMeetingAccess(
-    meeting,
-    userId,
-    options.sharedGuildIds,
-  );
-  if (personalAccess) {
-    return { allowed: true, via: personalAccess };
-  }
-  if (isPersonalMeeting(meeting)) {
-    return { allowed: false, missing: [] };
-  }
-
-  if (meeting.guildId !== guildId) return { allowed: false, missing: [] };
 
   if (attendeeOverrideEnabled && isRecordedMeetingAttendee(meeting, userId)) {
     return { allowed: true, via: "attendee" };

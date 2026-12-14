@@ -28,6 +28,15 @@ locals {
       treat_missing_data = "notBreaching"
       description        = "A meeting reached failed after its finish retries, or its Discord delivery gave up. Check the bot logs for \"Meeting finish failed after retries\" or \"Meeting delivery failed after retries\"."
     }
+    recording_voice_start_failed = {
+      metric             = "RecordingVoiceStartFailed"
+      threshold          = 1
+      comparison         = "GreaterThanOrEqualToThreshold"
+      period             = 300
+      evaluation_periods = 1
+      treat_missing_data = "notBreaching"
+      description        = "Chronote could not begin capture because Discord voice readiness timed out or the connection closed. Check the bot logs for Recording voice readiness."
+    }
     task_protection_failing = {
       # Setting protection during a capture and clearing it afterwards both
       # retry once a minute and emit this, so three failures in five

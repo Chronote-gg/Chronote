@@ -9,6 +9,11 @@ import type {
 
 export type LiveMeetingStatus = MeetingStatus | "unavailable";
 
+export type MeetingLiveDescription = {
+  sentence: string;
+  throughSeconds: number;
+};
+
 export type LiveMeetingMeta = Omit<MeetingCapturePresentation, "status"> & {
   guildId: string;
   meetingId: string;
@@ -18,6 +23,7 @@ export type LiveMeetingMeta = Omit<MeetingCapturePresentation, "status"> & {
   isAutoRecording: boolean;
   status: LiveMeetingStatus;
   attendees: string[];
+  liveDescription?: MeetingLiveDescription;
 };
 
 export type LiveMeetingInitPayload = {

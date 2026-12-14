@@ -82,6 +82,14 @@ test("small losses across reset episodes are counted together and logged at stop
         rtpEstimateMs: 0,
         rtpEstimatedPackets: 0,
         rtpUnknownPackets: 5,
+        rtpUnestimatedPacketCounts: { missingRtp: 5 },
+        decryptFailureCounts: { other: 1 },
+        receiverRecovery: {
+          decryptDropsByPhase: { ready: 0, resuming: 0, other: 1 },
+          decryptTriggeredResets: 0,
+          pendingAfterDecryptReset: 0,
+          authenticatedReadyStreakBreaks: 0,
+        },
         captureWallMs: expect.any(Number),
         belowWarningThreshold: true,
         firstDropAgeMs: expect.any(Number),
@@ -110,6 +118,13 @@ test("no-drop coverage is emitted once for a captured meeting", async () => {
       audioUpperBoundMs: 0,
       rtpEstimatedPackets: 0,
       rtpUnknownPackets: 0,
+      rtpUnestimatedPacketCounts: {},
+      receiverRecovery: {
+        decryptDropsByPhase: { ready: 0, resuming: 0, other: 0 },
+        decryptTriggeredResets: 0,
+        pendingAfterDecryptReset: 0,
+        authenticatedReadyStreakBreaks: 0,
+      },
       captureWallMs: expect.any(Number),
     });
   } finally {
@@ -118,7 +133,7 @@ test("no-drop coverage is emitted once for a captured meeting", async () => {
   }
 });
 
-test("receiver stop reports RTP estimates alongside unknown DAVE packets", async () => {
+test("receiver stop reports RTP estimates and counts drops left by replacement and stop", async () => {
   const streams: PassThrough[] = [];
   const { meeting, receiver } = createMeeting(streams);
   const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -129,10 +144,10 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     marker: false,
     receivedAtMs: 100,
   });
-  function decode(sequence: number) {
+  function decode(sequence: number, stream = streams[0]) {
     const packet = Buffer.from([0xf8, 0xff, 0xfe]);
     receiver.packetDiagnostics.set(packet, { rtp: rtp(sequence) });
-    streams[0].write(packet);
+    stream.write(packet);
   }
   try {
     await subscribeToUserVoice(meeting, "user-1");
@@ -140,7 +155,15 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     streams[0].emit("davePendingInput", {}, {}, rtp(2));
     decode(3);
     decode(4);
-    streams[0].emit("daveDecryptDrop", rtp(5));
+    streams[0].emit("daveDecryptDrop", rtp(5), "cryptorRejected");
+    await subscribeToUserVoice(meeting, "user-1");
+    expect(streams).toHaveLength(2);
+    decode(10, streams[1]);
+    streams[1].emit(
+      "daveDecryptDrop",
+      rtp(11),
+      "synthetic unrecognized failure",
+    );
     stopRecordingCapture(meeting);
     const prefix = "DAVE receive loss summary ";
     const summary = warn.mock.calls
@@ -149,12 +172,63 @@ test("receiver stop reports RTP estimates alongside unknown DAVE packets", async
     expect(summary).toBeDefined();
     expect(JSON.parse(summary!.slice(prefix.length))).toMatchObject({
       pendingPackets: 1,
-      decryptFailedPackets: 1,
-      audioUpperBoundMs: 240,
-      adjacentDecodedPacketDurationCounts: { 20: 3 },
+      decryptFailedPackets: 2,
+      audioUpperBoundMs: 360,
+      adjacentDecodedPacketDurationCounts: { 20: 4 },
       rtpEstimateMs: 20,
       rtpEstimatedPackets: 1,
-      rtpUnknownPackets: 1,
+      rtpUnknownPackets: 2,
+      rtpUnestimatedPacketCounts: { missingTrailingDecode: 2 },
+      decryptFailureCounts: { cryptorRejected: 1, other: 1 },
+    });
+  } finally {
+    stopRecordingCapture(meeting);
+    warn.mockRestore();
+  }
+});
+
+test("stop separates decrypt resets, resume drops, and authenticated Ready streak breaks", async () => {
+  const streams: PassThrough[] = [];
+  const { meeting, receiver } = createMeeting(streams);
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    const [stream] = streams;
+    stream.emit("daveDecryptDrop", undefined, "passthroughDisabled", {
+      networkingCode: 4,
+      daveDecryptReset: true,
+    });
+    const reset = {};
+    const pending = { daveResetReason: "decrypt-failures" };
+    stream.emit("davePendingInput", pending, reset);
+    stream.emit("davePendingInput", pending, reset);
+    stream.emit("daveDecryptDrop", undefined, "passthroughDisabled", {
+      networkingCode: 5,
+    });
+    stream.emit("daveDecryptDrop", undefined, "cryptorRejected", {
+      networkingCode: 4,
+    });
+    const packet = Buffer.from([0xf8, 0xff, 0xfe]);
+    receiver.packetDiagnostics.set(packet, {
+      daveAuthenticatedReadyStreakBreak: true,
+    });
+    stream.write(packet);
+
+    stopRecordingCapture(meeting);
+    const prefix = "DAVE receive loss summary ";
+    const line = warn.mock.calls
+      .map(([message]) => String(message))
+      .find((message) => message.startsWith(prefix));
+    expect(JSON.parse(line!.slice(prefix.length))).toMatchObject({
+      pendingPackets: 2,
+      decryptFailedPackets: 3,
+      rtpUnknownPackets: 5,
+      receiverRecovery: {
+        decryptDropsByPhase: { ready: 2, resuming: 1, other: 0 },
+        decryptTriggeredResets: 1,
+        pendingAfterDecryptReset: 2,
+        authenticatedReadyStreakBreaks: 1,
+      },
     });
   } finally {
     stopRecordingCapture(meeting);

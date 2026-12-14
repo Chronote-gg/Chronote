@@ -40,6 +40,7 @@ type AdminConfigState = {
   localValues: Record<string, unknown>;
   localModes: Record<string, ConfigMode>;
   missingRequired: string[];
+  unavailableModelPins: string[];
 };
 
 type AdminConfigActions = {
@@ -145,6 +146,14 @@ const useAdminConfigState = (): {
     globalQuery.data?.appconfigValues,
   );
   const missingRequired = globalQuery.data?.validation?.missingRequired ?? [];
+  const unavailableModelPins = globalEntries.flatMap((entry) => {
+    const stored = appconfigValues[entry.key];
+    return entry.group === "Models" &&
+      typeof stored === "string" &&
+      !coerceConfigValue(entry, stored).valid
+      ? [stored + " (" + entry.label + ")"]
+      : [];
+  });
 
   const valuesByKey = useMemo(() => buildValuesByKey(values), [values]);
 
@@ -207,6 +216,7 @@ const useAdminConfigState = (): {
       localValues,
       localModes,
       missingRequired,
+      unavailableModelPins,
     },
     actions: {
       refresh,
@@ -259,8 +269,7 @@ function AdminConfigContent() {
         <Stack gap={2}>
           <Title order={2}>Admin configuration</Title>
           <Text size="sm" c="dimmed">
-            Manage AppConfig defaults for global settings. Changes apply across
-            all servers unless overridden at a narrower scope.
+            Manage global settings. Model choices apply to all servers.
           </Text>
         </Stack>
         <Group>
@@ -298,6 +307,7 @@ function AdminConfigContent() {
             localModes={state.localModes}
             disabled={state.entryDisabled}
             missingRequired={state.missingRequired}
+            unavailableModelPins={state.unavailableModelPins}
             uiContext={uiContext}
             onModeChange={actions.setLocalModes}
             onValueChange={actions.setLocalValues}

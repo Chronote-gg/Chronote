@@ -9,6 +9,28 @@ const STOPPED_MEETING_STATUSES: readonly MeetingStatus[] = [
   MEETING_STATUS.PROCESSING,
 ];
 
+/** One owner- and status-checked write, with the caller's interruption budget. */
+export async function writeStartMessageId(
+  meeting: MeetingData,
+  messageId: string,
+  expectedStatus: MeetingStatus,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const reservation = meeting.reservation;
+  if (reservation?.sessionMode !== "meeting") return false;
+  const outcome =
+    await getMeetingHistoryTransitionRepository().transitionMeetingHistory({
+      key: reservation.historyKey,
+      expectedMeetingId: reservation.meetingId,
+      expectedOwnerInstanceId: reservation.ownerInstanceId,
+      expectedExecutionVersion: reservation.executionVersion,
+      expectedStatus,
+      patch: { startMessageId: messageId, updatedAt: new Date().toISOString() },
+      signal,
+    });
+  return outcome === "applied";
+}
+
 /**
  * Saves the recording message id to the row, so whichever worker finishes the
  * meeting edits that message. Tried at each expected status in turn, because a
@@ -23,21 +45,16 @@ export async function saveStartMessageId(
   const reservation = meeting.reservation;
   if (reservation?.sessionMode !== "meeting") return;
   try {
-    const repository = getMeetingHistoryTransitionRepository();
     for (const expectedStatus of statuses) {
-      const outcome = await repository.transitionMeetingHistory({
-        key: reservation.historyKey,
-        expectedMeetingId: reservation.meetingId,
-        expectedOwnerInstanceId: reservation.ownerInstanceId,
-        expectedExecutionVersion: reservation.executionVersion,
-        expectedStatus,
-        patch: {
-          startMessageId: messageId,
-          updatedAt: new Date().toISOString(),
-        },
-        signal: AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
-      });
-      if (outcome === "applied") return;
+      if (
+        await writeStartMessageId(
+          meeting,
+          messageId,
+          expectedStatus,
+          AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
+        )
+      )
+        return;
     }
     console.warn("Meeting start message id was not saved", {
       meetingId: meeting.meetingId,

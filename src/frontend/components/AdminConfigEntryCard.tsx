@@ -59,6 +59,7 @@ export function AdminConfigEntryCard({
   onReset,
 }: AdminConfigEntryCardProps) {
   const fieldDisabled = disabled;
+  const isModelChoice = entry.group === "Models";
   const entryTestId = `admin-config-entry-${entry.key}`;
   const isOverridden = mode === "override";
   const isMissingValue = value === undefined || value === null;
@@ -80,9 +81,11 @@ export function AdminConfigEntryCard({
         <Group justify="space-between" align="flex-start" wrap="wrap">
           <Stack gap={2}>
             <Text fw={600}>{entry.label}</Text>
-            <Text size="sm" c="dimmed">
-              {entry.description}
-            </Text>
+            {!isModelChoice && (
+              <Text size="sm" c="dimmed">
+                {entry.description}
+              </Text>
+            )}
             <Text size="xs" c="dimmed">
               Key: {entry.key}
             </Text>
@@ -94,23 +97,25 @@ export function AdminConfigEntryCard({
           </Stack>
         </Group>
 
-        <Stack gap={2}>
-          {ALL_CONFIG_SCOPES.map((scope) => {
-            const scopeConfig = resolveScopeConfigInput(entry, scope);
-            const label = buildScopeMetaLabel(
-              formatScopeLabel(scope),
-              scopeConfig.enabled,
-              scopeConfig.required,
-              scopeConfig.role,
-              scopeConfig.control,
-            );
-            return (
-              <Text key={scope} size="xs" c="dimmed">
-                {label}
-              </Text>
-            );
-          })}
-        </Stack>
+        {!isModelChoice && (
+          <Stack gap={2}>
+            {ALL_CONFIG_SCOPES.map((scope) => {
+              const scopeConfig = resolveScopeConfigInput(entry, scope);
+              const label = buildScopeMetaLabel(
+                formatScopeLabel(scope),
+                scopeConfig.enabled,
+                scopeConfig.required,
+                scopeConfig.role,
+                scopeConfig.control,
+              );
+              return (
+                <Text key={scope} size="xs" c="dimmed">
+                  {label}
+                </Text>
+              );
+            })}
+          </Stack>
+        )}
 
         {canReset ? (
           <Group justify="flex-end">

@@ -1,7 +1,8 @@
 diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@discordjs/voice/dist/index.d.mts
+index 1d88f49..1632e7d 100644
 --- a/node_modules/@discordjs/voice/dist/index.d.mts
 +++ b/node_modules/@discordjs/voice/dist/index.d.mts
-@@ -587,11 +587,26 @@
+@@ -587,11 +587,26 @@ interface TransitionResult {
  interface DAVESessionOptions {
      decryptionFailureTolerance?: number | undefined;
  }
@@ -30,7 +31,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
  }
  /**
   * Manages the DAVE protocol group session.
-@@ -633,6 +648,8 @@
+@@ -633,6 +648,8 @@ declare class DAVESession extends EventEmitter {
       * Whether this session is currently re-initializing due to an invalid transition.
       */
      reinitializing: boolean;
@@ -39,7 +40,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
      /**
       * The underlying DAVE Session of this wrapper.
       */
-@@ -651,7 +668,7 @@
+@@ -651,7 +668,7 @@ declare class DAVESession extends EventEmitter {
      /**
       * Re-initializes (or initializes) the underlying session.
       */
@@ -48,7 +49,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
      /**
       * Set the external sender for this session.
       *
-@@ -682,7 +699,7 @@
+@@ -682,7 +699,7 @@ declare class DAVESession extends EventEmitter {
       *
       * @param transitionId - The transition id to invalidate
       */
@@ -57,7 +58,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
      /**
       * Processes proposals from the MLS group.
       *
-@@ -1042,6 +1059,7 @@
+@@ -1042,6 +1059,7 @@ interface NetworkingOptions {
      decryptionFailureTolerance?: number | undefined;
  }
  interface Networking extends EventEmitter {
@@ -65,7 +66,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
      /**
       * Debug event for Networking.
       *
-@@ -1343,6 +1361,22 @@
+@@ -1343,6 +1361,23 @@ declare class SpeakingMap extends EventEmitter {
   * @beta
   */
  declare class VoiceReceiver {
@@ -74,6 +75,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
 +        rtp?: { ssrc: number; sequence: number; timestamp: number; marker: boolean; receivedAtMs: number };
 +        connectionStatus: string;
 +        networkingCode: number | null;
++        daveAuthenticatedReadyStreakBreak?: boolean;
 +        daveSessionPresent: boolean;
 +        daveNativeSessionPresent: boolean;
 +        daveReady: boolean | null;
@@ -88,7 +90,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
      /**
       * The attached connection of this receiver.
       */
-@@ -1568,6 +1602,7 @@
+@@ -1568,6 +1603,7 @@ interface VoiceConnectionDestroyedState {
   */
  type VoiceConnectionState = VoiceConnectionConnectingState | VoiceConnectionDestroyedState | VoiceConnectionDisconnectedState | VoiceConnectionReadyState | VoiceConnectionSignallingState;
  interface VoiceConnection extends EventEmitter {
@@ -97,9 +99,10 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.mts b/node_modules/@disc
       * Emitted when there is an error emitted from the voice connection
       *
 diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@discordjs/voice/dist/index.d.ts
+index 1d88f49..1632e7d 100644
 --- a/node_modules/@discordjs/voice/dist/index.d.ts
 +++ b/node_modules/@discordjs/voice/dist/index.d.ts
-@@ -587,11 +587,26 @@
+@@ -587,11 +587,26 @@ interface TransitionResult {
  interface DAVESessionOptions {
      decryptionFailureTolerance?: number | undefined;
  }
@@ -128,7 +131,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
  }
  /**
   * Manages the DAVE protocol group session.
-@@ -633,6 +648,8 @@
+@@ -633,6 +648,8 @@ declare class DAVESession extends EventEmitter {
       * Whether this session is currently re-initializing due to an invalid transition.
       */
      reinitializing: boolean;
@@ -137,7 +140,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
      /**
       * The underlying DAVE Session of this wrapper.
       */
-@@ -651,7 +668,7 @@
+@@ -651,7 +668,7 @@ declare class DAVESession extends EventEmitter {
      /**
       * Re-initializes (or initializes) the underlying session.
       */
@@ -146,7 +149,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
      /**
       * Set the external sender for this session.
       *
-@@ -682,7 +699,7 @@
+@@ -682,7 +699,7 @@ declare class DAVESession extends EventEmitter {
       *
       * @param transitionId - The transition id to invalidate
       */
@@ -155,7 +158,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
      /**
       * Processes proposals from the MLS group.
       *
-@@ -1042,6 +1059,7 @@
+@@ -1042,6 +1059,7 @@ interface NetworkingOptions {
      decryptionFailureTolerance?: number | undefined;
  }
  interface Networking extends EventEmitter {
@@ -163,7 +166,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
      /**
       * Debug event for Networking.
       *
-@@ -1343,6 +1361,22 @@
+@@ -1343,6 +1361,23 @@ declare class SpeakingMap extends EventEmitter {
   * @beta
   */
  declare class VoiceReceiver {
@@ -172,6 +175,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
 +        rtp?: { ssrc: number; sequence: number; timestamp: number; marker: boolean; receivedAtMs: number };
 +        connectionStatus: string;
 +        networkingCode: number | null;
++        daveAuthenticatedReadyStreakBreak?: boolean;
 +        daveSessionPresent: boolean;
 +        daveNativeSessionPresent: boolean;
 +        daveReady: boolean | null;
@@ -186,7 +190,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
      /**
       * The attached connection of this receiver.
       */
-@@ -1568,6 +1602,7 @@
+@@ -1568,6 +1603,7 @@ interface VoiceConnectionDestroyedState {
   */
  type VoiceConnectionState = VoiceConnectionConnectingState | VoiceConnectionDestroyedState | VoiceConnectionDisconnectedState | VoiceConnectionReadyState | VoiceConnectionSignallingState;
  interface VoiceConnection extends EventEmitter {
@@ -195,9 +199,24 @@ diff --git a/node_modules/@discordjs/voice/dist/index.d.ts b/node_modules/@disco
       * Emitted when there is an error emitted from the voice connection
       *
 diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discordjs/voice/dist/index.js
+index 63c6dfb..c817877 100644
 --- a/node_modules/@discordjs/voice/dist/index.js
 +++ b/node_modules/@discordjs/voice/dist/index.js
-@@ -733,6 +733,9 @@
+@@ -693,6 +693,13 @@ function getMaxProtocolVersion() {
+   return import_davey.default.DAVE_PROTOCOL_VERSION;
+ }
+ __name(getMaxProtocolVersion, "getMaxProtocolVersion");
++function classifyDaveDecryptFailure(error) {
++  const message = typeof error?.message === "string" ? error.message : "";
++  if (message === "Failed to decrypt: NoDecryptorForUser") return "noDecryptor";
++  if (message === "Failed to decrypt: DecryptionFailed(UnencryptedWhenPassthroughDisabled)") return "passthroughDisabled";
++  if (message.startsWith("Failed to decrypt: DecryptionFailed(NoValidCryptorFound {")) return "cryptorRejected";
++  return "other";
++}
+ var DAVESession = class extends import_node_events2.EventEmitter {
+   static {
+     __name(this, "DAVESession");
+@@ -733,6 +740,9 @@ var DAVESession = class extends import_node_events2.EventEmitter {
     * Whether this session is currently re-initializing due to an invalid transition.
     */
    reinitializing = false;
@@ -207,7 +226,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
    /**
     * The underlying DAVE Session of this wrapper.
     */
-@@ -762,10 +765,30 @@
+@@ -762,10 +772,30 @@ var DAVESession = class extends import_node_events2.EventEmitter {
      if (!this.session) throw new Error("Session not available");
      return this.session.getVerificationCode(userId);
    }
@@ -239,7 +258,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      if (this.protocolVersion > 0) {
        if (this.session) {
          this.session.reinit(this.protocolVersion, this.userId, this.channelId);
-@@ -774,7 +797,7 @@
+@@ -774,7 +804,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
          this.session = new import_davey.default.DAVESession(this.protocolVersion, this.userId, this.channelId);
          this.emit("debug", `Session initialized for protocol version ${this.protocolVersion}`);
        }
@@ -248,7 +267,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      } else if (this.session) {
        this.session.reset();
        this.session.setPassthroughMode(true, TRANSITION_EXPIRY);
-@@ -844,7 +867,7 @@
+@@ -844,7 +874,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
      this.emit("debug", `Preparing for epoch (${data.epoch})`);
      if (data.epoch === 1) {
        this.protocolVersion = data.protocol_version;
@@ -257,7 +276,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      }
    }
    /**
-@@ -852,13 +875,14 @@
+@@ -852,13 +882,14 @@ var DAVESession = class extends import_node_events2.EventEmitter {
     *
     * @param transitionId - The transition id to invalidate
     */
@@ -275,7 +294,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
    }
    /**
     * Processes proposals from the MLS group.
-@@ -890,6 +914,7 @@
+@@ -890,6 +921,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
      const transitionId = payload.readUInt16BE(0);
      try {
        this.session.processCommit(payload.subarray(2));
@@ -283,7 +302,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        if (transitionId === 0) {
          this.reinitializing = false;
          this.lastTransitionId = transitionId;
-@@ -900,7 +925,7 @@
+@@ -900,7 +932,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
        return { transitionId, success: true };
      } catch (error) {
        this.emit("debug", `MLS commit errored from transition ${transitionId}: ${error}`);
@@ -292,7 +311,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        return { transitionId, success: false };
      }
    }
-@@ -915,6 +940,7 @@
+@@ -915,6 +947,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
      const transitionId = payload.readUInt16BE(0);
      try {
        this.session.processWelcome(payload.subarray(2));
@@ -300,7 +319,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        if (transitionId === 0) {
          this.reinitializing = false;
          this.lastTransitionId = transitionId;
-@@ -925,7 +951,7 @@
+@@ -925,7 +958,7 @@ var DAVESession = class extends import_node_events2.EventEmitter {
        return { transitionId, success: true };
      } catch (error) {
        this.emit("debug", `MLS welcome errored from transition ${transitionId}: ${error}`);
@@ -309,12 +328,12 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        return { transitionId, success: false };
      }
    }
-@@ -945,19 +971,32 @@
+@@ -945,19 +978,38 @@ var DAVESession = class extends import_node_events2.EventEmitter {
     * @param userId - The user id that sent the packet
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
 -  decrypt(packet, userId) {
-+  decrypt(packet, userId, diagnostics) {
++  decrypt(packet, userId, diagnostics, allowRecovery = true) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
 +      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
@@ -332,20 +351,27 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
 +    }
      try {
        const buffer = this.session.decrypt(userId, import_davey.default.MediaType.AUDIO, packet);
++      const clearedFailureStreak = this.consecutiveFailures > 0;
        this.consecutiveFailures = 0;
-+      if (diagnostics) diagnostics.daveDecryptDecision = buffer.equals(packet) ? "native-decrypt-unchanged" : "native-decrypt-returned";
++      if (diagnostics) {
++        const authenticated = !buffer.equals(packet);
++        diagnostics.daveDecryptDecision = authenticated ? "native-decrypt-returned" : "native-decrypt-unchanged";
++        if (authenticated && clearedFailureStreak && diagnostics.networkingCode === 4 /* Ready */) diagnostics.daveAuthenticatedReadyStreakBreak = true;
++      }
        return buffer;
      } catch (error) {
++      if (diagnostics) diagnostics.daveDecryptFailure = classifyDaveDecryptFailure(error);
        if (!this.reinitializing && this.pendingTransitions.size === 0) {
          this.consecutiveFailures++;
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
-         if (this.consecutiveFailures > this.failureTolerance) {
+-        if (this.consecutiveFailures > this.failureTolerance) {
++        if (allowRecovery && this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {
-@@ -966,15 +1005,24 @@
+@@ -966,15 +1018,24 @@ var DAVESession = class extends import_node_events2.EventEmitter {
          this.emit("debug", `Failed to decrypt a packet (${this.pendingTransitions.size} pending transition[s])`);
        }
      }
@@ -360,17 +386,17 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      try {
        this.session?.reset();
      } catch {
-+    }
+     }
 +    // shortcut: abrupt exits lose counters; add bounded flushing if that limits analysis.
 +    if (this.resetMeasurements.size) {
 +      const summary = Object.freeze(Array.from(this.resetMeasurements.values(), (row) => Object.freeze(row)));
 +      this.resetMeasurements.clear();
 +      // Observation must not interrupt native teardown or the transport state machine.
 +      try { this.emit("resetSummary", summary); } catch {}
-     }
++    }
    }
  };
-@@ -1348,6 +1396,7 @@
+@@ -1348,6 +1409,7 @@ var Networking = class extends import_node_events5.EventEmitter {
      this.onWsDebug = this.onWsDebug.bind(this);
      this.onUdpDebug = this.onUdpDebug.bind(this);
      this.onUdpClose = this.onUdpClose.bind(this);
@@ -378,7 +404,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.onDaveDebug = this.onDaveDebug.bind(this);
      this.onDaveKeyPackage = this.onDaveKeyPackage.bind(this);
      this.onDaveInvalidateTransition = this.onDaveInvalidateTransition.bind(this);
-@@ -1406,6 +1455,7 @@
+@@ -1406,6 +1468,7 @@ var Networking = class extends import_node_events5.EventEmitter {
        oldDave.off("keyPackage", this.onDaveKeyPackage);
        oldDave.off("invalidateTransition", this.onDaveInvalidateTransition);
        oldDave.destroy();
@@ -386,7 +412,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      }
      const oldState = this._state;
      this._state = newState;
-@@ -1452,9 +1502,10 @@
+@@ -1452,9 +1515,10 @@ to ${stringifyState2(newState)}`);
      );
      session.on("error", this.onChildError);
      session.on("debug", this.onDaveDebug);
@@ -398,7 +424,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      return session;
    }
    /**
-@@ -1660,21 +1711,31 @@
+@@ -1660,21 +1724,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -434,7 +460,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1697,6 +1758,9 @@
+@@ -1697,6 +1771,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -444,7 +470,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -2027,6 +2091,10 @@
+@@ -2027,6 +2104,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -455,7 +481,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2104,10 +2172,42 @@
+@@ -2104,10 +2185,46 @@ var VoiceReceiver = class {
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -484,7 +510,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
 +    // VoiceConnection becomes Connecting while UDP and DAVE remain active during resume.
 +    if ((this.voiceConnection.state.status === "ready" /* Ready */ || this.voiceConnection.state.status === "connecting" /* Connecting */) && (this.voiceConnection.state.networking.state.code === 4 /* Ready */ || this.voiceConnection.state.networking.state.code === 5 /* Resuming */)) {
 +      diagnostics.daveDecryptDecision = "no-session";
-+      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
++      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics, networkState.code === 4 /* Ready */);
 +    }
 +    const rtp = buffer.length >= 12 && (buffer[0] >>> 6) === 2 ? Object.freeze({
 +      ssrc: buffer.readUInt32BE(8),
@@ -496,13 +522,17 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
 +      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset, rtp);
 +    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
-+      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp);
++      const after = daveSession?.resetDiagnostics;
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure, {
++        networkingCode: diagnostics.networkingCode,
++        daveDecryptReset: after !== reset && after?.reason === "decrypt-failures"
++      });
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze({ ...diagnostics, ...(rtp && { rtp }) }));
      return packet;
    }
    /**
-@@ -2155,7 +2255,9 @@
+@@ -2155,7 +2272,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -513,7 +543,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2229,6 +2331,7 @@
+@@ -2229,6 +2348,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -521,7 +551,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2267,6 +2370,7 @@
+@@ -2267,6 +2387,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -529,7 +559,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2374,6 +2478,7 @@
+@@ -2374,6 +2495,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -537,7 +567,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2460,6 +2565,9 @@
+@@ -2460,6 +2582,9 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
     *
     * @param transitionId - The transition id
     */
@@ -548,9 +578,24 @@ diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discord
      this.emit("transitioned", transitionId);
    }
 diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discordjs/voice/dist/index.mjs
+index 4a5678c..608aaac 100644
 --- a/node_modules/@discordjs/voice/dist/index.mjs
 +++ b/node_modules/@discordjs/voice/dist/index.mjs
-@@ -673,6 +673,9 @@
+@@ -633,6 +633,13 @@ function getMaxProtocolVersion() {
+   return Davey.DAVE_PROTOCOL_VERSION;
+ }
+ __name(getMaxProtocolVersion, "getMaxProtocolVersion");
++function classifyDaveDecryptFailure(error) {
++  const message = typeof error?.message === "string" ? error.message : "";
++  if (message === "Failed to decrypt: NoDecryptorForUser") return "noDecryptor";
++  if (message === "Failed to decrypt: DecryptionFailed(UnencryptedWhenPassthroughDisabled)") return "passthroughDisabled";
++  if (message.startsWith("Failed to decrypt: DecryptionFailed(NoValidCryptorFound {")) return "cryptorRejected";
++  return "other";
++}
+ var DAVESession = class extends EventEmitter2 {
+   static {
+     __name(this, "DAVESession");
+@@ -673,6 +680,9 @@ var DAVESession = class extends EventEmitter2 {
     * Whether this session is currently re-initializing due to an invalid transition.
     */
    reinitializing = false;
@@ -560,7 +605,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
    /**
     * The underlying DAVE Session of this wrapper.
     */
-@@ -702,10 +705,30 @@
+@@ -702,10 +712,30 @@ var DAVESession = class extends EventEmitter2 {
      if (!this.session) throw new Error("Session not available");
      return this.session.getVerificationCode(userId);
    }
@@ -592,7 +637,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      if (this.protocolVersion > 0) {
        if (this.session) {
          this.session.reinit(this.protocolVersion, this.userId, this.channelId);
-@@ -714,7 +737,7 @@
+@@ -714,7 +744,7 @@ var DAVESession = class extends EventEmitter2 {
          this.session = new Davey.DAVESession(this.protocolVersion, this.userId, this.channelId);
          this.emit("debug", `Session initialized for protocol version ${this.protocolVersion}`);
        }
@@ -601,7 +646,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      } else if (this.session) {
        this.session.reset();
        this.session.setPassthroughMode(true, TRANSITION_EXPIRY);
-@@ -784,7 +807,7 @@
+@@ -784,7 +814,7 @@ var DAVESession = class extends EventEmitter2 {
      this.emit("debug", `Preparing for epoch (${data.epoch})`);
      if (data.epoch === 1) {
        this.protocolVersion = data.protocol_version;
@@ -610,7 +655,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      }
    }
    /**
-@@ -792,13 +815,14 @@
+@@ -792,13 +822,14 @@ var DAVESession = class extends EventEmitter2 {
     *
     * @param transitionId - The transition id to invalidate
     */
@@ -628,7 +673,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
    }
    /**
     * Processes proposals from the MLS group.
-@@ -830,6 +854,7 @@
+@@ -830,6 +861,7 @@ var DAVESession = class extends EventEmitter2 {
      const transitionId = payload.readUInt16BE(0);
      try {
        this.session.processCommit(payload.subarray(2));
@@ -636,7 +681,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        if (transitionId === 0) {
          this.reinitializing = false;
          this.lastTransitionId = transitionId;
-@@ -840,7 +865,7 @@
+@@ -840,7 +872,7 @@ var DAVESession = class extends EventEmitter2 {
        return { transitionId, success: true };
      } catch (error) {
        this.emit("debug", `MLS commit errored from transition ${transitionId}: ${error}`);
@@ -645,7 +690,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        return { transitionId, success: false };
      }
    }
-@@ -855,6 +880,7 @@
+@@ -855,6 +887,7 @@ var DAVESession = class extends EventEmitter2 {
      const transitionId = payload.readUInt16BE(0);
      try {
        this.session.processWelcome(payload.subarray(2));
@@ -653,7 +698,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        if (transitionId === 0) {
          this.reinitializing = false;
          this.lastTransitionId = transitionId;
-@@ -865,7 +891,7 @@
+@@ -865,7 +898,7 @@ var DAVESession = class extends EventEmitter2 {
        return { transitionId, success: true };
      } catch (error) {
        this.emit("debug", `MLS welcome errored from transition ${transitionId}: ${error}`);
@@ -662,12 +707,12 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        return { transitionId, success: false };
      }
    }
-@@ -885,19 +911,32 @@
+@@ -885,19 +918,38 @@ var DAVESession = class extends EventEmitter2 {
     * @param userId - The user id that sent the packet
     * @returns The decrypted packet, or `null` if the decryption failed but should be ignored
     */
 -  decrypt(packet, userId) {
-+  decrypt(packet, userId, diagnostics) {
++  decrypt(packet, userId, diagnostics, allowRecovery = true) {
 +    if (this.session && !this.session.ready && this.protocolVersion > 0) {
 +      if (diagnostics) diagnostics.daveDecryptDecision = packet.equals(SILENCE_FRAME) ? "silence" : "not-ready";
 +      try {
@@ -685,20 +730,27 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
 +    }
      try {
        const buffer = this.session.decrypt(userId, Davey.MediaType.AUDIO, packet);
++      const clearedFailureStreak = this.consecutiveFailures > 0;
        this.consecutiveFailures = 0;
-+      if (diagnostics) diagnostics.daveDecryptDecision = buffer.equals(packet) ? "native-decrypt-unchanged" : "native-decrypt-returned";
++      if (diagnostics) {
++        const authenticated = !buffer.equals(packet);
++        diagnostics.daveDecryptDecision = authenticated ? "native-decrypt-returned" : "native-decrypt-unchanged";
++        if (authenticated && clearedFailureStreak && diagnostics.networkingCode === 4 /* Ready */) diagnostics.daveAuthenticatedReadyStreakBreak = true;
++      }
        return buffer;
      } catch (error) {
++      if (diagnostics) diagnostics.daveDecryptFailure = classifyDaveDecryptFailure(error);
        if (!this.reinitializing && this.pendingTransitions.size === 0) {
          this.consecutiveFailures++;
          this.emit("debug", `Failed to decrypt a packet (${this.consecutiveFailures} consecutive fails)`);
-         if (this.consecutiveFailures > this.failureTolerance) {
+-        if (this.consecutiveFailures > this.failureTolerance) {
++        if (allowRecovery && this.consecutiveFailures > this.failureTolerance) {
 -          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId);
-+          if (this.lastTransitionId) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
++          if (this.lastTransitionId !== undefined) this.recoverFromInvalidTransition(this.lastTransitionId, "decrypt-failures");
            else throw error;
          }
        } else if (this.reinitializing) {
-@@ -906,15 +945,24 @@
+@@ -906,15 +958,24 @@ var DAVESession = class extends EventEmitter2 {
          this.emit("debug", `Failed to decrypt a packet (${this.pendingTransitions.size} pending transition[s])`);
        }
      }
@@ -713,17 +765,17 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      try {
        this.session?.reset();
      } catch {
-+    }
+     }
 +    // shortcut: abrupt exits lose counters; add bounded flushing if that limits analysis.
 +    if (this.resetMeasurements.size) {
 +      const summary = Object.freeze(Array.from(this.resetMeasurements.values(), (row) => Object.freeze(row)));
 +      this.resetMeasurements.clear();
 +      // Observation must not interrupt native teardown or the transport state machine.
 +      try { this.emit("resetSummary", summary); } catch {}
-     }
++    }
    }
  };
-@@ -1288,6 +1336,7 @@
+@@ -1288,6 +1349,7 @@ var Networking = class extends EventEmitter5 {
      this.onWsDebug = this.onWsDebug.bind(this);
      this.onUdpDebug = this.onUdpDebug.bind(this);
      this.onUdpClose = this.onUdpClose.bind(this);
@@ -731,7 +783,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.onDaveDebug = this.onDaveDebug.bind(this);
      this.onDaveKeyPackage = this.onDaveKeyPackage.bind(this);
      this.onDaveInvalidateTransition = this.onDaveInvalidateTransition.bind(this);
-@@ -1346,6 +1395,7 @@
+@@ -1346,6 +1408,7 @@ var Networking = class extends EventEmitter5 {
        oldDave.off("keyPackage", this.onDaveKeyPackage);
        oldDave.off("invalidateTransition", this.onDaveInvalidateTransition);
        oldDave.destroy();
@@ -739,7 +791,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      }
      const oldState = this._state;
      this._state = newState;
-@@ -1392,9 +1442,10 @@
+@@ -1392,9 +1455,10 @@ to ${stringifyState2(newState)}`);
      );
      session.on("error", this.onChildError);
      session.on("debug", this.onDaveDebug);
@@ -751,7 +803,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      return session;
    }
    /**
-@@ -1600,21 +1651,31 @@
+@@ -1600,21 +1664,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -787,7 +839,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1637,6 +1698,9 @@
+@@ -1637,6 +1711,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -797,7 +849,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -1967,6 +2031,10 @@
+@@ -1967,6 +2044,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -808,7 +860,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2044,10 +2112,42 @@
+@@ -2044,10 +2125,46 @@ var VoiceReceiver = class {
        const headerExtensionLength = buffer.subarray(14).readUInt16BE();
        packet = packet.subarray(4 * headerExtensionLength);
      }
@@ -837,7 +889,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
 +    // VoiceConnection becomes Connecting while UDP and DAVE remain active during resume.
 +    if ((this.voiceConnection.state.status === "ready" /* Ready */ || this.voiceConnection.state.status === "connecting" /* Connecting */) && (this.voiceConnection.state.networking.state.code === 4 /* Ready */ || this.voiceConnection.state.networking.state.code === 5 /* Resuming */)) {
 +      diagnostics.daveDecryptDecision = "no-session";
-+      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics);
++      if (daveSession) packet = daveSession.decrypt(packet, userId, diagnostics, networkState.code === 4 /* Ready */);
 +    }
 +    const rtp = buffer.length >= 12 && (buffer[0] >>> 6) === 2 ? Object.freeze({
 +      ssrc: buffer.readUInt32BE(8),
@@ -849,13 +901,17 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
 +    if (!packet && diagnostics.daveDecryptDecision === "not-ready" && diagnostics.daveProtocolVersion > 0) {
 +      this.subscriptions.get(userId)?.emit("davePendingInput", diagnostics, reset, rtp);
 +    } else if (!packet && diagnostics.daveDecryptDecision === "dropped") {
-+      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp);
++      const after = daveSession?.resetDiagnostics;
++      this.subscriptions.get(userId)?.emit("daveDecryptDrop", rtp, diagnostics.daveDecryptFailure, {
++        networkingCode: diagnostics.networkingCode,
++        daveDecryptReset: after !== reset && after?.reason === "decrypt-failures"
++      });
 +    }
 +    if (packet) this.packetDiagnostics.set(packet, Object.freeze({ ...diagnostics, ...(rtp && { rtp }) }));
      return packet;
    }
    /**
-@@ -2095,7 +2195,9 @@
+@@ -2095,7 +2212,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -866,7 +922,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2169,6 +2271,7 @@
+@@ -2169,6 +2288,7 @@ var VoiceConnection = class extends EventEmitter8 {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -874,7 +930,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2207,6 +2310,7 @@
+@@ -2207,6 +2327,7 @@ var VoiceConnection = class extends EventEmitter8 {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -882,7 +938,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2314,6 +2418,7 @@
+@@ -2314,6 +2435,7 @@ var VoiceConnection = class extends EventEmitter8 {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -890,7 +946,7 @@ diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discor
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2400,6 +2505,9 @@
+@@ -2400,6 +2522,9 @@ var VoiceConnection = class extends EventEmitter8 {
     *
     * @param transitionId - The transition id
     */

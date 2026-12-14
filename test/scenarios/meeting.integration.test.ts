@@ -191,9 +191,10 @@ test("two eligible workers see the same auto-record voice join at the same insta
       status: "in_progress",
     }),
   ]);
-  const messages = scenario.messages(SERVER_A);
-  expect(messages.map((message) => message.id)).toEqual([
-    await scenario.startMessageOf(SERVER_A, row.meetingId),
+  expect(scenario.messages(SERVER_A)).toEqual([
+    expect.objectContaining({
+      id: await scenario.startMessageOf(SERVER_A, row.meetingId),
+    }),
   ]);
   await expectOnlyOwnerRecording([a, b], row);
 });

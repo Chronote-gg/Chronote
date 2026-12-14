@@ -114,7 +114,10 @@ test("preserves legitimate silence and drops a failed native decrypt without log
     daveTransitionAgoMs: expect.any(Number),
   });
   expect(onDrop).toHaveBeenCalledTimes(1);
-  expect(onDrop).toHaveBeenCalledWith(undefined);
+  expect(onDrop).toHaveBeenCalledWith(undefined, "other", {
+    networkingCode: 4,
+    daveDecryptReset: false,
+  });
 
   dave.session.ready = false;
   const onPending = jest.fn();
@@ -130,6 +133,26 @@ test("preserves legitimate silence and drops a failed native decrypt without log
   ).toBeNull();
   expect(onPending).not.toHaveBeenCalled();
   stream.destroy();
+});
+
+test("classifies an unaccepted cryptor without passing through the native error", () => {
+  const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
+  dave.session = {
+    ready: true,
+    decrypt: () => {
+      throw new Error(
+        "Failed to decrypt: DecryptionFailed(NoValidCryptorFound { synthetic_detail: 1 })",
+      );
+    },
+  };
+  const diagnostics = {};
+  expect(
+    dave.decrypt(Buffer.alloc(16, 0xff), "synthetic-user", diagnostics),
+  ).toBeNull();
+  expect(diagnostics).toEqual({
+    daveDecryptDecision: "dropped",
+    daveDecryptFailure: "cryptorRejected",
+  });
 });
 
 test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async () => {
@@ -190,14 +213,19 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
       receivedAtMs: expect.any(Number),
     },
     960,
+    undefined,
   );
-  expect(onDrop).toHaveBeenCalledWith({
-    sequence: 18,
-    timestamp: 5760,
-    ssrc: 42,
-    marker: false,
-    receivedAtMs: expect.any(Number),
-  });
+  expect(onDrop).toHaveBeenCalledWith(
+    {
+      sequence: 18,
+      timestamp: 5760,
+      ssrc: 42,
+      marker: false,
+      receivedAtMs: expect.any(Number),
+    },
+    "other",
+    { networkingCode: 4, daveDecryptReset: false },
+  );
   expect(onPending).toHaveBeenCalledWith(
     expect.objectContaining({ daveDecryptDecision: "not-ready" }),
     dave.resetDiagnostics,
@@ -547,4 +575,36 @@ test("reports receive-time state when a real Opus decode fails after state chang
   });
   expect(decoder.formatFailureDiagnostics()).toContain("opusPacketBytes=32");
   expect(decoder.formatFailureDiagnostics()).not.toContain("synthetic-user");
+});
+
+test("keeps input RTP metadata attached to the matching decoded PCM chunk", async () => {
+  const packetDiagnostics = new WeakMap();
+  const decoder = new OpusDiagnosticDecoder(
+    { packetDiagnostics },
+    {
+      rate: 48000,
+      channels: 2,
+      frameSize: 960,
+    },
+  );
+  const packet = Buffer.from([0xf8, 0xff, 0xfe]);
+  const rtp = {
+    ssrc: 1,
+    sequence: 4,
+    timestamp: 960,
+    marker: false,
+    receivedAtMs: 40,
+  };
+  packetDiagnostics.set(packet, { rtp });
+  try {
+    const first = once(decoder, "data");
+    decoder.write(packet);
+    expect(decoder.rtpTiming((await first)[0])).toEqual(rtp);
+
+    const second = once(decoder, "data");
+    decoder.write(Buffer.from(packet));
+    expect(decoder.rtpTiming((await second)[0])).toBeUndefined();
+  } finally {
+    decoder.destroy();
+  }
 });

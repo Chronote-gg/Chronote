@@ -87,7 +87,6 @@ jest.mock(
 );
 
 import { createMeeting } from "../../testSupport/mcpMeetingFixture";
-
 const listAttendedJanuaryMeetings = () =>
   listMcpMyMeetings({
     userId: "user-1",
@@ -195,7 +194,7 @@ describe("mcpMeetingService", () => {
     expect(listRecentMeetingsForGuildService).toHaveBeenCalledWith(
       "guild-1",
       10,
-      { includeArchived: undefined },
+      { includeArchived: undefined, confirmCurrent: true },
     );
   });
 
@@ -216,6 +215,7 @@ describe("mcpMeetingService", () => {
       "2026-01-01T00:00:00.000Z",
       "2026-02-01T00:00:00.000Z",
       50,
+      true,
     );
   });
 

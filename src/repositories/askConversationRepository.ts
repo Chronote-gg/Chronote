@@ -5,6 +5,7 @@ import {
 import { marshall } from "@aws-sdk/util-dynamodb";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { config } from "../services/configService";
+import { listAskMessageSources } from "./askConversationRead";
 import {
   getAskConversation,
   listAskConversations,
@@ -90,6 +91,7 @@ export type AskConversationRepository = {
     guildId: string,
     conversationId: string,
   ) => Promise<AskSharedConversation | undefined>;
+  listMessageSources: typeof listAskMessageSources;
   listMessages: (
     userId: string,
     guildId: string,
@@ -222,6 +224,7 @@ const realRepository: AskConversationRepository = {
     const record = await getAskConversationShare(guildId, conversationId);
     return record ? toSharedConversation(record) : undefined;
   },
+  listMessageSources: listAskMessageSources,
   async listMessages(userId, guildId, conversationId) {
     const records = await listAskMessages(userId, guildId, conversationId);
     return records.map(toMessage);
@@ -321,6 +324,13 @@ const mockRepository: AskConversationRepository = {
   async getSharedConversation(guildId, conversationId) {
     const shares = getMockStore().askSharesByGuild.get(guildId) ?? [];
     return shares.find((conv) => conv.conversationId === conversationId);
+  },
+  async listMessageSources(userId, guildId, conversationId) {
+    const messages = await this.listMessages(userId, guildId, conversationId);
+    return messages.map(({ sourceMeetingIds, citations }) => ({
+      sourceMeetingIds,
+      citations,
+    }));
   },
   async listMessages(userId, guildId, conversationId) {
     const key = `${buildPartitionKey(userId, guildId)}#${conversationId}`;

@@ -31,6 +31,7 @@ export type LeaseOwnership = Pick<
 export type LeaseSnapshot = Pick<
   ActiveMeetingLease,
   | "status"
+  | "liveDescription"
   | "endReason"
   | "endTriggeredByUserId"
   | "cancellationReason"

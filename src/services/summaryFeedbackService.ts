@@ -1,3 +1,7 @@
+import {
+  isExplicitMeetingReader,
+  isRestrictedGuildMeeting,
+} from "../utils/meetingVisibility";
 import { getFeedbackRepository } from "../repositories/feedbackRepository";
 import { captureEvent } from "./analyticsService";
 import type {
@@ -43,6 +47,14 @@ export async function submitMeetingSummaryFeedback(params: {
     params.guildId,
     params.channelIdTimestamp,
   );
+
+  if (
+    history &&
+    isRestrictedGuildMeeting(history) &&
+    !isExplicitMeetingReader(history, params.userId)
+  ) {
+    return { ok: false as const, historyFound: true };
+  }
 
   const comment = normalizeFeedbackComment(params.comment);
   const now = nowIso();

@@ -1,3 +1,4 @@
+import type { AuthedProfile } from "../context";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { guildMemberProcedure, manageGuildProcedure, router } from "../trpc";
@@ -5,38 +6,42 @@ import { getAskConversationRepository } from "../../repositories/askConversation
 import { submitAskFeedback } from "../../services/askFeedbackService";
 import { submitMeetingSummaryFeedback } from "../../services/summaryFeedbackService";
 
-const ratingSchema = z.enum(["up", "down"]);
+const feedbackInput = z.object({
+  serverId: z.string(),
+  rating: z.enum(["up", "down"]),
+  comment: z.string().max(1000).optional(),
+});
+
+function feedbackActor(user: AuthedProfile) {
+  const { id, username, discriminator } = user;
+  return {
+    userId: id,
+    userTag:
+      discriminator && discriminator !== "0"
+        ? username + "#" + discriminator
+        : username,
+    displayName: user.global_name ?? username,
+    source: "web" as const,
+  };
+}
 
 // Meeting summaries are posted to shared channels, so feedback is admin-only.
 const submitSummary = manageGuildProcedure
-  .input(
-    z.object({
-      serverId: z.string(),
-      meetingId: z.string(),
-      rating: ratingSchema,
-      comment: z.string().max(1000).optional(),
-    }),
-  )
+  .input(feedbackInput.extend({ meetingId: z.string() }))
   .mutation(async ({ ctx, input }) => {
-    const user = ctx.user;
-    const username = user.username;
-    const discriminator = user.discriminator;
-    const userTag =
-      discriminator && discriminator !== "0"
-        ? `${username}#${discriminator}`
-        : username;
-    const displayName = user.global_name ?? username;
-
-    await submitMeetingSummaryFeedback({
+    const feedback = await submitMeetingSummaryFeedback({
       guildId: input.serverId,
       channelIdTimestamp: input.meetingId,
-      userId: user.id,
-      userTag,
-      displayName,
+      ...feedbackActor(ctx.user),
       rating: input.rating,
       comment: input.comment,
-      source: "web",
     });
+    if (!feedback.ok) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "Meeting access required.",
+      });
+    }
 
     return { ok: true };
   });
@@ -44,27 +49,13 @@ const submitSummary = manageGuildProcedure
 // Ask feedback is scoped to the requesting member, so member access is enough.
 const submitAsk = guildMemberProcedure
   .input(
-    z.object({
-      serverId: z.string(),
-      conversationId: z.string(),
-      messageId: z.string(),
-      rating: ratingSchema,
-      comment: z.string().max(1000).optional(),
-    }),
+    feedbackInput.extend({ conversationId: z.string(), messageId: z.string() }),
   )
   .mutation(async ({ ctx, input }) => {
-    const user = ctx.user;
-    const username = user.username;
-    const discriminator = user.discriminator;
-    const userTag =
-      discriminator && discriminator !== "0"
-        ? `${username}#${discriminator}`
-        : username;
-    const displayName = user.global_name ?? username;
-
+    const userId = ctx.user.id;
     const repo = getAskConversationRepository();
     const conversation = await repo.getConversation(
-      user.id,
+      userId,
       input.serverId,
       input.conversationId,
     );
@@ -76,7 +67,7 @@ const submitAsk = guildMemberProcedure
     }
 
     const messages = await repo.listMessages(
-      user.id,
+      userId,
       input.serverId,
       input.conversationId,
     );
@@ -94,12 +85,9 @@ const submitAsk = guildMemberProcedure
       guildId: input.serverId,
       conversationId: input.conversationId,
       messageId: input.messageId,
-      userId: user.id,
-      userTag,
-      displayName,
+      ...feedbackActor(ctx.user),
       rating: input.rating,
       comment: input.comment,
-      source: "web",
     });
 
     return { ok: true };

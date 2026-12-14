@@ -2,6 +2,10 @@ const { execFileSync } = require("node:child_process");
 const { appendFileSync } = require("node:fs");
 
 const sha = /^[0-9a-f]{40}$/;
+const deployProofJobs = [
+  "Core CI / Deployment Integration",
+  "Core CI / E2E Tests",
+];
 
 function latestMatchingRun(get, repo, root, pr) {
   const { workflow_runs: runs } = get(
@@ -32,11 +36,13 @@ function latestMatchingRun(get, repo, root, pr) {
   if (!workflow) return;
   const { jobs } = get(root + "/actions/runs/" + run.id + "/jobs?per_page=100");
   if (
-    jobs.some(
-      ({ name, status, conclusion }) =>
-        name === "Core CI / Deployment Integration" &&
-        status === "completed" &&
-        conclusion === "success",
+    deployProofJobs.every((requiredJob) =>
+      jobs.some(
+        ({ name, status, conclusion }) =>
+          name === requiredJob &&
+          status === "completed" &&
+          conclusion === "success",
+      ),
     )
   )
     return { id: run.id, tested: workflow.sha };

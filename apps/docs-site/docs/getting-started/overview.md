@@ -36,9 +36,9 @@ After authorization, the first-recording guide offers **Open Discord** and an ex
 
 You can also start from **Apps** -> **Start meeting** on yourself, Chronote, or another person in your voice channel. The slash command accepts optional `context`, `tags` and `notes-channel` values. None is required for your first recording.
 
-Chronote joins the voice channel and begins recording. The private **View recording** link opens the published recording message with its **End Meeting** button, including when it is in the same channel where you ran the command.
+Chronote joins the voice channel and waits for a stable Discord voice connection before recording. The full startup attempt can take up to 30 seconds. For both manual and automatic recordings, wait for the recording-start message before speaking. If Discord voice does not become ready in time, Chronote tells you that the recording did not start.
 
-The recording message may say that Chronote could not confirm audio was ready when the recording started. It describes what Chronote could verify at startup. You can use the recording controls as usual. The same notice can appear for automatic recordings.
+The private **View recording** link opens the published recording message with its **End Meeting** button, including when it is in the same channel where you ran the command.
 
 Controls and notes go to your one-meeting choice, then the voice-channel override, then the server default. If none is configured, they go to the text channel where you ran the command. A deleted or inaccessible destination blocks the start without fallback. Changing a default during recording affects the next meeting.
 

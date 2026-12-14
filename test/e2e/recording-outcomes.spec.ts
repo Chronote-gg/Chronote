@@ -1,5 +1,6 @@
+import { mockActiveMeetingDetail } from "./mockActiveMeetingDetail";
 import { expect, test } from "./fixtures";
-import { mockGuilds } from "./mockData";
+import { mockGuilds, mockLibrary } from "./mockData";
 import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
 test.beforeEach(async ({ page }) => {
   await applyVisualDefaults(page);
@@ -147,15 +148,16 @@ test("direct live link distinguishes interruption and unavailable status, then r
   page,
 }) => {
   let connections = 0;
+  await mockActiveMeetingDetail(page);
   await page.route("**/api/live/*/*/stream", async (route) => {
     connections += 1;
     const status = connections === 1 ? "unavailable" : "interrupted";
     await route.fulfill({
       contentType: "text/event-stream",
-      body: `event: init\ndata: ${JSON.stringify({ meeting: { guildId: mockGuilds.ddm.id, meetingId: "generated", channelId: "generated", channelName: "Generated voice", startedAt: "2026-01-01T00:00:00Z", isAutoRecording: false, status, attendees: [], ...(status === "interrupted" ? { capture, captureNotice, recoveryNotice: "Recovering saved recording." } : {}) }, events: [] })}\n\n`,
+      body: `event: init\ndata: ${JSON.stringify({ meeting: { guildId: mockGuilds.ddm.id, meetingId: mockLibrary.meetingId, channelId: "generated", channelName: "Generated voice", startedAt: "2026-01-01T00:00:00Z", isAutoRecording: false, status, attendees: [], ...(status === "interrupted" ? { capture, captureNotice, recoveryNotice: "Recovering saved recording." } : {}) }, events: [] })}\n\n`,
     });
   });
-  await page.goto(`/live/${mockGuilds.ddm.id}/generated`);
+  await page.goto(`/live/${mockGuilds.ddm.id}/${mockLibrary.meetingId}`);
   await expect(
     page.getByText("Status unavailable", { exact: true }),
   ).toBeVisible();
@@ -165,7 +167,9 @@ test("direct live link distinguishes interruption and unavailable status, then r
     path: "test/storybook/screenshots/r5-live-unavailable-journey.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Recheck recording status", exact: true })
+    .click();
   await expect(page.getByText("Interrupted", { exact: true })).toBeVisible();
   await expect(page.getByText(captureNotice, { exact: true })).toBeVisible();
   await waitForVisualReady(page);

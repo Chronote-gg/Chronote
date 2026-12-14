@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
+import { revokeAccessDuringCorrection } from "./meetingCorrectionAccessRace.fixture";
 import { recoveryMeetingDetailHistory } from "./recoveryMeetingDetail.fixture";
 import { registerMeetingChaptersDetailTests } from "./meetingChaptersDetail.tests";
 import { registerMeetingUpdateDeliveryDetailTests } from "./meetingUpdateDeliveryDetail.tests";
@@ -687,9 +688,9 @@ describe("meetings notes correction mutations", () => {
     ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
   });
 
-  test("applyNotesCorrection recomputes summary and clears pending on conflict", async () => {
+  test("applyNotesCorrection rejects a revocation during summary generation and clears pending", async () => {
     const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
+    const history = {
       guildId: "guild-1",
       channelId_timestamp: meetingId,
       meetingId: "meeting-1",
@@ -702,18 +703,16 @@ describe("meetings notes correction mutations", () => {
       transcriptS3Key: "transcripts/meeting-1.json",
       notesVersion: 1,
       summarySentence: "Prev sentence",
-      summaryLabel: "Prev label",
-    } as unknown as MeetingHistory);
-
+      participants: [],
+    } as MeetingHistory;
+    mockedGetMeetingHistory.mockResolvedValue(history);
     mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-
     const suggestion = await buildCaller().meetings.suggestNotesCorrection({
       serverId: "guild-1",
       meetingId,
       suggestion: "Fix it",
     });
-
-    mockedUpdateMeeting.mockResolvedValueOnce({ kind: "conflict" });
+    const read = revokeAccessDuringCorrection(history);
     await expect(
       buildCaller().meetings.applyNotesCorrection({
         serverId: "guild-1",
@@ -721,7 +720,7 @@ describe("meetings notes correction mutations", () => {
         token: suggestion.token,
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
-
+    expect((await read())?.notes).toBe("Old notes");
     await expect(
       buildCaller().meetings.applyNotesCorrection({
         serverId: "guild-1",

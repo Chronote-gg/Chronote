@@ -301,6 +301,21 @@ variable "ENABLE_ONBOARDING" {
   default     = "true"
 }
 
+variable "ENABLE_LIVE_MEETING_DESCRIPTION" {
+  description = "Enable the live meeting description pilot on the recording worker"
+  type        = bool
+  default     = false
+}
+
+variable "ENABLE_DEEPGRAM" {
+  # Off until the owner has set the real key. While off, Terraform seeds a
+  # placeholder secret version, so turning this on early cannot block task
+  # start, but speaker separation only works once the real key is current.
+  description = "Pass the Deepgram API key secret to the app container"
+  type        = bool
+  default     = false
+}
+
 variable "FRONTEND_ALLOWED_ORIGINS" {
   description = "Comma-separated list of allowed origins for API CORS"
   type        = string
@@ -2057,8 +2072,11 @@ resource "aws_ecs_task_definition" "app_task" {
           name  = "POSTHOG_KEY"
           value = var.POSTHOG_KEY
         },
-      ])
-      secrets = [
+        ], var.ENABLE_LIVE_MEETING_DESCRIPTION ? [{
+          name  = "ENABLE_LIVE_MEETING_DESCRIPTION"
+          value = "true"
+      }] : [])
+      secrets = concat([
         {
           name      = "DISCORD_BOT_TOKEN"
           valueFrom = aws_secretsmanager_secret.discord_bot_token.arn
@@ -2095,7 +2113,10 @@ resource "aws_ecs_task_definition" "app_task" {
           name      = "STRIPE_WEBHOOK_SECRET"
           valueFrom = aws_secretsmanager_secret.stripe_webhook_secret.arn
         },
-      ]
+        ], var.ENABLE_DEEPGRAM ? [{
+          name      = "DEEPGRAM_API_KEY"
+          valueFrom = aws_secretsmanager_secret.deepgram_api_key.arn
+      }] : [])
     }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {})
   ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : []))
 }

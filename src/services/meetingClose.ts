@@ -1,3 +1,4 @@
+import { stopLiveMeetingDescription } from "./liveMeetingDescription";
 import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
 import { makeRecordingJob } from "./recordingJob";
@@ -24,6 +25,7 @@ import { getMeetingFinishRepository } from "../repositories/meetingFinishReposit
 import type { MeetingFinishRepository } from "../repositories/meetingFinishRepository";
 import type { MeetingData } from "../types/meeting-data";
 import type { SessionReservation } from "../types/meetingHistoryTransition";
+import type { RecordingCaptureState } from "../types/recordingCheckpoint";
 import {
   MEETING_END_REASONS,
   type MeetingEndReason,
@@ -61,6 +63,26 @@ const SHUTDOWN_AFTER_FLUSH_MS =
   LIFECYCLE.closeNotesWakeupMs +
   LIFECYCLE.closeEncoderMs;
 const TIMED_OUT = Symbol("timed out");
+
+function logPersistedCaptureEnd(
+  meetingId: string,
+  capture: RecordingCaptureState | undefined,
+) {
+  if (capture?.kind !== "complete" && capture?.kind !== "interrupted") return;
+  const endedAt = Date.parse(capture.endedAt ?? "");
+  const startedAt = Date.parse(capture.startedAt ?? "");
+  const elapsed = endedAt - startedAt;
+  console.info(
+    "Recording capture end persisted " +
+      JSON.stringify({
+        meetingId,
+        captureState: capture.kind,
+        captureStartKnown: Boolean(capture.startedAt),
+        captureWallMs:
+          elapsed >= 0 && Number.isFinite(elapsed) ? elapsed : null,
+      }),
+  );
+}
 
 export type CloseCause = {
   endReason: MeetingEndReason;
@@ -368,7 +390,10 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
           }),
           LIFECYCLE.leaseHeartbeatMs,
         );
-        if (written === true) return true;
+        if (written === true) {
+          logPersistedCaptureEnd(meeting.meetingId, patch.capture);
+          return true;
+        }
         if (written === false) {
           console.warn("Meeting close found its history row no longer live", {
             meetingId: meeting.meetingId,
@@ -467,6 +492,11 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     cause: CloseCause,
     lost: boolean,
   ) {
+    const previewEdit = meeting.liveDescriptionEdit;
+    if (previewEdit)
+      await within(previewEdit, LIFECYCLE.liveDescriptionEditMs).catch(
+        () => undefined,
+      );
     if (config.storage.notesFinishFunction && meeting.processingMessageShown)
       await within(
         meeting.processingMessageShown,
@@ -586,6 +616,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
     }
     // Before the first await, so a trigger arriving while the lease is confirmed sees it.
     meeting.finishing = true;
+    stopLiveMeetingDescription(meeting);
     const closed = run(meeting, meeting.reservation, cause).catch((error) => {
       console.error("Meeting close failed", {
         meetingId: meeting.meetingId,

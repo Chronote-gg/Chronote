@@ -6,6 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const failures = [];
 const warnings = [];
 const expectedSkills = [
+  "chronote-global-settings",
   "docs-authoring",
   "investigate-and-plan",
   "mcp-setup-and-debug",

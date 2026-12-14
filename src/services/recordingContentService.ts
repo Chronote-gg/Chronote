@@ -1,3 +1,4 @@
+import { recordLiveDescriptionSpeech } from "./liveMeetingDescription";
 import {
   speechRejectionSchema,
   type SpeechRejection,
@@ -107,7 +108,7 @@ const PRE_SIMPLIFICATION_WORKER_FIELDS = {
     finalPassEnabled: false,
   },
   transcriptionCoalesceModel: {
-    model: "gpt-5-mini",
+    model: "gpt-6.1-terra",
     provider: "openai",
     params: {},
   },
@@ -538,6 +539,20 @@ function queueTranscriptDelta(
   frozen.checkpointedRejectionEvidenceIncomplete =
     payload.speechRejectionEvidenceIncomplete ??
     frozen.checkpointedRejectionEvidenceIncomplete;
+  queueLiveDescriptionSpeech(meeting, payload.entries);
+}
+
+function queueLiveDescriptionSpeech(
+  meeting: MeetingData,
+  entries: Parameters<typeof recordLiveDescriptionSpeech>[1],
+) {
+  try {
+    recordLiveDescriptionSpeech(meeting, entries);
+  } catch {
+    console.warn("Live meeting description buffering failed", {
+      meetingId: meeting.meetingId,
+    });
+  }
 }
 
 export function checkpointCompletedTranscription(

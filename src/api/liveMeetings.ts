@@ -30,6 +30,7 @@ import type { AuthedProfile } from "../trpc/context";
 import type { ActiveMeetingLease } from "../types/db";
 import type {
   LiveMeetingInitPayload,
+  MeetingLiveDescription,
   LiveMeetingEventsPayload,
   LiveMeetingAttendeesPayload,
   LiveMeetingStatusPayload,
@@ -68,6 +69,119 @@ export function resolveRemoteLeaseStatus(
   }
 
   return lease.status ?? MEETING_STATUS.IN_PROGRESS;
+}
+
+function hasEndedStream(status: LiveMeetingStatusPayload["status"]) {
+  return (
+    status === MEETING_STATUS.COMPLETE ||
+    status === MEETING_STATUS.CANCELLED ||
+    status === MEETING_STATUS.INTERRUPTED ||
+    status === MEETING_STATUS.FAILED ||
+    status === "unavailable"
+  );
+}
+
+function resolveRemoteEndedAt(
+  status: LiveMeetingStatusPayload["status"],
+  lease?: ActiveMeetingLease | null,
+) {
+  if (["interrupted", "failed", "unavailable"].includes(status))
+    return undefined;
+  return lease?.endedAt;
+}
+
+function activeDescription(
+  status: LiveMeetingStatusPayload["status"],
+  preview?: MeetingLiveDescription | null,
+) {
+  return status === MEETING_STATUS.IN_PROGRESS
+    ? (preview ?? undefined)
+    : undefined;
+}
+
+function createDescriptionEmitter(
+  sendEvent: (event: string, data: unknown) => void,
+  initial?: MeetingLiveDescription,
+) {
+  let last = JSON.stringify(initial ?? null);
+  return (
+    status: LiveMeetingStatusPayload["status"],
+    description?: MeetingLiveDescription | null,
+  ) => {
+    const preview = activeDescription(status, description) ?? null;
+    const key = JSON.stringify(preview);
+    if (key === last) return;
+    last = key;
+    sendEvent("description", preview);
+  };
+}
+
+async function authorizeStreamGuild(
+  req: LiveMeetingRequest,
+  res: express.Response,
+  user: AuthedProfile,
+) {
+  const { guildId } = req.params;
+  const sessionData = req.session as typeof req.session & SessionGuildCache;
+  const cacheAgeMs =
+    sessionData.guildIdsFetchedAt != null
+      ? Date.now() - sessionData.guildIdsFetchedAt
+      : Number.POSITIVE_INFINITY;
+  const cacheFresh = cacheAgeMs < GUILD_CACHE_TTL_MS;
+  const cachedGuilds = sessionData.guildIds ?? [];
+  const cachedHasGuild = cacheFresh && cachedGuilds.includes(guildId);
+  if (!cachedHasGuild) {
+    const inGuild = await ensureUserInGuild(user.accessToken, guildId, {
+      session: req.session,
+      userId: user.id,
+    });
+    if (inGuild === null) {
+      res.status(429).json({ error: "Discord rate limited. Please retry." });
+      return false;
+    }
+    if (!inGuild) {
+      res.status(403).json({ error: "Guild access required" });
+      return false;
+    }
+    sessionData.guildIds = Array.from(
+      new Set([...(sessionData.guildIds ?? []), guildId]),
+    );
+    sessionData.guildIdsFetchedAt = Date.now();
+  }
+  return true;
+}
+
+async function authorizeStream(
+  req: LiveMeetingRequest,
+  res: express.Response,
+  user: AuthedProfile,
+  targetVoiceChannelId: string,
+) {
+  if (!(await authorizeStreamGuild(req, res, user))) return false;
+  const { guildId } = req.params;
+  const canConnect = await ensureUserCanConnectChannel({
+    guildId,
+    channelId: targetVoiceChannelId,
+    userId: user.id,
+  });
+  if (canConnect === null) {
+    res.status(429).json({ error: "Discord rate limited. Please retry." });
+    return false;
+  }
+  if (!canConnect) {
+    res.status(403).json({ error: "Channel access required" });
+    return false;
+  }
+  const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
+  if (!artifactAccess.transcriptAccessEnabled) {
+    res.status(403).json({
+      error: "Transcript access is disabled for this server.",
+      code: "transcript_access_disabled",
+    });
+    return false;
+  }
+
+  return true;
 }
 
 export function registerLiveMeetingRoutes(app: express.Express) {
@@ -237,55 +351,8 @@ export function registerLiveMeetingRoutes(app: express.Express) {
       const targetVoiceChannelId = meeting
         ? meeting.voiceChannel.id
         : fallbackLease!.voiceChannelId;
-      const sessionData = req.session as typeof req.session & SessionGuildCache;
-      const cacheAgeMs =
-        sessionData.guildIdsFetchedAt != null
-          ? Date.now() - sessionData.guildIdsFetchedAt
-          : Number.POSITIVE_INFINITY;
-      const cacheFresh = cacheAgeMs < GUILD_CACHE_TTL_MS;
-      const cachedGuilds = sessionData.guildIds ?? [];
-      const cachedHasGuild = cacheFresh && cachedGuilds.includes(guildId);
-      if (!cachedHasGuild) {
-        const inGuild = await ensureUserInGuild(user.accessToken, guildId, {
-          session: req.session,
-          userId: user.id,
-        });
-        if (inGuild === null) {
-          res
-            .status(429)
-            .json({ error: "Discord rate limited. Please retry." });
-          return;
-        }
-        if (!inGuild) {
-          res.status(403).json({ error: "Guild access required" });
-          return;
-        }
-        sessionData.guildIds = Array.from(
-          new Set([...(sessionData.guildIds ?? []), guildId]),
-        );
-        sessionData.guildIdsFetchedAt = Date.now();
-      }
-      const canConnect = await ensureUserCanConnectChannel({
-        guildId,
-        channelId: targetVoiceChannelId,
-        userId: user.id,
-      });
-      if (canConnect === null) {
-        res.status(429).json({ error: "Discord rate limited. Please retry." });
+      if (!(await authorizeStream(req, res, user, targetVoiceChannelId)))
         return;
-      }
-      if (!canConnect) {
-        res.status(403).json({ error: "Channel access required" });
-        return;
-      }
-      const artifactAccess = await resolveServerMeetingArtifactAccess(guildId);
-      if (!artifactAccess.transcriptAccessEnabled) {
-        res.status(403).json({
-          error: "Transcript access is disabled for this server.",
-          code: "transcript_access_disabled",
-        });
-        return;
-      }
 
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
@@ -360,9 +427,26 @@ export function registerLiveMeetingRoutes(app: express.Express) {
               isAutoRecording: fallbackLease!.isAutoRecording,
               status: resolveRemoteLeaseStatus(fallbackLease!),
               attendees: [],
+              liveDescription: activeDescription(
+                resolveRemoteLeaseStatus(fallbackLease!),
+                fallbackLease!.liveDescription,
+              ),
             },
             events: [],
           };
+      const endedOnConnect = hasEndedStream(initPayload.meeting.status);
+      if (endedOnConnect) {
+        sendEvent("init", {
+          ...initPayload,
+          meeting: {
+            ...initPayload.meeting,
+            attendees: [],
+            liveDescription: undefined,
+          },
+        });
+        res.end();
+        return;
+      }
       if (meeting) {
         const initialEvents = buildLiveMeetingTimelineEvents(meeting);
         for (const event of initialEvents) {
@@ -373,6 +457,10 @@ export function registerLiveMeetingRoutes(app: express.Express) {
       sendEvent("init", initPayload);
       emitAttendees();
       lastStatus = initPayload.meeting.status;
+      const emitDescription = createDescriptionEmitter(
+        sendEvent,
+        initPayload.meeting.liveDescription,
+      );
 
       const resolveRemoteMeetingStatus = async () => {
         if (Date.now() >= nextRemoteLeaseReadAtMs) {
@@ -400,14 +488,11 @@ export function registerLiveMeetingRoutes(app: express.Express) {
 
       const tick = async () => {
         try {
-          if (meeting) {
-            emitEvents(buildLiveMeetingTimelineEvents(meeting));
-            emitAttendees();
-          }
-
           let nextStatus: LiveMeetingStatusPayload["status"];
           let endedAt: string | undefined;
+          let description: MeetingLiveDescription | null | undefined;
           if (meeting) {
+            description = meeting.liveDescription;
             nextStatus = resolveCaptureStatus({
               capture: meeting.recordingCaptureState,
               status: resolveMeetingStatus({
@@ -422,12 +507,15 @@ export function registerLiveMeetingRoutes(app: express.Express) {
                 : meeting.endTime?.toISOString();
           } else {
             nextStatus = await resolveRemoteMeetingStatus();
-            endedAt = ["interrupted", "failed", "unavailable"].includes(
-              nextStatus,
-            )
-              ? undefined
-              : cachedRemoteLease?.endedAt;
+            description = cachedRemoteLease?.liveDescription;
+            endedAt = resolveRemoteEndedAt(nextStatus, cachedRemoteLease);
           }
+
+          if (meeting && !hasEndedStream(nextStatus)) {
+            emitEvents(buildLiveMeetingTimelineEvents(meeting));
+            emitAttendees();
+          }
+          emitDescription(nextStatus, description);
 
           if (nextStatus !== lastStatus) {
             lastStatus = nextStatus;
@@ -443,15 +531,7 @@ export function registerLiveMeetingRoutes(app: express.Express) {
             };
             sendEvent("status", payload);
           }
-          if (
-            nextStatus === MEETING_STATUS.COMPLETE ||
-            nextStatus === MEETING_STATUS.CANCELLED ||
-            nextStatus === MEETING_STATUS.INTERRUPTED ||
-            nextStatus === MEETING_STATUS.FAILED ||
-            nextStatus === "unavailable"
-          ) {
-            cleanup();
-          }
+          if (hasEndedStream(nextStatus)) cleanup();
         } catch (error) {
           console.error("Live meeting stream tick failed", {
             guildId,
