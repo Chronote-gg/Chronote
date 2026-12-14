@@ -590,6 +590,7 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
         ready.length &&
         (await hasReadyConnector({
           aws,
+          log,
           cluster: cluster(),
           service: serviceName(),
           definition,

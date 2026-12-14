@@ -13,15 +13,27 @@ function requireProductionRoute(service, definition, prefix) {
     throw new Error("Unbound production service requires a checked tunnel");
 }
 
-async function hasReadyConnector({ aws, cluster, service, definition, ready }) {
+async function hasReadyConnector({
+  aws,
+  log,
+  cluster,
+  service,
+  definition,
+  ready,
+}) {
   if (!productionConnector(definition)) return true;
   const arns = ready.map((worker) => worker.taskArn).filter(Boolean);
   if (!arns.length) return false;
-  const { tasks } = await aws("ecs", "describe-tasks", {
-    cluster,
-    tasks: arns,
-  });
-  return tasks.some(
+  // A failed read proves nothing. The bounded wait polls the registry again
+  // before checking ECS so a retry cannot rely on a stale worker heartbeat.
+  let response;
+  try {
+    response = await aws("ecs", "describe-tasks", { cluster, tasks: arns });
+  } catch {
+    log("Connector status unavailable for this poll");
+    return false;
+  }
+  return response.tasks.some(
     (task) =>
       arns.includes(task.taskArn) &&
       task.group === "service:" + service &&

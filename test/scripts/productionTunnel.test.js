@@ -102,7 +102,7 @@ test("a rollout pins the connector to the bot image, keeping credential referenc
   expect(containers[2]).toEqual({ ...connector, image: NEW_IMAGE });
 });
 
-test("a ready worker record and a healthy previous connector cannot certify the incoming task", async () => {
+function connectorRollout(describeTasks) {
   const current = {
     taskArn: "task/current",
     taskDefinitionArn: definition.taskDefinitionArn,
@@ -114,7 +114,8 @@ test("a ready worker record and a healthy previous connector cannot certify the 
       { ...connector, lastStatus: "RUNNING", healthStatus: "UNKNOWN" },
     ],
   };
-  const h = harness({
+  return harness({
+    describeTasks,
     registry: (clock) => [
       worker("new", {
         release: 8,
@@ -135,9 +136,33 @@ test("a ready worker record and a healthy previous connector cannot certify the 
       current.containers[0].healthStatus = "HEALTHY";
     },
   });
+}
+
+test("a ready worker record and a healthy previous connector cannot certify the incoming task", async () => {
+  const h = connectorRollout();
   await h.deploy.waitReady({ release: 8 });
   expect(h.named("ecs.describe-tasks")).toHaveLength(2);
   expect(h.named("ecs.describe-tasks")[0].params.tasks).toEqual([
     "task/current",
   ]);
+});
+
+test("one failed connector read waits for a fresh heartbeat and task check", async () => {
+  const describe = jest.fn().mockRejectedValueOnce(new Error("private detail"));
+  const h = connectorRollout(describe);
+  describe.mockResolvedValue({ tasks: h.state.tasks });
+  await h.deploy.waitReady({ release: 8 });
+  expect(describe).toHaveBeenCalledTimes(2);
+  expect(h.named("dynamodb.query")).toHaveLength(2);
+  expect(h.logs.join(" ")).not.toContain("private detail");
+});
+
+test("an unreadable connector never earns readiness and times out", async () => {
+  const h = connectorRollout(
+    jest.fn().mockRejectedValue(new Error("unavailable")),
+  );
+  await expect(h.deploy.waitReady({ release: 8 })).rejects.toThrow(
+    /No ready worker/,
+  );
+  expect(h.elapsed()).toBe(15 * 60_000);
 });

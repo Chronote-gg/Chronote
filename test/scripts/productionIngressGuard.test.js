@@ -161,6 +161,18 @@ function example(stage = "prepare", spare = false) {
   };
 }
 
+test("a missing saved stage cannot be mistaken for the default route", () => {
+  const f = example("off");
+  delete f.changes[edgeAddr];
+  const plan = f.plan();
+  delete plan.variables.PRODUCTION_TUNNEL_STAGE;
+  expect(() => verifyProductionIngress(plan, account, f.aws, f.probe)).toThrow(
+    "Unsafe production ingress transition",
+  );
+  expect(f.aws).not.toHaveBeenCalled();
+  expect(f.probe).not.toHaveBeenCalled();
+});
+
 test("bootstrap and unchanged ALB-only production need no live ingress reads", () => {
   const f = example("off");
   delete f.changes[edgeAddr];

@@ -198,7 +198,10 @@ function verifyProductionIngress(plan, account, aws, probe) {
   const changes = Object.fromEntries(
     plan.resource_changes.map((r) => [r.address, r.change]),
   );
-  const stage = plan.variables.PRODUCTION_TUNNEL_STAGE.value;
+  // Terraform 1.17.1 includes defaulted variables in the saved plan. Never
+  // infer "off" when the plan is missing its routing decision.
+  const stage = plan.variables?.PRODUCTION_TUNNEL_STAGE?.value;
+  verify(["off", "prepare", "serve", "retire"].includes(stage));
   const edge =
     changes["aws_cloudfront_distribution.production_tunnel_api[0]"]?.before;
   const route = changes["aws_route53_record.api_alias[0]"];
