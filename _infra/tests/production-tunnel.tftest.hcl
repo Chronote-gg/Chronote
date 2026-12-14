@@ -109,6 +109,11 @@ run "parallel_ingress" {
     condition = (
       aws_route53_record.api_alias[0].alias[0].zone_id == "ALB" &&
       length(aws_cloudfront_distribution.production_tunnel_api) == 1 &&
+      alltrue([for key in ["burst", "sustained"] :
+        aws_cloudwatch_metric_alarm.production_tunnel[key].evaluation_periods == 3 &&
+        aws_cloudwatch_metric_alarm.production_tunnel[key].datapoints_to_alarm == 2 &&
+        aws_cloudwatch_metric_alarm.production_tunnel[key].threshold == 5
+      ]) &&
       one(aws_cloudfront_distribution.production_tunnel_api[0].origin).custom_origin_config[0].origin_mtls_config[0].client_certificate_arn == var.PRODUCTION_TUNNEL_CLIENT_CERT_ARN &&
       aws_lambda_function.production_tunnel_probe[0].environment[0].variables.ACTIVE == "false"
     )
@@ -222,7 +227,7 @@ run "reject_cutover_before_deploy" {
   expect_failures = [data.aws_ecs_task_definition.production_ingress]
 }
 
-run "reject_mixed_cutover" {
+run "serving_primary_allows_a_protected_task_to_drain" {
   command = plan
   variables {
     PRODUCTION_TUNNEL_STAGE = "serve"
@@ -234,7 +239,7 @@ run "reject_mixed_cutover" {
       status          = "ACTIVE"
       load_balancer   = []
       desired_count   = 1
-      running_count   = 1
+      running_count   = 2
       pending_count   = 0
       task_definition = "arn:aws:ecs:us-east-1:123456789012:task-definition/meeting-notes-prod-bot-task:7"
       deployments = [{ status = "PRIMARY", task_definition = "arn:aws:ecs:us-east-1:123456789012:task-definition/meeting-notes-prod-bot-task:7", desired_count = 1, running_count = 1, pending_count = 0 },
@@ -242,7 +247,10 @@ run "reject_mixed_cutover" {
     }
   }
   plan_options { target = [data.aws_ecs_service.production_ingress] }
-  expect_failures = [data.aws_ecs_service.production_ingress]
+  assert {
+    condition     = data.aws_ecs_service.production_ingress[0].running_count == 2
+    error_message = "A healthy primary alongside an older recording must allow unrelated plans. The saved-plan guard rejects DNS changes during overlap."
+  }
 }
 
 run "reject_unsettled_retirement" {

@@ -46,27 +46,63 @@ function verifyZone(aws, record) {
   alias(record, live.AliasTarget.DNSName, live.AliasTarget.HostedZoneId);
 }
 
-function stableService(aws, account, service) {
+// A rollout can leave a protected recording on the previous deployment for
+// hours. Only tolerate overlap if the saved plan keeps the serving route and
+// service untouched. Removing an unused parallel edge is the recovery path.
+function keepsServingRoute(changes, stage) {
+  const route = changes["aws_route53_record.api_alias[0]"];
+  const edge = changes["aws_cloudfront_distribution.production_tunnel_api[0]"];
+  const alb = changes["aws_lb.api_alb[0]"];
+  if (stage === "retire" ? alb : !alb) return false;
+  if (one(edge.actions) !== (stage === "off" ? "delete" : "no-op"))
+    return false;
+  if (one(route.actions) !== "no-op") return false;
+  const previous = one(route.before.alias);
+  alias(route.after, previous.name, previous.zone_id);
+  return Object.entries(changes).every(
+    ([address, change]) =>
+      !/^(aws_lb(?:_listener|_target_group)?\.api_|aws_ecs_service\.app_service$)/.test(
+        address,
+      ) || one(change.actions) === "no-op",
+  );
+}
+
+function checkBinding(planned, live) {
+  verify(Array.isArray(planned) && planned.length === live.length);
+  if (planned.length === 0) return;
+  const binding = one(live);
+  const expected = one(planned);
+  verify(
+    binding.containerName === expected.container_name &&
+      binding.containerPort === expected.container_port &&
+      binding.targetGroupArn === expected.target_group_arn,
+  );
+}
+
+function verifyService(aws, account, service, allowOverlap) {
   const cluster = BOT + "-cluster";
   const name = BOT + "-service";
   const result = aws("ecs", "describe-services", { cluster, services: [name] });
   const live = one(result.services);
-  const deploy = one(live.deployments);
+  const primary = one(
+    live.deployments.filter((item) => item.status === "PRIMARY"),
+  );
   verify(
     live.serviceArn ===
       `arn:aws:ecs:${REGION}:${account}:service/${cluster}/${name}`,
   );
   verify(live.status === "ACTIVE" && live.desiredCount > 0);
-  verify(live.runningCount === live.desiredCount && live.pendingCount === 0);
-  verify(deploy.status === "PRIMARY" && deploy.rolloutState === "COMPLETED");
-  verify(
-    deploy.taskDefinition === live.taskDefinition &&
-      live.taskDefinition === service.before.task_definition,
-  );
-  verify(
-    live.desiredCount === service.after.desired_count &&
-      live.taskDefinition === service.after.task_definition,
-  );
+  verify(live.runningCount >= live.desiredCount);
+  verify(primary.taskDefinition === live.taskDefinition);
+  for (const planned of [service.before, service.after]) {
+    verify(live.desiredCount === planned.desired_count);
+    verify(live.taskDefinition === planned.task_definition);
+    checkBinding(planned.load_balancer, live.loadBalancers);
+  }
+  if (!allowOverlap) {
+    verify(live.runningCount === live.desiredCount && live.pendingCount === 0);
+    verify(one(live.deployments).rolloutState === "COMPLETED");
+  }
   return live;
 }
 
@@ -101,7 +137,7 @@ function rollbackBalancer(aws, prefix, change, record) {
   return lb;
 }
 
-function healthyBinding(aws, prefix, changes, service, lb) {
+function healthyBinding(aws, prefix, changes, service, lb, allowOverlap) {
   const binding = one(service.loadBalancers);
   verify(binding.containerName === BOT && binding.containerPort === 3001);
   const target = binding.targetGroupArn;
@@ -133,13 +169,13 @@ function healthyBinding(aws, prefix, changes, service, lb) {
   const { TargetHealthDescriptions } = aws("elbv2", "describe-target-health", {
     TargetGroupArn: target,
   });
-  verify(TargetHealthDescriptions.length === service.desiredCount);
-  verify(
-    TargetHealthDescriptions.every(
-      (item) =>
-        item.Target.Port === 3001 && item.TargetHealth.State === "healthy",
-    ),
+  if (!allowOverlap)
+    verify(TargetHealthDescriptions.length === service.desiredCount);
+  verify(TargetHealthDescriptions.every((item) => item.Target.Port === 3001));
+  const healthy = TargetHealthDescriptions.filter(
+    (item) => item.TargetHealth.State === "healthy",
   );
+  verify(healthy.length >= service.desiredCount);
 }
 
 function verifyPreviousRoute(aws, account, stage, before, edge, alb) {
@@ -179,10 +215,12 @@ function verifyProductionIngress(plan, account, aws, probe) {
       route.before.zone_id === route.after.zone_id,
   );
   verifyPreviousRoute(aws, account, stage, route.before, edge, alb);
-  const live = stableService(
+  const allowOverlap = keepsServingRoute(changes, stage);
+  const live = verifyService(
     aws,
     account,
     changes["aws_ecs_service.app_service"],
+    allowOverlap,
   );
   if (stage === "serve" || stage === "retire") {
     alias(route.after, edge.domain_name, edge.hosted_zone_id);
@@ -192,7 +230,7 @@ function verifyProductionIngress(plan, account, aws, probe) {
   verify(stage === "prepare" || stage === "off");
   const prefix = `arn:aws:elasticloadbalancing:${REGION}:${account}:`;
   const lb = rollbackBalancer(aws, prefix, alb, route.after);
-  healthyBinding(aws, prefix, changes, live, lb);
+  healthyBinding(aws, prefix, changes, live, lb, allowOverlap);
   verify(probe(dns(lb.DNSName)));
 }
 

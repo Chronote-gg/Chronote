@@ -128,14 +128,20 @@ data "aws_ecs_service" "production_ingress" {
     postcondition {
       condition = !local.production_tunnel_active || (
         self.status == "ACTIVE" && self.desired_count > 0 &&
-        self.running_count == self.desired_count && self.pending_count == 0 &&
-        length(self.deployments) == 1 && alltrue([for deployment in self.deployments :
-          deployment.status == "PRIMARY" && deployment.task_definition == self.task_definition &&
-          deployment.desired_count == self.desired_count && deployment.running_count == self.desired_count &&
-          deployment.pending_count == 0
-        ])
+        self.running_count >= self.desired_count && self.pending_count == 0 &&
+        # The saved-plan guard requires a single completed deployment for
+        # routing transitions. A protected older worker may still be draining
+        # when an unrelated plan runs with an already healthy primary.
+        length([for deployment in self.deployments : deployment if deployment.status == "PRIMARY"]) == 1 &&
+        alltrue([for deployment in self.deployments :
+          deployment.status == "ACTIVE" || (
+            deployment.status == "PRIMARY" && deployment.task_definition == self.task_definition &&
+            deployment.desired_count == self.desired_count && deployment.running_count == self.desired_count &&
+            deployment.pending_count == 0
+          )
+        ]) && sum(concat([0], [for deployment in self.deployments : deployment.running_count])) == self.running_count
       )
-      error_message = "Wait for a single fully running production deployment before serving or retiring."
+      error_message = "Wait for a fully running primary before serving or retiring. Routing transitions also require all previous tasks to finish."
     }
     postcondition {
       condition     = var.PRODUCTION_TUNNEL_STAGE != "retire" || length(self.load_balancer) == 0

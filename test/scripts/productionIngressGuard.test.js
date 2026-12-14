@@ -2,6 +2,7 @@
 import { expect, jest, test } from "@jest/globals";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { parse } from "yaml";
 import { verifyProductionIngress } from "../../scripts/deployment/production-ingress-guard.cjs";
 
 const account = "123456789012";
@@ -19,9 +20,10 @@ const revision = ecs + "task-definition/" + bot + "-task:7";
 const edgeAddr = "aws_cloudfront_distribution.production_tunnel_api[0]";
 const recordAddr = "aws_route53_record.api_alias[0]";
 const albAddr = "aws_lb.api_alb[0]";
+const serviceAddr = "aws_ecs_service.app_service";
 
 function resource(before, after = before) {
-  return { before, after, actions: ["no-op"] };
+  return { before, after, actions: [before === after ? "no-op" : "update"] };
 }
 function record(name, zone_id) {
   return {
@@ -57,11 +59,22 @@ function example(stage = "prepare", spare = false) {
     [spare
       ? "aws_lb_target_group.api_spare_tg[0]"
       : "aws_lb_target_group.api_tg[0]"]: resource({ arn: target }),
-    "aws_ecs_service.app_service": resource({
+    [serviceAddr]: resource({
       task_definition: revision,
       desired_count: 1,
+      load_balancer:
+        stage === "retire"
+          ? []
+          : [
+              {
+                container_name: bot,
+                container_port: 3001,
+                target_group_arn: target,
+              },
+            ],
     }),
   };
+  if (stage === "off") changes[edgeAddr].actions = ["delete"];
   const service = {
     serviceArn: ecs + "service/" + bot + "-cluster/" + bot + "-service",
     taskDefinition: revision,
@@ -172,17 +185,91 @@ test.each([false, true])(
   },
 );
 
+function keepAlb(f) {
+  const alb = f.changes[recordAddr].after;
+  f.changes[recordAddr] = resource(alb);
+  f.live.AliasTarget = { DNSName: host, HostedZoneId: "ZALB" };
+}
+
+function overlap(f) {
+  f.service.runningCount++;
+  f.service.deployments[0].rolloutState = "IN_PROGRESS";
+  f.service.deployments.push({
+    status: "ACTIVE",
+    taskDefinition: revision + "0",
+  });
+}
+
 test("off can follow prepare only after DNS already points to the working ALB", () => {
   const f = example("off");
   expect(f.check).toThrow();
   expect(f.probe).not.toHaveBeenCalled();
-  const route = f.changes[recordAddr];
-  route.before = route.after;
-  f.live.AliasTarget = { DNSName: host, HostedZoneId: "ZALB" };
+  keepAlb(f);
   f.check();
   expect(f.probe).toHaveBeenCalledWith(host);
   f.service.loadBalancers = [];
   expect(f.check).toThrow();
+});
+
+test.each(["off", "prepare"])(
+  "%s can keep the working ALB while a connector fails and an older task serves",
+  (stage) => {
+    const f = example(stage);
+    keepAlb(f);
+    overlap(f);
+    f.service.pendingCount = 1;
+    const targets =
+      f.results["describe-target-health"].TargetHealthDescriptions;
+    targets.push({
+      Target: { Port: 3001 },
+      TargetHealth: { State: "unhealthy" },
+    });
+    f.check();
+    expect(f.probe).toHaveBeenCalledWith(host);
+    f.health.TargetHealth.State = "draining";
+    expect(f.check).toThrow();
+  },
+);
+
+test.each([
+  ["an ECS update", (f) => (f.changes[serviceAddr].actions = ["update"])],
+  ["missing binding", (f) => delete f.changes[serviceAddr].after.load_balancer],
+  [
+    "a different group",
+    (f) =>
+      (f.changes[serviceAddr].after.load_balancer[0].target_group_arn =
+        "other"),
+  ],
+  ["a DNS update", (f) => (f.changes[recordAddr].actions = ["update"])],
+  ["a failed HTTPS probe", (f) => f.probe.mockReturnValue(false)],
+])("recovery during overlap rejects %s", (_, change) => {
+  const f = example("off");
+  keepAlb(f);
+  overlap(f);
+  change(f);
+  expect(f.check).toThrow();
+});
+
+test.each(["serve", "retire"])(
+  "unrelated changes can proceed during drain after %s",
+  (stage) => {
+    const f = example(stage);
+    if (stage === "retire") {
+      f.service.loadBalancers = [];
+      delete f.changes[albAddr];
+    }
+    overlap(f);
+    f.check();
+    f.changes[edgeAddr].actions = ["update"];
+    expect(f.check).toThrow();
+  },
+);
+
+test("moving DNS back to the ALB still requires a stable deployment", () => {
+  const f = example("prepare");
+  overlap(f);
+  expect(f.check).toThrow();
+  expect(f.probe).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -239,14 +326,22 @@ test.each(["serve", "retire"])(
   "%s rechecks ECS stability and exact revision at Apply",
   (stage) => {
     const f = example(stage);
-    if (stage === "retire") {
+    if (stage === "serve") {
+      f.changes[recordAddr] = resource(
+        record(host, "ZALB"),
+        record(cloud, "ZEDGE"),
+      );
+      f.live.AliasTarget = { DNSName: host, HostedZoneId: "ZALB" };
+    } else {
+      f.changes[albAddr].actions = ["delete"];
       expect(f.check).toThrow();
       f.service.loadBalancers = [];
     }
     f.check();
+    const saved = f.live.AliasTarget.DNSName;
     f.live.AliasTarget.DNSName = "other.test";
     expect(f.check).toThrow();
-    f.live.AliasTarget.DNSName = cloud;
+    f.live.AliasTarget.DNSName = saved;
     const primary = f.service.deployments[0];
     f.service.deployments.push({ ...primary, status: "ACTIVE" });
     expect(f.check).toThrow();
@@ -298,6 +393,19 @@ test.each([
     );
   },
 );
+
+test("the production ingress guard is unreachable from Sandbox Apply", () => {
+  const { jobs } = parse(
+    readFileSync(".github/workflows/terraform-apply.yml", "utf8"),
+  );
+  const callers = Object.keys(jobs).filter((name) =>
+    jobs[name].steps?.some((step) =>
+      step.run?.includes("production-ingress-guard.cjs"),
+    ),
+  );
+  expect(callers).toEqual(["apply"]);
+  expect(jobs.apply.if).toBe("inputs.environment == 'production'");
+});
 
 test.each(["plan", "apply"])(
   "production Terraform %s runs fail-closed before storing or applying",

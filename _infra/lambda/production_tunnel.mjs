@@ -3,7 +3,8 @@ import process from "node:process";
 
 const MINUTE = 60_000;
 const CHECK_TIMEOUT = 5000;
-const STARTUP_GRACE = 300_000;
+// Cover the five-minute start period and three 15-second health retries.
+const STARTUP_GRACE = 6 * MINUTE;
 
 function fetchHealth(hostname, servername, path) {
   return new Promise((resolve, reject) => {

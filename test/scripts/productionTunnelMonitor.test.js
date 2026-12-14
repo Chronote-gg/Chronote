@@ -118,7 +118,8 @@ test("both generations need healthy connectors after their startup grace", () =>
   assert.equal(connectorsHealthy([], now), false);
   assert.equal(connectorsHealthy([newTask], now), false);
   assert.equal(connectorsHealthy([current, newTask], now), true);
-  assert.equal(connectorsHealthy([current, newTask], now + 300_000), false);
+  assert.equal(connectorsHealthy([current, newTask], now + 345_000), true);
+  assert.equal(connectorsHealthy([current, newTask], now + 360_000), false);
   assert.equal(connectorsHealthy([current, current], now), true);
 });
 

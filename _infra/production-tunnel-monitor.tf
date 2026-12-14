@@ -10,11 +10,11 @@ locals {
       description = "The production app returned elevated 5xx responses through the connector."
     }
     burst = {
-      metric      = "EdgeBurst", period = 60, statistic = "Maximum", threshold = 5, evaluations = 1
+      metric      = "EdgeBurst", period = 60, statistic = "Maximum", threshold = 5, evaluations = 3
       description = "Five or more CloudFront 5xx responses in five minutes, or edge counts are unavailable."
     }
     sustained = {
-      metric      = "EdgeSustained", period = 60, statistic = "Maximum", threshold = 5, evaluations = 1
+      metric      = "EdgeSustained", period = 60, statistic = "Maximum", threshold = 5, evaluations = 3
       description = "Five or more CloudFront 5xx responses in one hour, or edge counts are unavailable."
     }
     route = {
@@ -42,15 +42,18 @@ resource "aws_cloudwatch_log_metric_filter" "production_tunnel_origin" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "production_tunnel" {
-  for_each            = local.production_tunnel_alarms
-  alarm_name          = "${local.name_prefix}-tunnel-${each.key}"
-  alarm_description   = each.value.description
-  namespace           = local.production_probe_namespace
-  metric_name         = each.value.metric
-  period              = each.value.period
-  statistic           = each.value.statistic
-  threshold           = each.value.threshold
-  evaluation_periods  = each.value.evaluations
+  for_each           = local.production_tunnel_alarms
+  alarm_name         = "${local.name_prefix}-tunnel-${each.key}"
+  alarm_description  = each.value.description
+  namespace          = local.production_probe_namespace
+  metric_name        = each.value.metric
+  period             = each.value.period
+  statistic          = each.value.statistic
+  threshold          = each.value.threshold
+  evaluation_periods = each.value.evaluations
+  # Edge samples cover rolling windows. Absorb a single missed invocation
+  # without turning persistent telemetry loss into a healthy signal.
+  datapoints_to_alarm = contains(["burst", "sustained"], each.key) ? 2 : each.value.evaluations
   comparison_operator = each.value.statistic == "Minimum" ? "LessThanThreshold" : "GreaterThanOrEqualToThreshold"
   treat_missing_data  = each.key == "origin" ? "notBreaching" : "breaching"
   alarm_actions       = [aws_sns_topic.critical_alerts[0].arn]
