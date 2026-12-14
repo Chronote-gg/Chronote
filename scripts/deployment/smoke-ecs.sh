@@ -18,5 +18,10 @@ run+=("$image")
   node -e "require(\"@discordjs/opus\")"
   test -s node_modules/@snazzah/davey/chronote-native.node
 '
+"${run[@]}" /bin/bash -ec '
+  source scripts/deployment/start-production-tunnel.sh
+  got=$(printf "%s\n" "invalid credentials PRIVATE" "x509 PRIVATE" "failed to dial PRIVATE" "other PRIVATE" "credentials repeated" | report_connector_events)
+  test "$got" = "$(printf "connector %s\n" authentication tls connection other)"
+'
 "${run[@]}" node node_modules/jest/bin/jest.js --coverage=false --runInBand --runTestsByPath test/audio/daveAuthenticatedActivation.test.js
 "${run[@]}" node scripts/speech-detection/runtime-smoke.mjs --compiled

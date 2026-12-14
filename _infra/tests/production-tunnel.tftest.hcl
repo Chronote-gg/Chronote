@@ -59,7 +59,7 @@ mock_provider "aws" {
   mock_data "aws_ecs_task_definition" {
     defaults = {
       container_definitions = <<-JSON
-      [{"name":"production-cloudflared","command":["/bin/sh","-ec","node scripts/deployment/production-tunnel.cjs wait && exec /usr/local/bin/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:20241 --grace-period 30s --loglevel warn run --url http://127.0.0.1:3001 \"$1\"","start-connector","22222222-2222-2222-2222-222222222222"],"secrets":[{"valueFrom":"arn:aws:secretsmanager:us-east-1:123456789012:secret:meeting-notes-prod/cloudflare-tunnel-22222222-2222-2222-2222-222222222222-aBc123"}]}]
+      [{"name":"production-cloudflared","command":["/bin/bash","scripts/deployment/start-production-tunnel.sh","22222222-2222-2222-2222-222222222222"],"secrets":[{"valueFrom":"arn:aws:secretsmanager:us-east-1:123456789012:secret:meeting-notes-prod/cloudflare-tunnel-22222222-2222-2222-2222-222222222222-aBc123"}]}]
       JSON
     }
   }
@@ -166,7 +166,15 @@ run "render_the_tunnel_task" {
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].essential == false &&
       jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].secrets[0].valueFrom == var.PRODUCTION_TUNNEL_SECRET_ARN &&
       !contains([for secret in jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].secrets : secret.valueFrom], var.PRODUCTION_TUNNEL_SECRET_ARN) &&
-      sum([for container in jsondecode(aws_ecs_task_definition.app_task.container_definitions) : container.memory]) == 2048 &&
+      aws_ecs_task_definition.app_task.memory == "2048" &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].memory == 2048 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].memoryReservation == 1920 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].memory == 128 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].memoryReservation == 64 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].stopTimeout == 120 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].stopTimeout == 20 &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].logConfiguration.options["awslogs-stream-prefix"] == "production-cloudflared" &&
+      jsondecode(aws_ecs_task_definition.app_task.container_definitions)[1].command == ["/bin/bash", "scripts/deployment/start-production-tunnel.sh", var.PRODUCTION_TUNNEL_ID] &&
       sum([for container in jsondecode(aws_ecs_task_definition.app_task.container_definitions) : container.cpu]) == 1024
     )
     error_message = "Only the nonessential connector may receive the secret. Keep both health checks and existing task capacity."

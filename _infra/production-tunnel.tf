@@ -59,9 +59,7 @@ locals {
   }
 
   production_tunnel_command = [
-    "/bin/sh", "-ec",
-    "node ${local.production_tunnel_script} wait && exec /usr/local/bin/cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:20241 --grace-period 30s --loglevel warn run --url http://127.0.0.1:3001 \"$1\"",
-    "start-connector", var.PRODUCTION_TUNNEL_ID
+    "/bin/bash", "scripts/deployment/start-production-tunnel.sh", var.PRODUCTION_TUNNEL_ID
   ]
 
   # START orders shutdown in reverse. The worker signals loopback startup
@@ -72,13 +70,24 @@ locals {
     image                  = aws_ecr_repository.app_ecr_repo.repository_url
     cpu                    = 64
     memory                 = 128
+    memoryReservation      = 64
     user                   = "65532:65532"
     readonlyRootFilesystem = true
     essential              = false
-    stopTimeout            = 45
+    stopTimeout            = 20
     dependsOn              = [{ containerName = "${local.name_prefix}-bot", condition = "START" }]
     command                = local.production_tunnel_command
     secrets                = [{ name = "TUNNEL_CRED_CONTENTS", valueFrom = var.PRODUCTION_TUNNEL_SECRET_ARN }]
+    # The launcher emits fixed diagnostic categories, never provider output.
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = aws_cloudwatch_log_group.app_log_group.name
+        "awslogs-region"        = var.aws_region
+        "awslogs-stream-prefix" = "production-cloudflared"
+        mode                    = "non-blocking"
+      }
+    }
     healthCheck = {
       command     = ["CMD", "node", local.production_tunnel_script, "connector"]
       interval    = 15
