@@ -364,7 +364,7 @@ test("voice resume retains native keys until recovery replies can be sent", () =
     dave.session.setPassthroughMode(false, 0);
     network.onWsClose({ code: 4015 });
     const ws = network.state.ws;
-    connection.receiver.decrypt = () => opus;
+    connection.receiver.decrypt = () => ciphertext;
     const receive = () =>
       connection.receiver.parsePacket(
         Buffer.alloc(16),

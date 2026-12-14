@@ -30,7 +30,18 @@ production incidents. Keep the failure-only probe until production evidence can
 confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
-During `Resuming`, the receiver still tries to authenticate incoming audio. Repeated decrypt failures wait for an eligible packet after the gateway returns to `Ready` before resetting DAVE, because the gateway cannot receive the invalidation and key package during resume. A successful decrypt clears the streak.
+The receiver authenticates the transport header and strips the RTP extension
+and padding before sending media to DAVE. Packets with no media bytes left
+increment `rtpNonMediaPackets` in the capture-stop summary. They carry no Opus
+and contribute nothing to the audio loss ceiling.
+
+DAVE rejects frames that fail the protocol frame check when passthrough is
+disabled. That check runs before any key is tried. These rejects still count
+toward the loss ceiling and the next authenticated streak break. They cannot
+trigger a group reset or clear evidence of failed authentication. Other decrypt
+failures still count toward recovery. During `Resuming`, recovery waits for an
+eligible failure after the gateway returns to `Ready`, when the receiver can send
+the invalidation and key package. A successful decrypt clears both counts.
 
 Run the focused regression with
 `yarn test --runInBand --runTestsByPath test/audio/daveResume.test.js --coverage=false`.

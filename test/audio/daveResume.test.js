@@ -10,9 +10,24 @@ import {
   NetworkingStatusCode,
   VoiceConnection,
   VoiceConnectionStatus,
+  VoiceReceiver,
   EndBehaviorType,
 } from "@discordjs/voice";
 import prism from "prism-media";
+
+function seal(key, header, payload, sequence) {
+  const nonce = Buffer.alloc(12);
+  nonce.writeUInt32BE(sequence);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce);
+  cipher.setAAD(header);
+  return Buffer.concat([
+    header,
+    cipher.update(payload),
+    cipher.final(),
+    cipher.getAuthTag(),
+    nonce.subarray(0, 4),
+  ]);
+}
 
 // Exercise the installed library's state machine without opening network sockets.
 class OfflineNetworking extends Networking {
@@ -85,17 +100,7 @@ test.each([
     header[0] = 0x80;
     header[1] = 0x78;
     header.writeUInt32BE(123, 8);
-    const nonce = Buffer.alloc(12);
-    nonce.writeUInt32BE(1);
-    const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce);
-    cipher.setAAD(header);
-    const rtp = Buffer.concat([
-      header,
-      cipher.update(hasDave ? ciphertext : plaintext),
-      cipher.final(),
-      cipher.getAuthTag(),
-      nonce.subarray(0, 4),
-    ]);
+    const rtp = seal(key, header, hasDave ? ciphertext : plaintext, 1);
 
     async function receive() {
       dave.decrypt.mockClear();
@@ -153,6 +158,73 @@ test.each([
       expect(await receive()).toEqual(expected);
     } finally {
       connection.destroy();
+    }
+  },
+);
+
+function packetWithPadding(
+  headerFlags,
+  extensionType,
+  media,
+  paddingSize,
+  sequence,
+) {
+  const key = Buffer.alloc(32, 1);
+  const count = headerFlags & 15;
+  const base = Buffer.alloc(12 + count * 4);
+  base[0] = headerFlags;
+  base[1] = 0x78;
+  base.writeUInt16BE(sequence, 2);
+  base.writeUInt32BE(123, 8);
+  const extension = Buffer.alloc(extensionType ? 4 : 0);
+  const prefix = Buffer.alloc(extensionType ? 8 : 0);
+  if (extensionType) {
+    extension.writeUInt16BE(extensionType);
+    extension.writeUInt16BE(prefix.length / 4, 2);
+  }
+  const padding = Buffer.alloc(paddingSize, paddingSize);
+  const header = Buffer.concat([base, extension]);
+  const body = Buffer.concat([prefix, media, padding]);
+  return seal(key, header, body, sequence);
+}
+
+test.each([
+  [0xa0, 0, 32],
+  [0xb0, 0xbede, 24],
+  [0xb1, 0x1000, 8],
+  [0x90, 0xbede, 0],
+  [0x80, 0, 0],
+])(
+  "RTP flags %i and extension %i skip empty media but preserve the next padded packet",
+  (flags, extension, padding) => {
+    const dave = { decrypt: jest.fn((data) => data) };
+    const connection = new EventEmitter();
+    connection.state = {
+      status: VoiceConnectionStatus.Ready,
+      networking: { state: { code: NetworkingStatusCode.Ready, dave } },
+    };
+    const receiver = new VoiceReceiver(connection);
+    const stream = receiver.subscribe("speaker");
+    const empty = jest.fn();
+    stream.on("rtpNonMedia", empty);
+    const receive = (bytes, sequence) =>
+      receiver.parsePacket(
+        packetWithPadding(flags, extension, bytes, padding, sequence),
+        "aead_aes256_gcm_rtpsize",
+        Buffer.alloc(12),
+        Buffer.alloc(32, 1),
+        "speaker",
+      );
+    try {
+      expect(receive(Buffer.alloc(0), 1)).toBeNull();
+      expect(empty.mock.calls).toEqual([[]]);
+      expect(dave.decrypt).not.toHaveBeenCalled();
+      const media = Buffer.from([0xf8, 0xff, 0xfe]);
+      expect(receive(media, 2)).toEqual(media);
+      expect(dave.decrypt).toHaveBeenCalledTimes(1);
+      expect(empty).toHaveBeenCalledTimes(1);
+    } finally {
+      stream.destroy();
     }
   },
 );

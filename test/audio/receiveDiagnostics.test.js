@@ -495,8 +495,9 @@ test("CJS and ESM retain equivalent native recovery episodes and reply gates", (
       dave.executeTransition(1);
       network.state = { ...network.state, code: 5 };
       const input = Buffer.alloc(32, 0xff);
-      dave.decrypt(input, controls.OTHER_USER_ID);
-      dave.decrypt(input, controls.OTHER_USER_ID);
+      const encrypted = dave.session.encryptOpus(input);
+      dave.decrypt(encrypted, controls.OTHER_USER_ID);
+      dave.decrypt(encrypted, controls.OTHER_USER_ID);
       const connection = new EventEmitter();
       connection.state = { status: 'connecting', networking: network };
       const receiver = new voice.VoiceReceiver(connection);

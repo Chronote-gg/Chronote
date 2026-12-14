@@ -219,6 +219,7 @@ function emptyReceiverRecovery() {
 
 type DaveReceiveSummary = DaveLossTimingSummary &
   Record<DaveDropKind, number> & {
+    rtpNonMediaPackets: number;
     decryptFailureCounts: Partial<Record<DaveDecryptFailure, number>>;
     receiverRecovery: ReturnType<typeof emptyReceiverRecovery>;
     firstDropAgeMs?: number;
@@ -232,6 +233,7 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
   const existing = daveReceiveLoss.get(meeting);
   if (existing) return existing;
   const summary: DaveReceiveSummary = {
+    rtpNonMediaPackets: 0,
     pendingPackets: 0,
     decryptFailedPackets: 0,
     decryptFailureCounts: {},
@@ -258,6 +260,10 @@ function decryptFailureCategory(failure: unknown): DaveDecryptFailure {
     default:
       return "other";
   }
+}
+
+export function recordRtpNonMedia(meeting: MeetingData) {
+  getDaveReceiveSummary(meeting).rtpNonMediaPackets++;
 }
 
 export function recordDaveDecryptFailure(
@@ -343,6 +349,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
     "DAVE receive loss summary " +
     JSON.stringify({
       meetingId: meeting.meetingId,
+      rtpNonMediaPackets: loss.rtpNonMediaPackets,
       pendingPackets,
       decryptFailedPackets,
       audioUpperBoundMs,
