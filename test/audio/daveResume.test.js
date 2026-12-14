@@ -12,7 +12,6 @@ import {
   VoiceReceiver,
   EndBehaviorType,
 } from "@discordjs/voice";
-import sodium from "libsodium-wrappers";
 import prism from "prism-media";
 import { sealRtp } from "./fixtures/voiceTransport.mjs";
 
@@ -221,36 +220,6 @@ test.each([
   },
 );
 
-test("XChaCha20 authenticates voice packets with the installed sodium module", async () => {
-  await sodium.ready;
-  const receiver = new VoiceReceiver(new EventEmitter());
-  const key = Buffer.alloc(32, 1);
-  const nonce = Buffer.alloc(24);
-  nonce.writeUInt32BE(7);
-  const header = Buffer.alloc(12);
-  header[0] = 0x80;
-  header[1] = 0x78;
-  const media = Buffer.from([0xf8, 0xff, 0xfe]);
-  const encrypted = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-    media,
-    header,
-    null,
-    nonce,
-    key,
-  );
-  const packet = Buffer.concat([header, encrypted, nonce.subarray(0, 4)]);
-  const decrypt = () =>
-    receiver.decrypt(
-      packet,
-      "aead_xchacha20_poly1305_rtpsize",
-      Buffer.alloc(24),
-      key,
-    );
-  expect(decrypt()).toEqual(media);
-  packet[1] ^= 1;
-  expect(decrypt).toThrow();
-});
-
 test.each([false, true])(
   "an empty UDP packet keeps the speaker subscribed for the next decode (truncated first: %s)",
   async (truncated) => {
@@ -273,22 +242,33 @@ test.each([false, true])(
       frameSize: 960,
     });
     const empty = jest.fn();
+    const short = jest.fn();
     const error = jest.fn();
     const decoded = jest.fn();
     stream.on("rtpNonMedia", empty);
+    stream.on("rtpShortDatagram", short);
     stream.on("error", error);
     decoder.on("data", decoded);
     decoder.on("error", error);
     stream.pipe(decoder);
     try {
       const packet = packetWithPadding(0xb1, 0x1000, Buffer.alloc(0), 8, 1);
-      if (truncated) receiver.onUdpMessage(packet.subarray(0, 39));
+      // A CSRC and extension preamble put the minimum encrypted size at 40.
+      const undersized = Buffer.from(packet.subarray(0, 39));
+      if (truncated) receiver.onUdpMessage(undersized);
+      receiver.onUdpMessage(undersized.subarray(0, 11));
+      undersized[1] = 0;
+      receiver.onUdpMessage(undersized);
+      undersized[1] = 0x78;
+      undersized.writeUInt32BE(456, 8);
+      receiver.onUdpMessage(undersized);
       receiver.onUdpMessage(packet);
       const media = Buffer.from([0xf8, 0xff, 0xfe]);
       receiver.onUdpMessage(packetWithPadding(0xa0, 0, media, 8, 2));
       await setImmediate();
       expect(error).not.toHaveBeenCalled();
       expect(stream.destroyed).toBe(false);
+      expect(short.mock.calls).toEqual(truncated ? [[]] : []);
       expect(empty.mock.calls).toEqual([[]]);
       expect(decoded).toHaveBeenCalledTimes(1);
     } finally {

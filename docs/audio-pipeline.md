@@ -31,9 +31,15 @@ confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
 Discord can negotiate AES-GCM or XChaCha20-Poly1305 for the voice transport.
-The latter uses the initialized default export of `libsodium-wrappers`.
-Datagrams too short to contain the RTP header, authentication tag and nonce
-suffix are ignored before they can tear down a speaker subscription.
+The receiver waits for the default export of `libsodium-wrappers` to finish
+initializing before it selects XChaCha20-Poly1305. AES-GCM can proceed
+independently. A closed or replaced socket cannot resume the handshake.
+A datagram too short to hold the declared RTP header, authentication tag and
+nonce suffix cannot authenticate. The receiver ignores it without starting
+a speaker or closing an existing subscription. The stop summary counts it
+in `rtpShortDatagrams` only if it has a complete fixed RTP header, claims
+Opus and matches an active subscription. This unverified count cannot
+establish a sender, a DAVE drop or a duration.
 
 After transport authentication, the receiver removes RTP extensions and
 padding before sending media to DAVE. If the declared lengths leave no usable

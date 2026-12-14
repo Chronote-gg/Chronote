@@ -27,6 +27,7 @@ test("a small DAVE drop leaves capture active and eligible to finish without a w
   expect(streams[0].listenerCount("davePendingInput")).toBe(0);
   expect(streams[0].listenerCount("daveDecryptDrop")).toBe(0);
   expect(streams[0].listenerCount("rtpNonMedia")).toBe(0);
+  expect(streams[0].listenerCount("rtpShortDatagram")).toBe(0);
 });
 
 test("small losses across reset episodes are counted together and logged at stop", async () => {
@@ -77,6 +78,7 @@ test("small losses across reset episodes are counted together and logged at stop
       {
         meetingId: meeting.meetingId,
         rtpNonMediaPackets: 0,
+        rtpShortDatagrams: 0,
         pendingPackets: 4,
         decryptFailedPackets: 1,
         audioUpperBoundMs: 600,
@@ -104,13 +106,14 @@ test("small losses across reset episodes are counted together and logged at stop
   }
 });
 
-test("no-drop coverage counts empty RTP separately and emits once", async () => {
+test("no-drop coverage separates authenticated empty packets and undersized datagrams", async () => {
   const streams: PassThrough[] = [];
   const { meeting } = createMeeting(streams);
   const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
   try {
     await subscribeToUserVoice(meeting, "user-1");
     for (let i = 0; i < 52; i++) streams[0].emit("rtpNonMedia");
+    for (let i = 0; i < 19; i++) streams[0].emit("rtpShortDatagram");
     expect(meeting.audioData.captureIncomplete).toBeUndefined();
     stopRecordingCapture(meeting);
     stopRecordingCapture(meeting);
@@ -121,6 +124,7 @@ test("no-drop coverage counts empty RTP separately and emits once", async () => 
       JSON.parse(String(info.mock.calls[0][0]).slice(prefix.length)),
     ).toMatchObject({
       rtpNonMediaPackets: 52,
+      rtpShortDatagrams: 19,
       decryptFailedPackets: 0,
       pendingPackets: 0,
       audioUpperBoundMs: 0,

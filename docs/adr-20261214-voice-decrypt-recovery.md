@@ -14,8 +14,9 @@ even when the native receiver never tried a key.
 
 ## Decision
 
-Use the initialized sodium default export for XChaCha20-Poly1305. Reject
-truncated transport envelopes before dispatch to a speaker. After transport
+Wait for the sodium default export to initialize before selecting
+XChaCha20-Poly1305. Reject truncated transport envelopes before dispatch
+to a speaker. After transport
 authentication, remove RTP extensions and padding and count packets with no
 usable bytes separately. When the native frame check rejects a
 non-protocol packet because passthrough is disabled, keep rejecting and

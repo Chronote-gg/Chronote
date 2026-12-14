@@ -199,7 +199,7 @@ index 1d88f49..c16517d 100644
       * Emitted when there is an error emitted from the voice connection
       *
 diff --git a/node_modules/@discordjs/voice/dist/index.js b/node_modules/@discordjs/voice/dist/index.js
-index 63c6dfb..70eee73 100644
+index 63c6dfb..0b58476 100644
 --- a/node_modules/@discordjs/voice/dist/index.js
 +++ b/node_modules/@discordjs/voice/dist/index.js
 @@ -237,8 +237,9 @@ var methods = {
@@ -451,7 +451,33 @@ index 63c6dfb..70eee73 100644
      return session;
    }
    /**
-@@ -1660,21 +1732,31 @@ to ${stringifyState2(newState)}`);
+@@ -1545,8 +1617,14 @@ to ${stringifyState2(newState)}`);
+       udp.on("error", this.onChildError);
+       udp.on("debug", this.onUdpDebug);
+       udp.once("close", this.onUdpClose);
+-      udp.performIPDiscovery(ssrc).then((localConfig) => {
+-        if (this.state.code !== 2 /* UdpHandshaking */) return;
++      udp.performIPDiscovery(ssrc).then(async (localConfig) => {
++        if (this.state.code !== 2 /* UdpHandshaking */ || this.state.udp !== udp) return;
++        const mode = chooseEncryptionMode(modes);
++        if (mode === import_v82.VoiceEncryptionMode.AeadXChaCha20Poly1305RtpSize) {
++          await secretboxLoadPromise;
++          if (this.state.code !== 2 /* UdpHandshaking */ || this.state.udp !== udp) return;
++          if (methods.crypto_aead_xchacha20poly1305_ietf_decrypt === fallbackError) fallbackError();
++        }
+         this.state.ws.sendPacket({
+           op: import_v82.VoiceOpcodes.SelectProtocol,
+           d: {
+@@ -1554,7 +1632,7 @@ to ${stringifyState2(newState)}`);
+             data: {
+               address: localConfig.ip,
+               port: localConfig.port,
+-              mode: chooseEncryptionMode(modes)
++              mode
+             }
+           }
+         });
+@@ -1660,21 +1738,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -487,7 +513,7 @@ index 63c6dfb..70eee73 100644
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1697,6 +1779,9 @@ to ${stringifyState2(newState)}`);
+@@ -1697,6 +1785,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -497,7 +523,7 @@ index 63c6dfb..70eee73 100644
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -1996,7 +2081,9 @@ var SpeakingMap = class _SpeakingMap extends import_node_events7.EventEmitter {
+@@ -1996,7 +2087,9 @@ var SpeakingMap = class _SpeakingMap extends import_node_events7.EventEmitter {
  };
 
  // src/receive/VoiceReceiver.ts
@@ -508,7 +534,7 @@ index 63c6dfb..70eee73 100644
  var UNPADDED_NONCE_LENGTH = 4;
  var AUTH_TAG_LENGTH = 16;
  var VoiceReceiver = class {
-@@ -2027,6 +2114,10 @@ var VoiceReceiver = class {
+@@ -2027,6 +2120,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -519,7 +545,7 @@ index 63c6dfb..70eee73 100644
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -2049,9 +2140,8 @@ var VoiceReceiver = class {
+@@ -2049,9 +2146,8 @@ var VoiceReceiver = class {
    }
    decrypt(buffer, mode, nonce2, secretKey) {
      buffer.copy(nonce2, 0, buffer.length - UNPADDED_NONCE_LENGTH);
@@ -530,7 +556,7 @@ index 63c6dfb..70eee73 100644
      const header = buffer.subarray(0, headerSize);
      const encrypted = buffer.subarray(headerSize, buffer.length - AUTH_TAG_LENGTH - UNPADDED_NONCE_LENGTH);
      const authTag = buffer.subarray(
-@@ -2093,21 +2183,56 @@ var VoiceReceiver = class {
+@@ -2093,21 +2189,56 @@ var VoiceReceiver = class {
    parsePacket(buffer, mode, nonce2, secretKey, userId) {
      let packet = this.decrypt(buffer, mode, nonce2, secretKey);
      if (!packet) throw new Error("Failed to parse packet");
@@ -600,16 +626,26 @@ index 63c6dfb..70eee73 100644
      return packet;
    }
    /**
-@@ -2117,7 +2242,7 @@ var VoiceReceiver = class {
+@@ -2117,10 +2248,17 @@ var VoiceReceiver = class {
     * @internal
     */
    onUdpMessage(msg) {
 -    if (msg.length <= 8) return;
-+    if (msg.length < 12 || msg.length < encryptedRtpHeaderSize(msg[0]) + AUTH_TAG_LENGTH + UNPADDED_NONCE_LENGTH) return;
++    if (msg.length < 12) return;
      const ssrc = msg.readUInt32BE(8);
      const userData = this.ssrcMap.get(ssrc);
      if (!userData) return;
-@@ -2155,7 +2280,9 @@ var VoiceReceiver = class {
++    if (msg.length < encryptedRtpHeaderSize(msg[0]) + AUTH_TAG_LENGTH + UNPADDED_NONCE_LENGTH) {
++      // Unauthenticated. Count only the shape on an existing subscription.
++      if ((msg[0] >> 6) === 2 && (msg[1] & 127) === RTP_OPUS_PAYLOAD_TYPE) {
++        this.subscriptions.get(userData.userId)?.emit("rtpShortDatagram");
++      }
++      return;
++    }
+     this.speaking.onPacket(userData.userId);
+     const stream = this.subscriptions.get(userData.userId);
+     if (!stream) return;
+@@ -2155,7 +2293,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -620,7 +656,7 @@ index 63c6dfb..70eee73 100644
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2229,6 +2356,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2229,6 +2369,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -628,7 +664,7 @@ index 63c6dfb..70eee73 100644
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2267,6 +2395,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2267,6 +2408,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -636,7 +672,7 @@ index 63c6dfb..70eee73 100644
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2374,6 +2503,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2374,6 +2516,7 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -644,7 +680,7 @@ index 63c6dfb..70eee73 100644
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2460,6 +2590,9 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
+@@ -2460,6 +2603,9 @@ var VoiceConnection = class extends import_node_events8.EventEmitter {
     *
     * @param transitionId - The transition id
     */
@@ -655,7 +691,7 @@ index 63c6dfb..70eee73 100644
      this.emit("transitioned", transitionId);
    }
 diff --git a/node_modules/@discordjs/voice/dist/index.mjs b/node_modules/@discordjs/voice/dist/index.mjs
-index 4a5678c..da45bc9 100644
+index 4a5678c..5117289 100644
 --- a/node_modules/@discordjs/voice/dist/index.mjs
 +++ b/node_modules/@discordjs/voice/dist/index.mjs
 @@ -177,8 +177,9 @@ var methods = {
@@ -907,7 +943,33 @@ index 4a5678c..da45bc9 100644
      return session;
    }
    /**
-@@ -1600,21 +1672,31 @@ to ${stringifyState2(newState)}`);
+@@ -1485,8 +1557,14 @@ to ${stringifyState2(newState)}`);
+       udp.on("error", this.onChildError);
+       udp.on("debug", this.onUdpDebug);
+       udp.once("close", this.onUdpClose);
+-      udp.performIPDiscovery(ssrc).then((localConfig) => {
+-        if (this.state.code !== 2 /* UdpHandshaking */) return;
++      udp.performIPDiscovery(ssrc).then(async (localConfig) => {
++        if (this.state.code !== 2 /* UdpHandshaking */ || this.state.udp !== udp) return;
++        const mode = chooseEncryptionMode(modes);
++        if (mode === VoiceEncryptionMode.AeadXChaCha20Poly1305RtpSize) {
++          await secretboxLoadPromise;
++          if (this.state.code !== 2 /* UdpHandshaking */ || this.state.udp !== udp) return;
++          if (methods.crypto_aead_xchacha20poly1305_ietf_decrypt === fallbackError) fallbackError();
++        }
+         this.state.ws.sendPacket({
+           op: VoiceOpcodes2.SelectProtocol,
+           d: {
+@@ -1494,7 +1572,7 @@ to ${stringifyState2(newState)}`);
+             data: {
+               address: localConfig.ip,
+               port: localConfig.port,
+-              mode: chooseEncryptionMode(modes)
++              mode
+             }
+           }
+         });
+@@ -1600,21 +1678,31 @@ to ${stringifyState2(newState)}`);
     *
     * @param keyPackage - The new key package
     */
@@ -943,7 +1005,7 @@ index 4a5678c..da45bc9 100644
    }
    /**
     * Propagates debug messages from the child WebSocket.
-@@ -1637,6 +1719,9 @@ to ${stringifyState2(newState)}`);
+@@ -1637,6 +1725,9 @@ to ${stringifyState2(newState)}`);
     *
     * @param message - The emitted debug message
     */
@@ -953,7 +1015,7 @@ index 4a5678c..da45bc9 100644
    onDaveDebug(message) {
      this.debug?.(`[DAVE] ${message}`);
    }
-@@ -1936,7 +2021,9 @@ var SpeakingMap = class _SpeakingMap extends EventEmitter7 {
+@@ -1936,7 +2027,9 @@ var SpeakingMap = class _SpeakingMap extends EventEmitter7 {
  };
 
  // src/receive/VoiceReceiver.ts
@@ -964,7 +1026,7 @@ index 4a5678c..da45bc9 100644
  var UNPADDED_NONCE_LENGTH = 4;
  var AUTH_TAG_LENGTH = 16;
  var VoiceReceiver = class {
-@@ -1967,6 +2054,10 @@ var VoiceReceiver = class {
+@@ -1967,6 +2060,10 @@ var VoiceReceiver = class {
    speaking;
    constructor(voiceConnection) {
      this.voiceConnection = voiceConnection;
@@ -975,7 +1037,7 @@ index 4a5678c..da45bc9 100644
      this.ssrcMap = new SSRCMap();
      this.speaking = new SpeakingMap();
      this.subscriptions = /* @__PURE__ */ new Map();
-@@ -1989,9 +2080,8 @@ var VoiceReceiver = class {
+@@ -1989,9 +2086,8 @@ var VoiceReceiver = class {
    }
    decrypt(buffer, mode, nonce2, secretKey) {
      buffer.copy(nonce2, 0, buffer.length - UNPADDED_NONCE_LENGTH);
@@ -986,7 +1048,7 @@ index 4a5678c..da45bc9 100644
      const header = buffer.subarray(0, headerSize);
      const encrypted = buffer.subarray(headerSize, buffer.length - AUTH_TAG_LENGTH - UNPADDED_NONCE_LENGTH);
      const authTag = buffer.subarray(
-@@ -2033,21 +2123,56 @@ var VoiceReceiver = class {
+@@ -2033,21 +2129,56 @@ var VoiceReceiver = class {
    parsePacket(buffer, mode, nonce2, secretKey, userId) {
      let packet = this.decrypt(buffer, mode, nonce2, secretKey);
      if (!packet) throw new Error("Failed to parse packet");
@@ -1056,16 +1118,26 @@ index 4a5678c..da45bc9 100644
      return packet;
    }
    /**
-@@ -2057,7 +2182,7 @@ var VoiceReceiver = class {
+@@ -2057,10 +2188,17 @@ var VoiceReceiver = class {
     * @internal
     */
    onUdpMessage(msg) {
 -    if (msg.length <= 8) return;
-+    if (msg.length < 12 || msg.length < encryptedRtpHeaderSize(msg[0]) + AUTH_TAG_LENGTH + UNPADDED_NONCE_LENGTH) return;
++    if (msg.length < 12) return;
      const ssrc = msg.readUInt32BE(8);
      const userData = this.ssrcMap.get(ssrc);
      if (!userData) return;
-@@ -2095,7 +2220,9 @@ var VoiceReceiver = class {
++    if (msg.length < encryptedRtpHeaderSize(msg[0]) + AUTH_TAG_LENGTH + UNPADDED_NONCE_LENGTH) {
++      // Unauthenticated. Count only the shape on an existing subscription.
++      if ((msg[0] >> 6) === 2 && (msg[1] & 127) === RTP_OPUS_PAYLOAD_TYPE) {
++        this.subscriptions.get(userData.userId)?.emit("rtpShortDatagram");
++      }
++      return;
++    }
+     this.speaking.onPacket(userData.userId);
+     const stream = this.subscriptions.get(userData.userId);
+     if (!stream) return;
+@@ -2095,7 +2233,9 @@ var VoiceReceiver = class {
        ...createDefaultAudioReceiveStreamOptions(),
        ...options
      });
@@ -1076,7 +1148,7 @@ index 4a5678c..da45bc9 100644
      this.subscriptions.set(userId, stream);
      return stream;
    }
-@@ -2169,6 +2296,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2169,6 +2309,7 @@ var VoiceConnection = class extends EventEmitter8 {
      this.onNetworkingStateChange = this.onNetworkingStateChange.bind(this);
      this.onNetworkingError = this.onNetworkingError.bind(this);
      this.onNetworkingDebug = this.onNetworkingDebug.bind(this);
@@ -1084,7 +1156,7 @@ index 4a5678c..da45bc9 100644
      this.onNetworkingTransitioned = this.onNetworkingTransitioned.bind(this);
      const adapter = options.adapterCreator({
        onVoiceServerUpdate: /* @__PURE__ */ __name((data) => this.addServerPacket(data), "onVoiceServerUpdate"),
-@@ -2207,6 +2335,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2207,6 +2348,7 @@ var VoiceConnection = class extends EventEmitter8 {
          oldNetworking.off("stateChange", this.onNetworkingStateChange);
          oldNetworking.off("transitioned", this.onNetworkingTransitioned);
          oldNetworking.destroy();
@@ -1092,7 +1164,7 @@ index 4a5678c..da45bc9 100644
        }
        if (newNetworking) this.updateReceiveBindings(newNetworking.state, oldNetworking?.state);
      }
-@@ -2314,6 +2443,7 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2314,6 +2456,7 @@ var VoiceConnection = class extends EventEmitter8 {
      networking.on("stateChange", this.onNetworkingStateChange);
      networking.on("error", this.onNetworkingError);
      networking.on("debug", this.onNetworkingDebug);
@@ -1100,7 +1172,7 @@ index 4a5678c..da45bc9 100644
      networking.on("transitioned", this.onNetworkingTransitioned);
      this.state = {
        ...this.state,
-@@ -2400,6 +2530,9 @@ var VoiceConnection = class extends EventEmitter8 {
+@@ -2400,6 +2543,9 @@ var VoiceConnection = class extends EventEmitter8 {
     *
     * @param transitionId - The transition id
     */
