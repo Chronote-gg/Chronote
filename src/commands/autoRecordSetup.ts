@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -85,6 +86,7 @@ async function loadSourceMeeting(
   const history = await getMeetingHistoryService(guild.id, historyKey);
   if (
     !history ||
+    isRestrictedGuildMeeting(history) ||
     !isAutoRecordSetupMeeting(history) ||
     history.notesChannelId !== textChannelId ||
     interaction.channelId !== textChannelId

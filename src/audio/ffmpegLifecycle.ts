@@ -23,3 +23,7 @@ export function runFfmpegCommand(
     command.run();
   });
 }
+
+/** Quotes a path for an ffmpeg concat demuxer list line. */
+export const quoteFfmpegConcatPath = (filePath: string) =>
+  filePath.replace(/'/g, "'\\''");

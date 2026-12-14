@@ -7,15 +7,25 @@ import {
   embedSearchTexts,
   searchEmbeddingInputHash,
 } from "../searchEmbeddingService";
+import {
+  mockObservationEnd as mockEnd,
+  mockObservationUpdate as mockUpdate,
+} from "../../testSupport/langfuseTracingMock";
 jest.mock("../openaiClient", () => ({ createOpenAIClient: jest.fn() }));
-const mockUpdate = jest.fn();
-const mockEnd = jest.fn();
-jest.mock("@langfuse/tracing", () => ({
-  startObservation: jest.fn(() => ({ update: mockUpdate, end: mockEnd })),
-}));
-jest.mock("../langfuseClient", () => ({
-  isLangfuseTracingEnabled: jest.fn(() => true),
-}));
+jest.mock(
+  "@langfuse/tracing",
+  () =>
+    jest.requireActual<typeof import("../../testSupport/langfuseTracingMock")>(
+      "../../testSupport/langfuseTracingMock",
+    ).langfuseTracingModuleMock,
+);
+jest.mock(
+  "../langfuseClient",
+  () =>
+    jest.requireActual<typeof import("../../testSupport/langfuseTracingMock")>(
+      "../../testSupport/langfuseTracingMock",
+    ).langfuseClientModuleMock,
+);
 const create = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();

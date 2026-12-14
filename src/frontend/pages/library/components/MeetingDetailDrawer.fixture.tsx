@@ -110,6 +110,10 @@ const mockNotionExportStatusQuery: {
   error: null,
 };
 
+const mockResetDetail = jest.fn();
+const mockResetShare = jest.fn();
+const mockInvalidateMeetingLists = jest.fn(async () => {});
+
 const mockNotionExportStatusUseQuery = jest.fn(
   () => mockNotionExportStatusQuery,
 );
@@ -120,6 +124,7 @@ jest.mock("../../../services/trpc", () => ({
       meetings: {
         detail: {
           invalidate: jest.fn(),
+          reset: mockResetDetail,
         },
       },
       notion: {
@@ -127,6 +132,7 @@ jest.mock("../../../services/trpc", () => ({
           invalidate: jest.fn(),
         },
       },
+      meetingShares: { getShareState: { reset: mockResetShare } },
       dictionary: {
         list: {
           invalidate: jest.fn(),
@@ -322,6 +328,14 @@ jest.mock("./MeetingNotesImportModal", () => ({
     ) : null,
 }));
 
+jest.mock("../../../features/meetingAccess/ManageMeetingAccess", () => ({
+  ManageMeetingAccess: ({ onSaved }: { onSaved: () => void }) => (
+    <button type="button" onClick={onSaved}>
+      Manage access
+    </button>
+  ),
+}));
+
 jest.mock("../hooks/useMeetingDetail", () => ({
   useMeetingDetail: jest.fn(),
 }));
@@ -422,7 +436,7 @@ const renderDrawer = (overrides?: {
         selectedGuildId={overrides?.selectedGuildId ?? "g1"}
         canManageSelectedGuild={overrides?.canManageSelectedGuild ?? true}
         channelNameMap={new Map([["c1", "general"]])}
-        invalidateMeetingLists={jest.fn(async () => {})}
+        invalidateMeetingLists={mockInvalidateMeetingLists}
         onClose={jest.fn()}
       />
     </MantineProvider>,
@@ -431,6 +445,9 @@ const renderDrawer = (overrides?: {
 export function resetDrawerFixtures(writeTextMock: ReturnType<typeof jest.fn>) {
   useMeetingDetailMock.mockReturnValue(buildUseMeetingDetailResult());
   writeTextMock.mockClear();
+  mockResetDetail.mockClear();
+  mockResetShare.mockClear();
+  mockInvalidateMeetingLists.mockClear();
   mockUpdateNotes.mockReset().mockResolvedValue({
     ok: true,
     kind: "saved",
@@ -502,6 +519,9 @@ const applyCorrection = async () => {
   await waitFor(() => expect(mockApplyNotesCorrection).toHaveBeenCalled());
 };
 export {
+  mockResetDetail,
+  mockResetShare,
+  mockInvalidateMeetingLists,
   useMeetingDetailMock,
   buildMeeting,
   buildDetail,

@@ -5,6 +5,8 @@ import type {
 } from "../../../../services/meetingUpdateStatus";
 
 const explanations: Record<MeetingUpdatePublicReason, string> = {
+  access_changed:
+    "These edits stay in Chronote because meeting access changed.",
   explicit_hold: "New edits stay saved while publication is on hold.",
   inaccessible_destination:
     "The Discord destination is unavailable. An authorized person needs to check access.",

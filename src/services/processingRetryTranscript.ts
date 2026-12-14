@@ -11,9 +11,9 @@ import {
 } from "./storageService";
 import {
   resolveTranscriptionInputs,
-  runFfmpeg,
   transcribeAudioFiles,
 } from "./personalMediaUploadProcessingService";
+import { runFfmpeg } from "./personalUploadAudio";
 import { ensureTempBaseDir } from "./tempFileService";
 
 export const UNATTRIBUTED_TRANSCRIPT_NOTICE =

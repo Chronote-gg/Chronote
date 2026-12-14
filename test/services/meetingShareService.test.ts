@@ -56,6 +56,44 @@ describe("meetingShareService", () => {
     expect(second.rotated).toBe(false);
   });
 
+  it("reissues a revoked share after restore without letting stale saves replace it", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const meeting = store.meetingHistoryByGuild.get(guildId)![0];
+    const input = {
+      guildId,
+      meetingId: meeting.channelId_timestamp,
+      visibility: "server" as const,
+      sharedByUserId: store.user.id,
+    };
+    const legacy = await setMeetingShareVisibilityService(input);
+    expect(legacy.shareId).toBeDefined();
+    const restored = { ...input, accessVersion: 2 };
+    await expect(
+      getMeetingShareStateForMeetingService(restored),
+    ).resolves.toMatchObject({
+      visibility: "private",
+    });
+    const reissued = await setMeetingShareVisibilityService(restored);
+    expect(reissued.shareId).not.toBe(legacy.shareId);
+    await expect(setMeetingShareVisibilityService(input)).rejects.toMatchObject(
+      {
+        code: "CONFLICT",
+      },
+    );
+    await expect(
+      getMeetingShareRecordByShareIdService({
+        guildId,
+        shareId: legacy.shareId!,
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      getMeetingShareStateForMeetingService(restored),
+    ).resolves.toMatchObject({
+      shareId: reissued.shareId,
+    });
+  });
+
   it("rotates shareId when forceRotate is true", async () => {
     const store = getMockStore();
     const guildId = store.userGuilds[0].id;

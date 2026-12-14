@@ -38,6 +38,22 @@ describe("submitMeetingSummaryFeedback", () => {
     expect(fetched?.summarySentence).toBe(meeting.summarySentence);
   });
 
+  it("refuses a restricted meeting's feedback from an excluded user", async () => {
+    const guildId = "1249723747896918109";
+    const meeting = getMockStore().meetingHistoryByGuild.get(guildId)?.[0];
+    if (!meeting) throw new Error("Missing meeting fixture");
+    meeting.restrictedUserIds = ["invited"];
+
+    await expect(
+      submitMeetingSummaryFeedback({
+        guildId,
+        channelIdTimestamp: meeting.channelId_timestamp,
+        userId: "excluded",
+        rating: "up",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+  });
+
   it("stores feedback even if meeting is missing", async () => {
     const result = await submitMeetingSummaryFeedback({
       guildId: "missing",

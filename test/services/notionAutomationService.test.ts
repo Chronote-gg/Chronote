@@ -143,6 +143,26 @@ describe("notionAutomationService", () => {
     resetAutomationMocks();
   });
 
+  it("skips new, existing, and retried Notion publication while restricted", async () => {
+    mockRepository.getAutomationMeetingExport.mockResolvedValue({
+      ...existingExport,
+      status: "exported",
+    });
+    const restricted = { ...meeting, restrictedUserIds: [] };
+    await maybeAutoExportCompletedMeeting(restricted);
+    await maybeAutoSyncMeetingNotes(restricted);
+    await expect(retryNotionAutomationExport(restricted)).rejects.toMatchObject(
+      {
+        code: "automation_not_eligible",
+      },
+    );
+    expect(exportMeetingToNotionAutomation).not.toHaveBeenCalled();
+    expect(syncMeetingToNotionAutomation).not.toHaveBeenCalled();
+    expect(
+      mockRepository.reserveAutomationMeetingExport,
+    ).not.toHaveBeenCalled();
+  });
+
   it("syncs the existing Notion page when retrying an automation export", async () => {
     const syncedExport: NotionAutomationMeetingExport = {
       ...existingExport,

@@ -1,3 +1,4 @@
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { CONFIG_KEYS } from "../config/keys";
 import { MeetingData } from "../types/meeting-data";
 import { MeetingHistory, type DictionaryEntry } from "../types/db";
@@ -106,8 +107,11 @@ export async function collectMeetingContext(
         options.signal,
       );
 
-      if (recentMeetings.length > 0) {
-        contextData.recentMeetings = recentMeetings;
+      const sharedMeetings = recentMeetings.filter(
+        (meeting) => !isRestrictedGuildMeeting(meeting),
+      );
+      if (sharedMeetings.length > 0) {
+        contextData.recentMeetings = sharedMeetings;
       }
     }
   } catch (error) {
