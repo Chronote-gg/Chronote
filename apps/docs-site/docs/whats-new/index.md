@@ -7,9 +7,9 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ## 2026
 
-### Desktop speaker separation privacy notice (December 9)
+### Desktop speaker separation privacy notice (December 14)
 
-- Chronote Desktop recordings will soon label the other people on a call as Speaker 1, Speaker 2 and so on. To do that, the system audio track of a desktop recording, which is everything the computer plays during the recording (normally the other people on a call), will be sent to Deepgram for transcription and speaker separation. Your microphone track is not sent to Deepgram. That processing has not started yet; this notice comes first. See the updated [Privacy Policy](/legal/privacy/#who-else-processes-your-data).
+- Chronote Desktop recordings will soon label the other people on a call as Speaker 1, Speaker 2 and so on. To do that, the system audio track of a desktop recording, which is everything the computer plays during the recording (normally the other people on a call), will be sent to Deepgram for transcription and speaker separation. Your microphone track is not sent to Deepgram. That processing has not started yet. It will not begin in production until at least seven days after this notice is published. See the updated [Privacy Policy](/legal/privacy/#who-else-processes-your-data).
 
 ### Notes in Discord after a retry (November 27)
 
