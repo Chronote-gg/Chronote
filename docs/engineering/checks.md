@@ -6,6 +6,8 @@ On same-repository PRs, the shared [CI selector](https://github.com/BITRATE-Labs
 
 Direct inputs take precedence. When the browser starts using a shared utility, add its path to `ui_utils` in `.github/workflows/ci.yml`. The selection test checks the runtime imports of the frontend, stories, desktop web view and browser tests. When E2E skips, the build still checks mock startup. Deployments retain the full Core CI defaults.
 
+A new CI run for the same PR cancels the previous run, including Core CI. If path detection or selection fails, Core CI still runs with the affected checks enabled.
+
 ## Why each check exists
 
 - Lint (ESLint) catches common errors and keeps code quality consistent. Docs: https://eslint.org/docs/latest/use/command-line-interface
