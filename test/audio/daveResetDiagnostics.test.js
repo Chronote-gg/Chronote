@@ -18,6 +18,7 @@ import prism from "prism-media";
 import { waitForVoiceReceiveReady } from "../../src/services/voiceSession";
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
+import { connectVoiceSender } from "./fixtures/voiceTransport.mjs";
 import controls from "./fixtures/davePublicControls.cjs";
 import { offlineVoiceConnection } from "./fixtures/offlineVoiceConnection.mjs";
 
@@ -414,7 +415,6 @@ test("voice resume retains native keys until recovery replies can be sent", () =
 });
 
 // Local encryption proves this input is ciphertext, not remote authentication.
-// This red regression is investigative only until the DAVE inclusion gate is met.
 test.each([false, true])(
   "initial activation preserves plaintext and excludes native ciphertext from the decoder, encrypted=%s",
   async (encrypted) => {
@@ -439,14 +439,7 @@ test.each([false, true])(
       networking: network,
     };
     const receiver = connection.receiver;
-    // Only transport encryption is replaced; native DAVE and Opus stay real.
-    receiver.decrypt = () => input;
-    receiver.connectionData = {
-      encryptionMode: "aead_aes256_gcm_rtpsize",
-      nonceBuffer: Buffer.alloc(12),
-      secretKey: Buffer.alloc(32),
-    };
-    receiver.ssrcMap.update({ userId: controls.MY_USER_ID, audioSSRC: 123 });
+    const feed = connectVoiceSender(receiver, controls.MY_USER_ID);
     const stream = receiver.subscribe(controls.MY_USER_ID, {
       end: { behavior: EndBehaviorType.Manual },
     });
@@ -457,17 +450,13 @@ test.each([false, true])(
     // Ciphertext may either fail Opus decoding or be accepted as corrupt audio.
     decoder.on("error", () => {});
     stream.pipe(decoder);
-    const rtp = Buffer.alloc(16);
-    rtp[0] = 0x80;
-    rtp[1] = 0x78;
-    rtp.writeUInt32BE(123, 8);
     try {
       expect(dave.session.ready).toBe(false);
       expect(dave.resetDiagnostics).toMatchObject({
         reason: "initial",
         keyPackageDisposition: "send-returned",
       });
-      receiver.onUdpMessage(rtp);
+      feed(input);
       await setImmediate();
       const ciphertextReachedDecoder = transform.mock.calls.some(
         ([packet]) => encrypted && packet.equals(input),

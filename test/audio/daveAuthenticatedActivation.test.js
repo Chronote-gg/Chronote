@@ -16,6 +16,7 @@ import {
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import Davey from "@snazzah/davey";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
+import { connectVoiceSender } from "./fixtures/voiceTransport.mjs";
 import { createExternalSender } from "./fixtures/daveExternalSender.mjs";
 
 const ALICE = "100";
@@ -145,22 +146,7 @@ function createReceiver(dave) {
     networking: { state: { code: NetworkingStatusCode.Ready, dave } },
   };
   const receiver = new VoiceReceiver(connection);
-  let input;
-  receiver.decrypt = () => input;
-  receiver.connectionData = {
-    encryptionMode: "aead_aes256_gcm_rtpsize",
-    nonceBuffer: Buffer.alloc(12),
-    secretKey: Buffer.alloc(32),
-  };
-  receiver.ssrcMap.update({ userId: ALICE, audioSSRC: 123 });
-  const rtp = Buffer.alloc(16);
-  rtp[0] = 0x80;
-  rtp[1] = 0x78;
-  rtp.writeUInt32BE(123, 8);
-  const feed = (payload) => {
-    input = payload;
-    receiver.onUdpMessage(rtp);
-  };
+  const feed = connectVoiceSender(receiver, ALICE);
   return { receiver, connection, feed };
 }
 

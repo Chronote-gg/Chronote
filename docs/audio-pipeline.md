@@ -30,10 +30,16 @@ production incidents. Keep the failure-only probe until production evidence can
 confirm the effect, and remove this patch when a verified upstream release fixes
 the same path.
 
-The receiver authenticates the transport header and strips the RTP extension
-and padding before sending media to DAVE. Packets with no media bytes left
-increment `rtpNonMediaPackets` in the capture-stop summary. They carry no Opus
-and contribute nothing to the audio loss ceiling.
+Discord can negotiate AES-GCM or XChaCha20-Poly1305 for the voice transport.
+The latter uses the initialized default export of `libsodium-wrappers`.
+Datagrams too short to contain the RTP header, authentication tag and nonce
+suffix are ignored before they can tear down a speaker subscription.
+
+After transport authentication, the receiver removes RTP extensions and
+padding before sending media to DAVE. If the declared lengths leave no usable
+bytes, the receiver counts the packet in `rtpNonMediaPackets` and excludes it
+from the audio loss ceiling. The capture-stop count includes malformed
+lengths and cannot establish how much speech a sender intended to transmit.
 
 DAVE rejects frames that fail the protocol frame check when passthrough is
 disabled. That check runs before any key is tried. These rejects still count

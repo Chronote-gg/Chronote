@@ -14,8 +14,10 @@ even when the native receiver never tried a key.
 
 ## Decision
 
-Remove RTP extensions and padding after transport authentication. Count
-packets without media separately. When the native frame check rejects a
+Use the initialized sodium default export for XChaCha20-Poly1305. Reject
+truncated transport envelopes before dispatch to a speaker. After transport
+authentication, remove RTP extensions and padding and count packets with no
+usable bytes separately. When the native frame check rejects a
 non-protocol packet because passthrough is disabled, keep rejecting and
 counting it, but leave the recovery counter unchanged. Other decryption
 failures still advance that counter when recovery is eligible.
