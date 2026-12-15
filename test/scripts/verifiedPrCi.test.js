@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import { expect, test } from "@jest/globals";
-import { verifiedPrCi } from "../../scripts/deployment/verified-pr-ci.cjs";
+import {
+  deploymentCiReport,
+  verifiedPrCi,
+} from "../../scripts/deployment/verified-pr-ci.cjs";
 
 const repo = "Chronote-gg/Chronote";
 const root = "repos/" + repo;
@@ -69,6 +72,35 @@ function provider() {
     },
   };
 }
+
+test.each([
+  ["success", "all", "Reusing successful PR CI run 123"],
+  [
+    "skipped",
+    "integration",
+    "Reusing Deployment Integration from matching PR run 123",
+  ],
+  ["failure", "none", "Running full CI"],
+])(
+  "reports the Actions output and summary when E2E concluded %s",
+  (outcome, reuse, message) => {
+    const fixture = provider();
+    fixture.e2e.conclusion = outcome;
+    expect(deploymentCiReport(fixture.get, repo, deploy)).toEqual({
+      output: `reuse=${reuse}\n`,
+      summary: expect.stringContaining(message),
+    });
+  },
+);
+
+test("reports the missing job count while keeping every deployment check", () => {
+  const fixture = provider();
+  fixture.listing.total_count = 101;
+  expect(deploymentCiReport(fixture.get, repo, deploy)).toEqual({
+    output: "reuse=none\n",
+    summary: expect.stringContaining("GitHub returned only 2 of 101 PR jobs"),
+  });
+});
 
 test("reuses successful CI for the same tree under a different squash commit", () => {
   expect(verifiedPrCi(provider().get, repo, deploy)).toEqual({

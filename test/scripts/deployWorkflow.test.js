@@ -197,6 +197,13 @@ test("both workflows invoke the same deploy script", () => {
 
 test("partial deployment proof changes only integration and keeps the final gate", () => {
   const { jobs } = parse(read("deploy-ci.yml"));
+  expect(jobs.proof.outputs.reuse).toBe("${{ steps.verify.outputs.reuse }}");
+  expect(jobs.proof.steps).toContainEqual(
+    expect.objectContaining({
+      id: "verify",
+      run: "node scripts/deployment/verified-pr-ci.cjs",
+    }),
+  );
   expect(jobs["full-ci"].with).toEqual({
     reuse_integration:
       "${{ needs.proof.result == 'success' && needs.proof.outputs.reuse == 'integration' }}",

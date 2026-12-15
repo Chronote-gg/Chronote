@@ -84,16 +84,10 @@ function verifiedPrCi(get, repo, commit) {
   }
 }
 
-if (require.main === module) {
+function deploymentCiReport(get, repo, commit) {
   let summary = "Matching PR CI could not be verified. Running full CI.";
-  const get = (path) => {
-    const result = JSON.parse(
-      execFileSync("gh", ["api", path], {
-        encoding: "utf8",
-        timeout: 10000,
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
+  const read = (path) => {
+    const result = get(path);
     if (
       Array.isArray(result?.jobs) &&
       Number.isSafeInteger(result.total_count) &&
@@ -103,20 +97,33 @@ if (require.main === module) {
     }
     return result;
   };
-  const proof = verifiedPrCi(
-    get,
-    process.env.GITHUB_REPOSITORY,
-    process.env.GITHUB_SHA,
-  );
-  appendFileSync(
-    process.env.GITHUB_OUTPUT,
-    `reuse=${proof?.reuse ?? "none"}\n`,
-  );
+  const proof = verifiedPrCi(read, repo, commit);
   if (proof?.reuse === "all")
     summary = `Reusing successful PR CI run ${proof.id} because the Git trees match.`;
   if (proof?.reuse === "integration")
     summary = `Reusing Deployment Integration from matching PR run ${proof.id}. PR E2E skipped, so E2E and the remaining checks run here.`;
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+  return {
+    output: `reuse=${proof?.reuse ?? "none"}\n`,
+    summary: summary + "\n",
+  };
 }
 
-module.exports = { verifiedPrCi };
+if (require.main === module) {
+  const get = (path) =>
+    JSON.parse(
+      execFileSync("gh", ["api", path], {
+        encoding: "utf8",
+        timeout: 10000,
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+  const report = deploymentCiReport(
+    get,
+    process.env.GITHUB_REPOSITORY,
+    process.env.GITHUB_SHA,
+  );
+  appendFileSync(process.env.GITHUB_OUTPUT, report.output);
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, report.summary);
+}
+
+module.exports = { deploymentCiReport, verifiedPrCi };
