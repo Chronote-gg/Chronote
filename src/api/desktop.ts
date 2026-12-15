@@ -1,8 +1,13 @@
+import { serveDesktopAction } from "./desktopActions";
+import { serveDesktopEdit } from "./desktopMeetingEdits";
+import { serveDesktopAudio, serveDesktopMeetings } from "./desktopMeetings";
 import crypto from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import type { Profile } from "passport-discord";
 import {
+  createPersonalMediaUploadIntent,
+  markPersonalMediaUploadComplete,
   createPersonalRecordingSegmentUploadIntent,
   createPersonalRecordingUploadSession,
   getPersonalMediaUploadJobForUser,
@@ -26,8 +31,13 @@ import {
   revokeDesktopToken,
   validateDesktopAccessToken,
 } from "../services/desktopAuthService";
+import { checkRateLimit } from "../trpc/rateLimitMiddleware";
 import { createAuthRateLimiter } from "../services/authRateLimitService";
 import {
+  PERSONAL_MEDIA_UPLOAD_ALLOWED_CONTENT_TYPES,
+  PERSONAL_MEDIA_UPLOAD_MAX_BYTES,
+  PERSONAL_MEDIA_UPLOAD_RATE_LIMIT_MAX,
+  PERSONAL_MEDIA_UPLOAD_RATE_LIMIT_WINDOW_MS,
   PERSONAL_RECORDING_MAX_SOURCES,
   PERSONAL_RECORDING_SEGMENT_MAX_BYTES,
 } from "../constants";
@@ -42,6 +52,17 @@ const DESKTOP_SCOPE_DESCRIPTIONS: Record<DesktopAuthScope, string> = {
   "profile:read": "See your Chronote account name and avatar",
   "personal_uploads:write": "Upload recordings to your personal meetings",
   "meetings:read": "Read your meetings, including transcripts and notes",
+  "audio:read": "Play audio from meetings you can access",
+  "ask:write":
+    "Ask questions about server meetings, stop replies, rate answers and read shared chats. Rename, archive or export your own conversations.",
+  "ask_shares:write":
+    "Manage server or public links to your Ask conversations where allowed.",
+  "meeting_shares:write":
+    "Manage meeting sharing, including personal recipients and server or public links where allowed.",
+  "notes_corrections:write":
+    "Propose and apply AI corrections to notes you can access. Changes may update Discord or Notion.",
+  "personal_meetings:write":
+    "Rename and archive your own personal meetings, and edit tags and notes. Changes may sync to connected services.",
 };
 const REQUIRED_UPLOAD_SCOPES: DesktopAuthScope[] = ["personal_uploads:write"];
 const REQUIRED_PROFILE_SCOPES: DesktopAuthScope[] = ["profile:read"];
@@ -121,6 +142,25 @@ const recordingSubmitSchema = z.object({
   title: z.string().min(1).max(100).optional(),
   tags: z.array(z.string().min(1).max(50)).max(20).optional(),
 });
+
+const personalFileSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("intent"),
+    contentType: z.enum(PERSONAL_MEDIA_UPLOAD_ALLOWED_CONTENT_TYPES),
+    fileSize: z.number().int().min(1).max(PERSONAL_MEDIA_UPLOAD_MAX_BYTES),
+  }),
+  z.strictObject({
+    kind: z.literal("complete"),
+    ...recordingSubmitSchema.shape,
+    key: recordingSegmentCompleteSchema.shape.key,
+    uploadToken: recordingSegmentCompleteSchema.shape.uploadToken,
+    originalFileName: z
+      .string()
+      .min(1)
+      .max(255)
+      .regex(/^[^\\/:\p{Cc}]+$/u),
+  }),
+]);
 
 type DesktopRequest = Request & {
   desktopAuth?: Awaited<ReturnType<typeof validateDesktopAccessToken>>;
@@ -400,12 +440,17 @@ export function registerDesktopRoutes(app: Express) {
     // an identified caller and is left to their own token bucket.
     wasAuthenticated: (req) => Boolean((req as DesktopRequest).desktopAuth),
   });
-  const tokenRateLimiter = createAuthRateLimiter({
-    enabled: true,
-    windowMs: DESKTOP_RATE_LIMIT_WINDOW_MS,
-    limit: DESKTOP_RATE_LIMIT_MAX,
-    perBearerToken: true,
-  });
+  // Catching up on a live transcript must leave room for uploads and status checks.
+  const createTokenLimiter = () =>
+    createAuthRateLimiter({
+      enabled: true,
+      windowMs: DESKTOP_RATE_LIMIT_WINDOW_MS,
+      limit: DESKTOP_RATE_LIMIT_MAX,
+      perBearerToken: true,
+    });
+
+  const tokenRateLimiter = createTokenLimiter();
+  const libraryRateLimiter = createTokenLimiter();
 
   app.get("/api/desktop/auth/scopes", (_req, res) => {
     res.json({ scopes_supported: DESKTOP_AUTH_SCOPES });
@@ -597,6 +642,98 @@ export function registerDesktopRoutes(app: Express) {
         avatar: user.avatar,
         scopes: user.scopes,
       });
+    },
+  );
+
+  app.post(
+    "/api/desktop/meetings",
+    rejectedRateLimiter,
+    requireDesktopToken,
+    libraryRateLimiter,
+    requireDesktopScopes(["meetings:read"]),
+    async (req: DesktopRequest, res) => {
+      await serveDesktopMeetings(res, getDesktopUser(req).userId, req.body);
+    },
+  );
+
+  app.post(
+    "/api/desktop/audio",
+    rejectedRateLimiter,
+    requireDesktopToken,
+    libraryRateLimiter,
+    requireDesktopScopes(["meetings:read", "audio:read"]),
+    async (req: DesktopRequest, res) => {
+      await serveDesktopAudio(res, getDesktopUser(req).userId, req.body);
+    },
+  );
+
+  app.post(
+    "/api/desktop/meetings/edit",
+    rejectedRateLimiter,
+    requireDesktopToken,
+    libraryRateLimiter,
+    requireDesktopScopes(["meetings:read", "personal_meetings:write"]),
+    async (req: DesktopRequest, res: Response) => {
+      await serveDesktopEdit(res, getDesktopUser(req).userId, req.body);
+    },
+  );
+
+  const actions = [
+    ["ask", "ask:write"],
+    ["chats", "ask_shares:write"],
+    ["sharing", "meeting_shares:write"],
+    ["corrections", "notes_corrections:write"],
+  ] as const;
+  for (const [channel, scope] of actions) {
+    app.post(
+      "/api/desktop/" + channel,
+      rejectedRateLimiter,
+      requireDesktopToken,
+      createTokenLimiter(),
+      requireDesktopScopes(
+        channel === "chats"
+          ? ["meetings:read", "ask:write", scope]
+          : ["meetings:read", scope],
+      ),
+      async (req: DesktopRequest, res) => {
+        await serveDesktopAction(res, getDesktopUser(req), channel, req.body);
+      },
+    );
+  }
+
+  app.post(
+    "/api/desktop/media",
+    rejectedRateLimiter,
+    requireDesktopToken,
+    tokenRateLimiter,
+    requireDesktopScopes(REQUIRED_UPLOAD_SCOPES),
+    async (req: DesktopRequest, res) => {
+      res.set("Cache-Control", "private, no-store");
+      try {
+        const userId = getDesktopUser(req).userId;
+        const input = personalFileSchema.parse(req.body);
+        if (input.kind === "intent") {
+          const ip = req.ip ?? req.socket.remoteAddress ?? "unknown";
+          // File imports and the portal share one media signing allowance.
+          if (
+            !checkRateLimit(
+              "personal-media-upload-intent:" + ip,
+              PERSONAL_MEDIA_UPLOAD_RATE_LIMIT_WINDOW_MS,
+              PERSONAL_MEDIA_UPLOAD_RATE_LIMIT_MAX,
+            )
+          ) {
+            res.status(429).json({ error: "rate_limited" });
+            return;
+          }
+          res.json(await createPersonalMediaUploadIntent({ userId, ...input }));
+          return;
+        }
+        res.json({
+          job: await markPersonalMediaUploadComplete({ userId, ...input }),
+        });
+      } catch (error) {
+        sendUploadError(res, error);
+      }
     },
   );
 

@@ -3,8 +3,15 @@ import type { MeetingEvent } from "../../types/meetingTimeline";
 
 const milliseconds = (seconds: number) => Math.round(seconds * 1_000);
 
-function speechAnchors(events: MeetingEvent[], recordingStart: number) {
-  const anchors = new Map<number, MeetingEvent>();
+type TimedEvent = Pick<MeetingEvent, "offsetSeconds" | "speechRanges"> & {
+  type: string;
+};
+
+function speechAnchors<T extends TimedEvent>(
+  events: T[],
+  recordingStart: number,
+) {
+  const anchors = new Map<number, T>();
   for (const event of events) {
     if (event.type !== "voice" || !event.speechRanges?.length) continue;
     // Chapter generation anchors each segment at its first recorded speech.
@@ -20,12 +27,12 @@ function speechAnchors(events: MeetingEvent[], recordingStart: number) {
   return anchors;
 }
 
-export function groupTranscriptChapters(
+export function groupTranscriptChapters<T extends TimedEvent>(
   chapters: MeetingChapter[],
-  visibleEvents: MeetingEvent[],
+  visibleEvents: T[],
   recordingStart: number,
 ) {
-  const groups = new Map<MeetingEvent | undefined, MeetingChapter[]>();
+  const groups = new Map<T | undefined, MeetingChapter[]>();
   if (!chapters.length) return groups;
   const anchors = speechAnchors(visibleEvents, recordingStart);
   for (const chapter of chapters) {

@@ -390,17 +390,158 @@ Chronote Desktop records a personal meeting directly from a Windows computer. It
 
 Once speaker separation is enabled, the other people on the call appear as **Speaker 1**, **Speaker 2** and so on in place of **System/Other**. The labels are assigned automatically by voice and stay consistent within one recording, but they can be wrong and they are not names. **Me** is always your microphone. Use headphones so other people's voices stay out of your **Me** track. A recording falls back to the single **System/Other** label when speaker separation is unavailable for it, for example a recording made before speaker separation was enabled.
 
-Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and upload; no special access is needed.
+Chronote Desktop is a Windows-only beta. Any Chronote account can sign in and upload. This guide describes the Studio interface. Some controls depend on your build and the features available on your server.
 
 1. Open Chronote Desktop.
-2. Sign in with Chronote. The app opens your browser, which asks you to confirm the connection and lists what the app will be able to do. Approve it and the browser returns you to the desktop app. Chronote cannot tell which program on your computer opened that page, so only approve it if you just started the sign-in yourself.
-3. Choose a microphone and system output device, or keep the defaults.
-4. Click **Start recording**.
-5. Click **Stop and upload** when the meeting ends.
+2. Choose **Sign in with Chronote**. Check the permissions in your browser and choose **Connect**, then return to Desktop. If you closed the tab, choose **Cancel sign-in** in Desktop and try again. Chronote cannot tell which program on your computer opened the page, so only approve a request you just started.
+3. If you see **Checking…**, wait for Desktop to finish opening. If it can’t check the recorder, choose **Check recorder**. Desktop returns to any recording already in progress. For a new recording, choose a microphone and system output, or keep the defaults. Give the meeting a title and add comma-separated tags if you like.
+4. Choose **Record**. Wait for **Starting…** to change to **Stop and upload**. Check the timer and the **Mic** and **System/Other** meters. The activity view shows the last 20 seconds of input levels. You can open another meeting while you record.
+5. To change the title or tags while recording, open **Details**. Separate tags with commas. Choose **Save details** and wait for **Saved on this computer**. This works offline. **Revert** discards unsaved edits.
+6. Choose **Stop and upload**. Desktop uses the last saved title and tags. While you see **Stopping recording**, Desktop may still be capturing audio. **Recording stopped** confirms both inputs have stopped. You can minimize Desktop while it uploads. Keep Desktop open until you see **Upload received** or **Preparing notes**. Processing continues in Chronote after that.
+7. Choose **View notes** when processing finishes. If you browse another meeting while you wait, you can choose **View progress** to return or **View notes** when they’re ready. Opening the finished meeting from the list also clears the update. Dismissing the update leaves your current meeting open. For a long recording, choose **Check again** on the recorder to refresh the status. You can also open the meeting later from **My meetings**.
 
-Desktop recordings use your Chronote account and do not require a Discord voice channel. Keep the app open until the upload is received. Processing continues in Chronote after the upload completes. If upload fails, or if the app closes after one or more segments were sealed, Chronote Desktop keeps the local recording available in **Saved recordings** so you can retry the upload, open the local folder, or delete it when you no longer need it. Use **Open Chronote** in the desktop app to open **My Meetings** in the web portal.
+After the first audio segments finish, the counter under the timer shows how many uploads Chronote has confirmed. If you see **Upload delayed**, you can keep recording. Desktop keeps the audio on your computer and retries when you stop.
 
-On builds that offer in-app updates, Desktop checks after launch. You can also choose **Settings > Check for updates**. Finish recording and uploading before choosing **Install and restart**. For older builds without **Check for updates**, use the current Windows installer.
+You can record without joining a Discord voice channel. A personal recording gets its final transcript and notes after upload. If you try to close the window while recording, choose **Keep recording** or **Stop and upload**.
+
+### Read along while recording
+
+On builds with **Show captions**, choose it during a recording, then select **Turn on captions**. Windows uses English (US) speech recognition on your computer. The draft starts with the next words it hears. It can miss words or take a few seconds to catch up.
+
+- **Me** is your microphone. **System/Other** includes everyone on the system track. Numbered speakers may appear later in the final transcript.
+- Scroll up to read earlier lines. Select **Jump to live** to follow the conversation again. Choose **Audio** to check both inputs.
+- To clear the draft, choose **Local draft** or the caption icon, then **Turn off and clear**. This keeps the recording going.
+
+Captions can work offline. If Windows speech recognition is missing or busy, you can keep recording. The draft disappears when you stop. Chronote still uploads the audio to prepare your final transcript and notes.
+
+### Choose a layout
+
+**Studio** shows recent meetings and Discord servers in the sidebar. **Focus** gives the transcript more room. **Compact** shrinks the window. Choose **Keep on top** to keep Compact above the other windows. You can reload the window without losing your layout or pin. Use the menu button to reach the sidebar in a smaller window.
+
+### Upload an existing recording
+
+1. Finish any recording in progress. Choose **Upload media** and then **Choose file**. You can use an MP3, M4A, WAV, MP4, MOV or WebM file up to 500 MB. Only upload media you have permission to use.
+2. Check the file name. Optionally add a title of up to 100 characters and up to 20 comma-separated tags, each up to 50 characters.
+3. Choose **Upload and process**. Keep the window open until Chronote confirms the upload. Your original file stays on your computer.
+4. Choose **View notes** when processing finishes.
+
+If you see **Check original upload**, use it to check whether Chronote received the file. If you restarted the app, check **My meetings** before uploading again. You can also choose **Upload in browser**.
+
+### Find a meeting
+
+Open **My meetings** to browse the personal and Discord meetings you can access. Use **Filters** to narrow the list by workspace, dates, tags, attendance or archive status. To filter by channel, choose a Discord server first. For tags, enter one or more separated by commas and choose **Apply tags**. A meeting must have every tag you entered. **Search loaded meetings** filters the current list on your computer. Choose **Load more** to include another page. Select **Open Chronote meetings** from the list to carry your search and filters into the browser.
+
+After opening a meeting from the list, choose the back arrow or press **Alt+Left** to return to the same row. Your filters and loaded pages stay in place. If the meeting leaves the list, focus returns to search. For Discord meetings, the header shows the server and channel when available and space allows.
+
+Press **Ctrl+K** or choose the search icon next to **Personal**. Type part of a meeting name, channel or tag, or paste a Chronote meeting link. Choose a result with **Up** or **Down** and press **Enter**. **Esc** closes the picker.
+
+If you see **Search notes**, you can search saved titles, summaries and notes across all dates. Choose a workspace and whether to include archived meetings. Other list filters stay in the list. Your words go to Chronote’s search provider when you choose **Search**. **Load more results** runs the next page. Results can be incomplete. Open a result to check the current notes.
+
+A link to a saved transcript opens at the selected line if you still have access. If the line has changed, use **Ctrl+F** to find the text.
+
+If you paste a live Discord link and the call isn't already in your list, choose **Find in Desktop** or press **Enter**. Desktop checks recent meetings on that server without changing your filters. If the meeting has ended, you can still open the saved notes when they're ready. For an older call, choose **Open live meeting in browser**.
+
+Open a meeting to read **Notes**, **Transcript** or **People**. On a wide window, choose **Side by side** to compare notes with the transcript. If you make the window narrower, Desktop keeps the pane you used most recently.
+
+- Press **Ctrl+F** in **Notes** or **Transcript** to find words. In **Side by side**, click the pane you want to search first. Use **Enter** for the next match, **Shift+Enter** for the previous match and **Esc** to close.
+- Transcript search also finds speaker names. Use **Jump to chapter** to find a passage without starting playback.
+- Choose **Filter transcript** to narrow the list by speaker or event type. **Copy matches** copies just the visible lines.
+- In **People**, choose a voice to see its lines. Numbered speakers are automatic labels for voices within one recording. They can be wrong.
+- Select a timestamp in a saved transcript to copy a link to that line. Use **Up** and **Down** to move between timestamps. Use **Copy meeting link** in **Notes** or **People** to link to the whole meeting. Both links keep the existing access rules.
+- In **People**, **Link access** shows who can open a copied link. For a personal meeting you own, choose **Manage sharing** to review the list.
+
+Open an active Discord meeting to follow its live transcript. Scroll up to pause automatic scrolling. Choose **Jump to live** to catch up. Server settings control transcript and audio access.
+
+If live updates pause, Desktop clears the text. Choose **Retry** to check the call again. If you see **Transcript access is off**, you can still read any notes the server lets you see. Your own Desktop recording continues while you follow a Discord call.
+
+Leave the meeting open while Chronote prepares the notes. When they're ready, the default view switches to **Notes**. If you chose a different tab, you stay on that tab. Choose **Refresh meeting** if automatic checks pause.
+
+### Ask about meetings
+
+Choose **Ask Chronote** and check the selected Discord server. To start with a particular meeting, open a finished Discord meeting and choose **Ask** by its title. Ask can use other meetings you can access in that server. Personal recordings stay out of Ask.
+
+The first time you use Ask, sharing or corrections, approve that action in your browser with the same Chronote account. Return to Desktop to finish. Approval alone won’t send a question or change a meeting. Choose **Cancel request** to keep your existing access. On older builds, use **Open in Chronote** for actions you don’t see.
+
+1. Check the attached titles. **Attach meeting** lets you choose up to three completed meetings. Use the **×** beside a title to remove it.
+2. Type a question or choose a suggestion. Press **Enter** to send or **Shift+Enter** for a new line. **Stop reply** leaves a recording in progress.
+3. Choose a citation to open its meeting. **Back to Ask** returns to the conversation. Switching servers keeps each server’s draft and attachments separate. If the connection drops, choose **Check reply** when available or look in **History** before sending again.
+
+Open **History** to search your chat titles, find conversations shared with you or restore an archived chat. In your own private chat, use the pencil button to change its title or archive it.
+
+- Choose a message’s timestamp to copy a link to it on the website. This keeps the current access rules. Use **Share** if someone else needs access.
+- To rate a reply in your own active chat, choose a thumb, add an optional comment and choose **Send feedback**. Chronote links the feedback to your account and the answer. Choose **Cancel** to discard the comment.
+- To save a conversation you own, finish any recording or upload first. Choose **Export chat**, select **Plain text** or **Chat data** (JSON), then choose **Save a copy** and a new file name. Both formats include saved questions, answers and timestamps. JSON also includes citations. Unsent drafts stay out of the file.
+
+### Share a meeting or chat
+
+**Personal meetings.** Open a meeting you own and choose **Share**. Add a Discord user ID or choose **Server** and select a server. Sharing with a server gives all its members access. Check the people and servers under **Review changes**, then choose **Save sharing**. Use **Copy meeting link** to send them the link. Removing someone won’t remove access they still have through a server.
+
+**Discord meetings.** Choose **Share** and select an audience. A server link requires sign-in and access to the channel. Anyone with a public link can see the shared notes, attendee names and any available transcript. The link excludes audio. Choose **Review change**, confirm the audience, then **Copy share link**. **Replace link** invalidates the old link. To turn the link off, select **No share link**, then **Review change** and **Revoke link**.
+
+**Ask chats.** Choose **Share** in your own chat. Approve **Allow chat sharing** separately. Review the audience before sharing the entire conversation, including your questions and answers. A server chat can appear in other members’ **Shared** list. For a public chat, anyone with the link can read it. Choose **Private** and confirm **Stop sharing** before continuing the chat in Desktop. Sharing it again can reactivate an old link.
+
+Server settings can limit sharing. If Desktop can’t confirm a change, reload the sharing list or conversation and check the current audience first. Revoking a link cannot remove copies someone has already saved.
+
+### Correct meeting notes
+
+1. In a finished meeting, choose **Suggest a correction**. Describe what needs to change and choose **Generate proposal**. Chronote uses the notes and any saved transcript, even if you can’t view the transcript.
+2. Review **Changes** and **Proposed notes**. In a narrow window, choose **Current notes** to compare the original. **Revise request** keeps your instructions so you can edit them. Leaving without applying the proposal keeps the original notes.
+3. Choose **Apply correction** to save. A correction can also update existing Discord posts and connected exports. If the Discord update is pending, choose **Check again** to refresh its status without applying the correction a second time.
+
+A proposal expires after 15 minutes. If the notes changed or Desktop couldn’t confirm a save, reload the notes before trying again.
+
+### Edit a personal meeting
+
+Open a finished personal meeting you own. Choose **Manage** or the pencil button. The first time, choose **Allow changes** and approve the request in your browser using the same account. If you only need to read or listen, you can skip this step. Choose **Cancel request** in Desktop to stop waiting and keep your current access.
+
+- **Rename meeting** changes the title. Use up to five words with letters A to Z, numbers and spaces.
+- **Edit tags** shows the current tags. Separate new tags with commas. Select a tag to remove it. Choose **Save tags** to update the meeting. If you empty the field and save, the meeting keeps its notes and loses all its tags.
+- **Edit notes** opens the current notes. **Append notes** adds a section below them. **Preview** opens at the new section so you can check it and scroll up to read the earlier notes. Anyone with access can see your changes, and the notes may sync to a connected Notion page.
+- **Archive meeting** moves the meeting out of the active list. Find it under **Filters** in **My meetings**, then choose **Manage** and **Restore meeting** to bring it back.
+
+To bring in notes from another app, open **Edit notes** or **Append notes**, then choose **Open file**. Select a UTF-8 Markdown or text file up to 30 KB. Review the text, then choose **Use text**. If your draft already has text, choose **Replace draft** or **Add below draft**. Canceling keeps your draft.
+
+Under **Source (optional)** you can add a name and a web address. Chronote keeps them with the saved version. When you append notes, readers also see the source above the new text. Choose **Preview** to check the combined notes, then **Save notes** or **Append notes**. The combined notes must fit within 30 KB. The original file stays on your computer.
+
+If someone edited the meeting first or you lost the connection while saving, choose **Copy draft** if you have text to keep. Choose **Refresh meeting** and check what was saved before making further changes. Drafts only stay in the editor while it is open.
+
+### Save a copy
+
+After recording, open a finished meeting and choose **Export meeting**. In a small window, look for the download icon next to Refresh.
+
+- **Notes** saves the summary and notes as Markdown.
+- **Transcript** saves all available lines and timestamps as plain text. For a Discord meeting this can include chat and meeting events. To copy only filtered lines, use **Copy matches** in the transcript.
+- **Meeting data** saves meeting details, attendees and notes as JSON. Select **Include transcript** to add the timeline.
+
+Choose **Save a copy** and pick a new file name. Desktop checks access again before you save. Each copy stays on your computer even if access changes later. Audio stays in Chronote.
+
+### Listen to a saved recording
+
+Choose **Listen** on a meeting with audio access, or choose the play button beside a speaker to start at that line. The first time, choose **Allow playback** and approve the connection in your browser with the same account. Choose **Play recording** when you return. If you closed the tab, choose **Cancel request** and try again. You can also choose **Listen in browser**.
+
+If you see chapter headings, use the play button beside a heading to listen from that point. Pause from the chapter, the highlighted speaker’s line or the player. **Audio** times start with the recording. Transcript times start with the meeting, so they may differ.
+
+Drag the position slider or change **Playback speed**. You can move between Notes, Transcript and People without interrupting playback. The transcript follows the current voice. Scroll away to read another part, then choose **Back to audio** to return. Choose **Close player** to stop listening. Playback is unavailable while recording so the app's audio stays out of your system track.
+
+### Recover a recording
+
+If the connection drops, keep recording. Desktop saves finished audio segments on your computer and tries to send missing ones when you stop.
+
+1. Reconnect and open **Saved locally**. Sign in to the account you used to record. Use the start time to tell recordings apart. It stays the same when you retry. If you see a message about another account, its recordings stay on this computer until you sign back in.
+2. Choose **Retry upload**. If the connection dropped, Chronote may have received more audio than the counter shows. Desktop checks the original upload and sends only missing audio. For older recordings, check the account name and server before choosing **Upload here**. Choose **Cancel** to keep the files and switch accounts.
+3. After **Upload received**, open **My meetings** to find the notes. If a local copy remains, **Open folder** shows its files. Delete them only when you no longer need them.
+
+If Desktop closed during recording, it looks for finished audio and the last readable part of each input, even in the first minute. The last moments may be missing. If no audio could be recovered, use **Open folder** to inspect the original files. A paused draft stays on your computer with retry disabled.
+
+If you see **Check recording folder**, Desktop couldn't read enough information to confirm the upload. Choose **Open folder** to inspect the files. Copy any audio you want to keep to another folder. **Folder location** shows the path. Desktop offers no retry or delete action for this folder.
+
+If the list takes too long to load, choose **Refresh saved files**. To remove a recording from this computer, choose **Delete**, check its name and date, then choose **Delete local files**. This permanently removes the whole recording folder. Choose **Keep files** if you’re unsure whether the audio reached Chronote.
+
+### Update Desktop
+
+On builds with in-app updates, Desktop checks once when you open it. Choose **Later** to keep the update in **Settings** until you reopen Desktop. You can do this during a recording. In Compact and smaller windows, the notice hides while you record or upload.
+
+Finish recording and uploading before choosing **Install and restart**. If an update disappears or the connection fails, choose **Settings > Check for updates** to get the current version. For older builds without **Check for updates**, use the current Windows installer.
 
 ## Context menu commands
 

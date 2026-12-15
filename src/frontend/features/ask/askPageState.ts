@@ -4,8 +4,39 @@ import type {
   AskMessage,
   AskSharedConversation,
 } from "../../../types/ask";
-import { buildAskUrl, buildPublicAskUrl } from "../../utils/askLinks";
-import type { ListMode } from "../../utils/askLinks";
+import {
+  buildAskUrl,
+  buildPublicAskUrl,
+  resolveListMode,
+  type ListMode,
+} from "../../utils/askLinks";
+
+type AskSearch = {
+  list?: ListMode;
+  conversationId?: string;
+  messageId?: string;
+  meetingId?: string;
+  eventId?: string;
+  contextMeetingId?: string;
+};
+
+export function resolveAskSearch(search: AskSearch) {
+  const listMode = resolveListMode(search.list ?? null);
+  const searchConversationId = search.conversationId || null;
+  const highlightedMessageId = search.messageId ?? null;
+  const newChat =
+    listMode === "mine" &&
+    !searchConversationId &&
+    !highlightedMessageId &&
+    !search.meetingId &&
+    !search.eventId;
+  return {
+    listMode,
+    searchConversationId,
+    highlightedMessageId,
+    linkedId: newChat ? search.contextMeetingId : undefined,
+  };
+}
 
 type QueryStatus = {
   isLoading: boolean;

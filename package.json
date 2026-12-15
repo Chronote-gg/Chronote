@@ -49,7 +49,7 @@
     "desktop:smoke:native": "node scripts/desktop-native-smoke.mjs",
     "desktop:check": "node scripts/desktop-check.js",
     "desktop:ci": "yarn desktop:install && yarn desktop:typecheck && yarn desktop:build:web && yarn desktop:check",
-    "test:desktop:coverage": "jest --config jest.desktop-coverage.config.ts --runTestsByPath test/api/desktop.test.ts",
+    "test:desktop:coverage": "jest --config jest.desktop-coverage.config.ts --runTestsByPath test/api/desktop.test.ts test/api/desktopMeetings.test.ts test/api/desktopMedia.test.ts test/api/desktopAudio.test.ts test/api/desktopMeetingEdits.test.ts test/api/desktopMeetingSearch.test.ts test/api/desktopActions.test.ts test/api/desktopAsk.test.ts test/api/desktopChats.test.ts test/api/desktopSharing.test.ts test/api/desktopCorrections.test.ts test/api/desktopViewers.test.ts",
     "docs:dev": "docusaurus start apps/docs-site --host 0.0.0.0 --port 3002",
     "docs:build": "docusaurus build apps/docs-site --out-dir ../../build/docs-site",
     "docs:serve": "docusaurus serve apps/docs-site --dir ../../build/docs-site --host 0.0.0.0 --port 3003",

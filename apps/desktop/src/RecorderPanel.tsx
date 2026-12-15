@@ -1,4 +1,10 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+
+import {
+  MeetingFields,
+  fieldError,
+  type MeetingFieldsProps,
+} from "./MeetingFields";
 
 export type SourceSignalStatus =
   "checking" | "ready" | "recording" | "silent" | "unavailable";
@@ -11,20 +17,30 @@ export type SourceSignal = {
   level: number | null;
 };
 
-export type RecorderPanelProps = {
+const startPrompts = {
+  ready: { label: "Record", detail: "Your notes will appear in My meetings." },
+  checking: {
+    label: "Checking…",
+    detail: "Looking for a recording or upload in progress.",
+  },
+  starting: {
+    label: "Starting…",
+    detail: "Connecting to your microphone and system audio.",
+  },
+};
+
+export type RecorderPanelProps = MeetingFieldsProps & {
+  startState?: keyof typeof startPrompts;
   busy: boolean;
   error: string | null;
   isRecording: boolean;
   message: string | null;
   sourceSignals: SourceSignal[];
+  sourcePickers?: ReactNode;
   startedAt?: string;
-  tags: string;
-  title: string;
   variant?: "default" | "compact";
   onStartRecording: () => void;
   onStopAndUpload: () => void;
-  onTagsChange: (value: string) => void;
-  onTitleChange: (value: string) => void;
 };
 
 const clampLevel = (level: number | null) => {
@@ -38,7 +54,7 @@ const statusHints: Partial<Record<SourceSignalStatus, string>> = {
   unavailable: "Source unavailable",
 };
 
-function SourceSignalCard({ source }: { source: SourceSignal }) {
+export function SourceSignalCard({ source }: { source: SourceSignal }) {
   const level = clampLevel(source.level);
   const levelPercent = level === null ? 0 : Math.round(level * 100);
   const statusHint = statusHints[source.status];
@@ -47,18 +63,23 @@ function SourceSignalCard({ source }: { source: SourceSignal }) {
   } as CSSProperties;
 
   return (
-    <article className="source-card">
+    <article className="source-card" data-source={source.id}>
       <div className="source-card-header">
         <div>
           <strong>{source.label}</strong>
-          <span>{source.detail}</span>
+          <span className="source-detail" title={source.detail}>
+            {source.detail}
+          </span>
         </div>
       </div>
       <div
         aria-label={`${source.label} signal level${statusHint ? `: ${statusHint}` : ""}`}
         aria-valuemax={100}
         aria-valuemin={0}
-        aria-valuenow={level === null ? undefined : levelPercent}
+        aria-valuenow={levelPercent}
+        aria-valuetext={
+          level === null ? (statusHint ?? "No reading") : undefined
+        }
         data-status={source.status}
         className="source-meter"
         role="meter"
@@ -73,12 +94,37 @@ function SourceSignalCard({ source }: { source: SourceSignal }) {
   );
 }
 
+export function RecordingTimer({ startedAt }: { startedAt: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const start = Date.parse(startedAt);
+  if (!Number.isFinite(start)) return null;
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  const time = [
+    Math.floor(seconds / 3600),
+    Math.floor(seconds / 60) % 60,
+    seconds % 60,
+  ]
+    .map((unit) => String(unit).padStart(2, "0"))
+    .join(":");
+  return (
+    <span role="timer" aria-label="Elapsed recording time">
+      {time}
+    </span>
+  );
+}
+
 export function RecorderPanel({
   busy,
   error,
   isRecording,
   message,
   sourceSignals,
+  sourcePickers,
+  startState = "ready",
   startedAt,
   tags,
   title,
@@ -88,20 +134,33 @@ export function RecorderPanel({
   onTagsChange,
   onTitleChange,
 }: RecorderPanelProps) {
+  const prompt = startPrompts[startState];
   return (
     <div className={`panel recorder-panel recorder-panel-${variant}`}>
-      <div>
-        <h1>Recorder</h1>
+      <div className="location">
+        My meetings <span>/</span> Personal
       </div>
+      <h1>Recorder</h1>
       <div className="record-action-row">
+        <div className="record-meta">
+          <strong>
+            {isRecording ? "Recording in progress" : "Personal recording"}
+          </strong>
+          {isRecording && startedAt ? (
+            <RecordingTimer key={startedAt} startedAt={startedAt} />
+          ) : null}
+          {!isRecording ? <span role="status">{prompt.detail}</span> : null}
+        </div>
         {!isRecording ? (
           <button
             type="button"
             className="record-button"
             onClick={onStartRecording}
-            disabled={busy}
+            disabled={
+              busy || startState !== "ready" || Boolean(fieldError(title, tags))
+            }
           >
-            Record
+            {prompt.label}
           </button>
         ) : (
           <button
@@ -113,38 +172,21 @@ export function RecorderPanel({
             Stop and upload
           </button>
         )}
-        {isRecording || startedAt ? (
-          <div className="record-meta">
-            {isRecording ? <strong>Recording in progress</strong> : null}
-            {startedAt ? <span>Started {startedAt}</span> : null}
-          </div>
-        ) : null}
       </div>
-      <div className="source-grid" aria-label="Audio source status">
-        {sourceSignals.map((source) => (
-          <SourceSignalCard key={source.id} source={source} />
-        ))}
-      </div>
-      <div className="details-grid">
-        <label>
-          Title
-          <input
-            value={title}
-            onChange={(event) => onTitleChange(event.currentTarget.value)}
-            placeholder="Optional"
-            disabled={busy || isRecording}
-          />
-        </label>
-        <label>
-          Tags
-          <input
-            value={tags}
-            onChange={(event) => onTagsChange(event.currentTarget.value)}
-            placeholder="planning, research"
-            disabled={busy || isRecording}
-          />
-        </label>
-      </div>
+      {sourcePickers ?? (
+        <div className="source-grid" aria-label="Audio source status">
+          {sourceSignals.map((source) => (
+            <SourceSignalCard key={source.id} source={source} />
+          ))}
+        </div>
+      )}
+      <MeetingFields
+        title={title}
+        tags={tags}
+        onTitleChange={onTitleChange}
+        onTagsChange={onTagsChange}
+        disabled={busy || isRecording}
+      />
       {message ? <p className="message">{message}</p> : null}
       {error ? <p className="error">{error}</p> : null}
     </div>

@@ -13,6 +13,7 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { AskPageLayout } from "../features/ask/AskPageLayout";
+import { AskMeetingLink } from "../features/ask/AskMeetingLink";
 import { buildConversationMessagesUpdate } from "../features/ask/askConversationUtils";
 import {
   resolveAskCapabilities,
@@ -27,13 +28,10 @@ import { useAskPageEffects } from "../features/ask/useAskPageEffects";
 import { trpc } from "../services/trpc";
 import { useGuildContext } from "../contexts/GuildContext";
 import type { AskConversation, AskMessage } from "../../types/ask";
-import {
-  buildDisplayMessages,
-  resolveListMode,
-  type ListMode,
-} from "../utils/askLinks";
+import { buildDisplayMessages, type ListMode } from "../utils/askLinks";
 import {
   resolveAskFocusReady,
+  resolveAskSearch,
   filterConversationsByQuery,
   prependOptimisticConversation,
   resolveAllowOptimistic,
@@ -53,16 +51,9 @@ export default function Ask() {
   const { selectedGuildId, guilds } = useGuildContext();
   const trpcUtils = trpc.useUtils();
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as {
-    list?: "mine" | "shared" | "archived";
-    conversationId?: string;
-    messageId?: string;
-    meetingId?: string;
-    eventId?: string;
-  };
-  const listMode = resolveListMode(search.list ?? null);
-  const highlightedMessageId = search.messageId ?? null;
-  const searchConversationId = search.conversationId || null;
+  const search = useSearch({ from: "/portal/server/$serverId/ask" });
+  const { listMode, highlightedMessageId, searchConversationId, linkedId } =
+    resolveAskSearch(search);
   const [query, setQuery] = useState("");
   const [meetingQuery, setMeetingQuery] = useState("");
   const [debouncedMeetingQuery] = useDebouncedValue(meetingQuery, 300);
@@ -230,6 +221,7 @@ export default function Ask() {
           list: mode,
           conversationId: conversationId ?? undefined,
           messageId: undefined,
+          contextMeetingId: undefined,
         }),
       });
     },
@@ -459,7 +451,7 @@ export default function Ask() {
       shareModalOpen,
       archiveModalOpen,
       feedbackModalOpen,
-      pickerOpen,
+      pickerOpen: pickerOpen || Boolean(linkedId),
     }),
     selectedGuildId,
     askAccessAllowed,
@@ -473,7 +465,7 @@ export default function Ask() {
     listIds,
     listBusy,
     conversationBusy,
-    isCreatingNew,
+    isCreatingNew: isCreatingNew || Boolean(linkedId),
     newConversationRequested,
     askPending: askMutation.isPending,
     highlightedMessageId,
@@ -684,13 +676,24 @@ export default function Ask() {
               listMode={listMode}
               isArchived={isArchived}
               pending={askMutation.isPending}
-              onRemove={(id) =>
+              onRemove={(id) => {
                 setContextMeetings((current) =>
                   current.filter((item) => item.id !== id),
-                )
-              }
+                );
+                inputRef.current?.focus();
+              }}
             />
           ),
+        }}
+      />
+      <AskMeetingLink
+        id={linkedId}
+        pending={askMutation.isPending}
+        onUse={(meeting) => {
+          setContextMeetings([meeting]);
+          setIsCreatingNew(true);
+          setNewConversationRequested(true);
+          setErrorMessage(null);
         }}
       />
       <AskContextModal

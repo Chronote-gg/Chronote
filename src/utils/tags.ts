@@ -9,14 +9,18 @@ export function parseTags(input?: string | null): string[] | undefined {
 
 export function normalizeTags(tags?: string[] | null): string[] | undefined {
   if (!tags) return undefined;
-  const cleaned = tags
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .map((t) => t);
+  const cleaned = tags.map((t) => t.trim()).filter(Boolean);
   return cleaned.length ? Array.from(new Set(cleaned)) : undefined;
 }
 
-// Build a simple frequency map and return the top N tags (most used first).
+/** Match the ordered list used by the conditional write. A missing list is empty. */
+export function sameTags(current: string[] = [], expected: string[]) {
+  return (
+    current.length === expected.length &&
+    current.every((tag, index) => tag === expected[index])
+  );
+}
+
 /**
  * Return the top tags with a simple recency weight.
  * More recent meetings contribute higher weight (linear decay by index).

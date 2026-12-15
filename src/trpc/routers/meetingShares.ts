@@ -1,21 +1,18 @@
 import type { MeetingShareRecord } from "../../types/db";
 import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import { TRPCError } from "@trpc/server";
+import { buildRequesterTag } from "../../utils/requesterTag";
 import { z } from "zod";
-import { CONFIG_KEYS } from "../../config/keys";
 import {
-  getSnapshotEnum,
-  resolveConfigSnapshot,
-} from "../../services/unifiedConfigService";
+  ensureUserCanShareMeeting,
+  ensureSharingAllowed,
+  resolveMeetingChannelId,
+  resolveMeetingSharePolicy,
+  type MeetingSharePolicy,
+} from "../../services/meetingShareManagement";
 import { getMeetingHistoryService } from "../../services/meetingHistoryService";
-import {
-  ensureManageGuildWithUserToken,
-  type GuildSessionCache,
-} from "../../services/guildAccessService";
-import {
-  ensureUserCanManageChannel,
-  ensureUserCanViewChannel,
-} from "../../services/discordPermissionsService";
+import { ensureManageGuildWithUserToken } from "../../services/guildAccessService";
+import { ensureUserCanViewChannel } from "../../services/discordPermissionsService";
 import { buildSharedMeetingPayloadService } from "../../services/meetingSharePayloadService";
 import {
   getMeetingShareRecordByShareIdService,
@@ -25,38 +22,6 @@ import {
 } from "../../services/meetingShareService";
 import type { AuthedProfile, TrpcContext } from "../context";
 import { guildMemberProcedure, publicProcedure, router } from "../trpc";
-
-type MeetingSharePolicy = "off" | "server" | "public";
-
-const resolveMeetingSharePolicy = async (guildId: string) => {
-  const snapshot = await resolveConfigSnapshot({ guildId });
-  const meetingSharingPolicy =
-    getSnapshotEnum(snapshot, CONFIG_KEYS.meetings.sharingPolicy, [
-      "off",
-      "server",
-      "public",
-    ]) ?? "server";
-  return { meetingSharingPolicy };
-};
-
-const ensureSharingAllowed = (
-  policy: MeetingSharePolicy,
-  visibility: MeetingShareVisibilityInput,
-) => {
-  if (visibility === "private") return;
-  if (policy === "off") {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Sharing is disabled for this server",
-    });
-  }
-  if (visibility === "public" && policy !== "public") {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Public sharing is disabled for this server",
-    });
-  }
-};
 
 const ensureShareRecordAllowedByPolicy = (
   policy: MeetingSharePolicy,
@@ -73,89 +38,10 @@ const ensureShareRecordAllowedByPolicy = (
   }
 };
 
-const resolveMeetingChannelId = (history: {
-  channelId?: string;
-  channelId_timestamp: string;
-}) => history.channelId ?? history.channelId_timestamp.split("#")[0] ?? "";
-
 const setNoStoreHeaders = (ctx: {
   res: { setHeader: (key: string, value: string) => void };
 }) => {
   ctx.res.setHeader("Cache-Control", "no-store");
-};
-
-const buildRequesterTag = (user: {
-  id?: string | null;
-  username?: string | null;
-  discriminator?: string | null;
-}) => {
-  const username = user.username ?? user.id ?? "unknown";
-  const discriminator = user.discriminator;
-  if (discriminator && discriminator !== "0") {
-    return `${username}#${discriminator}`;
-  }
-  return username;
-};
-
-const ensureUserCanShareMeeting = async (options: {
-  accessToken: string;
-  guildId: string;
-  meeting: NonNullable<Awaited<ReturnType<typeof getMeetingHistoryService>>>;
-  userId: string;
-  session?: GuildSessionCache;
-}) => {
-  const manageGuild = await ensureManageGuildWithUserToken(
-    options.accessToken,
-    options.guildId,
-    { userId: options.userId, session: options.session },
-  );
-  if (manageGuild === null) {
-    throw new TRPCError({
-      code: "TOO_MANY_REQUESTS",
-      message: "Discord rate limited. Please retry.",
-    });
-  }
-  if (manageGuild === true) {
-    return;
-  }
-
-  if (!options.meeting.meetingCreatorId) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Manage Server permission required for this meeting",
-    });
-  }
-
-  if (options.meeting.meetingCreatorId === options.userId) {
-    return;
-  }
-
-  if (options.meeting.isAutoRecording) {
-    const channelId = resolveMeetingChannelId(options.meeting);
-    const allowed = await ensureUserCanManageChannel({
-      guildId: options.guildId,
-      channelId,
-      userId: options.userId,
-    });
-    if (allowed === null) {
-      throw new TRPCError({
-        code: "TOO_MANY_REQUESTS",
-        message: "Discord rate limited. Please retry.",
-      });
-    }
-    if (!allowed) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "Manage channel permission required",
-      });
-    }
-    return;
-  }
-
-  throw new TRPCError({
-    code: "FORBIDDEN",
-    message: "Only the meeting starter can share this meeting",
-  });
 };
 
 const requireShareableMeeting = async (guildId: string, meetingId: string) => {
@@ -184,9 +70,12 @@ async function requireShareManagement(
   );
   await ensureUserCanShareMeeting({
     guildId: input.serverId,
-    accessToken: ctx.user.accessToken ?? "",
     userId: ctx.user.id,
-    session: ctx.req.session,
+    manageGuild: await ensureManageGuildWithUserToken(
+      ctx.user.accessToken ?? "",
+      input.serverId,
+      { userId: ctx.user.id, session: ctx.req.session },
+    ),
     meeting,
   });
   return {

@@ -1,0 +1,58 @@
+.tabs button.caption-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  align-self: center;
+  color: var(--soft);
+  font-size: 13px;
+  white-space: nowrap;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.tabs button.caption-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+.tabs button.caption-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--line), var(--violet) 28%);
+  color: var(--soft);
+  background: rgba(153, 159, 255, 0.09);
+}
+.tabs button.caption-toggle:hover {
+  background: rgba(153, 159, 255, 0.16);
+}
+.caption-warning {
+  margin: 8px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #342b21;
+  color: var(--amber);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.caption-consent {
+  display: grid;
+  gap: 16px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.caption-consent p {
+  margin: 0;
+}
+@container (max-width:450px) {
+  .tabs button.caption-toggle[aria-pressed="true"] span {
+    display: none;
+  }
+  .tabs button.caption-toggle[aria-pressed="true"] {
+    padding: 5px 7px;
+  }
+}
+@media (max-height: 500px) {
+  .caption-consent {
+    font-size: 14px;
+    gap: 11px;
+  }
+}

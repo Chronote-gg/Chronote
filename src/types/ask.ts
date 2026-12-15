@@ -1,3 +1,5 @@
+export type AskRunStatus =
+  "queued" | "running" | "completed" | "stopped" | "interrupted" | "failed";
 export type AskMessageRole = "user" | "chronote";
 export type AskConversationVisibility = "private" | "server" | "public";
 export type AskCitation = {

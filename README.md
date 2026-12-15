@@ -250,7 +250,7 @@ Notes:
 - Terraform provisions an internet-facing ALB for the API (listener on 80/443) unless `ENABLE_API_ALB=false`, and adds the Route53 alias + ACM cert when `API_DOMAIN` is also set. A bot-only environment needs neither, because the Discord gateway connection is outbound. See `_infra/README.md` for parking a non-production environment.
 - Runtime secrets for ECS are stored in **AWS Secrets Manager** and referenced by the task definition (see `_infra/README.md`).
 - Hosted desktop recorder routes are open to any signed-in account, gated by desktop OAuth token scopes rather than an allowlist. Desktop recordings use segmented upload state in DynamoDB plus S3 audio objects.
-- Desktop productization and release gates are documented in `docs/desktop-productization.md`.
+- The Desktop Studio source includes Windows recording, optional on-device English captions, saved recording recovery with account checks, media import, notes and transcript search, file export, opt-in playback, Ask with citations, meeting and chat sharing, reviewed notes corrections and personal meeting edits. Availability depends on the installed build and server support. See [Desktop productization and release gates](docs/desktop-productization.md) for build and verification details.
 - Helpers: `yarn terraform:init | plan | apply`.
 - IaC scanning: `yarn checkov` (Checkov) locally; also runs in CI.
 

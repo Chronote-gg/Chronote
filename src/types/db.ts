@@ -143,7 +143,7 @@ export interface SuggestionHistoryEntry {
   displayName?: string;
   text: string;
   createdAt: string; // ISO timestamp
-  source?: "discord" | "web";
+  source?: "discord" | "web" | "desktop";
   baseNotesVersion?: number;
   resultingNotesVersion?: number;
 }
@@ -169,7 +169,7 @@ export type NotesEditSource =
 
 export type FeedbackRating = "up" | "down";
 export type FeedbackTargetType = "meeting_summary" | "ask_answer";
-export type FeedbackSource = "discord" | "web";
+export type FeedbackSource = "discord" | "web" | "desktop";
 
 export type MeetingOwnershipScope = "guild" | "personal";
 export type MeetingAccessGrantRole = "viewer" | "editor";

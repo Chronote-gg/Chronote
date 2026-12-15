@@ -117,6 +117,23 @@ async function disableMeetingShare(
   return resolveMissingShareState("private");
 }
 
+function checkExpectedShare(
+  existing: MeetingShareByMeetingRecord | undefined,
+  {
+    accessVersion,
+    expectedShareId,
+  }: { accessVersion?: number; expectedShareId?: string | null },
+) {
+  if (existing && (existing.accessVersion ?? 0) > (accessVersion ?? 0))
+    throw shareConflict();
+  if (expectedShareId === undefined) return;
+  const currentId =
+    existing && existing.accessVersion === accessVersion
+      ? existing.shareId
+      : null;
+  if (expectedShareId !== currentId) throw shareConflict();
+}
+
 export async function setMeetingShareVisibilityService(params: {
   guildId: string;
   meetingId: string;
@@ -124,13 +141,13 @@ export async function setMeetingShareVisibilityService(params: {
   sharedByUserId: string;
   sharedByTag?: string;
   forceRotate?: boolean;
+  expectedShareId?: string | null;
   accessVersion?: number;
 }): Promise<MeetingShareState> {
   const repo = getMeetingShareRepository();
   const existing = await repo.getByMeetingId(params.guildId, params.meetingId);
 
-  if (existing && (existing.accessVersion ?? 0) > (params.accessVersion ?? 0))
-    throw shareConflict();
+  checkExpectedShare(existing, params);
 
   if (params.visibility === "private")
     return disableMeetingShare(repo, existing);

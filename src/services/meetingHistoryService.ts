@@ -1,6 +1,6 @@
+import type { GrantUpdate } from "../repositories/meetingGrantStorage";
 import type { RuntimeApiOperation } from "./runtimeApiOperationService";
 import type {
-  MeetingAccessGrant,
   MeetingHistory,
   NotesEditSource,
   SuggestionHistoryEntry,
@@ -184,12 +184,14 @@ export async function updateMeetingTagsService(
   channelIdTimestamp: string,
   tags: string[],
   expectedAccessVersion: number,
+  expectedTags?: string[],
 ) {
   return getMeetingHistoryRepository().updateTags(
     guildId,
     channelIdTimestamp,
     tags,
     expectedAccessVersion,
+    expectedTags,
   );
 }
 
@@ -203,11 +205,7 @@ export async function updateMeetingArchiveService(params: {
   return getMeetingHistoryRepository().updateArchive(params);
 }
 
-export async function updateMeetingAccessGrantsService(params: {
-  guildId: string;
-  channelId_timestamp: string;
-  accessGrants: MeetingAccessGrant[];
-}) {
+export async function updateMeetingAccessGrantsService(params: GrantUpdate) {
   const repository = getMeetingHistoryRepository();
   const previous = await repository.get(
     params.guildId,

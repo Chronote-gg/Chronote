@@ -29,7 +29,7 @@
   gap: 0.5rem;
 }
 
-.retained-actions button {
+.retained-actions > button {
   padding: 0.52rem 0.72rem;
 }
 
@@ -48,7 +48,7 @@
 .retained-recording-card .error {
   color: #fca5a5;
 }
-.retained-actions button {
+.retained-actions > button {
   font: inherit;
   font-weight: 800;
   border: 0;
@@ -57,15 +57,47 @@
   background: #8ed7ff;
   cursor: pointer;
 }
-.retained-actions button.secondary-button {
+.retained-actions > button.secondary-button {
   background: #1e293b;
   color: #dbeafe;
 }
-.retained-actions button:disabled {
+.retained-actions > button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
+.saved-account {
+  color: var(--muted, #b1bed2);
+  line-height: 1.5;
+  max-width: 62ch;
+}
+.recording-confirm {
+  display: grid;
+  gap: 10px;
+  max-width: 415px;
+}
+.recording-confirm strong {
+  overflow-wrap: anywhere;
+}
+.recording-confirm > span {
+  color: var(--muted, #b1bed2);
+}
+.recording-confirm p {
+  margin: 0;
+  color: var(--ink, #f8fbff);
+  line-height: 1.5;
+}
+.recording-confirm .row {
+  margin-top: 6px;
+  gap: 8px;
+}
+.retained-actions .recording-confirm .delete-confirm {
+  background: #ff98a9;
+  color: #29131a;
+}
+.retained-actions .recording-confirm .delete-confirm:hover {
+  background: #ffb1bf;
+}
 .retained-recording-card .retry-upload:disabled {
   color: #64748b;
   background: #1e293b;

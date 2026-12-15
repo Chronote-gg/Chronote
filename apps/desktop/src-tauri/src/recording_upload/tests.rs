@@ -1,4 +1,5 @@
 use super::*;
+use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 struct ApiStub {
@@ -138,7 +139,7 @@ impl Draft {
         let bytes = (0..100).collect::<Vec<u8>>();
         fs::write(source_dir.join("owner_mic-000000.wav"), &bytes).unwrap();
         let manifest = create_active_recording_manifest(
-            "original-recording",
+            &recording_id_from_directory(&directory).unwrap(),
             "2026-06-15T00:00:00.000Z",
             Some("Saved draft".to_string()),
             vec!["research".to_string()],
@@ -166,7 +167,10 @@ impl Draft {
         let reloaded = repair_retained_recording_manifest(&self.directory).unwrap();
         assert_eq!(reloaded.status, RETAINED_RECORDING_STATUS_PAUSED);
         assert_eq!(reloaded.upload_id.as_deref(), Some("original-upload"));
-        assert_eq!(reloaded.recording_id, "original-recording");
+        assert_eq!(
+            reloaded.recording_id,
+            recording_id_from_directory(&self.directory).unwrap()
+        );
         assert_eq!(reloaded.title.as_deref(), Some("Saved draft"));
         assert_eq!(reloaded.tags, ["research"]);
         assert_eq!(
@@ -290,7 +294,7 @@ fn parent_pause_and_defensive_paused_success_never_submit_segments_or_cleanup() 
             let draft = Draft::new(RECORDING_SEGMENT_STATUS_UPLOADED);
             assert!(matches!(submit_recording_manifest_with_token(&api.url, &draft.directory, &draft.manifest, "test-token").await, Err(RecordingUploadError::Paused(_))));
             mark_recording_manifest_failed(&draft.directory, &draft.manifest, "outer failure handler").unwrap();
-            update_manifest_after_stop(&draft.directory, &draft.manifest, Some("Saved draft".to_string()), vec!["research".to_string()]).unwrap();
+            update_manifest_after_stop(&draft.directory, &draft.manifest).unwrap();
             draft.assert_preserved();
             assert!(matches!(submit_recording_manifest_with_token(&api.url, &draft.directory, &draft.manifest, "test-token").await, Err(RecordingUploadError::Paused(_))));
             assert_eq!(api.requests.load(Ordering::SeqCst), 1);
@@ -363,6 +367,70 @@ fn paused_manifest_repair_keeps_pause_while_recovering_a_sealed_segment() {
 }
 
 #[test]
+fn saving_during_capture_preserves_uploaded_parts_and_survives_an_interrupted_submit() {
+    let draft = Draft::new(RECORDING_SEGMENT_STATUS_UPLOADED);
+    let before = draft.manifest.lock().unwrap().clone();
+    let details = RecordingDetails::new(Some("Second take".into()), vec!["review".into()]).unwrap();
+    details
+        .save(&draft.directory, &draft.manifest, &before.started_at)
+        .unwrap();
+    let saved = read_retained_recording_manifest(&draft.directory).unwrap();
+    assert_eq!(saved.title.as_deref(), Some("Second take"));
+    assert_eq!(saved.tags, ["review"]);
+    assert_eq!(saved.upload_id, before.upload_id);
+    assert_eq!(
+        serde_json::to_value(saved.segments).unwrap(),
+        serde_json::to_value(before.segments).unwrap()
+    );
+    update_manifest_after_stop(&draft.directory, &draft.manifest).unwrap();
+    let recovered = repair_retained_recording_manifest(&draft.directory).unwrap();
+    assert_eq!(recovered.title, saved.title);
+    assert_eq!(recovered.tags, saved.tags);
+    assert_eq!(recovered.status, RETAINED_RECORDING_STATUS_FAILED_UPLOAD);
+}
+
+#[test]
+fn failed_or_stale_detail_edits_cannot_replace_the_title_used_by_stop() {
+    let draft = Draft::new(RECORDING_SEGMENT_STATUS_UPLOADED);
+    let started_at = draft.manifest.lock().unwrap().started_at.clone();
+    let details = RecordingDetails::new(None, vec![]).unwrap();
+    assert!(details
+        .save(&draft.directory, &draft.manifest, "other start")
+        .is_err());
+    let file_in_place_of_directory = retained_manifest_path(&draft.directory);
+    assert!(details
+        .save(&file_in_place_of_directory, &draft.manifest, &started_at)
+        .is_err());
+    let saved = read_retained_recording_manifest(&draft.directory).unwrap();
+    assert_eq!(saved.title.as_deref(), Some("Saved draft"));
+    update_manifest_after_stop(&draft.directory, &draft.manifest).unwrap();
+    let stopped = read_retained_recording_manifest(&draft.directory).unwrap();
+    assert_eq!(stopped.title, saved.title);
+    assert_eq!(stopped.tags, ["research"]);
+}
+
+#[test]
+fn restarting_while_waiting_for_acknowledgement_keeps_the_original_upload_retryable() {
+    let draft = Draft::new(RECORDING_SEGMENT_STATUS_UPLOADED);
+    update_manifest_after_stop(&draft.directory, &draft.manifest).unwrap();
+
+    let recovered = repair_retained_recording_manifest(&draft.directory).unwrap();
+    assert_eq!(recovered.status, RETAINED_RECORDING_STATUS_FAILED_UPLOAD);
+    assert_eq!(recovered.upload_id.as_deref(), Some("original-upload"));
+    assert_eq!(
+        recovered.segments[0].status,
+        RECORDING_SEGMENT_STATUS_UPLOADED
+    );
+    assert_eq!(recovered.tags, ["research"]);
+    assert_eq!(
+        read_retained_recording_manifest(&draft.directory)
+            .unwrap()
+            .status,
+        recovered.status
+    );
+}
+
+#[test]
 fn unpaused_submission_still_marks_segments_submitted() {
     tauri::async_runtime::block_on(async {
         let api = ApiStub::new(vec![(
@@ -385,5 +453,12 @@ fn unpaused_submission_still_marks_segments_submitted() {
             RECORDING_SEGMENT_STATUS_SUBMITTED
         );
         assert_eq!(api.requests.load(Ordering::SeqCst), 1);
+        // If Windows closed after the receipt but before cleanup, only local cleanup is left.
+        let recovered = repair_retained_recording_manifest(&draft.directory).unwrap();
+        assert_eq!(
+            recovered.status,
+            RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED
+        );
+        assert_eq!(recovered.upload_id.as_deref(), Some("original-upload"));
     });
 }

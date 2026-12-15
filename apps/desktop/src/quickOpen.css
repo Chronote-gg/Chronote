@@ -1,0 +1,108 @@
+button.open-shortcut {
+  color: var(--muted);
+  border: 1px solid var(--line);
+  padding: 3px 7px;
+  gap: 5px;
+  border-radius: 6px;
+}
+.open-shortcut svg {
+  width: 15px;
+  height: 15px;
+}
+.open-shortcut kbd {
+  font-weight: 500;
+  line-height: 1.45;
+  font-family: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.rail-top:has(.open-shortcut) {
+  gap: 6px;
+}
+.rail-top .open-shortcut + .small-only {
+  margin-left: 0;
+}
+dialog:has(.quick-open) {
+  width: min(536px, 94vw);
+  padding: 18px;
+}
+.quick-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.quick-open .search {
+  background: var(--base);
+}
+.quick-open input {
+  min-width: 0;
+}
+.quick-open .choices {
+  max-height: min(380px, max(88dvh - 214px, 96px));
+}
+.quick-open .choices:empty {
+  display: none;
+}
+.quick-open .choices button {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.quick-open .choices span {
+  min-width: 0;
+  flex: 1;
+}
+.quick-open .choices strong,
+.quick-open .choices span small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-open .choices strong {
+  font-weight: 550;
+}
+.quick-open .choices span small {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.quick-open .choices [aria-selected="true"] {
+  background: var(--selected);
+  color: var(--soft);
+}
+.quick-open svg {
+  flex: none;
+  color: var(--muted);
+}
+.quick-open .quick-help {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.quick-open p {
+  margin: 4px 2px;
+}
+.quick-open .call-lookup {
+  display: grid;
+  gap: 12px;
+}
+.quick-open .call-lookup .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+@media (max-width: 420px) {
+  .open-shortcut kbd {
+    display: none;
+  }
+  .quick-open .choices button {
+    padding: 8px;
+    gap: 8px;
+  }
+  dialog:has(.quick-open) {
+    padding: 12px;
+  }
+}

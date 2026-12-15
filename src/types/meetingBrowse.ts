@@ -1,12 +1,9 @@
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
 import type { MeetingHistory } from "./db";
-export type MeetingBrowseScope =
-  { kind: "all" } | { kind: "personal" } | { kind: "guild"; serverId: string };
-export type MeetingBrowseFilters = {
-  scope: MeetingBrowseScope;
-  attendedOnly: boolean;
-  channelId?: string;
-};
+export type {
+  MeetingBrowseScope,
+  MeetingBrowseFilters,
+} from "./meetingBrowseFilters";
 export type GuildShareIndexMetadata = Pick<
   MeetingHistory,
   | "guildId"

@@ -2,6 +2,7 @@ declare global {
   interface Window {
     __TAURI__?: {
       core: {
+        convertFileSrc(filePath: string, protocol: string): string;
         invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
       };
       event?: {

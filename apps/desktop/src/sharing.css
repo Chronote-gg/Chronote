@@ -1,0 +1,129 @@
+.recipient-form,
+.share-options,
+.share-review {
+  display: grid;
+  gap: 12px;
+}
+.recipient-form .quiet[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--soft);
+}
+.recipient-form input,
+.recipient-form select {
+  flex: 1;
+  font-size: 14px;
+  min-width: 0;
+}
+.recipient-group ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.recipient-group h2 {
+  font-size: 15px;
+}
+.recipient-group h2 small {
+  margin-left: 4px;
+  color: var(--soft);
+}
+.recipient-group li {
+  padding-block: 8px;
+  min-height: 50px;
+}
+.recipient-group li + li {
+  border-top: 1px solid var(--line);
+}
+.recipient-group li > svg {
+  color: var(--muted);
+}
+.recipient-group li > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 14px;
+  min-width: 0;
+}
+.recipient-id {
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  color: var(--muted);
+}
+.share-options legend {
+  margin-bottom: 10px;
+}
+.action-form .share-options label {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 13px;
+  align-items: center;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.share-options label > svg {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+.share-options label:hover {
+  background: var(--surface);
+}
+.share-options label[data-selected="true"] {
+  background: color-mix(in srgb, var(--selected) 66%, var(--base));
+  border-color: var(--violet);
+}
+.share-options label[data-selected="true"] > svg {
+  color: var(--violet);
+}
+.share-options label[data-disabled="true"] {
+  color: var(--muted);
+  background: none;
+  cursor: default;
+  border-color: var(--line);
+}
+.share-options label > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.share-options label > span > span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.share-options strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.share-options strong small {
+  color: var(--soft);
+  font-size: 12px;
+}
+.share-review p {
+  color: var(--muted);
+}
+.confirm-row .push .quiet {
+  color: var(--soft);
+  background: var(--selected);
+  padding: 10px 16px;
+}
+@container (max-width:445px) {
+  .action-form .share-options label {
+    padding: 12px;
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .share-options label > svg {
+    display: none;
+  }
+  .recipient-form .row {
+    flex-wrap: wrap;
+  }
+  .recipient-form input {
+    min-width: 140px;
+  }
+}

@@ -110,10 +110,29 @@ async function mockAsk(
     },
     "ask.getConversation": { conversation, messages },
   };
+  const linked: unknown[] = [];
+  const sends: unknown[] = [];
   await page.route("**/trpc/**", async (route) => {
     const paths = decodeURIComponent(
       new URL(route.request().url()).pathname.split("/trpc/")[1],
     ).split(",");
+    if (paths.includes("ask.linkedMeeting")) {
+      const url = new URL(route.request().url());
+      const input = JSON.parse(url.searchParams.get("input") ?? "{}")[
+        paths.indexOf("ask.linkedMeeting")
+      ];
+      linked.push(input);
+      data["ask.linkedMeeting"] =
+        input?.id === "planning"
+          ? {
+              id: "planning",
+              title: "Product planning",
+              timestamp: "2026-11-16T14:00:00Z",
+            }
+          : null;
+    }
+    if (paths.includes("ask.startRun") || paths.includes("ask.ask"))
+      sends.push(Object.values(route.request().postDataJSON())[0]);
     if (paths.includes("ask.startRun"))
       expect(Object.values(route.request().postDataJSON())[0]).toMatchObject({
         contextMeetingIds: ["planning"],
@@ -132,7 +151,124 @@ async function mockAsk(
       ),
     });
   });
+  return { linked, sends };
 }
+
+test("Ask meeting link opens a fresh question only after confirmation and sends nothing on its own", async ({
+  page,
+}) => {
+  const calls = await mockAsk(page, false, true);
+  await page.goto("/portal/server/example/ask?contextMeetingId=planning");
+  const dialog = page.getByRole("dialog", { name: "Ask about this meeting" });
+  await expect(dialog.getByText("Product planning")).toBeVisible();
+  expect(calls.linked).toEqual([{ serverId: "example", id: "planning" }]);
+  expect(calls.sends).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Use meeting" }).click();
+  await expect(page.getByTestId("ask-title")).toHaveText(/New chat/i);
+  await expect(page).not.toHaveURL(/contextMeetingId/);
+  const chip = page.getByText(
+    "Included with your next question as meeting context",
+  );
+  await expect(chip).toBeVisible();
+  await expect(page.getByTestId("ask-input")).toHaveValue("");
+  expect(calls.sends).toHaveLength(0);
+  await page.getByTestId("ask-input").fill("Preview question");
+  await page.getByTestId("ask-send").click();
+  await expect.poll(() => calls.sends.length).toBe(1);
+  await expect(
+    page
+      .getByTestId("ask-messages")
+      .getByText("Preview answer", { exact: true }),
+  ).toBeVisible();
+  expect(calls.sends).toHaveLength(1);
+  expect(calls.sends[0]).toMatchObject({
+    serverId: "example",
+    contextMeetingIds: ["planning"],
+  });
+  await expect(chip).toHaveCount(0);
+});
+
+test("Ask meeting link can be removed by keyboard while keeping a draft unsent", async ({
+  page,
+}) => {
+  const calls = await mockAsk(page);
+  await page.goto("/portal/server/example/ask?contextMeetingId=planning");
+  const dialog = page.getByRole("dialog", { name: "Ask about this meeting" });
+  await expect(
+    dialog.getByRole("button", { name: "Close meeting preview" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Use meeting" }).click();
+  const input = page.getByRole("textbox", { name: "Your question" });
+  const remove = page.getByRole("button", {
+    name: "Remove Product planning from context",
+  });
+  await input.fill("What did we decide?");
+  await input.press("Shift+Tab");
+  await expect(remove).toBeFocused();
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("What did we decide?");
+  expect(calls.sends).toHaveLength(0);
+});
+
+test("Ask meeting link can be declined on a short screen without modifying the previous chat", async ({
+  page,
+}) => {
+  const calls = await mockAsk(page, false, true);
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto("/portal/server/example/ask?contextMeetingId=planning");
+  const dialog = page.getByRole("dialog", { name: "Ask about this meeting" });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(/contextMeetingId/);
+  await expect(page.getByTestId("ask-title")).toHaveText("Preview question");
+  await expect(
+    page.getByText("Included with your next question as meeting context"),
+  ).toHaveCount(0);
+  expect(calls.sends).toHaveLength(0);
+});
+
+test("Ask meeting link does not attach a missing meeting or send a fallback question", async ({
+  page,
+}) => {
+  const calls = await mockAsk(page);
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto(
+    "/portal/server/example/ask?contextMeetingId=room%232026-01-01T10%3A00%3A00.000Z",
+  );
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("This meeting is unavailable");
+  await expect(dialog.getByRole("button", { name: "Use meeting" })).toHaveCount(
+    0,
+  );
+  expect(calls.linked).toEqual([
+    { serverId: "example", id: "room#2026-01-01T10:00:00.000Z" },
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/contextMeetingId/);
+  await expect(
+    page.getByText("Included with your next question as meeting context"),
+  ).toHaveCount(0);
+  expect(calls.sends).toHaveLength(0);
+});
+
+test("Ask meeting link cannot add context to a saved conversation", async ({
+  page,
+}) => {
+  const calls = await mockAsk(page, false, true);
+  await page.goto(
+    "/portal/server/example/ask?conversationId=preview-chat&contextMeetingId=planning",
+  );
+  await expect(page.getByTestId("ask-title")).toHaveText("Preview question");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText("Included with your next question as meeting context"),
+  ).toHaveCount(0);
+  expect(calls.linked).toHaveLength(0);
+});
 
 test("selected Ask context does not cross browser conversation navigation", async ({
   page,

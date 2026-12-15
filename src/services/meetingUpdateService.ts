@@ -31,6 +31,8 @@ export type MeetingUpdateActionInput = {
   mutation: MeetingUpdateMutation;
   actor: Pick<NotesEdit, "editedBy">;
   expectedAccess?: { version?: number; unrestrictedOnly?: true };
+  /** Recheck caller-specific edit permissions against the row used for the conditional write. */
+  canUpdate?: (current: MeetingHistory) => boolean;
   notesEdit?: Omit<NotesEdit, "editedBy">;
   regeneration?: MeetingContentWrite["regeneration"];
   signal?: AbortSignal;
@@ -79,10 +81,12 @@ async function syncAcknowledgedNotes(input: {
   }
 }
 
-function expectedAccessMoved(
-  expected: MeetingUpdateActionInput["expectedAccess"],
+function updateDisallowed(
+  input: MeetingUpdateActionInput,
   history: MeetingHistory,
 ): boolean {
+  if (input.canUpdate?.(history) === false) return true;
+  const expected = input.expectedAccess;
   return Boolean(
     expected &&
     (history.accessVersion !== expected.version ||
@@ -127,8 +131,7 @@ export function createMeetingUpdateService(deps: Dependencies) {
     const before = await read(() =>
       deps.repository.getStrong(input.key, signal),
     );
-    if (!before || expectedAccessMoved(input.expectedAccess, before))
-      return { kind: "conflict" };
+    if (!before || updateDisallowed(input, before)) return { kind: "conflict" };
     const revisions = readMeetingUpdateRevisions(before);
     if (expectedNotesVersionMoved(input, revisions.notesVersion))
       return { kind: "conflict" };
@@ -177,6 +180,13 @@ export function createMeetingUpdateService(deps: Dependencies) {
     };
   };
 }
+export function readMeetingForUpdate(
+  key: MeetingUpdateKey,
+  signal: AbortSignal,
+) {
+  return getMeetingUpdateDeliveryRepository().getStrong(key, signal);
+}
+
 export async function updateMeeting(
   input: MeetingUpdateActionInput,
 ): Promise<MeetingUpdateActionResult> {

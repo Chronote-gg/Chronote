@@ -14,6 +14,7 @@ export type NotesCorrectionTokenRecord = {
   correctionId?: string;
   expiresAtMs: number;
   notesVersion: number;
+  accessVersion?: number;
   requesterId: string;
   newNotes: string;
   suggestion: SuggestionHistoryEntry;

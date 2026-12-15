@@ -1,29 +1,24 @@
 /** @jest-environment node */
 import { buildPausedDesktopDraftMarker } from "../../src/testSupport/personalMediaUploadFixtures";
 
-import { afterEach, beforeEach, describe, expect, test } from "@jest/globals";
+import { describe, expect, test } from "@jest/globals";
 import crypto from "node:crypto";
-import express from "express";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import { promisify } from "node:util";
-import { registerDesktopRoutes } from "../../src/api/desktop";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
-import { registerMockStorageRoutes } from "../../src/api/mockStorage";
-import { resetDesktopAuthMemoryRepository } from "../../src/repositories/desktopAuthRepository";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
-import { config } from "../../src/services/configService";
-
-type TokenResponse = {
-  access_token: string;
-  refresh_token: string;
-  scope: string;
-  user: {
-    id: string;
-    username: string;
-    avatar: string | null;
-  };
-};
+import { getMockStore } from "../../src/repositories/mockStore";
+import {
+  createDesktopServer,
+  createServer,
+  closeServer,
+  authorizeDesktopToken,
+  expectSuccess,
+  mockDesktopUser,
+  readJson,
+  buildAuthorizeUrl,
+  requestDesktopConsent,
+  submitDesktopConsent,
+  sendMediaForm,
+  useDesktopApiFixtures,
+} from "../fixtures/desktopApi";
 
 type RecordingSessionSource = {
   sourceId: string;
@@ -74,166 +69,6 @@ type RecordingJobResponse = {
   };
 };
 
-const originalMockEnabled = Object.getOwnPropertyDescriptor(
-  config.mock,
-  "enabled",
-);
-const originalPublicBaseUrl = Object.getOwnPropertyDescriptor(
-  config.mcp,
-  "publicBaseUrl",
-);
-const mockDesktopUser = {
-  id: "desktop-user-1",
-  username: "Desktop Tester",
-  avatar: null,
-};
-
-const createServer = (options: { authenticated?: boolean } = {}) => {
-  const authenticated = options.authenticated ?? true;
-  const session: {
-    oauthRedirect?: string;
-    save: (callback: (error?: Error) => void) => void;
-  } = {
-    save: (callback) => callback(),
-  };
-  const app = express();
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: false }));
-  app.use((req, _res, next) => {
-    const request = req as typeof req & {
-      session?: typeof session;
-      user?: typeof mockDesktopUser;
-      isAuthenticated?: () => boolean;
-    };
-    request.session = session;
-    if (authenticated) request.user = mockDesktopUser;
-    request.isAuthenticated = () => authenticated;
-    next();
-  });
-  registerDesktopRoutes(app);
-  registerMockStorageRoutes(app);
-  const server = app.listen(0);
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${port}`, session };
-};
-
-const createDesktopServer = () => {
-  const result = createServer();
-  Object.defineProperty(config.mcp, "publicBaseUrl", {
-    get: () => result.baseUrl,
-    configurable: true,
-  });
-  return result;
-};
-
-const closeServer = (server: http.Server) =>
-  promisify(server.close.bind(server))();
-
-const readJson = async <T>(response: Response): Promise<T> =>
-  (await response.json()) as T;
-
-const expectSuccess = async (response: Response) => {
-  if (response.ok) return;
-  throw new Error(
-    `Expected HTTP success but received ${response.status}: ${await response.text()}`,
-  );
-};
-
-const createPkceChallenge = (codeVerifier: string) =>
-  crypto.createHash("sha256").update(codeVerifier).digest("base64url");
-
-const ALL_DESKTOP_SCOPES = "profile:read personal_uploads:write meetings:read";
-
-const buildAuthorizeUrl = (
-  baseUrl: string,
-  redirectUri: string,
-  scope = ALL_DESKTOP_SCOPES,
-) => {
-  const codeVerifier = "A".repeat(64);
-  const authorizeUrl = new URL(`${baseUrl}/api/desktop/auth/authorize`);
-  authorizeUrl.searchParams.set("response_type", "code");
-  authorizeUrl.searchParams.set("redirect_uri", redirectUri);
-  authorizeUrl.searchParams.set(
-    "code_challenge",
-    createPkceChallenge(codeVerifier),
-  );
-  authorizeUrl.searchParams.set("code_challenge_method", "S256");
-  authorizeUrl.searchParams.set("scope", scope);
-  authorizeUrl.searchParams.set("state", "desktop-state");
-  return { authorizeUrl, codeVerifier };
-};
-
-const CONSENT_PATH = "/api/desktop/auth/authorize/consent";
-
-const extractConsentToken = (html: string) => {
-  const match = html.match(/name="consent_token" value="([^"]+)"/);
-  if (!match) throw new Error("Consent page did not contain a consent token.");
-  return match[1];
-};
-
-const requestDesktopConsent = async (
-  baseUrl: string,
-  redirectUri: string,
-  scope?: string,
-) => {
-  const { authorizeUrl, codeVerifier } = buildAuthorizeUrl(
-    baseUrl,
-    redirectUri,
-    scope,
-  );
-  const response = await fetch(authorizeUrl, { redirect: "manual" });
-  await expectSuccess(response);
-  return {
-    consentToken: extractConsentToken(await response.text()),
-    codeVerifier,
-  };
-};
-
-const submitDesktopConsent = async (
-  baseUrl: string,
-  consentToken: string,
-  decision: string,
-) =>
-  fetch(`${baseUrl}${CONSENT_PATH}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ consent_token: consentToken, decision }),
-    redirect: "manual",
-  });
-
-const authorizeDesktopToken = async (baseUrl: string, scope?: string) => {
-  const redirectUri = "http://127.0.0.1:49152/auth/callback";
-  const { consentToken, codeVerifier } = await requestDesktopConsent(
-    baseUrl,
-    redirectUri,
-    scope,
-  );
-
-  const authorizeResponse = await submitDesktopConsent(
-    baseUrl,
-    consentToken,
-    "approve",
-  );
-  expect(authorizeResponse.status).toBe(302);
-  const callbackUrl = new URL(authorizeResponse.headers.get("location") ?? "");
-  expect(callbackUrl.origin + callbackUrl.pathname).toBe(redirectUri);
-  expect(callbackUrl.searchParams.get("state")).toBe("desktop-state");
-  expect(callbackUrl.searchParams.get("error")).toBeNull();
-
-  const tokenResponse = await fetch(`${baseUrl}/api/desktop/auth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "authorization_code",
-      code: callbackUrl.searchParams.get("code"),
-      redirect_uri: redirectUri,
-      code_verifier: codeVerifier,
-    }),
-  });
-  await expectSuccess(tokenResponse);
-  return readJson<TokenResponse>(tokenResponse);
-};
-
 const postRecordingSession = (
   baseUrl: string,
   accessToken: string,
@@ -266,47 +101,20 @@ const uploadSegment = async (
   intent: RecordingSegmentIntentResponse,
   body: Buffer,
 ) => {
-  expect(intent.upload).toBeDefined();
-  const form = new FormData();
-  Object.entries(intent.upload!.fields).forEach(([name, value]) => {
-    form.set(name, value);
-  });
-  form.set(
-    "file",
-    new Blob([body], { type: intent.segment.contentType }),
-    `${intent.segment.sourceId}.wav`,
+  if (!intent.upload) throw new Error("Missing segment upload form");
+  await sendMediaForm(
+    intent.upload,
+    intent.segment.contentType,
+    intent.segment.sourceId + ".wav",
+    body,
   );
-
-  const response = await fetch(intent.upload!.url, {
-    method: "POST",
-    body: form,
-  });
-  expect(response.status).toBe(204);
 };
 
 const checksumSha256 = (body: Buffer) =>
   crypto.createHash("sha256").update(body).digest("hex");
 
 describe("desktop API", () => {
-  beforeEach(async () => {
-    resetMockStore();
-    resetDesktopAuthMemoryRepository();
-    Object.defineProperty(config.mock, "enabled", {
-      get: () => true,
-      configurable: true,
-    });
-  });
-
-  afterEach(() => {
-    resetMockStore();
-    resetDesktopAuthMemoryRepository();
-    if (originalMockEnabled) {
-      Object.defineProperty(config.mock, "enabled", originalMockEnabled);
-    }
-    if (originalPublicBaseUrl) {
-      Object.defineProperty(config.mcp, "publicBaseUrl", originalPublicBaseUrl);
-    }
-  });
+  useDesktopApiFixtures();
 
   test("stores unauthenticated desktop authorization redirects as relative paths", async () => {
     const { server, baseUrl, session } = createServer({ authenticated: false });
@@ -462,6 +270,69 @@ describe("desktop API", () => {
       }
 
       expect(limited).toBe(true);
+    } finally {
+      await closeServer(server);
+    }
+  });
+
+  test("requires a desktop bearer with meeting access even when the browser is signed in", async () => {
+    const { server, baseUrl } = createDesktopServer();
+    try {
+      const read = (authorization: string) =>
+        fetch(baseUrl + "/api/desktop/meetings", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization },
+          body: JSON.stringify({
+            kind: "detail",
+            serverId: "personal:synthetic",
+            id: "meeting",
+          }),
+        });
+      expect((await read("")).status).toBe(401);
+      const token = await authorizeDesktopToken(
+        baseUrl,
+        "profile:read personal_uploads:write",
+      );
+      const response = await read("Bearer " + token.access_token);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "insufficient_scope" });
+    } finally {
+      await closeServer(server);
+    }
+  });
+
+  test("limits library reads independently of the account's recording uploads", async () => {
+    const { server, baseUrl } = createDesktopServer();
+    try {
+      const token = await authorizeDesktopToken(baseUrl);
+      const read = (body: object) =>
+        fetch(baseUrl + "/api/desktop/meetings", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + token.access_token,
+          },
+          body: JSON.stringify(body),
+        });
+      const response = await read({
+        kind: "browse",
+        scope: { kind: "personal" },
+        range: "all",
+        attendedOnly: false,
+        archivedOnly: false,
+        timeZoneOffsetMinutes: 0,
+      });
+      await expectSuccess(response);
+      expect(await response.json()).toMatchObject({
+        meetings: expect.any(Array),
+        servers: expect.any(Array),
+      });
+      for (let i = 1; i < 60; i++) expect((await read({})).status).toBe(400);
+      expect((await read({})).status).toBe(429);
+      const upload = await postRecordingSession(baseUrl, token.access_token, [
+        { sourceId: "owner_mic", kind: "owner_mic", label: "Me" },
+      ]);
+      await expectSuccess(upload);
     } finally {
       await closeServer(server);
     }

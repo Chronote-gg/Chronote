@@ -48,7 +48,7 @@ fn retain_pause_result<T>(
     result
 }
 
-async fn post_recording_json<B: Serialize, T: DeserializeOwned>(
+pub(super) async fn post_recording_json<B: Serialize, T: DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
     access_token: &str,
@@ -60,9 +60,9 @@ async fn post_recording_json<B: Serialize, T: DeserializeOwned>(
         .json(body)
         .send()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(request_error)?;
     let status = response.status();
-    let text = response.text().await.map_err(|error| error.to_string())?;
+    let text = response.text().await.map_err(request_error)?;
     if status.is_success() {
         return serde_json::from_str(&text)
             .map_err(|error| RecordingUploadError::Other(error.to_string()));
@@ -171,21 +171,31 @@ async fn upload_signed_post(
         .file_name(source.file_name.clone())
         .mime_str(content_type)
         .map_err(|error| error.to_string())?;
+    post_file_part(client.post(&upload.url), upload, part).await
+}
+
+pub(super) async fn post_file_part(
+    request: reqwest::RequestBuilder,
+    upload: &SignedUploadPost,
+    part: Part,
+) -> Result<(), String> {
     let mut form = Form::new();
     for (name, value) in &upload.fields {
         form = form.text(name.clone(), value.clone());
     }
     form = form.part("file", part);
-    let response = client
-        .post(&upload.url)
+    let response = request
         .multipart(form)
         .send()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(request_error)?;
     if response.status().is_success() {
         return Ok(());
     }
-    Err(format!("Upload failed with HTTP {}.", response.status()))
+    Err(format!(
+        "Chronote couldn’t accept this upload (HTTP {}).",
+        response.status().as_u16()
+    ))
 }
 
 async fn complete_recording_segment_upload(
@@ -288,7 +298,7 @@ async fn upload_segment_file_inner(
     access_token: Option<&str>,
     session: Option<&mut Option<DesktopSession>>,
 ) -> Result<(), RecordingUploadError> {
-    let client = reqwest::Client::new();
+    let client = desktop_client()?;
     let access_token = match access_token {
         Some(access_token) => access_token.to_string(),
         None => match session {
@@ -380,7 +390,9 @@ async fn ensure_recording_upload_session(
     {
         let mut manifest = manifest.lock().map_err(lock_error)?;
         manifest.upload_id = Some(session.upload_id.clone());
-        manifest.error_message = None;
+        if !interrupted_capture(&manifest) {
+            manifest.error_message = None;
+        }
     }
     write_shared_recording_manifest(directory, manifest)?;
     Ok(session.upload_id)
@@ -391,11 +403,17 @@ pub(super) async fn submit_recording_manifest(
     state: &State<'_, AppState>,
     directory: &Path,
     manifest: &SharedRecordingManifest,
+    expected_user: Option<&str>,
 ) -> Result<UploadJob, RecordingUploadError> {
     require_unpaused_manifest(manifest)?;
-    let client = reqwest::Client::new();
-    let access_token = access_token_for(api_base_url, state, &client).await?;
-    submit_recording_manifest_with_token(api_base_url, directory, manifest, &access_token).await
+    let client = desktop_client()?;
+    let session = current_session(api_base_url, state, &client, expected_user).await?;
+    {
+        let saved = manifest.lock().map_err(lock_error)?;
+        RecordingAccount::from_session(&session).check(&saved)?;
+    }
+    submit_recording_manifest_with_token(api_base_url, directory, manifest, &session.access_token)
+        .await
 }
 
 async fn submit_recording_manifest_with_token(
@@ -416,7 +434,7 @@ async fn submit_recording_manifest_inner(
     manifest: &SharedRecordingManifest,
     access_token: &str,
 ) -> Result<UploadJob, RecordingUploadError> {
-    let client = reqwest::Client::new();
+    let client = desktop_client()?;
     upload_manifest_segments(api_base_url, directory, manifest, Some(access_token)).await?;
     let (upload_id, title, tags) = {
         let manifest = manifest.lock().map_err(lock_error)?;

@@ -2,7 +2,9 @@ import { useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { AskStartingState, type AskContextMeeting } from "./AskStartingState";
 import { AskComposer } from "./AskComposer";
-import { Pill, Stack } from "@mantine/core";
+import { Stack } from "@mantine/core";
+import { expect, userEvent, within } from "storybook/test";
+import { AskContextChips } from "./AskContextControls";
 
 const meta: Meta<typeof AskStartingState> = {
   title: "Ask/Starting state",
@@ -53,21 +55,16 @@ const meta: Meta<typeof AskStartingState> = {
           errorMessage={null}
           inputRef={inputRef}
           contextChips={
-            <Pill.Group>
-              {selected.map((meeting) => (
-                <Pill
-                  key={meeting.id}
-                  withRemoveButton
-                  onRemove={() =>
-                    setSelected(
-                      selected.filter((item) => item.id !== meeting.id),
-                    )
-                  }
-                >
-                  {meeting.title}
-                </Pill>
-              ))}
-            </Pill.Group>
+            <AskContextChips
+              meetings={selected}
+              listMode="mine"
+              isArchived={false}
+              pending={false}
+              onRemove={(id) => {
+                setSelected(selected.filter((item) => item.id !== id));
+                inputRef.current?.focus();
+              }}
+            />
           }
         />
       </Stack>
@@ -76,7 +73,23 @@ const meta: Meta<typeof AskStartingState> = {
 };
 export default meta;
 type Story = StoryObj<typeof meta>;
-export const Default: Story = {};
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = canvas.getAllByRole("button", { name: "Add to context" });
+    await userEvent.click(add[0]);
+    const remove = canvas.getByRole("button", {
+      name: "Remove Product planning from context",
+    });
+    const input = canvas.getByRole("textbox", { name: "Your question" });
+    await userEvent.click(input);
+    await userEvent.tab({ shift: true });
+    await expect(remove).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(remove).not.toBeInTheDocument();
+    await expect(input).toHaveFocus();
+  },
+};
 export const Empty: Story = { args: { count: 0, meetings: [] } };
 export const Loading: Story = {
   args: { count: undefined, loading: true, meetings: [] },

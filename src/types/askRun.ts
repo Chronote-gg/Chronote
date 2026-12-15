@@ -1,8 +1,7 @@
-import type { AskCitation } from "./ask";
+import type { AskCitation, AskRunStatus } from "./ask";
 import type { MeetingRef } from "./meetingSearch";
 
-export type AskRunStatus =
-  "queued" | "running" | "completed" | "stopped" | "interrupted" | "failed";
+export type { AskRunStatus } from "./ask";
 export type AskRunScope = {
   userId: string;
   guildId: string;

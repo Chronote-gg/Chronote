@@ -55,6 +55,27 @@ describe("meetingHistoryService archive", () => {
     ).resolves.toBe(true);
   });
 
+  it("does not overwrite tag changes made since the displayed version", async () => {
+    const store = getMockStore();
+    const guild = store.userGuilds[0].id;
+    const row = store.meetingHistoryByGuild.get(guild)?.[0];
+    if (!row) throw new Error("Expected a meeting");
+    const version = row.accessVersion ?? 0;
+    const update = (tags: string[], expected: string[]) =>
+      updateMeetingTagsService(
+        guild,
+        row.channelId_timestamp,
+        tags,
+        version,
+        expected,
+      );
+    delete row.tags;
+    await expect(update(["Planning"], [])).resolves.toBe(true);
+    await expect(update(["Replacement"], [])).resolves.toBe(false);
+    await expect(update([], ["Planning"])).resolves.toBe(true);
+    await expect(update(["After clearing"], [])).resolves.toBe(true);
+  });
+
   it("archives and unarchives a meeting", async () => {
     const store = getMockStore();
     const guildId = store.userGuilds[0].id;

@@ -102,6 +102,12 @@ export function AskContextChips({
           <Pill
             key={meeting.id}
             withRemoveButton
+            removeButtonProps={{
+              "aria-hidden": false,
+              "aria-label": `Remove ${meeting.title} from context`,
+              tabIndex: 0,
+              disabled: pending,
+            }}
             onRemove={() => onRemove(meeting.id)}
             disabled={pending}
           >
@@ -128,6 +134,7 @@ export function AskContextModal({
       opened={opened && searchEnabled}
       onClose={onClose}
       title="Meeting context"
+      closeButtonProps={{ "aria-label": "Close meeting context" }}
       size="lg"
     >
       <AskStartingState {...pickerProps} />

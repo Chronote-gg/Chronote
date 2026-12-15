@@ -1,0 +1,69 @@
+.meeting-headline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.meeting-headline h1 {
+  flex: 1;
+  min-width: 0;
+}
+.meeting-tools.row {
+  gap: 3px;
+  flex: none;
+  flex-wrap: nowrap;
+}
+.meeting-tools .quiet {
+  font-size: 13px;
+  gap: 6px;
+}
+.meeting-tools .ask-shortcut,
+.server-actions .ask-shortcut {
+  color: var(--soft);
+  background: var(--selected);
+}
+.meeting-tools .ask-shortcut:hover,
+.server-actions .ask-shortcut:hover {
+  background: #36395c;
+  color: var(--ink);
+}
+.meeting-header .meeting-headline {
+  grid-column: 1/-1;
+}
+.saved-notice {
+  padding: 11px var(--gutter);
+  background: color-mix(in srgb, var(--cyan) 5%, var(--base));
+}
+.saved-notice.waiting {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 6%, var(--base));
+}
+.saved-notice .inline-recheck {
+  display: inline;
+  color: inherit;
+  padding: 0 6px;
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: transparent;
+}
+@container (max-width:735px) {
+  .meeting-tools button span {
+    display: none;
+  }
+  .meeting-tools .quiet {
+    padding: 7px;
+  }
+  .meeting-headline {
+    gap: 6px;
+  }
+}
+@media (max-height: 605px) {
+  .meeting-view .meeting-header:has(.meeting-headline) .metadata {
+    display: none;
+  }
+  .meeting-headline .quiet {
+    padding-block: 5px;
+  }
+}

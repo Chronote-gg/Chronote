@@ -1,854 +1,742 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
-import chronoteIconSrc from "../src-tauri/icons/64x64.png";
-import { DesktopUpdates } from "./DesktopUpdates";
-import { formatError, invoke } from "./desktopBridge";
-import { RecorderPanel, type SourceSignal } from "./RecorderPanel";
 import {
-  RetainedRecordingCard,
-  type RetainedRecording,
-  type RetainedRecordingAction,
-} from "./RetainedRecordingCard";
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+import {
+  IconArrowRight,
+  IconLayoutSidebar,
+  IconLock,
+  IconMenu2,
+  IconMinus,
+  IconPin,
+  IconPinnedOff,
+  IconSettings,
+  IconSquare,
+  IconX,
+} from "@tabler/icons-react";
+import chronoteIconSrc from "../src-tauri/icons/64x64.png";
+import { DesktopUpdates, useDesktopUpdates } from "./DesktopUpdates";
+import { DesktopSettings } from "./DesktopSettings";
+import { Dialog, Notice } from "./StudioParts";
+import { MeetingLibrary, Rail, type Route } from "./MeetingLibrary";
+import type { AskDrafts } from "./useAsk";
+import { QuickOpen, useQuickOpen } from "./QuickOpen";
+import { MediaImport } from "./MediaImport";
+import {
+  RecorderUnavailable,
+  TransferPage,
+  TransferStrip,
+} from "./TransferStatus";
+import { Ready, RecordingDock, RecordingStudio } from "./RecordingStudio";
+import { SavedRecordings } from "./SavedRecordings";
+import { useLocalCaptions, type LocalPreview } from "./LocalCaptions";
+import {
+  meetingSource,
+  sameMeeting,
+  useLibrary,
+  type Library,
+} from "./library";
+import { useSession, type Session } from "./session";
+import { useRecorder, type Recorder } from "./useRecorder";
+import { invoke } from "./desktopBridge";
 
-type DesktopUser = {
-  id: string;
-  username: string;
-  avatar?: string | null;
-  scopes: string[];
-};
+type Layout = "Studio" | "Focus" | "Compact";
+type ShellProps = { recorder: Recorder; session: Session };
+function drag(event: MouseEvent<HTMLElement>) {
+  if (event.button !== 0) return;
+  if (
+    event.target instanceof Element &&
+    event.target.closest("button,input,select,a,textarea,label")
+  )
+    return;
+  void invoke("start_window_drag").catch(() => undefined);
+}
+const layoutKey = "chronote:layout";
+function savedLayout(): Layout {
+  const previous = window.sessionStorage.getItem(layoutKey);
+  return previous === "Compact" || previous === "Focus" ? previous : "Studio";
+}
 
-type AudioDevice = {
-  id: string;
-  name: string;
-  direction: "input" | "output";
-  isDefaultCommunications: boolean;
-};
+function useWindowLayout(mode: Layout, onError: (message: string) => void) {
+  const [pinned, setPinned] = useState<boolean>();
+  useEffect(() => {
+    let active = true;
+    window.sessionStorage.setItem(layoutKey, mode);
+    const compact = mode === "Compact";
+    setPinned(undefined);
+    void invoke<boolean>("set_compact_window", { compact })
+      .then((value) => {
+        if (active) setPinned(value);
+      })
+      .catch(() => {
+        if (!active) return;
+        setPinned(false);
+        onError(
+          compact
+            ? "Could not resize the window. You can still use the compact view."
+            : "Could not restore the window size.",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, onError]);
+  return { pinned, setPinned, onError };
+}
 
-type RecordingStatus = {
-  isRecording: boolean;
-  startedAt?: string;
-};
-
-type RecordingSourceSignal = {
-  sourceId: string;
-  kind: string;
-  label: string;
-  peakLevel: number;
-  rmsLevel: number;
-  sampleCount: number;
-  updatedAtEpochMs: number;
-};
-
-type RecordingLimitReached = {
-  sourceId: string;
-  limitMillis: number;
-};
-
-type LoginResult = {
-  user: DesktopUser;
-  sessionPersisted: boolean;
-  persistenceWarning?: string;
-};
-
-type UploadJob = {
-  uploadId: string;
-  status:
-    | "pending_upload"
-    | "queued"
-    | "processing"
-    | "complete"
-    | "failed"
-    | "paused";
-  errorMessage?: string;
-  meetingGuildId?: string;
-  channelIdTimestamp?: string;
-  segmentCount?: number;
-  uploadedSegmentCount?: number;
-  processedSegmentCount?: number;
-};
-
-type UploadResult = {
-  job: UploadJob;
-};
-
-const DEFAULT_API_BASE_URL =
-  import.meta.env.VITE_DESKTOP_API_BASE_URL ||
-  (import.meta.env.DEV ? "http://127.0.0.1:3001" : "https://api.chronote.gg");
-const DEFAULT_PORTAL_BASE_URL =
-  import.meta.env.VITE_DESKTOP_PORTAL_BASE_URL ||
-  (import.meta.env.DEV ? "http://127.0.0.1:5173" : "https://chronote.gg");
-const SIGNAL_STALE_MS = 2000;
-const SILENCE_RMS_THRESHOLD = 0.01;
-const UPLOAD_STATUS_POLL_MS = 2000;
-const COMPLETE_WITHOUT_LINK_POLL_TIMEOUT_MS = 30_000;
-const RECORDING_SIGNAL_EVENT = "recording-source-signal";
-const RECORDING_LIMIT_EVENT = "recording-limit-reached";
-const INTERACTIVE_SELECTOR = "button, input, select, textarea, a";
-
-const parseTags = (value: string) =>
-  value
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean)
-    .slice(0, 20);
-
-const formatLimitHours = (limitMillis: number) => {
-  const hours = limitMillis / (60 * 60 * 1000);
-  const rounded = Number.isInteger(hours) ? hours : Math.round(hours * 10) / 10;
-  return `${rounded} hour${rounded === 1 ? "" : "s"}`;
-};
-
-const isProcessingJob = (job?: UploadJob | null) =>
-  job?.status === "pending_upload" ||
-  job?.status === "queued" ||
-  job?.status === "processing";
-
-const uploadStatusCopy = (
-  job: UploadJob,
-  meetingUrl?: string,
-  completeMissingLinkTimedOut = false,
-) => {
-  if (job.status === "complete" && meetingUrl) return "Your meeting is ready.";
-  if (job.status === "complete" && completeMissingLinkTimedOut) {
-    return "Your meeting is ready, but Chronote could not get a direct link.";
+function CompactPin({
+  pinned,
+  setPinned,
+  onError,
+}: ReturnType<typeof useWindowLayout>) {
+  const [saving, setSaving] = useState(false);
+  const label = pinned ? "Unpin window" : "Keep on top";
+  async function toggle() {
+    setSaving(true);
+    try {
+      await invoke("pin_compact_window", { pinned: !pinned });
+      setPinned(!pinned);
+    } catch {
+      onError("Could not change whether Compact stays on top.");
+    } finally {
+      setSaving(false);
+    }
   }
-  if (job.status === "complete") {
-    return "Your meeting is ready, but Chronote is still syncing the link.";
-  }
-  if (job.status === "paused") return "Draft paused.";
-  if (job.status === "failed") return "Processing failed.";
-  if (meetingUrl) return "Your meeting is processing. You can open it now.";
-  return "Processing your meeting. This will update when notes are ready.";
-};
-
-function openMeetingUrl(portalBaseUrl: string, job: UploadJob) {
-  if (job.status === "paused") return undefined;
-  if (!job.meetingGuildId || !job.channelIdTimestamp) return undefined;
-  const base = portalBaseUrl.replace(/\/$/, "");
-  return `${base}/portal/meetings/${encodeURIComponent(
-    job.meetingGuildId,
-  )}/${encodeURIComponent(job.channelIdTimestamp)}`;
+  return (
+    <button
+      className="icon pin"
+      title={label}
+      aria-label={label}
+      aria-pressed={pinned}
+      onClick={toggle}
+      disabled={saving || pinned === undefined}
+    >
+      {pinned ? <IconPinnedOff /> : <IconPin />}
+    </button>
+  );
 }
 
-function openPortalUrl(portalBaseUrl: string) {
-  return `${portalBaseUrl.replace(/\/$/, "")}/portal/meetings`;
-}
-
-function getDeviceLabel(
-  devices: AudioDevice[],
-  selectedId: string,
-  fallback: string,
-) {
-  if (!selectedId) return fallback;
-  return devices.find((device) => device.id === selectedId)?.name ?? fallback;
-}
-
-function buildSourceSignal(
-  source: Pick<SourceSignal, "id" | "label">,
-  detail: string,
-  devicesLoaded: boolean,
-  hasDevice: boolean,
-  isRecording: boolean,
-  signal?: RecordingSourceSignal,
-): SourceSignal {
-  const level = signal ? Math.max(0, Math.min(1, signal.peakLevel)) : null;
-  const stale = signal
-    ? Date.now() - signal.updatedAtEpochMs > SIGNAL_STALE_MS
-    : false;
-  const hasSamples = Boolean(signal && signal.sampleCount > 0);
-  const status = !devicesLoaded
-    ? "checking"
-    : !hasDevice
-      ? "unavailable"
-      : isRecording && !hasSamples
-        ? "checking"
-        : isRecording &&
-            (stale || (signal?.rmsLevel ?? 0) < SILENCE_RMS_THRESHOLD)
-          ? "silent"
-          : isRecording
-            ? "recording"
-            : "ready";
-
+function useSidebar(layout: Layout) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const button = trigger.current;
+    const narrow = window.matchMedia("(max-width: 840px)");
+    const resized = () => {
+      if (layout === "Studio" && !narrow.matches) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      )
+        close();
+    };
+    resized();
+    dismiss.current?.focus({ preventScroll: true });
+    document.addEventListener("keydown", onKey);
+    narrow.addEventListener("change", resized);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      narrow.removeEventListener("change", resized);
+      button?.focus({ preventScroll: true });
+    };
+  }, [open, close, layout]);
   return {
-    ...source,
-    detail,
-    level,
-    status,
+    open,
+    trigger,
+    dismiss,
+    close,
+    toggle: () => setOpen((value) => !value),
   };
 }
 
-export default function App() {
-  const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
-  const [portalBaseUrl, setPortalBaseUrl] = useState(DEFAULT_PORTAL_BASE_URL);
-  const [user, setUser] = useState<DesktopUser | null>(null);
-  const [devices, setDevices] = useState<AudioDevice[]>([]);
-  const [devicesLoaded, setDevicesLoaded] = useState(false);
-  const [recordingSignals, setRecordingSignals] = useState<
-    Record<string, RecordingSourceSignal>
-  >({});
-  const [micDeviceId, setMicDeviceId] = useState("");
-  const [outputDeviceId, setOutputDeviceId] = useState("");
-  const [recording, setRecording] = useState<RecordingStatus>({
-    isRecording: false,
-  });
-  const [title, setTitle] = useState("");
-  const [tags, setTags] = useState("");
-  const [job, setJob] = useState<UploadJob | null>(null);
-  const [retainedRecordings, setRetainedRecordings] = useState<
-    RetainedRecording[]
-  >([]);
-  const [retainedAction, setRetainedAction] =
-    useState<RetainedRecordingAction | null>(null);
-  const [completeMissingLinkStartedAt, setCompleteMissingLinkStartedAt] =
-    useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  // A ref rather than state: the guard has to be true for the next caller
-  // synchronously, and a state update would not land until the next render.
-  const stoppingRef = useRef(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const inputDevices = devices.filter((device) => device.direction === "input");
-  const outputDevices = devices.filter(
-    (device) => device.direction === "output",
-  );
-  const meetingUrl = job ? openMeetingUrl(portalBaseUrl, job) : undefined;
-  const completeMissingLinkTimedOut = Boolean(
-    job?.status === "complete" &&
-    !meetingUrl &&
-    completeMissingLinkStartedAt !== null &&
-    Date.now() - completeMissingLinkStartedAt >=
-      COMPLETE_WITHOUT_LINK_POLL_TIMEOUT_MS,
-  );
-  const statusLabel = recording.isRecording
-    ? "Recording"
-    : user
-      ? "Ready"
-      : "Signed out";
-  const sourceSignals = [
-    buildSourceSignal(
-      { id: "mic", label: "Mic" },
-      getDeviceLabel(
-        inputDevices,
-        micDeviceId,
-        "Default communications microphone",
-      ),
-      devicesLoaded,
-      inputDevices.length > 0,
-      recording.isRecording,
-      recordingSignals.owner_mic,
-    ),
-    buildSourceSignal(
-      { id: "system", label: "System/Other" },
-      getDeviceLabel(
-        outputDevices,
-        outputDeviceId,
-        "Default communications output",
-      ),
-      devicesLoaded,
-      outputDevices.length > 0,
-      recording.isRecording,
-      recordingSignals.system_output,
-    ),
-  ];
-
-  useEffect(() => {
-    const preventBrowserContextMenu = (event: Event) => {
-      event.preventDefault();
-    };
-    document.addEventListener("contextmenu", preventBrowserContextMenu);
-    return () => {
-      document.removeEventListener("contextmenu", preventBrowserContextMenu);
-    };
-  }, []);
-
-  useEffect(() => {
-    void invoke<DesktopUser | null>("get_session", { apiBaseUrl })
-      .then(setUser)
-      .catch(() => undefined);
-    void invoke<RecordingStatus>("get_recording_status")
-      .then(setRecording)
-      .catch(() => undefined);
-  }, [apiBaseUrl]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void invoke<RetainedRecording[]>("list_retained_recordings")
-      .then((recordings) => {
-        if (!cancelled) setRetainedRecordings(recordings);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    void invoke<AudioDevice[]>("list_audio_devices")
-      .then((nextDevices) => {
-        setDevices(nextDevices);
-        setDevicesLoaded(true);
-      })
-      .catch((err: unknown) => {
-        setDevicesLoaded(true);
-        setError(formatError(err, "Failed to load devices."));
-      });
-  }, []);
-
-  useEffect(() => {
-    if (job?.status !== "complete" || meetingUrl) {
-      setCompleteMissingLinkStartedAt(null);
-      return;
-    }
-    setCompleteMissingLinkStartedAt((current) => current ?? Date.now());
-  }, [job?.status, job?.uploadId, meetingUrl]);
-
-  useEffect(() => {
-    if (
-      !job ||
-      job.status === "failed" ||
-      job.status === "paused" ||
-      (job.status === "complete" && (meetingUrl || completeMissingLinkTimedOut))
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      void invoke<{ job: UploadJob }>("get_upload_status", {
-        apiBaseUrl,
-        uploadId: job.uploadId,
-      })
-        .then((result) => {
-          setJob(result.job);
-          if (result.job.status === "paused") setMessage(null);
-        })
-        .catch(() => undefined);
-    }, UPLOAD_STATUS_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [apiBaseUrl, completeMissingLinkTimedOut, job, meetingUrl]);
-
-  useEffect(() => {
-    if (!recording.isRecording) {
-      setRecordingSignals({});
-      return;
-    }
-
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void window.__TAURI__?.event
-      ?.listen<RecordingSourceSignal>(RECORDING_SIGNAL_EVENT, (event) => {
-        if (cancelled) return;
-        setRecordingSignals((current) => ({
-          ...current,
-          [event.payload.sourceId]: event.payload,
-        }));
-      })
-      .then((nextUnlisten) => {
-        if (cancelled) {
-          nextUnlisten();
-          return;
-        }
-        unlisten = nextUnlisten;
-      })
-      .catch(() => undefined);
-
-    return () => {
-      cancelled = true;
-      setRecordingSignals({});
-      unlisten?.();
-    };
-  }, [recording.isRecording]);
-
-  // The recorder announces the per-source limit rather than tearing itself
-  // down, so the same stop-and-upload path runs whether the limit or the user
-  // ended the recording. Held in a ref because the listener outlives the render
-  // that registered it, and a stale closure would submit the title and tags as
-  // they were when recording started.
-  const stopAndUploadRef = useRef<(() => Promise<void>) | undefined>(undefined);
-  stopAndUploadRef.current = stopAndUpload;
-
-  useEffect(() => {
-    if (!recording.isRecording) return;
-
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void window.__TAURI__?.event
-      ?.listen<RecordingLimitReached>(RECORDING_LIMIT_EVENT, (event) => {
-        if (cancelled) return;
-        setMessage(
-          `Reached the ${formatLimitHours(event.payload.limitMillis)} recording limit. Uploading what was captured...`,
-        );
-        void stopAndUploadRef.current?.();
-      })
-      .then((nextUnlisten) => {
-        if (cancelled) {
-          nextUnlisten();
-          return;
-        }
-        unlisten = nextUnlisten;
-      })
-      .catch(() => undefined);
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [recording.isRecording]);
-
-  async function login() {
-    setBusy(true);
-    setError(null);
-    setMessage("Opening browser sign-in...");
-    try {
-      const result = await invoke<LoginResult>("login", { apiBaseUrl });
-      setUser(result.user);
-      setMessage(
-        result.sessionPersisted
-          ? "Signed in to Chronote."
-          : `Signed in for this session, but Chronote could not save your session: ${
-              result.persistenceWarning ?? "credential storage failed"
-            }`,
-      );
-    } catch (err) {
-      setError(formatError(err, "Sign-in failed."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function logout() {
-    setBusy(true);
-    setError(null);
-    try {
-      await invoke("logout", { apiBaseUrl });
-      setUser(null);
-      setMessage("Signed out.");
-    } catch (err) {
-      setError(formatError(err, "Sign-out failed."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function startRecording() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    setJob(null);
-    try {
-      const status = await invoke<RecordingStatus>("start_recording", {
-        apiBaseUrl,
-        title: title.trim() || null,
-        tags: parseTags(tags),
-        micDeviceId: micDeviceId || null,
-        outputDeviceId: outputDeviceId || null,
-      });
-      setRecording(status);
-      setMessage("Recording started.");
-    } catch (err) {
-      setError(formatError(err, "Recording failed to start."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function refreshRetainedRecordings() {
-    try {
-      setRetainedRecordings(
-        await invoke<RetainedRecording[]>("list_retained_recordings"),
-      );
-    } catch {
-      // Retained recordings are a recovery affordance; keep the main recorder usable.
-    }
-  }
-
-  async function stopAndUpload() {
-    // The limit event and the Stop button reach the same teardown, and only one
-    // of them can win: the backend hands out the active recording once, so the
-    // loser would report "No recording is in progress" as an upload failure and
-    // clear busy while the real upload was still running.
-    if (stoppingRef.current) return;
-    stoppingRef.current = true;
-    setBusy(true);
-    setError(null);
-    setMessage("Stopping and uploading recording...");
-    try {
-      const result = await invoke<UploadResult>("stop_and_upload_recording", {
-        apiBaseUrl,
-        title: title.trim() || null,
-        tags: parseTags(tags),
-      });
-      setJob(result.job);
-      setRecording({ isRecording: false });
-      setMessage(result.job.status === "paused" ? null : "Upload received.");
-    } catch (err) {
-      setError(
-        formatError(
-          err,
-          "Upload failed. Your recording was saved locally for retry.",
-        ),
-      );
-    } finally {
-      await invoke<RecordingStatus>("get_recording_status")
-        .then(setRecording)
-        .catch(() => undefined);
-      await refreshRetainedRecordings();
-      setBusy(false);
-      stoppingRef.current = false;
-    }
-  }
-
-  async function retryRetainedRecording(recordingId: string) {
-    setBusy(true);
-    setRetainedAction({ recordingId, action: "retry" });
-    setError(null);
-    setMessage("Retrying saved recording upload...");
-    try {
-      const result = await invoke<UploadResult>("retry_retained_recording", {
-        apiBaseUrl,
-        recordingId,
-      });
-      setJob(result.job);
-      setMessage(result.job.status === "paused" ? null : "Upload received.");
-      await refreshRetainedRecordings();
-    } catch (err) {
-      setError(
-        formatError(
-          err,
-          "Retry failed. Your recording is still saved locally.",
-        ),
-      );
-      await refreshRetainedRecordings();
-    } finally {
-      setRetainedAction(null);
-      setBusy(false);
-    }
-  }
-
-  async function openRetainedRecording(recordingId: string) {
-    setRetainedAction({ recordingId, action: "open" });
-    setError(null);
-    try {
-      await invoke("open_retained_recording", { recordingId });
-    } catch (err) {
-      setError(formatError(err, "Failed to open saved recording folder."));
-    } finally {
-      setRetainedAction(null);
-    }
-  }
-
-  async function deleteRetainedRecording(recordingId: string) {
-    if (!window.confirm("Delete this saved recording from this computer?")) {
-      return;
-    }
-    setRetainedAction({ recordingId, action: "delete" });
-    setError(null);
-    try {
-      await invoke("delete_retained_recording", { recordingId });
-      await refreshRetainedRecordings();
-      setMessage("Saved recording deleted.");
-    } catch (err) {
-      setError(formatError(err, "Failed to delete saved recording."));
-    } finally {
-      setRetainedAction(null);
-    }
-  }
-
-  async function openExternalUrl(
-    event: MouseEvent<HTMLAnchorElement>,
-    url: string,
-  ) {
-    event.preventDefault();
-    setError(null);
-    try {
-      await invoke("open_external_url", { url });
-    } catch (err) {
-      setError(formatError(err, "Failed to open Chronote."));
-    }
-  }
-
-  function startWindowDrag(event: MouseEvent<HTMLElement>) {
-    if (event.button !== 0) return;
-    const target = event.target;
-    if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) {
-      return;
-    }
-    void invoke("start_window_drag").catch(() => undefined);
-  }
-
-  function runWindowCommand(command: string) {
-    void invoke(command).catch((err: unknown) => {
-      setError(formatError(err, "Window action failed."));
-    });
-  }
-
+function Titlebar({
+  recorder,
+  session,
+  layout,
+  pin,
+  select,
+  sidebar,
+  settings,
+}: ShellProps & {
+  layout: Layout;
+  pin: ReturnType<typeof useWindowLayout>;
+  select: (mode: Layout) => void;
+  sidebar: ReturnType<typeof useSidebar>;
+  settings: () => void;
+}) {
+  const command = (name: string) =>
+    void invoke(name).catch(() => recorder.setIssue("Window action failed."));
   return (
-    <main className="app-shell">
-      <header className="desktop-titlebar" onMouseDown={startWindowDrag}>
-        <div className="titlebar-brand">
-          <img
-            src={chronoteIconSrc}
-            alt=""
-            className="titlebar-icon"
-            draggable={false}
-          />
-          <div className="titlebar-copy">
-            <strong>Chronote Desktop</strong>
-            <span>{statusLabel}</span>
-          </div>
-        </div>
-        <div className="top-actions" aria-label="Application actions">
-          {user ? (
-            <span className="account-label">Signed in as {user.username}</span>
-          ) : null}
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setShowSettings((value) => !value)}
-            disabled={busy || recording.isRecording}
-          >
-            {showSettings ? "Hide settings" : "Settings"}
-          </button>
-          {user ? (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={logout}
-              disabled={busy || recording.isRecording}
-            >
-              Sign out
-            </button>
-          ) : null}
-        </div>
+    <header className="desktop-titlebar" onMouseDown={drag}>
+      {session.user ? (
+        <button
+          className={"icon " + (layout === "Studio" ? "small-only" : "")}
+          ref={sidebar.trigger}
+          aria-expanded={sidebar.open}
+          aria-label={sidebar.open ? "Hide sidebar" : "Show sidebar"}
+          onClick={sidebar.toggle}
+        >
+          <IconMenu2 />
+        </button>
+      ) : null}
+      <div className="brand">
+        <img src={chronoteIconSrc} alt="" draggable={false} />
+        <strong>Chronote</strong>
+      </div>
+      <div className="titlebar-actions">
+        {session.user ? (
+          <>
+            <span className="account-label" title={session.user.username}>
+              Signed in as {session.user.username}
+            </span>
+            <label className="layout-picker">
+              <IconLayoutSidebar size={17} />
+              <select
+                aria-label="Layout"
+                value={layout}
+                onChange={(e) => {
+                  const mode = e.currentTarget.value;
+                  if (
+                    mode === "Studio" ||
+                    mode === "Focus" ||
+                    mode === "Compact"
+                  )
+                    select(mode);
+                }}
+              >
+                <option>Studio</option>
+                <option>Focus</option>
+                <option>Compact</option>
+              </select>
+            </label>
+          </>
+        ) : null}
+        {layout === "Compact" ? <CompactPin {...pin} /> : null}
+        <button
+          className="icon gear"
+          title="Settings"
+          aria-label="Settings"
+          onClick={settings}
+          disabled={session.busy || recorder.busy || recorder.active}
+        >
+          <IconSettings />
+        </button>
         <div className="window-controls" aria-label="Window controls">
           <button
-            type="button"
-            className="window-control"
-            aria-label="Minimize window"
             title="Minimize"
-            onClick={() => runWindowCommand("minimize_window")}
+            aria-label="Minimize window"
+            onClick={() => command("minimize_window")}
           >
-            <span aria-hidden="true">-</span>
+            <IconMinus />
           </button>
           <button
-            type="button"
-            className="window-control"
-            aria-label="Maximize or restore window"
             title="Maximize or restore"
-            onClick={() => runWindowCommand("toggle_maximize_window")}
+            aria-label="Maximize or restore window"
+            onClick={() => command("toggle_maximize_window")}
           >
-            <span aria-hidden="true">[]</span>
+            <IconSquare />
           </button>
           <button
-            type="button"
-            className="window-control window-control-close"
-            aria-label="Close window"
             title="Close"
-            onClick={() => runWindowCommand("close_window")}
+            className="close-window"
+            aria-label="Close window"
+            onClick={recorder.close}
           >
-            <span aria-hidden="true">x</span>
+            <IconX />
           </button>
         </div>
-      </header>
+      </div>
+    </header>
+  );
+}
 
-      <DesktopUpdates
-        recordingBusy={busy}
-        isRecording={recording.isRecording}
-        showSettings={showSettings}
-      />
+function SignIn({ session }: { session: Session }) {
+  const waiting = session.waiting === "sign-in";
+  return (
+    <section className="welcome scroll">
+      <div className="welcome-content">
+        <img src={chronoteIconSrc} alt="" width={56} height={56} />
+        <h1>{waiting ? "Check your browser" : "Sign in to record"}</h1>
+        <p>
+          {waiting
+            ? "Choose Connect in the Chronote tab. If you closed the tab, cancel here and sign in again."
+            : "Capture your microphone and computer audio, then find the transcript and notes in My meetings."}
+        </p>
+        <button
+          className={waiting ? "secondary-button" : "primary"}
+          onClick={
+            waiting
+              ? () => void session.cancelApproval("sign-in")
+              : session.login
+          }
+          disabled={session.busy && !waiting}
+        >
+          {waiting ? "Cancel sign-in" : "Sign in with Chronote"}
+          {waiting ? <IconX /> : <IconArrowRight />}
+        </button>
+        <small role="status">
+          <IconLock size={14} />
+          {waiting
+            ? "Waiting for your browser…"
+            : "Confirm the connection in your browser."}
+        </small>
+      </div>
+    </section>
+  );
+}
 
-      {!user ? (
-        <section className="panel auth-panel">
-          <h1>Sign in to record</h1>
-          <p>
-            Chronote Desktop records your microphone and computer audio, then
-            uploads the result as a personal meeting.
-          </p>
-          <button type="button" onClick={login} disabled={busy}>
-            Sign in with Chronote
-          </button>
-          {message ? <p className="message">{message}</p> : null}
-          {error ? <p className="error">{error}</p> : null}
-        </section>
+type MainProps = ShellProps & {
+  route: Route;
+  go: (next: Route) => void;
+  library: Library;
+  captions: LocalPreview;
+};
+function ReaderUnavailable({ back }: { back: () => void }) {
+  return (
+    <div className="blank">
+      <div role="alert">
+        <h2>Couldn’t load the meeting reader</h2>
+      </div>
+      <p>Finish recording and uploading before restarting Desktop.</p>
+      <button className="secondary-button" onClick={back}>
+        Back to meetings
+      </button>
+    </div>
+  );
+}
+
+const MeetingView = lazy(() =>
+  import("./MeetingView").then(
+    (module) => ({ default: module.MeetingView }),
+    () => ({ default: ReaderUnavailable }),
+  ),
+);
+
+const AskWorkspace = lazy(() =>
+  import("./AskWorkspace").then(
+    (module) => ({ default: module.AskWorkspace }),
+    () => ({ default: ReaderUnavailable }),
+  ),
+);
+function Page({ session, recorder, route, go, library, captions }: MainProps) {
+  const [drafts] = useState<AskDrafts>(() => new Map());
+  switch (route.page) {
+    case "saved":
+      return <SavedRecordings recorder={recorder} session={session} full />;
+    case "media":
+      return (
+        <MediaImport
+          session={session}
+          recorder={recorder}
+          open={(key) => go({ page: "meeting", key })}
+        />
+      );
+    case "library":
+      return (
+        <MeetingLibrary
+          session={session}
+          library={library}
+          go={go}
+          restore={route.restore}
+        />
+      );
+    case "ask":
+      return library.accessError ? (
+        <MeetingLibrary session={session} library={library} go={go} />
       ) : (
-        <>
-          <section className="record-layout">
-            <RecorderPanel
-              busy={busy}
-              error={error}
-              isRecording={recording.isRecording}
-              message={message}
-              sourceSignals={sourceSignals}
-              startedAt={recording.startedAt}
-              tags={tags}
-              title={title}
-              onStartRecording={startRecording}
-              onStopAndUpload={stopAndUpload}
-              onTagsChange={setTags}
-              onTitleChange={setTitle}
-            />
-
-            <aside className="panel side-panel">
-              <h2>Recent</h2>
-              {job ? (
-                <>
-                  <p>
-                    {uploadStatusCopy(
-                      job,
-                      meetingUrl,
-                      completeMissingLinkTimedOut,
-                    )}
-                  </p>
-                  {job.errorMessage ? (
-                    <p className="error">{job.errorMessage}</p>
-                  ) : null}
-                  {meetingUrl ? (
-                    <a
-                      className="meeting-link"
-                      href={meetingUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) => openExternalUrl(event, meetingUrl)}
-                    >
-                      Open created meeting
-                    </a>
-                  ) : null}
-                  {isProcessingJob(job) && !meetingUrl ? (
-                    <p className="message">Checking processing status...</p>
-                  ) : null}
-                  {isProcessingJob(job) && job.segmentCount ? (
-                    <p className="message">
-                      Processed {job.processedSegmentCount ?? 0}/
-                      {job.segmentCount} recording segments.
-                    </p>
-                  ) : null}
-                  {job.status === "complete" &&
-                  !meetingUrl &&
-                  !completeMissingLinkTimedOut ? (
-                    <p className="message">Checking status again...</p>
-                  ) : null}
-                  {job.status === "complete" &&
-                  !meetingUrl &&
-                  completeMissingLinkTimedOut ? (
-                    <a
-                      className="meeting-link"
-                      href={openPortalUrl(portalBaseUrl)}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) =>
-                        openExternalUrl(event, openPortalUrl(portalBaseUrl))
-                      }
-                    >
-                      Open Chronote meetings
-                    </a>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <p>No desktop uploads in this session yet.</p>
-                  <a
-                    className="meeting-link"
-                    href={openPortalUrl(portalBaseUrl)}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(event) =>
-                      openExternalUrl(event, openPortalUrl(portalBaseUrl))
+        <Suspense
+          fallback={
+            <div role="status" className="blank">
+              Opening Ask…
+            </div>
+          }
+        >
+          <AskWorkspace
+            key={JSON.stringify([route.serverId, route.origin?.key.id])}
+            session={session}
+            library={library}
+            route={route}
+            drafts={drafts}
+            recording={recorder.active || recorder.busy}
+            go={go}
+            back={() =>
+              go(
+                route.origin
+                  ? {
+                      page: "meeting",
+                      key: route.origin.key,
+                      fromList: route.origin.fromList,
                     }
-                  >
-                    Open Chronote meetings
-                  </a>
-                </>
-              )}
-              {retainedRecordings.length > 0 ? (
-                <div className="retained-recordings">
-                  <h3>Saved recordings</h3>
-                  <p>
-                    Saved recordings stay on this computer until uploaded or
-                    deleted. Paused drafts cannot be retried.
-                  </p>
-                  {retainedRecordings.map((retained) => {
-                    const runningAction =
-                      retainedAction?.recordingId === retained.recordingId
-                        ? retainedAction.action
-                        : null;
-                    return (
-                      <RetainedRecordingCard
-                        key={retained.recordingId}
-                        retained={retained}
-                        runningAction={runningAction}
-                        busy={busy}
-                        isRecording={recording.isRecording}
-                        onRetry={retryRetainedRecording}
-                        onOpen={openRetainedRecording}
-                        onDelete={deleteRetainedRecording}
-                      />
-                    );
-                  })}
-                </div>
-              ) : null}
-            </aside>
-          </section>
-        </>
-      )}
+                  : { page: "library" },
+              )
+            }
+          />
+        </Suspense>
+      );
+    case "meeting":
+      return library.accessError ? (
+        <MeetingLibrary session={session} library={library} go={go} />
+      ) : (
+        <Suspense
+          fallback={
+            <div role="status" className="blank">
+              Opening meeting…
+            </div>
+          }
+        >
+          <MeetingView
+            key={JSON.stringify([
+              route.key.serverId,
+              route.key.id,
+              route.visit,
+            ])}
+            eventId={route.eventId}
+            noteQuery={route.noteQuery}
+            session={session}
+            account={library.account}
+            item={route.key}
+            source={meetingSource(library, route.key)}
+            recording={recorder.active || recorder.busy}
+            servers={library.page.servers}
+            fromAsk={Boolean(route.fromAsk)}
+            openAsk={(title) =>
+              go({
+                page: "ask",
+                serverId: route.key.serverId,
+                origin: { key: route.key, title, fromList: route.fromList },
+              })
+            }
+            back={() =>
+              go(route.fromAsk ?? { page: "library", restore: route.fromList })
+            }
+          />
+        </Suspense>
+      );
+    case "recorder":
+      if (recorder.statusUnavailable)
+        return <RecorderUnavailable retry={recorder.checkRecorder} />;
+      if (recorder.transfer)
+        return (
+          <TransferPage
+            phase={recorder.transfer}
+            title={recorder.title}
+            onError={recorder.setIssue}
+          />
+        );
+      return recorder.capturing ? (
+        <RecordingStudio recorder={recorder} captions={captions} />
+      ) : (
+        <Ready
+          recorder={recorder}
+          session={session}
+          open={(key) => go({ page: "meeting", key })}
+        />
+      );
+  }
+}
 
-      {showSettings ? (
-        <section className="panel settings-panel">
-          <h2>Audio Sources</h2>
-          <div className="settings-grid">
-            <label>
-              Microphone
-              <select
-                value={micDeviceId}
-                onChange={(event) => setMicDeviceId(event.currentTarget.value)}
-                disabled={busy || recording.isRecording}
-              >
-                <option value="">Default communications microphone</option>
-                {inputDevices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                    {device.isDefaultCommunications ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              System output
-              <select
-                value={outputDeviceId}
-                onChange={(event) =>
-                  setOutputDeviceId(event.currentTarget.value)
-                }
-                disabled={busy || recording.isRecording}
-              >
-                <option value="">Default communications output</option>
-                {outputDevices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                    {device.isDefaultCommunications ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              API base URL
-              <input
-                value={apiBaseUrl}
-                onChange={(event) => setApiBaseUrl(event.currentTarget.value)}
-                disabled={busy || recording.isRecording}
+function closePrompt(recorder: Recorder, canStop: boolean) {
+  if (recorder.work === "starting")
+    return [
+      "Starting recording",
+      "Keep Chronote open until the recorder starts.",
+    ];
+  if (recorder.work === "stopping")
+    return [
+      "Stopping recording",
+      "Keep Chronote open until both audio inputs stop and the upload finishes.",
+    ];
+  if (recorder.initializing && !recorder.work)
+    return [
+      "Checking the recorder",
+      "A recording or upload may still be running. Check the recorder before closing Chronote.",
+    ];
+  if (canStop)
+    return [
+      "Recording in progress",
+      "Keep recording, or stop and upload before closing Chronote.",
+    ];
+  return [
+    "Finishing your upload",
+    "Keep Chronote open while the upload finishes. You can minimize this window.",
+  ];
+}
+
+function CloseGuard({
+  recorder,
+  stop,
+}: {
+  recorder: Recorder;
+  stop: () => void;
+}) {
+  const close = () => recorder.setCloseBlocked(false);
+  const canStop = recorder.active && !recorder.busy;
+  const [title, message] = closePrompt(recorder, canStop);
+  return (
+    <Dialog title={title} close={close}>
+      <p>{message}</p>
+      <div className="row wrap setting-actions">
+        <button className="secondary-button" onClick={close}>
+          {canStop ? "Keep recording" : "Got it"}
+        </button>
+        {canStop ? (
+          <button className="record-button recording push" onClick={stop}>
+            Stop and upload
+          </button>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+function WorkspaceNotices({ recorder, session }: ShellProps) {
+  return (
+    <>
+      {session.warning ? (
+        <Notice close={() => session.setWarning(null)}>
+          {session.warning}
+        </Notice>
+      ) : null}
+      {recorder.issue ? (
+        <Notice close={() => recorder.setIssue(null)}>{recorder.issue}</Notice>
+      ) : null}
+      {recorder.limit ? <Notice>{recorder.limit}</Notice> : null}
+    </>
+  );
+}
+
+function useStudio(session: Session) {
+  const userId = session.user?.id ?? "";
+  const recorder = useRecorder(session.endpoints.api, userId);
+  const { job } = recorder.upload;
+  const captions = useLocalCaptions(
+    recorder.capturing ? recorder.recording.startedAt : undefined,
+  );
+  const library = useLibrary(
+    { apiBaseUrl: session.endpoints.api, userId },
+    Boolean(session.user?.scopes.includes("meetings:read")),
+    job?.status === "complete" ? job.uploadId : undefined,
+  );
+  const quick = useQuickOpen(
+    library.enabled && !library.accessError && !recorder.busy && !session.busy,
+  );
+  return { recorder, captions, library, quick };
+}
+
+function useWorkspaceNavigation(recorder: Recorder, closeDrawer: () => void) {
+  const [route, setRoute] = useState<Route>({ page: "recorder" });
+  const { work, capturing, transfer } = recorder;
+  const away = route.page !== "recorder";
+  const [followUpload, setFollowUpload] = useState(false);
+  const showTransfer = away && (Boolean(transfer) || followUpload);
+  function go(next: Route) {
+    const { link, processing } = recorder.upload;
+    const opened =
+      next.page === "meeting" && link && sameMeeting(link, next.key);
+    if (next.page === "recorder" || opened) setFollowUpload(false);
+    else if (!away) setFollowUpload(Boolean(transfer) || processing);
+    closeDrawer();
+    setRoute(next);
+  }
+  function stop() {
+    go({ page: "recorder" });
+    void recorder.stop();
+  }
+  useEffect(() => {
+    if (work === "stopping" || work === "retrying") {
+      closeDrawer();
+      setRoute({ page: "recorder" });
+    }
+  }, [work, closeDrawer]);
+
+  const dock = capturing ? "capture" : showTransfer ? "transfer" : null;
+  return { route, go, stop, dock, clearUpload: () => setFollowUpload(false) };
+}
+
+function WorkspaceDock({
+  navigation,
+  recorder,
+  library,
+}: {
+  navigation: ReturnType<typeof useWorkspaceNavigation>;
+  recorder: Recorder;
+  library: Library;
+}) {
+  const { route, go, stop, dock, clearUpload } = navigation;
+  if (!dock) return null;
+  return (
+    <div className="dock-frame">
+      {dock === "transfer" ? (
+        <TransferStrip
+          phase={recorder.transfer}
+          upload={recorder.upload}
+          canRead={library.enabled && !library.accessError}
+          dismiss={clearUpload}
+          open={(key) =>
+            go(key ? { page: "meeting", key } : { page: "recorder" })
+          }
+        />
+      ) : (
+        <RecordingDock
+          recorder={recorder}
+          away={route.page !== "recorder"}
+          returnToRecording={() => go({ page: "recorder" })}
+          stop={stop}
+        />
+      )}
+    </div>
+  );
+}
+
+function Workspace({
+  session,
+  updates,
+}: {
+  session: Session;
+  updates: ReturnType<typeof useDesktopUpdates>;
+}) {
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const sidebar = useSidebar(layout);
+  const { open: drawer, close: closeDrawer } = sidebar;
+  const [settings, setSettings] = useState(false);
+  const [updateTarget, setUpdateTarget] = useState<HTMLDivElement | null>(null);
+  const { recorder, captions, library, quick } = useStudio(session);
+  const { active } = recorder;
+  const navigation = useWorkspaceNavigation(recorder, closeDrawer);
+  const { route, go, stop, dock } = navigation;
+  const ready = Boolean(session.user);
+  const mode = ready ? layout : "Studio";
+  const pin = useWindowLayout(mode, recorder.setIssue);
+  return (
+    <main
+      className="app-shell"
+      data-layout={mode}
+      data-open={drawer}
+      data-docked={Boolean(dock)}
+    >
+      <Titlebar
+        session={session}
+        recorder={recorder}
+        layout={mode}
+        pin={pin}
+        select={(value) => {
+          setLayout(value);
+          closeDrawer();
+        }}
+        sidebar={sidebar}
+        settings={() => setSettings(true)}
+      />
+      <DesktopUpdates
+        updates={updates}
+        blocked={recorder.busy || session.busy || active}
+        target={updateTarget}
+      />
+      <WorkspaceNotices recorder={recorder} session={session} />
+      {ready ? (
+        <div className="workspace">
+          {mode === "Studio" || drawer ? (
+            <>
+              {drawer ? (
+                <button
+                  className="scrim"
+                  aria-label="Dismiss sidebar"
+                  tabIndex={-1}
+                  onClick={closeDrawer}
+                />
+              ) : null}
+              <Rail
+                drawer={drawer}
+                current={route}
+                quickOpen={quick.enabled ? quick.show : undefined}
+                library={library}
+                session={session}
+                go={go}
+                recorder={recorder}
+                dismiss={sidebar.dismiss}
+                close={closeDrawer}
               />
-            </label>
-            <label>
-              Portal base URL
-              <input
-                value={portalBaseUrl}
-                onChange={(event) =>
-                  setPortalBaseUrl(event.currentTarget.value)
-                }
-                disabled={busy}
-              />
-            </label>
+            </>
+          ) : null}
+          <div className="stage" inert={drawer}>
+            <Page
+              route={route}
+              go={go}
+              library={library}
+              recorder={recorder}
+              session={session}
+              captions={captions}
+            />
           </div>
-        </section>
+          <WorkspaceDock
+            navigation={navigation}
+            recorder={recorder}
+            library={library}
+          />
+        </div>
+      ) : (
+        <SignIn session={session} />
+      )}
+      {quick.visible ? (
+        <QuickOpen
+          library={library}
+          session={session}
+          close={quick.close}
+          select={({ key, eventId, noteQuery }) => {
+            quick.selected();
+            go({
+              page: "meeting",
+              key,
+              eventId,
+              noteQuery,
+              visit: quick.visit + 1,
+            });
+          }}
+        />
+      ) : null}
+      {settings ? (
+        <DesktopSettings
+          updateRef={setUpdateTarget}
+          audio={recorder.audio}
+          session={session}
+          locked={recorder.busy || active}
+          close={() => setSettings(false)}
+        />
+      ) : null}
+      {recorder.closeBlocked ? (
+        <CloseGuard recorder={recorder} stop={stop} />
       ) : null}
     </main>
+  );
+}
+
+export default function App() {
+  const session = useSession();
+  const updates = useDesktopUpdates();
+  if (session.restoring)
+    return (
+      <main className="app-shell">
+        <div className="blank" role="status">
+          Opening Chronote…
+        </div>
+      </main>
+    );
+  return (
+    <Workspace
+      updates={updates}
+      session={session}
+      key={session.endpoints.api + "|" + (session.user?.id ?? "")}
+    />
   );
 }

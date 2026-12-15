@@ -1,5 +1,10 @@
 import { expect, describe, it } from "@jest/globals";
-import { normalizeTags, parseTags, topTags } from "../../src/utils/tags";
+import {
+  normalizeTags,
+  parseTags,
+  sameTags,
+  topTags,
+} from "../../src/utils/tags";
 
 describe("parseTags", () => {
   it("returns undefined for empty or missing input", () => {
@@ -27,6 +32,19 @@ describe("normalizeTags", () => {
     expect(
       normalizeTags([" alpha ", "beta", "alpha", "beta", "gamma "]),
     ).toEqual(["alpha", "beta", "gamma"]);
+  });
+});
+
+describe("sameTags", () => {
+  it("matches missing, empty and unchanged lists", () => {
+    expect(sameTags(undefined, [])).toBe(true);
+    expect(sameTags([], [])).toBe(true);
+    expect(sameTags(["a", "b"], ["a", "b"])).toBe(true);
+  });
+  it("detects changes in order, case and length", () => {
+    expect(sameTags(["a", "b"], ["b", "a"])).toBe(false);
+    expect(sameTags(["a"], ["A"])).toBe(false);
+    expect(sameTags([], ["a"])).toBe(false);
   });
 });
 

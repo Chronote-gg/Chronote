@@ -1,0 +1,215 @@
+.manage-button span {
+  font-size: 13px;
+}
+.manage {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.manage p {
+  margin: 0;
+  font-size: 14px;
+}
+.manage .manage-name {
+  color: var(--ink);
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.manage-menu {
+  display: grid;
+  gap: 3px;
+  padding: 8px 0;
+  border-block: 1px solid var(--line);
+}
+.manage-menu button {
+  padding: 12px 8px;
+  justify-content: flex-start;
+  gap: 11px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.manage-menu button svg:first-child {
+  color: var(--soft);
+}
+.manage-menu button svg:last-child {
+  color: var(--muted);
+  width: 15px;
+}
+.manage .row {
+  gap: 8px;
+}
+.manage .tag-draft {
+  gap: 6px;
+  max-height: 126px;
+  overflow-y: auto;
+  padding-block: 2px;
+  overscroll-behavior: contain;
+}
+.tag-draft button:focus-visible {
+  outline-offset: -2px;
+}
+.tag-draft button {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  font-size: 13px;
+  max-width: 100%;
+}
+.tag-draft span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tag-draft svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--soft);
+}
+.manage .edit-tools {
+  gap: 5px;
+}
+.edit-tools label {
+  flex: 1;
+}
+.edit-tools .quiet {
+  font-size: 13px;
+  padding: 6px;
+}
+.edit-tools .quiet svg {
+  width: 16px;
+  height: 16px;
+}
+.note-source summary {
+  cursor: pointer;
+  color: var(--soft);
+  font-size: 13px;
+}
+.source-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.file-preview {
+  user-select: text;
+  height: min(32vh, 290px);
+  padding: 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.file-review .manage-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.editing:has(.note-source[open]) :is(.notes-draft, .draft-preview) {
+  height: clamp(80px, calc(88dvh - 460px), 375px);
+}
+.file-review > p:not(.manage-name) {
+  font-size: 13px;
+}
+@media (max-width: 480px) {
+  .manage .file-actions {
+    gap: 5px;
+  }
+  .file-actions button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .edit-tools .quiet svg {
+    display: none;
+  }
+}
+.manage .row:has(> label) {
+  margin-bottom: -10px;
+}
+.manage .row:has(> label) label {
+  color: var(--ink);
+}
+.manage.editing p:not(.manage-name) {
+  font-size: 13px;
+}
+dialog:has(.notes-draft, .draft-preview) {
+  width: min(685px, 94vw);
+}
+.notes-draft,
+.draft-preview {
+  resize: vertical;
+  line-height: 1.65;
+  font-size: 14px;
+  min-height: 115px;
+  height: min(39vh, 375px);
+}
+.draft-preview {
+  position: relative;
+  user-select: text;
+  padding: 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.manage-menu button:focus-visible,
+.manage-button:focus-visible {
+  outline-offset: -2px;
+}
+@container (max-width:680px) {
+  .manage-button span,
+  .reader-actions .export-button span {
+    display: none;
+  }
+}
+@container (max-width:450px) {
+  .reader-actions:has(.manage-button) .icon {
+    padding: 5px;
+  }
+  .reader-actions:has(.manage-button) .back {
+    padding-right: 0;
+  }
+  .reader-actions:has(.manage-button) a.portal-link {
+    padding-inline: 1px;
+  }
+}
+@container (max-width:376px) {
+  .reader-actions:has(.manage-button) a.portal-link svg {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  dialog:has(.manage) {
+    padding: 12px 16px 15px;
+    max-height: calc(100vh - 16px);
+  }
+  dialog:has(.manage) > header {
+    margin-bottom: 5px;
+  }
+  .manage {
+    gap: 10px;
+  }
+  .manage p {
+    font-size: 13px;
+  }
+  .manage .manage-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .notes-draft,
+  .draft-preview {
+    height: clamp(80px, calc(100vh - 314px), 200px);
+  }
+  .manage-menu {
+    padding-block: 4px;
+    gap: 1px;
+  }
+  .manage-menu button {
+    padding: 7px 6px;
+  }
+  .manage .tag-draft {
+    max-height: 98px;
+  }
+}

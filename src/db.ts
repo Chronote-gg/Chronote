@@ -1,4 +1,8 @@
-import { meetingAccessVersionCondition } from "./repositories/meetingAccessVersionCondition";
+import {
+  meetingGrantUpdate,
+  type GrantUpdate,
+} from "./repositories/meetingGrantStorage";
+import { meetingTagUpdate } from "./repositories/meetingTagStorage";
 import { updateMeetingArchiveInDynamo } from "./repositories/meetingArchiveStorage";
 import {
   AttributeValue,
@@ -66,7 +70,6 @@ import {
   GuildInstaller,
   GuildSubscription,
   InteractionReceipt,
-  MeetingAccessGrant,
   MeetingHistory,
   OnboardingState,
   PaymentTransaction,
@@ -2750,61 +2753,27 @@ export async function updateMeetingTags(
   channelId_timestamp: string,
   tags: string[],
   expectedAccessVersion: number,
+  expectedTags?: string[],
 ): Promise<boolean> {
-  const names = { "#timestamp": "channelId_timestamp", "#tags": "tags" };
-  const values = { ":tags": tags };
-  const accessCondition = meetingAccessVersionCondition(
+  const update = meetingTagUpdate(tableName("MeetingHistoryTable"), {
+    guildId,
+    channelId_timestamp,
+    tags,
     expectedAccessVersion,
-    names,
-    values,
-  );
+    expectedTags,
+  });
   try {
-    await dynamoDbClient.send(
-      new UpdateItemCommand({
-        TableName: tableName("MeetingHistoryTable"),
-        Key: marshall({ guildId, channelId_timestamp }),
-        UpdateExpression: "SET #tags = :tags",
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: marshall(values),
-        ConditionExpression: `attribute_exists(#timestamp) AND ${accessCondition}`,
-      }),
-    );
+    await dynamoDbClient.send(update);
     return true;
   } catch (error) {
-    if ((error as { name?: string }).name === "ConditionalCheckFailedException")
-      return false;
+    if (isConditionalCheckFailed(error)) return false;
     throw error;
   }
 }
-
-export async function updateMeetingAccessGrants(params: {
-  guildId: string;
-  channelId_timestamp: string;
-  accessGrants: MeetingAccessGrant[];
-}): Promise<boolean> {
-  const now = new Date().toISOString();
-  const request: UpdateItemCommand["input"] = {
-    TableName: tableName("MeetingHistoryTable"),
-    Key: marshall({
-      guildId: params.guildId,
-      channelId_timestamp: params.channelId_timestamp,
-    }),
-    UpdateExpression:
-      "SET #accessGrants = :accessGrants, #updatedAt = :updatedAt",
-    ConditionExpression: "attribute_exists(#channelIdTimestamp)",
-    ExpressionAttributeNames: {
-      "#accessGrants": "accessGrants",
-      "#updatedAt": "updatedAt",
-      "#channelIdTimestamp": "channelId_timestamp",
-    },
-    ExpressionAttributeValues: marshall(
-      {
-        ":accessGrants": params.accessGrants,
-        ":updatedAt": now,
-      },
-      { removeUndefinedValues: true },
-    ),
-  };
+export async function updateMeetingAccessGrants(
+  params: GrantUpdate,
+): Promise<boolean> {
+  const request = meetingGrantUpdate(tableName("MeetingHistoryTable"), params);
   try {
     await dynamoDbClient.send(new UpdateItemCommand(request));
     return true;

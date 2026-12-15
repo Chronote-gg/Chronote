@@ -33,7 +33,7 @@ export function buildPortalMeetingUrl(options: {
 
 export function buildPortalMeetingsUrl(options: {
   baseUrl: string;
-  scope: import("../types/meetingBrowse").MeetingBrowseScope;
+  scope: import("../types/meetingBrowseFilters").MeetingBrowseScope;
   meetingServerId?: string;
   meetingId?: string;
   eventId?: string;

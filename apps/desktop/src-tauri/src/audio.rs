@@ -63,7 +63,14 @@ pub struct CaptureSignalLevel {
 
 type WavFileWriter = WavWriter<std::io::BufWriter<std::fs::File>>;
 
+pub struct CaptureOutputs {
+    pub signals: mpsc::Sender<CaptureSignalLevel>,
+    pub segments: mpsc::Sender<CaptureSegment>,
+    pub captions: crate::captions::Tap,
+}
+
 struct SegmentedWavWriter {
+    captions: crate::captions::Tap,
     output_dir: PathBuf,
     source_id: String,
     spec: WavSpec,
@@ -82,6 +89,7 @@ impl SegmentedWavWriter {
         spec: WavSpec,
         segment_duration: Duration,
         segment_tx: mpsc::Sender<CaptureSegment>,
+        captions: crate::captions::Tap,
     ) -> Result<Self, String> {
         fs::create_dir_all(&output_dir).map_err(to_string)?;
         let segment_millis = segment_duration.as_millis().max(1);
@@ -97,6 +105,7 @@ impl SegmentedWavWriter {
             current_started_at_epoch_ms: now_epoch_millis(),
             writer: None,
             tmp_path: PathBuf::new(),
+            captions,
             segment_tx,
         };
         writer.start_segment(now_epoch_millis())?;
@@ -109,6 +118,7 @@ impl SegmentedWavWriter {
             .as_mut()
             .ok_or_else(|| "Segment writer was not initialized.".to_string())?;
         writer.write_sample(sample).map_err(to_string)?;
+        self.captions.observe(sample);
         if writer.duration() >= self.segment_sample_limit {
             self.finish_segment(now_epoch_millis(), true)?;
         }
@@ -186,7 +196,7 @@ fn to_string(error: impl std::fmt::Display) -> String {
 mod platform {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc, Arc};
+    use std::sync::Arc;
     use std::thread;
     use std::time::Duration;
 
@@ -194,7 +204,7 @@ mod platform {
 
     use super::{
         to_string, AudioDevice, AudioDeviceDirection, CaptureDirection, CaptureHandle,
-        CaptureSegment, CaptureSignalLevel, SegmentedWavWriter,
+        CaptureOutputs, CaptureSignalLevel, SegmentedWavWriter,
     };
 
     const SYNTHETIC_SAMPLE_RATE: u32 = 48_000;
@@ -226,8 +236,7 @@ mod platform {
         output_dir: PathBuf,
         source_id: String,
         segment_duration: Duration,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        segment_tx: mpsc::Sender<CaptureSegment>,
+        outputs: CaptureOutputs,
     ) -> Result<CaptureHandle, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
@@ -246,8 +255,7 @@ mod platform {
                     source_id,
                     segment_duration,
                     thread_stop,
-                    signal_tx,
-                    segment_tx,
+                    outputs,
                 )
             })
             .map_err(to_string)?;
@@ -261,8 +269,7 @@ mod platform {
         source_id: String,
         segment_duration: Duration,
         stop: Arc<AtomicBool>,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        segment_tx: mpsc::Sender<CaptureSegment>,
+        outputs: CaptureOutputs,
     ) -> Result<(), String> {
         let mut writer = SegmentedWavWriter::create(
             output_dir,
@@ -274,7 +281,8 @@ mod platform {
                 sample_format: SampleFormat::Float,
             },
             segment_duration,
-            segment_tx,
+            outputs.segments,
+            outputs.captions,
         )
         .map_err(to_string)?;
         let amplitude = match direction {
@@ -282,35 +290,75 @@ mod platform {
             CaptureDirection::Output => 0.28_f32,
         };
         let mut total_samples = 0_u64;
+        #[cfg(all(debug_assertions, feature = "test-hooks"))]
+        let speech = synthetic_speech(direction)?;
+        #[cfg(not(all(debug_assertions, feature = "test-hooks")))]
+        let speech: Option<Vec<f32>> = None;
 
         while !stop.load(Ordering::SeqCst) {
-            write_synthetic_chunk(&mut writer, amplitude)?;
+            write_synthetic_chunk(&mut writer, amplitude, speech.as_deref(), total_samples)?;
+            // Match the native capture loop's 100 ms WAV header checkpoints.
+            writer.flush()?;
             total_samples = total_samples.saturating_add(SYNTHETIC_CHUNK_SAMPLES as u64);
-            if let Some(signal_tx) = signal_tx.as_ref() {
-                let _ = signal_tx.send(CaptureSignalLevel {
-                    peak_level: amplitude,
-                    rms_level: amplitude / 2.0_f32.sqrt(),
-                    sample_count: total_samples,
-                    updated_at_epoch_ms: super::now_epoch_millis(),
-                });
-            }
+            let _ = outputs.signals.send(CaptureSignalLevel {
+                peak_level: amplitude,
+                rms_level: amplitude / 2.0_f32.sqrt(),
+                sample_count: total_samples,
+                updated_at_epoch_ms: super::now_epoch_millis(),
+            });
             thread::sleep(SYNTHETIC_CHUNK_DELAY);
         }
 
         if total_samples == 0 {
-            write_synthetic_chunk(&mut writer, amplitude)?;
+            write_synthetic_chunk(&mut writer, amplitude, speech.as_deref(), total_samples)?;
         }
         writer.flush()?;
         writer.finalize()
     }
 
+    // Only a debug smoke build can feed the two generated fixture WAVs.
+    #[cfg(all(debug_assertions, feature = "test-hooks"))]
+    fn synthetic_speech(direction: CaptureDirection) -> Result<Option<Vec<f32>>, String> {
+        if std::env::var("CHRONOTE_DESKTOP_TEST_CAPTIONS").as_deref() != Ok("1") {
+            return Ok(None);
+        }
+        let directory = std::env::var_os("CHRONOTE_DESKTOP_TEST_RECORDINGS_DIR")
+            .ok_or("No synthetic fixture root.")?;
+        let name = match direction {
+            CaptureDirection::Input => "synthetic-mic.wav",
+            CaptureDirection::Output => "synthetic-system.wav",
+        };
+        let mut reader =
+            hound::WavReader::open(PathBuf::from(directory).join(name)).map_err(to_string)?;
+        let spec = reader.spec();
+        if spec.sample_rate != SYNTHETIC_SAMPLE_RATE
+            || spec.channels != 1
+            || spec.bits_per_sample != 16
+            || spec.sample_format != SampleFormat::Int
+            || reader.duration() == 0
+            || reader.duration() > SYNTHETIC_SAMPLE_RATE * 30
+        {
+            return Err("Invalid synthetic speech fixture".into());
+        }
+        let samples = reader
+            .samples::<i16>()
+            .map(|value| value.map(|s| f32::from(s) / 32768.0).map_err(to_string))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(samples))
+    }
+
     fn write_synthetic_chunk(
         writer: &mut SegmentedWavWriter,
         amplitude: f32,
+        speech: Option<&[f32]>,
+        cursor: u64,
     ) -> Result<(), String> {
         for index in 0..SYNTHETIC_CHUNK_SAMPLES {
             let phase = if index % 2 == 0 { 1.0 } else { -1.0 };
-            writer.write_sample(amplitude * phase)?;
+            let sample = speech
+                .map(|audio| audio[(index + cursor as usize) % audio.len()])
+                .unwrap_or(amplitude * phase);
+            writer.write_sample(sample)?;
         }
         Ok(())
     }
@@ -331,7 +379,7 @@ mod platform {
     };
 
     use super::{
-        AudioDevice, AudioDeviceDirection, CaptureDirection, CaptureHandle, CaptureSegment,
+        AudioDevice, AudioDeviceDirection, CaptureDirection, CaptureHandle, CaptureOutputs,
         CaptureSignalLevel, SegmentedWavWriter,
     };
 
@@ -365,8 +413,7 @@ mod platform {
         output_dir: PathBuf,
         source_id: String,
         segment_duration: Duration,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        segment_tx: mpsc::Sender<CaptureSegment>,
+        outputs: CaptureOutputs,
     ) -> Result<CaptureHandle, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
@@ -387,8 +434,7 @@ mod platform {
                     source_id,
                     segment_duration,
                     thread_stop,
-                    signal_tx,
-                    segment_tx,
+                    outputs,
                     ready_tx,
                 )
             })
@@ -481,8 +527,7 @@ mod platform {
         source_id: String,
         segment_duration: Duration,
         stop: Arc<AtomicBool>,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        segment_tx: mpsc::Sender<CaptureSegment>,
+        outputs: CaptureOutputs,
         ready_tx: mpsc::Sender<Result<(), String>>,
     ) -> Result<(), String> {
         let init_result = initialize_capture(
@@ -491,8 +536,7 @@ mod platform {
             output_dir,
             source_id,
             segment_duration,
-            signal_tx,
-            segment_tx,
+            outputs,
         );
         let Ok(mut capture) = init_result else {
             let error = init_result
@@ -514,7 +558,7 @@ mod platform {
         capture_client: wasapi::AudioCaptureClient,
         event_handle: wasapi::Handle,
         writer: SegmentedWavWriter,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
+        signal_tx: mpsc::Sender<CaptureSignalLevel>,
         sample_queue: VecDeque<u8>,
         block_align: usize,
     }
@@ -525,8 +569,7 @@ mod platform {
         output_dir: PathBuf,
         source_id: String,
         segment_duration: Duration,
-        signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        segment_tx: mpsc::Sender<CaptureSegment>,
+        outputs: CaptureOutputs,
     ) -> Result<ActiveWasapiCapture, String> {
         wasapi::initialize_mta().ok().map_err(to_string)?;
         let enumerator = DeviceEnumerator::new().map_err(to_string)?;
@@ -562,7 +605,8 @@ mod platform {
                 sample_format: SampleFormat::Float,
             },
             segment_duration,
-            segment_tx,
+            outputs.segments,
+            outputs.captions,
         )
         .map_err(to_string)?;
         audio_client.start_stream().map_err(to_string)?;
@@ -572,7 +616,7 @@ mod platform {
             capture_client,
             event_handle,
             writer,
-            signal_tx,
+            signal_tx: outputs.signals,
             sample_queue: VecDeque::with_capacity(
                 100 * block_align * (1024 + 2 * buffer_frame_count as usize),
             ),
@@ -606,12 +650,12 @@ mod platform {
                 capture.writer.write_sample(sample)?;
             }
             if Instant::now() >= next_signal_update {
-                signal.publish(capture.signal_tx.as_ref());
+                signal.publish(&capture.signal_tx);
                 capture.writer.flush()?;
                 next_signal_update = Instant::now() + SIGNAL_UPDATE_INTERVAL;
             }
         }
-        signal.publish(capture.signal_tx.as_ref());
+        signal.publish(&capture.signal_tx);
         capture.writer.flush()
     }
 
@@ -631,21 +675,19 @@ mod platform {
             self.samples = self.samples.saturating_add(1);
         }
 
-        fn publish(&mut self, signal_tx: Option<&mpsc::Sender<CaptureSignalLevel>>) {
+        fn publish(&mut self, signal_tx: &mpsc::Sender<CaptureSignalLevel>) {
             if self.samples == 0 {
                 return;
             }
 
             let rms = (self.square_sum / self.samples as f64).sqrt() as f32;
             self.total_samples = self.total_samples.saturating_add(self.samples);
-            if let Some(signal_tx) = signal_tx {
-                let _ = signal_tx.send(CaptureSignalLevel {
-                    peak_level: self.peak.clamp(0.0, 1.0),
-                    rms_level: rms.clamp(0.0, 1.0),
-                    sample_count: self.total_samples,
-                    updated_at_epoch_ms: super::now_epoch_millis(),
-                });
-            }
+            let _ = signal_tx.send(CaptureSignalLevel {
+                peak_level: self.peak.clamp(0.0, 1.0),
+                rms_level: rms.clamp(0.0, 1.0),
+                sample_count: self.total_samples,
+                updated_at_epoch_ms: super::now_epoch_millis(),
+            });
             self.peak = 0.0;
             self.square_sum = 0.0;
             self.samples = 0;
@@ -656,12 +698,9 @@ mod platform {
 #[cfg(all(not(windows), not(feature = "synthetic-audio")))]
 mod platform {
     use std::path::PathBuf;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::{mpsc, Arc};
-    use std::thread;
     use std::time::Duration;
 
-    use super::{AudioDevice, CaptureDirection, CaptureHandle, CaptureSegment, CaptureSignalLevel};
+    use super::{AudioDevice, CaptureDirection, CaptureHandle, CaptureOutputs};
 
     pub fn list_audio_devices() -> Result<Vec<AudioDevice>, String> {
         Ok(Vec::new())
@@ -673,8 +712,7 @@ mod platform {
         _output_dir: PathBuf,
         _source_id: String,
         _segment_duration: Duration,
-        _signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-        _segment_tx: mpsc::Sender<CaptureSegment>,
+        _outputs: CaptureOutputs,
     ) -> Result<CaptureHandle, String> {
         Err("Chronote desktop recording is currently Windows-only.".to_string())
     }
@@ -703,8 +741,7 @@ pub fn start_capture(
     output_dir: PathBuf,
     source_id: String,
     segment_duration: Duration,
-    signal_tx: Option<mpsc::Sender<CaptureSignalLevel>>,
-    segment_tx: mpsc::Sender<CaptureSegment>,
+    outputs: CaptureOutputs,
 ) -> Result<CaptureHandle, String> {
     platform::start_capture(
         direction,
@@ -712,7 +749,6 @@ pub fn start_capture(
         output_dir,
         source_id,
         segment_duration,
-        signal_tx,
-        segment_tx,
+        outputs,
     )
 }

@@ -29,6 +29,8 @@ const config: StorybookConfig = {
     return mergeConfig(config, {
       envDir: rootDir,
       resolve: {
+        // Desktop has a separate install. Its hooks must share Storybook's React.
+        dedupe: ["react", "react-dom"],
         alias: [
           {
             find: "../services/configService",

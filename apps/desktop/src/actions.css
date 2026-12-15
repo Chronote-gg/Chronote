@@ -1,0 +1,158 @@
+.permission-space {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px var(--gutter);
+}
+.action-consent {
+  width: min(100%, 425px);
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.action-consent p,
+.action-hint {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.action-consent .row {
+  margin-top: 6px;
+}
+.tool-symbol {
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  color: var(--soft);
+  background: var(--selected);
+}
+.tool-symbol svg {
+  width: 23px;
+  height: 23px;
+}
+.action-failure {
+  background: color-mix(in srgb, var(--amber) 7%, var(--base));
+  border-left: 2px solid var(--amber);
+  padding: 12px 16px;
+  color: var(--amber);
+  font-size: 14px;
+}
+.action-failure button {
+  margin-top: 10px;
+  display: flex;
+}
+.action-success {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  color: var(--cyan);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.action-success > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+.action-success > .icon {
+  margin: -6px 0 -6px auto;
+}
+.action-frame {
+  container-type: inline-size;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.action-top {
+  margin: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+  padding-block: 16px;
+  gap: 10px;
+}
+.action-top .back {
+  margin-left: -9px;
+  white-space: nowrap;
+}
+.action-top .context-label {
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.action-top .context-label:before {
+  content: "/";
+  padding-right: 16px;
+  color: var(--muted);
+}
+.action-surface {
+  padding: clamp(16px, 4vh, 36px) var(--gutter);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.action-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 684px;
+  margin-inline: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.action-form h1 {
+  font-size: 24px;
+}
+.action-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.action-form legend,
+.action-form label {
+  font-size: 14px;
+  font-weight: 550;
+  padding: 0;
+}
+.action-form input[type="checkbox"],
+.action-form input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--violet);
+}
+.action-form .line-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.action-form .line-check input {
+  margin: 3px 0 0;
+}
+.action-form :is(.primary, .secondary-button) {
+  padding: 10px 16px;
+}
+.action-form .confirm-row {
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+}
+@media (max-height: 570px) {
+  .action-top {
+    padding-block: 5px;
+  }
+  .action-form {
+    gap: 14px;
+  }
+  .action-form h1 {
+    font-size: 21px;
+  }
+}

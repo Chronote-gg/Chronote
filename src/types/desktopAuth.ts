@@ -2,6 +2,12 @@ export const DESKTOP_AUTH_SCOPES = [
   "profile:read",
   "personal_uploads:write",
   "meetings:read",
+  "audio:read",
+  "personal_meetings:write",
+  "ask:write",
+  "ask_shares:write",
+  "meeting_shares:write",
+  "notes_corrections:write",
 ] as const;
 
 export type DesktopAuthScope = (typeof DESKTOP_AUTH_SCOPES)[number];

@@ -299,6 +299,13 @@ const portalLibraryRoute = new Route({
 });
 
 const askSearchSchema = z.object({
+  contextMeetingId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .optional()
+    .catch(undefined),
   list: z.enum(["mine", "shared", "archived"]).optional(),
   conversationId: z.string().optional(),
   messageId: z.string().optional(),

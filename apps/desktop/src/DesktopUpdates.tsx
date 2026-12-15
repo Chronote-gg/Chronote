@@ -1,89 +1,129 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { formatError, invoke } from "./desktopBridge";
 
-export function DesktopUpdates({
-  recordingBusy,
-  isRecording,
-  showSettings,
-}: {
-  recordingBusy: boolean;
-  isRecording: boolean;
-  showSettings: boolean;
-}) {
-  const blocked = recordingBusy || isRecording;
-  const [updatesEnabled, setUpdatesEnabled] = useState(false);
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
-  const [updateAction, setUpdateAction] = useState<"check" | "install" | null>(
-    null,
-  );
+type Update =
+  | { state: "disabled" }
+  | { state: "available"; version: string }
+  | { state: "checking" | "installing" | "status"; message: string };
 
-  useEffect(() => {
-    void invoke<boolean>("desktop_updates_enabled")
-      .then((enabled) => {
-        if (enabled) {
-          setUpdatesEnabled(true);
-          void checkForUpdates();
-        }
-      })
-      .catch(() => undefined);
-  }, []);
+export function useDesktopUpdates() {
+  const [update, setUpdate] = useState<Update>({ state: "disabled" });
+  const [showBanner, setShowBanner] = useState(false);
 
-  async function checkForUpdates() {
-    setUpdateAction("check");
-    setUpdateMessage("Checking for updates…");
+  async function check(onLaunch = false) {
+    setUpdate({ state: "checking", message: "Checking for updates…" });
     try {
       const version = await invoke<string | null>("check_desktop_update");
-      setUpdateVersion(version);
-      setUpdateMessage(version ? null : "You're up to date.");
+      if (version) {
+        setUpdate({ state: "available", version });
+        if (onLaunch) setShowBanner(true);
+      } else {
+        setUpdate({ state: "status", message: "You're up to date." });
+      }
     } catch (error) {
-      setUpdateMessage(formatError(error, "Couldn't check for updates."));
-    } finally {
-      setUpdateAction(null);
+      setUpdate({
+        state: "status",
+        message: formatError(error, "Couldn't check for updates."),
+      });
     }
   }
 
-  async function installUpdate() {
-    setUpdateAction("install");
-    setUpdateMessage("Downloading and verifying the update…");
+  useEffect(() => {
+    let current = true;
+    void invoke<boolean>("desktop_updates_enabled")
+      .then((enabled) => {
+        if (enabled && current) void check(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  async function install() {
+    if (update.state !== "available") return;
+    setShowBanner(true);
+    setUpdate({
+      state: "installing",
+      message: "Downloading and verifying the update…",
+    });
     try {
-      await invoke("install_desktop_update", { version: updateVersion });
-      setUpdateMessage("Restarting Chronote Desktop…");
+      await invoke("install_desktop_update", { version: update.version });
+      setUpdate({
+        state: "installing",
+        message: "Restarting Chronote Desktop…",
+      });
     } catch (error) {
-      setUpdateMessage(formatError(error, "Couldn't install the update."));
-    } finally {
-      setUpdateAction(null);
+      setUpdate({
+        state: "status",
+        message: formatError(error, "Couldn't install the update."),
+      });
     }
   }
 
-  return updatesEnabled && (showSettings || updateVersion) ? (
-    <section className="panel settings-panel" aria-label="Desktop updates">
+  return {
+    update,
+    showBanner,
+    dismiss: () => setShowBanner(false),
+    check,
+    install,
+  };
+}
+
+export function DesktopUpdates({
+  updates,
+  blocked,
+  target,
+}: {
+  updates: ReturnType<typeof useDesktopUpdates>;
+  blocked: boolean;
+  target: HTMLDivElement | null;
+}) {
+  const { update, showBanner, dismiss, check, install } = updates;
+  if (update.state === "disabled" || (!target && !showBanner)) return null;
+  const pending = update.state === "checking" || update.state === "installing";
+  const available = update.state === "available";
+  const panel = (
+    <section
+      className="panel settings-panel"
+      aria-label="Desktop updates"
+      data-busy={blocked}
+    >
       <h2>Desktop updates</h2>
-      {updateVersion ? <p>Version {updateVersion} is available.</p> : null}
+      {available ? <p>Version {update.version} is available.</p> : null}
       <div className="top-actions">
         <button
           type="button"
           className="secondary-button"
-          disabled={updateAction !== null}
-          onClick={() => void checkForUpdates()}
+          disabled={pending}
+          onClick={() => void check()}
         >
           Check for updates
         </button>
-        {updateVersion ? (
+        {!target && !pending ? (
+          <button type="button" className="secondary-button" onClick={dismiss}>
+            {available ? "Later" : "Dismiss"}
+          </button>
+        ) : null}
+        {available ? (
           <button
             type="button"
-            disabled={blocked || updateAction !== null}
-            onClick={() => void installUpdate()}
+            disabled={blocked}
+            onClick={() => void install()}
           >
             Install and restart
           </button>
         ) : null}
       </div>
       <p role="status">
-        {updateVersion && blocked
-          ? "Finish recording or uploading before installing the update."
-          : updateMessage}
+        {available
+          ? blocked
+            ? "Finish recording or uploading before installing the update."
+            : null
+          : update.message}
       </p>
     </section>
-  ) : null;
+  );
+  return target ? createPortal(panel, target) : panel;
 }

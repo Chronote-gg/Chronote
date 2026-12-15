@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { v4 as uuid } from "uuid";
 import { answerQuestionService } from "./askService";
 import { getAskConversationRepository } from "../repositories/askConversationRepository";
@@ -293,22 +294,41 @@ async function writeConversationAndCurrentShare(
   userId: string,
   guildId: string,
   updated: AskConversation,
+  reviewed?: AskConversation,
+  clearLink = false,
 ) {
   const repo = getAskConversationRepository();
-  await repo.writeConversation(userId, guildId, updated);
-  if (isSharedVisibility(updated.visibility) && updated.sharedAt) {
-    await repo.writeSharedConversation(
-      buildShareRecord({
-        guildId,
-        ownerUserId: userId,
-        ownerTag: updated.sharedByTag,
-        conversation: updated,
-        sharedAt: updated.sharedAt,
-        sharedByUserId: updated.sharedByUserId ?? userId,
-        sharedByTag: updated.sharedByTag,
-      }),
-    );
+  const share =
+    isSharedVisibility(updated.visibility) && updated.sharedAt
+      ? buildShareRecord({
+          guildId,
+          ownerUserId: userId,
+          ownerTag: updated.sharedByTag,
+          conversation: updated,
+          sharedAt: updated.sharedAt,
+          sharedByUserId: updated.sharedByUserId ?? userId,
+          sharedByTag: updated.sharedByTag,
+        })
+      : undefined;
+  if (reviewed) {
+    const saved = await repo.saveReviewedChat({
+      userId,
+      guildId,
+      previous: reviewed,
+      updated,
+      share,
+    });
+    if (!saved)
+      throw new TRPCError({
+        code: "CONFLICT",
+        message:
+          "The conversation changed. Reload it before making another change.",
+      });
+    return;
   }
+  await repo.writeConversation(userId, guildId, updated);
+  if (share) await repo.writeSharedConversation(share);
+  else if (clearLink) await repo.deleteSharedConversation(guildId, updated.id);
 }
 
 export async function renameAskConversation(
@@ -316,9 +336,11 @@ export async function renameAskConversation(
   guildId: string,
   conversationId: string,
   title: string,
+  reviewed?: AskConversation,
 ) {
   const repo = getAskConversationRepository();
-  const existing = await repo.getConversation(userId, guildId, conversationId);
+  const existing =
+    reviewed ?? (await repo.getConversation(userId, guildId, conversationId));
   if (!existing) {
     return undefined;
   }
@@ -327,7 +349,7 @@ export async function renameAskConversation(
     title,
     updatedAt: nowIso(),
   };
-  await writeConversationAndCurrentShare(userId, guildId, updated);
+  await writeConversationAndCurrentShare(userId, guildId, updated, reviewed);
   return visibleConversationMetadata(userId, guildId, updated);
 }
 
@@ -337,10 +359,13 @@ export async function setAskConversationVisibility(params: {
   conversationId: string;
   visibility: AskConversationVisibility;
   sharedByTag?: string;
+  reviewed?: AskConversation;
 }) {
   const repo = getAskConversationRepository();
   const { userId, guildId, conversationId, visibility, sharedByTag } = params;
-  const existing = await repo.getConversation(userId, guildId, conversationId);
+  const existing =
+    params.reviewed ??
+    (await repo.getConversation(userId, guildId, conversationId));
   if (!existing) {
     return undefined;
   }
@@ -362,22 +387,13 @@ export async function setAskConversationVisibility(params: {
     sharedByTag: isShared ? sharedByTag : undefined,
     updatedAt: now,
   };
-  await repo.writeConversation(userId, guildId, updated);
-  if (isShared) {
-    await repo.writeSharedConversation(
-      buildShareRecord({
-        guildId,
-        ownerUserId: userId,
-        ownerTag: sharedByTag,
-        conversation: updated,
-        sharedAt: updated.sharedAt ?? now,
-        sharedByUserId: userId,
-        sharedByTag,
-      }),
-    );
-  } else {
-    await repo.deleteSharedConversation(guildId, conversationId);
-  }
+  await writeConversationAndCurrentShare(
+    userId,
+    guildId,
+    updated,
+    params.reviewed,
+    true,
+  );
   return visibleConversationMetadata(userId, guildId, updated);
 }
 
@@ -386,10 +402,12 @@ export async function setAskConversationArchived(params: {
   guildId: string;
   conversationId: string;
   archived: boolean;
+  reviewed?: AskConversation;
 }) {
   const repo = getAskConversationRepository();
-  const { userId, guildId, conversationId, archived } = params;
-  const existing = await repo.getConversation(userId, guildId, conversationId);
+  const { userId, guildId, conversationId, archived, reviewed } = params;
+  const existing =
+    reviewed ?? (await repo.getConversation(userId, guildId, conversationId));
   if (!existing) {
     return undefined;
   }
@@ -400,7 +418,7 @@ export async function setAskConversationArchived(params: {
     archivedByUserId: archived ? userId : undefined,
     updatedAt: now,
   };
-  await writeConversationAndCurrentShare(userId, guildId, updated);
+  await writeConversationAndCurrentShare(userId, guildId, updated, reviewed);
   return visibleConversationMetadata(userId, guildId, updated);
 }
 

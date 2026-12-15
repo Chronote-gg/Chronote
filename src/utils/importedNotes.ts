@@ -1,9 +1,30 @@
+export const NOTES_EDITOR_MARKDOWN_BYTE_LIMIT = 30_000;
+export const IMPORT_NOTES_SOURCE_NAME_LIMIT = 100;
+export const IMPORT_NOTES_SOURCE_URL_LIMIT = 2048;
+
 export type ImportNotesMode = "replace" | "append";
 
 export type ImportedNotesSource = {
   sourceName?: string;
   sourceUrl?: string;
 };
+
+export const isHttpSourceUrl = (value: string): boolean => {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+export const normalizeImportedNotesSource = ({
+  sourceName,
+  sourceUrl,
+}: ImportedNotesSource) => ({
+  sourceName: sourceName?.trim() || undefined,
+  sourceUrl: sourceUrl?.trim() || undefined,
+});
 
 const IMPORTED_NOTES_HEADING = "## Imported notes";
 
@@ -39,6 +60,12 @@ const buildImportedSection = (
   return `${IMPORTED_NOTES_HEADING}\n\n${sourceLine}\n\n${importedNotes}`;
 };
 
+export function importedNotesPrefix(currentNotes?: string | null) {
+  const current = normalizeExistingNotesLineEndings(currentNotes ?? "");
+  if (!current.trim()) return "";
+  return current + (current.endsWith("\n") ? "\n" : "\n\n");
+}
+
 export const buildImportedMeetingNotes = (params: {
   currentNotes?: string | null;
   importedNotes: string;
@@ -50,13 +77,8 @@ export const buildImportedMeetingNotes = (params: {
     return importedNotes;
   }
 
-  const currentNotes = normalizeExistingNotesLineEndings(
-    params.currentNotes ?? "",
+  return (
+    importedNotesPrefix(params.currentNotes) +
+    buildImportedSection(importedNotes, params.source)
   );
-  const importedSection = buildImportedSection(importedNotes, params.source);
-  if (currentNotes.trim().length === 0) {
-    return importedSection;
-  }
-  const separator = currentNotes.endsWith("\n") ? "\n" : "\n\n";
-  return `${currentNotes}${separator}${importedSection}`;
 };

@@ -1,5 +1,6 @@
 import {
   UpdateItemCommand,
+  TransactionCanceledException,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
 import { marshall } from "@aws-sdk/util-dynamodb";
@@ -68,7 +69,110 @@ const toSharedConversation = (
   archivedAt: record.archivedAt,
 });
 
+export type ReviewedChatEdit = {
+  userId: string;
+  guildId: string;
+  previous: AskConversation;
+  updated: AskConversation;
+  share?: AskConversationShareRecord;
+};
+function conversationRecord(
+  userId: string,
+  guildId: string,
+  conversation: AskConversation,
+): AskConversationRecord {
+  return {
+    pk: buildPartitionKey(userId, guildId),
+    sk: `CONV#${conversation.id}`,
+    type: "conversation",
+    conversationId: conversation.id,
+    guildId,
+    userId,
+    title: conversation.title,
+    summary: conversation.summary,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt,
+    visibility: conversation.visibility,
+    sharedAt: conversation.sharedAt,
+    sharedByUserId: conversation.sharedByUserId,
+    sharedByTag: conversation.sharedByTag,
+    archivedAt: conversation.archivedAt,
+    archivedByUserId: conversation.archivedByUserId,
+  };
+}
+
+function staleEdit(error: unknown) {
+  return (
+    error instanceof TransactionCanceledException &&
+    !!error.CancellationReasons?.some(
+      (reason) => reason.Code === "ConditionalCheckFailed",
+    )
+  );
+}
+
+export function reviewedChatWrite({
+  userId,
+  guildId,
+  previous,
+  updated,
+  share,
+}: ReviewedChatEdit) {
+  const TableName = tableName("AskConversationTable");
+  const owner = {
+    TableName,
+    ConditionExpression: "attribute_not_exists(pk) OR ownerUserId = :user",
+    ExpressionAttributeValues: marshall({ ":user": userId }),
+  };
+  const link = share
+    ? {
+        Put: {
+          ...owner,
+          Item: marshall(share, { removeUndefinedValues: true }),
+        },
+      }
+    : {
+        Delete: {
+          ...owner,
+          Key: marshall({ pk: `GUILD#${guildId}`, sk: `SHARE#${previous.id}` }),
+        },
+      };
+  const before = previous.visibility ?? "private";
+  const audience =
+    before === "private"
+      ? "(attribute_not_exists(#v) OR #v = :audience)"
+      : "#v = :audience";
+  const archived = previous.archivedAt
+    ? "attribute_exists(archivedAt)"
+    : "attribute_not_exists(archivedAt)";
+  const edit = {
+    Put: {
+      TableName,
+      Item: marshall(conversationRecord(userId, guildId, updated), {
+        removeUndefinedValues: true,
+      }),
+      ConditionExpression: `updatedAt = :seen AND ${audience} AND ${archived}`,
+      ExpressionAttributeNames: { "#v": "visibility" },
+      ExpressionAttributeValues: marshall({
+        ":seen": previous.updatedAt,
+        ":audience": before,
+      }),
+    },
+  };
+  const writes = share || before !== "private" ? [edit, link] : [edit];
+  return new TransactWriteItemsCommand({ TransactItems: writes });
+}
+async function saveReviewedChat(input: ReviewedChatEdit) {
+  try {
+    await dynamoDbClient.send(reviewedChatWrite(input));
+    return true;
+  } catch (error) {
+    if (staleEdit(error)) return false;
+    throw error;
+  }
+}
+
 export type AskConversationRepository = {
+  saveReviewedChat: (input: ReviewedChatEdit) => Promise<boolean>;
   writeCompletedShare(record: AskConversationShareRecord): Promise<void>;
   writeCompletedConversation(
     userId: string,
@@ -118,6 +222,7 @@ export type AskConversationRepository = {
 };
 
 const realRepository: AskConversationRepository = {
+  saveReviewedChat,
   async writeCompletedShare(record) {
     try {
       await dynamoDbClient.send(
@@ -230,25 +335,9 @@ const realRepository: AskConversationRepository = {
     return records.map(toMessage);
   },
   async writeConversation(userId, guildId, conversation) {
-    const record: AskConversationRecord = {
-      pk: buildPartitionKey(userId, guildId),
-      sk: `CONV#${conversation.id}`,
-      type: "conversation",
-      conversationId: conversation.id,
-      guildId,
-      userId,
-      title: conversation.title,
-      summary: conversation.summary,
-      createdAt: conversation.createdAt,
-      updatedAt: conversation.updatedAt,
-      visibility: conversation.visibility,
-      sharedAt: conversation.sharedAt,
-      sharedByUserId: conversation.sharedByUserId,
-      sharedByTag: conversation.sharedByTag,
-      archivedAt: conversation.archivedAt,
-      archivedByUserId: conversation.archivedByUserId,
-    };
-    await writeAskConversation(record);
+    await writeAskConversation(
+      conversationRecord(userId, guildId, conversation),
+    );
   },
   async writeMessage(userId, guildId, conversationId, message) {
     const record: AskMessageRecord = {
@@ -274,6 +363,27 @@ const realRepository: AskConversationRepository = {
 };
 
 const mockRepository: AskConversationRepository = {
+  async saveReviewedChat({ userId, guildId, previous, updated, share }) {
+    const current = getMockStore()
+      .askConversationsByKey.get(buildPartitionKey(userId, guildId))
+      ?.find((c) => c.id === previous.id);
+    if (
+      !current ||
+      current.updatedAt !== previous.updatedAt ||
+      current.visibility !== previous.visibility ||
+      current.archivedAt !== previous.archivedAt
+    )
+      return false;
+    const link = getMockStore()
+      .askSharesByGuild.get(guildId)
+      ?.find((c) => c.conversationId === previous.id);
+    if (link && link.ownerUserId !== userId) return false;
+    const saved = this.writeConversation(userId, guildId, updated);
+    if (share) await this.writeSharedConversation(share);
+    else if (link) await this.deleteSharedConversation(guildId, previous.id);
+    await saved;
+    return true;
+  },
   async writeCompletedShare(record) {
     const canonical = getMockStore()
       .askConversationsByKey.get(

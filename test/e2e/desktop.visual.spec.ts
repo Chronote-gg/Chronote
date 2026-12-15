@@ -1,44 +1,12 @@
+import { studioData, type Scenario } from "../desktop/studioData";
+import { installStudioFixture } from "../desktop/studioFixture";
+import { button, emit } from "../desktop/studioPage";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
 
 const runVisual = process.env.PW_VISUAL === "true";
 const desktopUrl = "http://127.0.0.1:1420";
-
-type DesktopMockState = {
-  user: {
-    id: string;
-    username: string;
-    avatar: string | null;
-    scopes: string[];
-  } | null;
-  recording: {
-    isRecording: boolean;
-    startedAt?: string;
-  };
-  signals: {
-    isRecording: boolean;
-    sources: Array<{
-      sourceId: string;
-      kind: string;
-      label: string;
-      peakLevel: number;
-      rmsLevel: number;
-      sampleCount: number;
-      updatedAtEpochMs: number;
-    }>;
-  };
-  job: {
-    uploadId: string;
-    status: "queued" | "processing" | "complete" | "paused";
-    errorMessage?: string;
-    meetingGuildId?: string;
-    channelIdTimestamp?: string;
-  } | null;
-  uploadStatusChecks: number;
-};
-
-type DesktopRecordingSignal = DesktopMockState["signals"]["sources"][number];
 
 const expectDesktopScreenshot = async (
   page: Page,
@@ -53,253 +21,12 @@ const expectDesktopScreenshot = async (
 
 const installDesktopMock = async (
   page: Page,
-  options: { paused?: boolean; pausedOnPoll?: boolean; update?: string } = {},
-): Promise<void> => {
-  await page.addInitScript((options) => {
-    const state = {
-      user: null,
-      recording: { isRecording: false },
-      signals: { isRecording: false, sources: [] },
-      job: null,
-      uploadStatusChecks: 0,
-    } satisfies DesktopMockState;
-
-    const devices = [
-      {
-        id: "mic-default",
-        name: "USB Podcast Mic",
-        direction: "input",
-        isDefaultCommunications: true,
-      },
-      {
-        id: "mic-webcam",
-        name: "Webcam Microphone",
-        direction: "input",
-        isDefaultCommunications: false,
-      },
-      {
-        id: "speaker-default",
-        name: "Studio Headphones",
-        direction: "output",
-        isDefaultCommunications: true,
-      },
-      {
-        id: "speaker-hdmi",
-        name: "HDMI Display Audio",
-        direction: "output",
-        isDefaultCommunications: false,
-      },
-    ];
-
-    const mockUser = {
-      id: "user-visual",
-      username: "Visual Tester",
-      avatar: null,
-      scopes: ["profile:read", "personal_uploads:write", "meetings:read"],
-    };
-    const signalListeners = new Set<
-      (event: { payload: DesktopRecordingSignal }) => void
-    >();
-    let signalTimer: number | undefined;
-
-    const emitSignals = () => {
-      for (const source of state.signals.sources) {
-        for (const listener of signalListeners) {
-          listener({
-            payload: {
-              ...source,
-              updatedAtEpochMs: Date.now(),
-            },
-          });
-        }
-      }
-    };
-
-    const stopSignals = () => {
-      if (signalTimer !== undefined) {
-        window.clearInterval(signalTimer);
-        signalTimer = undefined;
-      }
-    };
-
-    const startSignals = () => {
-      stopSignals();
-      signalTimer = window.setInterval(emitSignals, 33);
-      window.setTimeout(emitSignals, 0);
-    };
-
-    const getUploadStatus = () => {
-      state.uploadStatusChecks += 1;
-      window.localStorage.setItem(
-        "uploadStatusChecks",
-        String(state.uploadStatusChecks),
-      );
-      if (options.pausedOnPoll) {
-        state.job = {
-          uploadId: "00000000-0000-4000-8000-000000000001",
-          status: "paused",
-          meetingGuildId: "personal:user-visual",
-          channelIdTimestamp: "personal#2025-01-01T12:00:00.000Z",
-          errorMessage:
-            "This draft is preserved and paused. Recovery is not available yet.",
-        };
-        return { job: state.job };
-      }
-      state.job = {
-        uploadId: "00000000-0000-4000-8000-000000000001",
-        status: state.uploadStatusChecks >= 3 ? "complete" : "processing",
-        meetingGuildId:
-          state.uploadStatusChecks >= 2 ? "personal:user-visual" : undefined,
-        channelIdTimestamp:
-          state.uploadStatusChecks >= 2
-            ? "personal#2025-01-01T12:00:00.000Z"
-            : undefined,
-      };
-      return { job: state.job };
-    };
-
-    const getRetainedRecordings = () =>
-      options.paused
-        ? [
-            {
-              recordingId: "original-recording",
-              title: "Saved planning call",
-              startedAt: "2025-01-01T12:00:00.000Z",
-              stoppedAt: "2025-01-01T12:10:00.000Z",
-              retainedAt: "2025-01-01T12:10:00.000Z",
-              tags: ["planning"],
-              status: "paused",
-              errorMessage:
-                "This draft is preserved and paused. Recovery is not available yet.",
-              localPath: "C:\\Recordings\\original-recording",
-              sources: [
-                {
-                  sourceId: "owner_mic",
-                  kind: "owner_mic",
-                  label: "Me",
-                  fileSize: 1048576,
-                  segmentCount: 10,
-                  uploadedSegmentCount: 8,
-                },
-              ],
-            },
-          ]
-        : [];
-
-    const retainedAction = (command: string) => {
-      window.localStorage.setItem("retainedAction", command);
-      if (command === "retry_retained_recording")
-        throw new Error("Paused drafts must not retry");
-      return null;
-    };
-
-    const invokeUpdate = (command: string) => {
-      if (command === "desktop_updates_enabled") return Boolean(options.update);
-      if (command === "check_desktop_update") return options.update ?? null;
-      if (command === "install_desktop_update") {
-        throw new Error("The update is no longer available.");
-      }
-      throw new Error(`Unhandled desktop command: ${command}`);
-    };
-
-    const desktopWindow = window as unknown as {
-      __TAURI__: {
-        core: {
-          invoke: (command: string) => Promise<unknown>;
-        };
-        event: {
-          listen: (
-            event: string,
-            handler: (event: { payload: DesktopRecordingSignal }) => void,
-          ) => Promise<() => void>;
-        };
-      };
-    };
-
-    desktopWindow.__TAURI__ = {
-      core: {
-        async invoke(command: string) {
-          if (
-            command === "retry_retained_recording" ||
-            command === "open_retained_recording"
-          ) {
-            return retainedAction(command);
-          }
-          if (command === "get_session") return state.user;
-          if (command === "get_recording_status") return state.recording;
-          if (command === "list_audio_devices") return devices;
-          if (command === "login") {
-            state.user = mockUser;
-            return {
-              user: state.user,
-              sessionPersisted: true,
-            };
-          }
-          if (command === "logout") {
-            state.user = null;
-            return null;
-          }
-          if (command === "list_retained_recordings")
-            return getRetainedRecordings();
-          if (command === "start_recording") {
-            state.recording = {
-              isRecording: true,
-              startedAt: "2025-01-01T12:00:00.000Z",
-            };
-            state.signals = {
-              isRecording: true,
-              sources: [
-                {
-                  sourceId: "owner_mic",
-                  kind: "owner_mic",
-                  label: "Me",
-                  peakLevel: 0.74,
-                  rmsLevel: 0.24,
-                  sampleCount: 48000,
-                  updatedAtEpochMs: Date.now(),
-                },
-                {
-                  sourceId: "system_output",
-                  kind: "system_output",
-                  label: "System/Other",
-                  peakLevel: 0.41,
-                  rmsLevel: 0.16,
-                  sampleCount: 48000,
-                  updatedAtEpochMs: Date.now(),
-                },
-              ],
-            };
-            startSignals();
-            return state.recording;
-          }
-          if (command === "stop_and_upload_recording") {
-            state.recording = { isRecording: false };
-            state.signals = { isRecording: false, sources: [] };
-            stopSignals();
-            state.job = {
-              uploadId: "00000000-0000-4000-8000-000000000001",
-              status: options.paused ? "paused" : "queued",
-              errorMessage: options.paused
-                ? "This draft is preserved and paused. Recovery is not available yet."
-                : undefined,
-            };
-            return { job: state.job };
-          }
-          if (command === "get_upload_status") return getUploadStatus();
-          return invokeUpdate(command);
-        },
-      },
-      event: {
-        async listen(event, handler) {
-          if (event !== "recording-source-signal") {
-            throw new Error(`Unhandled desktop event: ${event}`);
-          }
-          signalListeners.add(handler);
-          return () => signalListeners.delete(handler);
-        },
-      },
-    };
-  }, options);
+  options: Omit<Scenario, "data"> = {},
+) => {
+  await page.addInitScript(installStudioFixture, {
+    ...options,
+    data: studioData(Date.parse("2025-01-01T12:00:00Z")),
+  });
 };
 
 test.describe("desktop visual regression", () => {
@@ -316,6 +43,7 @@ test.describe("desktop visual regression", () => {
 
   test.beforeEach(async ({ page }) => {
     await applyVisualDefaults(page);
+    await page.clock.setFixedTime(new Date("2025-01-01T12:00:00Z"));
   });
 
   test("desktop recorder flow @visual", async ({ page }) => {
@@ -337,11 +65,16 @@ test.describe("desktop visual regression", () => {
     await page.getByLabel("Tags").fill("desktop, visual");
 
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByLabel("Microphone").selectOption("mic-default");
-    await page.getByLabel("System output").selectOption("speaker-default");
-    await page.getByRole("button", { name: "Hide settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings
+      .getByRole("combobox", { name: "Microphone" })
+      .selectOption("mic-default");
+    await settings
+      .getByRole("combobox", { name: "System output" })
+      .selectOption("speaker-default");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
 
-    await page.getByRole("button", { name: "Record" }).click();
+    await page.getByRole("button", { name: "Record", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Stop and upload" }),
     ).toBeVisible();
@@ -354,9 +87,17 @@ test.describe("desktop visual regression", () => {
       "aria-valuenow",
       "41",
     );
+    const timer = page.getByRole("timer", { name: "Elapsed recording time" });
+    await expect(timer).toHaveText("00:00:00");
+    await expect(
+      page.getByRole("button", { name: "Open meeting, Ctrl+K", exact: true }),
+    ).toBeVisible();
     await expectDesktopScreenshot(page, "desktop-recording");
+    await page.clock.setFixedTime(new Date("2025-01-01T12:04:09Z"));
+    await expect(timer).toHaveText("00:04:09");
 
     await page.getByRole("button", { name: "Stop and upload" }).click();
+    await expect(timer).toHaveCount(0);
     await expect(page.getByText("Upload received.")).toBeVisible();
     await expect(
       page.getByText(
@@ -401,7 +142,7 @@ test.describe("desktop visual regression", () => {
     const install = page.getByRole("button", { name: "Install and restart" });
     await expect(install).toBeEnabled();
 
-    await page.getByRole("button", { name: "Record" }).click();
+    await page.getByRole("button", { name: "Record", exact: true }).click();
     await expect(install).toBeDisabled();
     await expect(
       page.getByRole("status").filter({
@@ -420,6 +161,79 @@ test.describe("desktop visual regression", () => {
     await expect(
       page.getByText("The update is no longer available."),
     ).toBeVisible();
+    await expect(install).toHaveCount(0);
+    await expect(page.getByText("Version 0.1.2 is available.")).toHaveCount(0);
+    await button(page, "Check for updates").click();
+    await expect(page.getByText("You're up to date.")).toBeVisible();
+    await button(page, "Dismiss").click();
+    await expect(
+      page.getByRole("region", { name: "Desktop updates" }),
+    ).toHaveCount(0);
+  });
+
+  test("desktop update can be put off mid-recording without interrupting upload @visual", async ({
+    page,
+  }) => {
+    await installDesktopMock(page, { signedIn: true, update: "0.1.2" });
+    await page.goto(desktopUrl);
+    await button(page, "Record").click();
+    const install = button(page, "Install and restart");
+    await expect(install).toBeDisabled();
+    await button(page, "Later").press("Enter");
+    await expect(install).toHaveCount(0);
+    await expect(page.getByRole("timer")).toBeVisible();
+    await button(page, "Stop and upload").click();
+    await expect(page.getByText("Upload received.")).toBeVisible();
+    await expect(install).toHaveCount(0);
+    await button(page, "Settings").click();
+    await expect(install).toBeEnabled();
+    expect(
+      await page.evaluate(() => localStorage.getItem("updateChecks")),
+    ).toBe("1");
+  });
+
+  test("desktop update can wait across sign-in and stays in Settings until relaunch @visual", async ({
+    page,
+  }) => {
+    await installDesktopMock(page, { update: "0.2.1-beta.42" });
+    await page.setViewportSize({ width: 390, height: 420 });
+    await page.goto(desktopUrl);
+    const version = page.getByText("Version 0.2.1-beta.42 is available.");
+    await expect(version).toBeVisible();
+    const login = button(page, "Sign in with Chronote");
+    await expect(login).toBeInViewport({ ratio: 1 });
+    await button(page, "Later").click();
+    await login.click();
+    await expect(button(page, "Record")).toBeEnabled();
+    await expect(version).toHaveCount(0);
+    await button(page, "Settings").click();
+    await expect(
+      page.getByRole("dialog").getByText("Version 0.2.1-beta.42 is available."),
+    ).toBeVisible();
+    await expect(button(page, "Install and restart")).toBeEnabled();
+    expect(
+      await page.evaluate(() => localStorage.getItem("updateChecks")),
+    ).toBe("1");
+    await button(page, "Done").click();
+    await expect(version).toHaveCount(0);
+    await page.reload();
+    await expect(version).toBeVisible();
+  });
+
+  test("desktop update drops an unconfirmed version after the connection fails @visual", async ({
+    page,
+  }) => {
+    await installDesktopMock(page, { signedIn: true, update: "0.1.2" });
+    await page.goto(desktopUrl);
+    const install = button(page, "Install and restart");
+    await expect(install).toBeEnabled();
+    await emit(page, "offline", true);
+    await button(page, "Check for updates").click();
+    await expect(page.getByText("Update service offline.")).toBeVisible();
+    await expect(install).toHaveCount(0);
+    await emit(page, "offline", false);
+    await button(page, "Check for updates").click();
+    await expect(install).toBeEnabled();
   });
 
   test("desktop retained paused draft @visual", async ({ page }) => {

@@ -61,6 +61,7 @@ export function AskComposer({
         disabled={disabled}
         ref={inputRef}
         data-testid="ask-input"
+        aria-label="Your question"
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();

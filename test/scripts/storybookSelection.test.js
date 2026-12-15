@@ -48,7 +48,9 @@ test("always runs the affected checks when their direct inputs change", () => {
       ]),
     );
   }
-  expect(filters.storybook).toContain(".storybook/**");
+  expect(filters.storybook).toEqual(
+    expect.arrayContaining([".storybook/**", "apps/desktop/src/**"]),
+  );
   expect(filters.browser).toEqual(
     expect.arrayContaining([
       "test/e2e/**",
@@ -60,7 +62,13 @@ test("always runs the affected checks when their direct inputs change", () => {
       "src/webserver.ts",
     ]),
   );
-  expect(filters.visual_direct).toContain("scripts/visual/**");
+  expect(filters.visual_direct).toEqual(
+    expect.arrayContaining([
+      "apps/desktop/**",
+      "test/desktop/**",
+      "scripts/visual/**",
+    ]),
+  );
   expect(consumer.run_storybook).toContain(
     "needs.pr-changes.outputs.storybook != 'false'",
   );

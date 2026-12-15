@@ -1,6 +1,6 @@
 import { projectMeetingAudio } from "../../services/meetingAudioProjection";
 import { saveMeetingArchive } from "./meetingArchiveAction";
-import { approvedCorrectionMutation } from "../../services/approvedMeetingCorrection";
+import { suggestCorrection, applyCorrection } from "./meetingCorrections";
 import { meetingBrowseFiltersSchema } from "../../services/meetingBrowseCursor";
 import { updateMeeting } from "../../services/meetingUpdateService";
 import { projectMeetingUpdateDelivery } from "../../services/meetingUpdateStatus";
@@ -10,19 +10,10 @@ import { firstMeeting } from "./firstMeeting";
 import { resolveLiveLink } from "./resolveLiveLink";
 
 import { TRPCError } from "@trpc/server";
+import type { AuthedProfile, TrpcContext } from "../context";
 import quillDeltaToMarkdownModule from "quill-delta-to-markdown";
-import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import { config } from "../../services/configService";
-import {
-  boundDictionaryTeachingNotesDiff,
-  selectDictionaryTeachingTranscriptExcerpt,
-} from "../../services/dictionaryTeachingContextService";
-import { createDictionaryTeachingTokenStore } from "../../services/dictionaryTeachingTokenStore";
-import {
-  listBotGuildsCached,
-  listGuildChannelsCached,
-} from "../../services/discordCacheService";
+import { listGuildChannelsCached } from "../../services/discordCacheService";
 import { isDiscordApiError } from "../../services/discordService";
 import {
   ensureManageGuildWithUserToken,
@@ -33,7 +24,6 @@ import {
   McpMeetingAccessError,
 } from "../../services/mcpMeetingService";
 import {
-  getMeetingHistoryService,
   listRecentMeetingsForGuildService,
   updateMeetingAccessGrantsService,
 } from "../../services/meetingHistoryService";
@@ -43,36 +33,19 @@ import {
   resolveUniqueMeetingName,
 } from "../../services/meetingNameService";
 import { buildMeetingTimelineEventsFromHistory } from "../../services/meetingTimelineService";
-import {
-  createNotesCorrectionTokenStore,
-  type NotesCorrectionTokenRecord,
-} from "../../services/notesCorrectionTokenStore";
 import { fetchJsonFromS3 } from "../../services/storageService";
 import { getMeetingSummaryFeedback } from "../../services/summaryFeedbackService";
-import { DICTIONARY_TEACHING_TOKEN_TTL_MS } from "../../types/dictionaryTeaching";
-import { formatHunkDiff } from "../../utils/diff";
 import {
   projectMeetingCapture,
   resolveCaptureStatus,
 } from "../../utils/meetingCaptureNotice";
-import { getLangfuseChatPrompt } from "../../services/langfusePromptService";
-import { generateMeetingSummaries } from "../../services/meetingSummaryService";
-import { resolveModelChoicesForContext } from "../../services/modelChoiceService";
-import {
-  buildModelOverrides,
-  getModelChoice,
-} from "../../services/modelFactory";
-import {
-  resolveChatParamsForRole,
-  resolveModelParamsForContext,
-} from "../../services/openaiModelParams";
-import { generateOpenAIText } from "../../services/openaiTextService";
 import type { ChatEntry } from "../../types/chat";
-import type {
-  MeetingAccessGrant,
-  MeetingHistory,
-  SuggestionHistoryEntry,
-} from "../../types/db";
+import type { MeetingHistory } from "../../types/db";
+import { personalTargets } from "../../types/personalMeetingShares";
+import {
+  ensurePersonalMeetingOwner,
+  buildPersonalAccessGrants,
+} from "../../services/personalMeetingShares";
 import type { MeetingEvent } from "../../types/meetingTimeline";
 import { MEETING_STATUS } from "../../types/meetingLifecycle";
 import type { TranscriptPayload } from "../../types/transcript";
@@ -92,22 +65,18 @@ import {
   resolveMentionsInTimelineEvents,
 } from "../../services/meetingMentionService";
 import { resolveMeetingAttendees } from "../../services/meetingSharePayloadService";
-import { buildMentionRosters } from "../../services/mentionRosterService";
 import {
   buildImportedMeetingNotes,
   normalizeImportedNotes,
+  normalizeImportedNotesSource,
+  NOTES_EDITOR_MARKDOWN_BYTE_LIMIT,
 } from "../../utils/importedNotes";
+import { importNotesSourceFields } from "../../utils/importedNotesSchema";
 import {
   isPersonalMeeting,
   PERSONAL_MEETING_CHANNEL_NAME,
   resolveMeetingOwnerUserId,
 } from "../../utils/meetingOwnership";
-import {
-  collectMentionIds,
-  mergeAllowedMentions,
-  stripUnknownMentions,
-} from "../../utils/mentionSanitizer";
-import { stripCodeFences } from "../../utils/text";
 import {
   authedProcedure,
   correctionProcedure,
@@ -115,42 +84,16 @@ import {
   router,
 } from "../trpc";
 import {
-  assertPortalMeetingAccessVersion,
   ensurePortalUserCanAccessMeeting,
   ensurePortalUserCanEditMeetingNotes,
   portalMeetingEditTarget,
-  ensurePortalUserCanManageMeetingChannel,
   parseChannelIdTimestamp,
+  getMeetingOrThrow,
 } from "./meetingEditPermissions";
-
-const NOTES_CORRECTION_DIFF_LINE_LIMIT = 600;
-const NOTES_CORRECTION_DIFF_CHAR_LIMIT = 12_000;
 
 // DynamoDB item size is capped at 400KB. Notes are also versioned in MeetingHistory,
 // so we keep portal-edited notes bounded to avoid update failures.
-const NOTES_EDITOR_MARKDOWN_BYTE_LIMIT = 30_000;
 const NOTES_EDITOR_DELTA_JSON_BYTE_LIMIT = 80_000;
-const IMPORT_NOTES_SOURCE_NAME_LIMIT = 100;
-const IMPORT_NOTES_SOURCE_URL_LIMIT = 2048;
-const PERSONAL_SHARE_TARGET_ID_PATTERN = /^\d{5,25}$/;
-const PERSONAL_SHARE_TARGET_LIMIT = 50;
-
-const isHttpSourceUrl = (value: string): boolean => {
-  try {
-    const protocol = new URL(value).protocol;
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
-};
-
-const importNotesSourceUrlSchema = z
-  .string()
-  .max(IMPORT_NOTES_SOURCE_URL_LIMIT)
-  .url()
-  .refine(isHttpSourceUrl, {
-    message: "Source URL must start with http:// or https://",
-  });
 
 const safeJsonStringifyByteLength = (value: unknown): number | null => {
   try {
@@ -182,75 +125,6 @@ const quillDeltaToMarkdown = (delta: unknown): string => {
     throw new Error("deltaToMarkdown returned non-string");
   }
   return markdown.trim();
-};
-
-const NOTES_CORRECTION_TOKEN_TTL_MS = 15 * 60 * 1000;
-const NOTES_CORRECTION_MAX_PENDING = 200;
-
-const notesCorrectionTokenStore = createNotesCorrectionTokenStore({
-  maxPending: NOTES_CORRECTION_MAX_PENDING,
-});
-const dictionaryTeachingTokenStore = createDictionaryTeachingTokenStore({
-  maxPending: NOTES_CORRECTION_MAX_PENDING,
-});
-
-const resolveGuildAndChannelNamesForPrompt = async (options: {
-  guildId: string;
-  channelId: string;
-}): Promise<{ serverName: string; channelName: string }> => {
-  const [guilds, channels] = await Promise.all([
-    listBotGuildsCached(),
-    listGuildChannelsCached(options.guildId),
-  ]);
-  const serverName =
-    guilds.find((guild) => guild.id === options.guildId)?.name ??
-    options.guildId;
-  const channelName =
-    channels.find((channel) => channel.id === options.channelId)?.name ??
-    options.channelId;
-  return { serverName, channelName };
-};
-
-const ensurePersonalMeetingOwner = (options: {
-  meeting: MeetingHistory;
-  userId: string;
-}) => {
-  if (!isPersonalMeeting(options.meeting)) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Personal meeting required.",
-    });
-  }
-  if (resolveMeetingOwnerUserId(options.meeting) !== options.userId) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Only the meeting owner can manage personal sharing.",
-    });
-  }
-};
-
-const buildPersonalAccessGrants = (input: {
-  userIds: string[];
-  guildIds: string[];
-  sharedByUserId: string;
-}): MeetingAccessGrant[] => {
-  const sharedAt = new Date().toISOString();
-  return [
-    ...Array.from(new Set(input.userIds)).map((userId) => ({
-      targetType: "user" as const,
-      userId,
-      role: "viewer" as const,
-      sharedAt,
-      sharedByUserId: input.sharedByUserId,
-    })),
-    ...Array.from(new Set(input.guildIds)).map((guildId) => ({
-      targetType: "guild" as const,
-      guildId,
-      role: "viewer" as const,
-      sharedAt,
-      sharedByUserId: input.sharedByUserId,
-    })),
-  ];
 };
 
 const ensurePortalUserCanManageMeetingMetadata = async (params: {
@@ -289,128 +163,39 @@ const ensurePortalUserCanManageMeetingMetadata = async (params: {
   }
 };
 
-const cleanupExpiredPendingNotesCorrections = () => {
-  notesCorrectionTokenStore.cleanup();
-};
+type MeetingAddress = { serverId: string; meetingId: string };
+type PortalMember = TrpcContext & { user: AuthedProfile };
+async function requireNotesEditor(
+  ctx: PortalMember,
+  input: MeetingAddress,
+  action: "edit" | "import",
+) {
+  const history = await getMeetingOrThrow(input.serverId, input.meetingId);
 
-const buildUnifiedDiffForUi = (current: string, proposed: string): string =>
-  formatHunkDiff(current, proposed, {
-    charLimit: NOTES_CORRECTION_DIFF_CHAR_LIMIT,
-    lineLimit: NOTES_CORRECTION_DIFF_LINE_LIMIT,
+  const channelId =
+    history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
+  await ensurePortalUserCanEditMeetingNotes({
+    accessToken: ctx.user.accessToken,
+    guildId: input.serverId,
+    meeting: history,
+    channelId,
+    session: ctx.req.session,
+    userId: ctx.user.id,
+    forbiddenMessage: `Only the meeting starter can ${action} notes for this meeting.`,
   });
+  return history;
+}
 
-const formatSuggestionsForPrompt = (suggestions?: SuggestionHistoryEntry[]) => {
-  if (!suggestions || suggestions.length === 0) {
-    return "None recorded yet.";
-  }
-  return suggestions
-    .map((entry) => {
-      const label = entry.displayName || entry.userTag || entry.userId;
-      return `- [${new Date(entry.createdAt).toISOString()}] ${label}: ${entry.text}`;
-    })
-    .join("\n");
-};
-
-const buildRequesterTag = (user: {
-  id?: string | null;
-  username?: string | null;
-  discriminator?: string | null;
-}) => {
-  const username = user.username ?? user.id ?? "unknown";
-  const discriminator = user.discriminator;
-  if (discriminator && discriminator !== "0") {
-    return `${username}#${discriminator}`;
-  }
-  return username;
-};
-
-async function generateCorrectedNotes(options: {
-  signal?: AbortSignal;
-  currentNotes: string;
-  transcript: string;
-  suggestion: string;
-  requesterTag: string;
-  /** Supplies the rosters, so a correction can add a mention rather than a bare name. */
-  meeting: Pick<MeetingHistory, "guildId" | "ownershipScope" | "participants">;
-  previousSuggestions?: SuggestionHistoryEntry[];
-  modelParams?: Parameters<typeof resolveChatParamsForRole>[0]["config"];
-  modelOverride?: string;
-}): Promise<string> {
-  options.signal?.throwIfAborted();
-  const priorSuggestions = formatSuggestionsForPrompt(
-    options.previousSuggestions,
-  );
-  const rosters = await buildMentionRosters(options.meeting);
-  options.signal?.throwIfAborted();
-  const { messages, langfusePrompt } = await getLangfuseChatPrompt({
-    name: config.langfuse.notesCorrectionPromptName,
-    variables: {
-      currentNotes: options.currentNotes,
-      priorSuggestions,
-      transcript: options.transcript,
-      requesterTag: options.requesterTag,
-      suggestion: options.suggestion,
-      participantRoster: rosters.participantRoster,
-      roles: rosters.roles,
-    },
+async function requireMetadataEditor(ctx: PortalMember, input: MeetingAddress) {
+  const history = await getMeetingOrThrow(input.serverId, input.meetingId);
+  await ensurePortalUserCanManageMeetingMetadata({
+    accessToken: ctx.user.accessToken,
+    guildId: input.serverId,
+    meeting: history,
+    session: ctx.req.session,
+    userId: ctx.user.id,
   });
-
-  try {
-    const modelChoice = getModelChoice(
-      "notesCorrection",
-      buildModelOverrides(
-        options.modelOverride
-          ? { notesCorrection: options.modelOverride }
-          : undefined,
-      ),
-    );
-    const chatParams = resolveChatParamsForRole({
-      role: "notesCorrection",
-      model: modelChoice.model,
-      config: options.modelParams,
-    });
-    options.signal?.throwIfAborted();
-    const content = await generateOpenAIText({
-      model: modelChoice.model,
-      input: messages,
-      modelParams: chatParams,
-      signal: options.signal,
-      tracing: {
-        traceName: "notes-correction-web",
-        generationName: "notes-correction-web",
-        tags: ["feature:notes_correction", "surface:web"],
-        metadata: { requesterTag: options.requesterTag },
-        langfusePrompt,
-      },
-    });
-    options.signal?.throwIfAborted();
-
-    if (content && content.trim().length > 0) {
-      // A correction may keep the mentions already in the notes and may add one
-      // the rosters offered, but anything outside both was invented.
-      return stripUnknownMentions(
-        stripCodeFences(content.trim()),
-        mergeAllowedMentions(collectMentionIds(options.currentNotes), {
-          userIds: rosters.allowedUserIds,
-          roleIds: rosters.allowedRoleIds,
-        }),
-      );
-    }
-
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message:
-        "Failed to generate a correction proposal. Please try again in a moment.",
-    });
-  } catch (error) {
-    options.signal?.throwIfAborted();
-    console.error("Failed to generate corrected notes (web):", error);
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message:
-        "Failed to generate a correction proposal. Please try again in a moment.",
-    });
-  }
+  return history;
 }
 
 type MeetingSummary = Awaited<
@@ -630,13 +415,7 @@ const detail = authedProcedure
     }),
   )
   .query(async ({ ctx, input }) => {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
+    const history = await getMeetingOrThrow(input.serverId, input.meetingId);
 
     const attendeeOverrideEnabled = isPersonalMeeting(history)
       ? true
@@ -773,26 +552,7 @@ const updateNotes = authedProcedure
     }),
   )
   .mutation(async function updateNotesMutation({ ctx, input }) {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
-
-    const channelId =
-      history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
-    await ensurePortalUserCanEditMeetingNotes({
-      accessToken: ctx.user.accessToken,
-      guildId: input.serverId,
-      meeting: history,
-      channelId,
-      session: ctx.req.session,
-      userId: ctx.user.id,
-      forbiddenMessage:
-        "Only the meeting starter can edit notes for this meeting.",
-    });
+    const history = await requireNotesEditor(ctx, input, "edit");
 
     const currentVersion = history.notesVersion ?? 1;
     const expectedVersion = input.expectedPreviousVersion;
@@ -877,32 +637,12 @@ const importNotes = authedProcedure
       meetingId: z.string(),
       notes: z.string().min(1).max(NOTES_EDITOR_MARKDOWN_BYTE_LIMIT),
       mode: z.enum(["replace", "append"]),
-      sourceName: z.string().max(IMPORT_NOTES_SOURCE_NAME_LIMIT).optional(),
-      sourceUrl: importNotesSourceUrlSchema.optional(),
+      ...importNotesSourceFields,
       expectedPreviousVersion: z.number().min(1),
     }),
   )
   .mutation(async function importNotesMutation({ ctx, input }) {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
-
-    const channelId =
-      history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
-    await ensurePortalUserCanEditMeetingNotes({
-      accessToken: ctx.user.accessToken,
-      guildId: input.serverId,
-      meeting: history,
-      channelId,
-      session: ctx.req.session,
-      userId: ctx.user.id,
-      forbiddenMessage:
-        "Only the meeting starter can import notes for this meeting.",
-    });
+    const history = await requireNotesEditor(ctx, input, "import");
 
     const currentVersion = history.notesVersion ?? 1;
     const expectedVersion = input.expectedPreviousVersion;
@@ -922,10 +662,7 @@ const importNotes = authedProcedure
       });
     }
 
-    const source = {
-      sourceName: input.sourceName?.trim() || undefined,
-      sourceUrl: input.sourceUrl?.trim() || undefined,
-    };
+    const source = normalizeImportedNotesSource(input);
     let markdownNotes = buildImportedMeetingNotes({
       currentNotes: history.notes,
       importedNotes,
@@ -975,20 +712,7 @@ const setArchived = authedProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
-    await ensurePortalUserCanManageMeetingMetadata({
-      accessToken: ctx.user.accessToken,
-      guildId: input.serverId,
-      meeting: history,
-      session: ctx.req.session,
-      userId: ctx.user.id,
-    });
+    const history = await requireMetadataEditor(ctx, input);
 
     return saveMeetingArchive({
       guildId: input.serverId,
@@ -1008,20 +732,7 @@ const rename = authedProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
-    await ensurePortalUserCanManageMeetingMetadata({
-      accessToken: ctx.user.accessToken,
-      guildId: input.serverId,
-      meeting: history,
-      session: ctx.req.session,
-      userId: ctx.user.id,
-    });
+    const history = await requireMetadataEditor(ctx, input);
 
     const normalized = normalizeMeetingName(input.meetingName);
     if (!normalized) {
@@ -1056,116 +767,16 @@ const suggestNotesCorrection = correctionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const history = await ctx.operation.read(() =>
-      getMeetingHistoryService(input.serverId, input.meetingId),
-    );
-    if (!history || !history.notes) {
-      throw new TRPCError({
-        code: "NOT_FOUND",
-        message: "Meeting notes not found",
-      });
-    }
-
-    const channelId =
-      history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
-    const attendeeOverrideEnabled = isPersonalMeeting(history)
-      ? true
-      : await ctx.operation.read(() =>
-          resolveAttendeeAccessEnabled(input.serverId),
-        );
-    await ctx.operation.read(() =>
-      ensurePortalUserCanAccessMeeting({
-        accessToken: ctx.user.accessToken,
-        guildId: input.serverId,
-        meeting: history,
+    const { changed, token, diff } = await suggestCorrection(
+      {
+        source: "web",
+        user: ctx.user,
         session: ctx.req.session,
-        userId: ctx.user.id,
-        attendeeOverrideEnabled,
-      }),
+        operation: ctx.operation,
+      },
+      input,
     );
-
-    const transcriptPayload = history.transcriptS3Key
-      ? await ctx.operation.read(() =>
-          fetchJsonFromS3<TranscriptPayload>(history.transcriptS3Key!),
-        )
-      : undefined;
-    const transcript = transcriptPayload?.text ?? "";
-
-    const requesterTag = buildRequesterTag(ctx.user);
-    const correctionId = uuidv4();
-    const baseNotesVersion = history.notesVersion ?? 1;
-    const suggestionEntry: SuggestionHistoryEntry = {
-      correctionId,
-      userId: ctx.user.id,
-      userTag: requesterTag,
-      displayName: ctx.user.username ?? requesterTag,
-      text: input.suggestion,
-      createdAt: new Date().toISOString(),
-      source: "web",
-      baseNotesVersion,
-    };
-
-    const modelParams = await ctx.operation.read(() =>
-      resolveModelParamsForContext({
-        guildId: input.serverId,
-        channelId,
-        userId: ctx.user.id,
-      }),
-    );
-    const modelChoices = await ctx.operation.read(() =>
-      resolveModelChoicesForContext({
-        guildId: input.serverId,
-        channelId,
-        userId: ctx.user.id,
-      }),
-    );
-
-    const newNotes = await ctx.operation.read(async () => {
-      const corrected = await generateCorrectedNotes({
-        signal: ctx.operation.signal,
-        currentNotes: history.notes!,
-        transcript,
-        suggestion: input.suggestion,
-        requesterTag,
-        meeting: history,
-        previousSuggestions: history.suggestionsHistory,
-        modelParams: modelParams.notesCorrection,
-        modelOverride: modelChoices.notesCorrection,
-      });
-      await assertPortalMeetingAccessVersion(history);
-      return corrected;
-    });
-    cleanupExpiredPendingNotesCorrections();
-    const diff = buildUnifiedDiffForUi(history.notes, newNotes);
-    const notesDiff = boundDictionaryTeachingNotesDiff(diff);
-    const transcriptExcerpt = selectDictionaryTeachingTranscriptExcerpt({
-      transcript,
-      instruction: input.suggestion,
-      notesDiff,
-    });
-    const token = uuidv4();
-    const expiresAtMs = Date.now() + NOTES_CORRECTION_TOKEN_TTL_MS;
-    const record: NotesCorrectionTokenRecord = {
-      guildId: input.serverId,
-      meetingId: input.meetingId,
-      correctionId,
-      expiresAtMs,
-      notesVersion: baseNotesVersion,
-      requesterId: ctx.user.id,
-      newNotes,
-      suggestion: suggestionEntry,
-      notesDiff,
-      transcriptExcerpt,
-    };
-    await ctx.operation.mutate(() =>
-      notesCorrectionTokenStore.set(token, record),
-    );
-
-    return {
-      token,
-      diff: newNotes.trim() !== history.notes.trim() ? diff : "",
-      changed: newNotes.trim() !== history.notes.trim(),
-    };
+    return { changed, token, diff };
   });
 
 const applyNotesCorrection = correctionProcedure
@@ -1177,233 +788,21 @@ const applyNotesCorrection = correctionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    cleanupExpiredPendingNotesCorrections();
-    const pending = await ctx.operation.read(() =>
-      notesCorrectionTokenStore.get(input.token),
-    );
-    if (!pending) {
-      throw new TRPCError({
-        code: "NOT_FOUND",
-        message: "This correction request has expired.",
-      });
-    }
-    if (
-      pending.guildId !== input.serverId ||
-      pending.meetingId !== input.meetingId
-    ) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: "Correction request does not match meeting.",
-      });
-    }
-
-    const history = await ctx.operation.read(() =>
-      getMeetingHistoryService(input.serverId, input.meetingId),
-    );
-    if (!history) {
-      await ctx.operation.mutate(() =>
-        notesCorrectionTokenStore.delete(input.token),
-      );
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
-
-    const channelId =
-      history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
-    const attendeeOverrideEnabled = isPersonalMeeting(history)
-      ? true
-      : await ctx.operation.read(() =>
-          resolveAttendeeAccessEnabled(input.serverId),
-        );
-    await ctx.operation.read(() =>
-      ensurePortalUserCanAccessMeeting({
-        accessToken: ctx.user.accessToken,
-        guildId: input.serverId,
-        meeting: history,
+    return applyCorrection(
+      {
+        source: "web",
+        user: ctx.user,
         session: ctx.req.session,
-        userId: ctx.user.id,
-        attendeeOverrideEnabled,
-      }),
-    );
-
-    const isMeetingOwner = resolveMeetingOwnerUserId(history) === ctx.user.id;
-    const isRequester = pending.requesterId === ctx.user.id;
-
-    if (!isMeetingOwner && !isRequester) {
-      if (history.isAutoRecording) {
-        await ctx.operation.read(() =>
-          ensurePortalUserCanManageMeetingChannel({
-            guildId: input.serverId,
-            channelId,
-            userId: ctx.user.id,
-          }),
-        );
-      } else {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Only the meeting starter can apply corrections for this meeting.",
-        });
-      }
-    }
-
-    const newVersion = (pending.notesVersion ?? 1) + 1;
-    const correctionId = pending.correctionId ?? uuidv4();
-    const appliedSuggestion: SuggestionHistoryEntry = {
-      ...pending.suggestion,
-      correctionId,
-      source: "web",
-      baseNotesVersion: pending.notesVersion,
-      resultingNotesVersion: newVersion,
-    };
-
-    // Generate summaries before any mutations
-    const { serverName, channelName } = await ctx.operation.read(() =>
-      resolveGuildAndChannelNamesForPrompt({
-        guildId: input.serverId,
-        channelId,
-      }),
-    );
-    const summaryModelParams = await ctx.operation.read(() =>
-      resolveModelParamsForContext({
-        guildId: input.serverId,
-        channelId,
-        userId: ctx.user.id,
-      }),
-    );
-    const summaryModelChoices = await ctx.operation.read(() =>
-      resolveModelChoicesForContext({
-        guildId: input.serverId,
-        channelId,
-        userId: ctx.user.id,
-      }),
-    );
-    const meetingDate = history.timestamp
-      ? new Date(history.timestamp)
-      : new Date();
-    const summaries = await ctx.operation.read(() =>
-      generateMeetingSummaries({
-        signal: ctx.operation.signal,
-        guildId: input.serverId,
-        notes: pending.newNotes,
-        serverName,
-        channelName,
-        tags: history.tags,
-        now: meetingDate,
-        meetingId: history.meetingId,
-        previousSummarySentence: history.summarySentence,
-        previousSummaryLabel: history.summaryLabel,
-        modelParams: summaryModelParams.meetingSummary,
-        modelOverride: summaryModelChoices.meetingSummary,
-      }),
-    );
-    const summarySentence =
-      summaries.summarySentence ?? history.summarySentence;
-    const summaryLabel = summaries.summaryLabel ?? history.summaryLabel;
-
-    const saved = await updateMeeting({
-      ...portalMeetingEditTarget(input, history, ctx.user.id),
-      mutation: approvedCorrectionMutation({
-        history,
-        notes: pending.newNotes,
-        summarySentence,
-        summaryLabel,
-      }),
-      notesEdit: {
-        expectedNotesVersion: pending.notesVersion,
-        source: { type: "notes_correction", correctionId },
-        suggestion: appliedSuggestion,
+        operation: ctx.operation,
       },
-      signal: ctx.operation.signal,
-      operation: ctx.operation,
-    });
-    if (saved.kind === "conflict") {
-      await ctx.operation.mutate(() =>
-        notesCorrectionTokenStore.delete(input.token),
-      );
-      throw new TRPCError({
-        code: "CONFLICT",
-        message:
-          "Could not apply this correction because the notes were updated elsewhere. Please regenerate the correction and try again.",
-      });
-    }
-
-    let dictionaryTeachingContextToken: string | undefined;
-    let dictionaryTeachingContextExpiresAtMs: number | undefined;
-    const [canTeachDictionary, artifactAccess] = await Promise.all([
-      ensureManageGuildWithUserToken(ctx.user.accessToken, input.serverId, {
-        session: ctx.req.session,
-        userId: ctx.user.id,
-      }),
-      resolveMeetingArtifactAccess(history).catch((error) => {
-        console.warn(
-          "Failed resolving transcript access for dictionary teaching context",
-          error,
-        );
-        return null;
-      }),
-    ]);
-    const teachingTranscriptExcerpt = artifactAccess?.transcriptAccessEnabled
-      ? pending.transcriptExcerpt
-      : undefined;
-    if (
-      canTeachDictionary === true &&
-      (pending.notesDiff || teachingTranscriptExcerpt)
-    ) {
-      try {
-        dictionaryTeachingContextToken = uuidv4();
-        dictionaryTeachingContextExpiresAtMs =
-          Date.now() + DICTIONARY_TEACHING_TOKEN_TTL_MS;
-        await ctx.operation.mutate(() =>
-          dictionaryTeachingTokenStore.setContext(
-            dictionaryTeachingContextToken!,
-            {
-              guildId: input.serverId,
-              requesterId: ctx.user.id,
-              expiresAtMs: dictionaryTeachingContextExpiresAtMs!,
-              context: {
-                source: "notes_correction",
-                meetingId: input.meetingId,
-                correctionId,
-                notesDiff: pending.notesDiff,
-                transcriptExcerpt: teachingTranscriptExcerpt,
-              },
-            },
-          ),
-        );
-      } catch (error) {
-        ctx.operation.signal.throwIfAborted();
-        dictionaryTeachingContextToken = undefined;
-        dictionaryTeachingContextExpiresAtMs = undefined;
-        console.warn(
-          "Failed creating dictionary teaching context after correction",
-          error,
-        );
-      }
-    }
-
-    await ctx.operation.mutate(() =>
-      notesCorrectionTokenStore.delete(input.token),
+      input,
     );
-    return {
-      ok: true,
-      kind: saved.kind,
-      delivery: saved.delivery,
-      dictionaryTeachingContextToken,
-      dictionaryTeachingContextExpiresAtMs,
-      dictionaryTeachingInstruction: appliedSuggestion.text,
-    };
   });
 
 const personalShareState = authedProcedure
   .input(z.object({ serverId: z.string(), meetingId: z.string() }))
   .query(async ({ ctx, input }) => {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
+    const history = await getMeetingOrThrow(input.serverId, input.meetingId);
     ensurePersonalMeetingOwner({ meeting: history, userId: ctx.user.id });
     return {
       accessGrants: history.accessGrants ?? [],
@@ -1415,27 +814,17 @@ const setPersonalShareGrants = authedProcedure
     z.object({
       serverId: z.string(),
       meetingId: z.string(),
-      userIds: z
-        .array(z.string().regex(PERSONAL_SHARE_TARGET_ID_PATTERN))
-        .max(PERSONAL_SHARE_TARGET_LIMIT),
-      guildIds: z
-        .array(z.string().regex(PERSONAL_SHARE_TARGET_ID_PATTERN))
-        .max(PERSONAL_SHARE_TARGET_LIMIT),
+      ...personalTargets,
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const history = await getMeetingHistoryService(
-      input.serverId,
-      input.meetingId,
-    );
-    if (!history) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "Meeting not found" });
-    }
+    const history = await getMeetingOrThrow(input.serverId, input.meetingId);
     ensurePersonalMeetingOwner({ meeting: history, userId: ctx.user.id });
     const accessGrants = buildPersonalAccessGrants({
       userIds: input.userIds,
       guildIds: input.guildIds,
       sharedByUserId: ctx.user.id,
+      existing: history.accessGrants,
     });
     const ok = await updateMeetingAccessGrantsService({
       guildId: input.serverId,

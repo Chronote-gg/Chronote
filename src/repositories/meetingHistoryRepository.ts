@@ -1,3 +1,4 @@
+import { sameTags } from "../utils/tags";
 import { PublicationArchiveConflict } from "../types/meetingPublication";
 import { marshall } from "@aws-sdk/util-dynamodb";
 import type {
@@ -22,7 +23,9 @@ import {
   updateMeetingTags,
   writeMeetingHistory,
 } from "../db";
-import type { MeetingHistory, MeetingAccessGrant } from "../types/db";
+import { isDeepStrictEqual } from "node:util";
+import type { GrantUpdate } from "./meetingGrantStorage";
+import type { MeetingHistory } from "../types/db";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
 
 import { getMockStore } from "./mockStore";
@@ -83,12 +86,9 @@ export type MeetingHistoryRepository = Pick<
     channelIdTimestamp: string,
     tags: string[],
     expectedAccessVersion: number,
+    expectedTags?: string[],
   ) => Promise<boolean>;
-  updateAccessGrants: (params: {
-    guildId: string;
-    channelId_timestamp: string;
-    accessGrants: MeetingAccessGrant[];
-  }) => Promise<boolean>;
+  updateAccessGrants: (params: GrantUpdate) => Promise<boolean>;
 };
 
 const filterArchivedMeetings = (
@@ -313,13 +313,20 @@ const mockRepository: MeetingHistoryRepository = {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, limit);
   },
-  async updateTags(guildId, channelIdTimestamp, tags, expectedAccessVersion) {
+  async updateTags(
+    guildId,
+    channelIdTimestamp,
+    tags,
+    expectedAccessVersion,
+    expectedTags,
+  ) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
     const idx = items.findIndex(
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
     if (idx === -1 || (items[idx].accessVersion ?? 0) !== expectedAccessVersion)
       return false;
+    if (expectedTags && !sameTags(items[idx].tags, expectedTags)) return false;
     items[idx] = { ...items[idx], tags };
     getMockStore().meetingHistoryByGuild.set(guildId, items);
     return true;
@@ -361,6 +368,15 @@ const mockRepository: MeetingHistoryRepository = {
       (item) => item.channelId_timestamp === params.channelId_timestamp,
     );
     if (idx === -1) return false;
+    if (
+      params.expectedGrants !== undefined &&
+      !isDeepStrictEqual(
+        items[idx].accessGrants ?? null,
+        params.expectedGrants,
+        { skipPrototype: true },
+      )
+    )
+      return false;
     items[idx] = {
       ...items[idx],
       accessGrants: params.accessGrants,

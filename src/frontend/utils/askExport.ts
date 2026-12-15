@@ -1,18 +1,19 @@
 import type { AskConversation, AskMessage } from "../../types/ask";
 
-export type AskThreadExport = {
+type TitledChat = Pick<AskConversation, "title">;
+export type AskThreadExport<T extends TitledChat = AskConversation> = {
   exportedAt: string;
   serverId: string;
-  conversation: AskConversation;
+  conversation: T;
   messages: AskMessage[];
 };
 
-export const buildAskThreadExport = (options: {
+export const buildAskThreadExport = <T extends TitledChat>(options: {
   serverId: string;
-  conversation: AskConversation;
+  conversation: T;
   messages: AskMessage[];
   exportedAt?: string;
-}): AskThreadExport => ({
+}): AskThreadExport<T> => ({
   exportedAt: options.exportedAt ?? new Date().toISOString(),
   serverId: options.serverId,
   conversation: options.conversation,
@@ -49,7 +50,7 @@ export const downloadAskExport = (
 };
 
 export const formatAskThreadText = (options: {
-  conversation: AskConversation;
+  conversation: TitledChat;
   messages: AskMessage[];
   exportedAt?: string;
 }) => {

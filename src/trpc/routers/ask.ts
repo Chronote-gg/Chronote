@@ -1,5 +1,8 @@
 import type { AuthedProfile, TrpcContext } from "../context";
-import { config } from "../../services/configService";
+import {
+  ensureAskSharingAllowed,
+  resolveAskSettings,
+} from "../../services/askSettings";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   getAskApplicationRunByRequest,
@@ -10,10 +13,12 @@ import {
 import {
   searchMeetingsForUser,
   listMeetingsForUser,
+  readMeetingNotesForUser,
 } from "../../services/meetingSearchService";
+import { MeetingSearchError } from "../../types/meetingSearch";
+import { waitForAbortable } from "../../utils/waitForAbortable";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { CONFIG_KEYS } from "../../config/keys";
 import {
   askWithConversation,
   getAskConversationWithMessages,
@@ -25,37 +30,12 @@ import {
   setAskConversationVisibility,
 } from "../../services/askConversationService";
 import {
-  getSnapshotBoolean,
-  getSnapshotEnum,
-  resolveConfigSnapshot,
-} from "../../services/unifiedConfigService";
-import {
   ensureManageGuildWithUserToken,
   type GuildSessionCache,
 } from "../../services/guildAccessService";
 import { isDiscordRateLimitedError } from "../../services/discordRateLimitError";
 import { guildMemberProcedure, publicProcedure, router } from "../trpc";
 import { PERMISSION_REASONS } from "../permissions";
-
-const resolveAskSettings = async (guildId: string) => {
-  const snapshot = await resolveConfigSnapshot({ guildId });
-  const askMembersEnabled = getSnapshotBoolean(
-    snapshot,
-    CONFIG_KEYS.ask.membersEnabled,
-  );
-  const askSharingPolicy =
-    getSnapshotEnum(snapshot, CONFIG_KEYS.ask.sharingPolicy, [
-      "off",
-      "server",
-      "public",
-    ]) ?? "server";
-  return {
-    askMembersEnabled,
-    askSharingPolicy,
-    agentEnabled: config.mock.enabled || config.ask.agentEnabled,
-    searchEnabled: config.mock.enabled || config.search.enabled,
-  };
-};
 
 const resolveAskAccess = async (options: {
   accessToken: string;
@@ -99,27 +79,6 @@ const resolveAskRouteAccess = (
     userId: ctx.user.id,
     session: ctx.req.session,
   });
-
-const ensureSharingAllowed = (
-  policy: string,
-  visibility?: "private" | "server" | "public",
-) => {
-  if (visibility === "private") return;
-  if (policy === "off") {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Sharing is disabled for this server",
-      cause: { reason: PERMISSION_REASONS.askSharingDisabled },
-    });
-  }
-  if (visibility === "public" && policy !== "public") {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "Public sharing is disabled for this server",
-      cause: { reason: PERMISSION_REASONS.askSharingDisabled },
-    });
-  }
-};
 
 const settings = guildMemberProcedure
   .input(z.object({ serverId: z.string() }))
@@ -179,7 +138,7 @@ const listSharedConversations = guildMemberProcedure
   .input(z.object({ serverId: z.string() }))
   .query(async ({ ctx, input }) => {
     const { settings } = await resolveAskRouteAccess(ctx, input.serverId);
-    ensureSharingAllowed(settings.askSharingPolicy);
+    ensureAskSharingAllowed(settings.askSharingPolicy);
     const conversations = await listSharedAskConversations(
       input.serverId,
       ctx.user.id,
@@ -209,7 +168,7 @@ const getSharedConversation = guildMemberProcedure
   .input(z.object({ serverId: z.string(), conversationId: z.string() }))
   .query(async ({ ctx, input }) => {
     const { settings } = await resolveAskRouteAccess(ctx, input.serverId);
-    ensureSharingAllowed(settings.askSharingPolicy);
+    ensureAskSharingAllowed(settings.askSharingPolicy);
     const result = await getSharedConversationWithMessages(
       input.serverId,
       input.conversationId,
@@ -281,7 +240,7 @@ const setVisibility = guildMemberProcedure
   )
   .mutation(async ({ ctx, input }) => {
     const { settings } = await resolveAskRouteAccess(ctx, input.serverId);
-    ensureSharingAllowed(settings.askSharingPolicy, input.visibility);
+    ensureAskSharingAllowed(settings.askSharingPolicy, input.visibility);
     const updated = await setAskConversationVisibility({
       userId: ctx.user.id,
       guildId: input.serverId,
@@ -453,6 +412,43 @@ export const askRouter = router({
           if (signal?.aborted) return;
           throw new Error("Ask stream interrupted");
         }
+      }
+    }),
+  linkedMeeting: guildMemberProcedure
+    .input(
+      z.strictObject({
+        serverId: z.string().min(1).max(256),
+        id: z.string().min(1).max(256),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const { serverId, id } = input;
+      await resolveAskRouteAccess(ctx, serverId);
+      const signal = AbortSignal.timeout(10_000);
+      try {
+        const hit = await waitForAbortable(signal, () =>
+          readMeetingNotesForUser(
+            {
+              userId: ctx.user.id,
+              serverIds: [serverId],
+              scope: { kind: "guild", serverId },
+            },
+            { meeting: { serverId, id } },
+            signal,
+          ),
+        );
+        return { id, title: hit.title, timestamp: hit.startedAt };
+      } catch (error) {
+        if (
+          error instanceof MeetingSearchError &&
+          error.code === "not_available"
+        )
+          return null;
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Could not check this meeting.",
+          cause: error,
+        });
       }
     }),
   startingContext: guildMemberProcedure

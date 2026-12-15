@@ -4,16 +4,31 @@
 )]
 
 mod audio;
+mod browser_login;
+mod captions;
 mod crypto;
 #[cfg(windows)]
 mod desktop_update;
+mod media_import;
+mod meeting_export;
+mod playback;
+mod recording_account;
+mod recording_checkpoint;
+mod recording_details;
 mod recording_upload;
+mod retained_files;
+#[cfg(feature = "test-hooks")]
+mod smoke_login;
+mod studio;
+use recording_account::RecordingAccount;
+use recording_details::RecordingDetails;
 use recording_upload::{submit_recording_manifest, upload_segment_file};
+#[cfg(feature = "test-hooks")]
+use smoke_login::session_entry;
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -30,10 +45,11 @@ use tokio::sync::mpsc as async_mpsc;
 use url::Url;
 use uuid::Uuid;
 
+#[cfg(not(feature = "test-hooks"))]
 const KEYRING_SERVICE: &str = "Chronote Desktop";
+#[cfg(any(not(feature = "test-hooks"), test))]
 const KEYRING_ACCOUNT: &str = "chronote-desktop-session";
 const TOKEN_REFRESH_SKEW_SECONDS: u64 = 60;
-const LOGIN_TIMEOUT_SECONDS: u64 = 300;
 const DESKTOP_SCOPES: &str = "profile:read personal_uploads:write meetings:read";
 const RECORDING_SOURCE_SIGNAL_EVENT: &str = "recording-source-signal";
 const RECORDING_LIMIT_REACHED_EVENT: &str = "recording-limit-reached";
@@ -52,6 +68,9 @@ const PAUSED_DRAFT_MESSAGE: &str =
     "This draft is preserved and paused. Recovery is not available yet.";
 const RETAINED_RECORDING_STATUS_FAILED_UPLOAD: &str = "failed_upload";
 const RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED: &str = "uploaded_cleanup_failed";
+const UNFINISHED_CAPTURE: &str =
+    "Chronote closed during recording. The last audio segment may be incomplete.";
+const CONFIRMED_UPLOAD: &str = "Upload received. The local files are still on this computer.";
 const RETAINED_RECORDING_STATUS_RECORDING: &str = "recording";
 const RETAINED_RECORDING_STATUS_PENDING_UPLOAD: &str = "pending_upload";
 const RECORDING_SEGMENT_STATUS_SEALED: &str = "sealed";
@@ -62,21 +81,68 @@ const RECORDING_SEGMENT_STATUS_FAILED: &str = "failed";
 
 #[derive(Default)]
 struct AppState {
+    approvals: browser_login::Approvals,
     session: Mutex<Option<DesktopSession>>,
     recording: Mutex<Option<ActiveRecording>>,
     recording_work: tokio::sync::RwLock<()>,
+    last_upload: Mutex<Option<UploadJob>>,
+    media: Mutex<Option<Arc<media_import::Selection>>>,
+    session_refresh: tokio::sync::Mutex<()>,
+    full_window: Mutex<Option<studio::WindowRestore>>,
+    playback: Mutex<Option<Arc<playback::Stream>>>,
 }
 
 impl AppState {
     fn reserve_recording_work(&self) -> Result<tokio::sync::RwLockReadGuard<'_, ()>, String> {
-        self.recording_work
-            .try_read()
-            .map_err(|_| "Chronote Desktop is installing an update.".to_string())
+        self.recording_work.try_read().map_err(|_| {
+            "Chronote Desktop is finishing an upload or installing an update.".to_string()
+        })
+    }
+
+    // Wait only for short local work, such as listing retained files. Hold the
+    // exclusive guard until the submission has a receipt or is saved for retry.
+    async fn reserve_submission(&self) -> Result<tokio::sync::RwLockWriteGuard<'_, ()>, String> {
+        tokio::time::timeout(Duration::from_secs(5), self.recording_work.write())
+            .await
+            .map_err(|_| "Chronote Desktop is busy. Try again in a moment.".to_string())
+    }
+
+    fn remember_upload(&self, job: Option<&UploadJob>) {
+        if let Ok(mut latest) = self.last_upload.lock() {
+            *latest = job.cloned();
+        }
+    }
+
+    fn refresh_upload(&self, requested_id: &str, job: &UploadJob) {
+        let Ok(mut latest) = self.last_upload.lock() else {
+            return;
+        };
+        let Some(current) = latest.as_mut() else {
+            return;
+        };
+        // A reply can outlive its WebView, a sign-out or a later submission.
+        if current.upload_id != requested_id || job.upload_id != requested_id {
+            return;
+        }
+        if matches!(current.status.as_str(), "paused" | "failed") {
+            return;
+        }
+        if current.status == "complete" {
+            let linked =
+                current.meeting_guild_id.is_some() && current.channel_id_timestamp.is_some();
+            if linked || job.status != "complete" {
+                return;
+            }
+        }
+        current.clone_from(job);
     }
 }
 
 struct ActiveRecording {
+    captions: captions::Controller,
     started_at: String,
+    mic_device_id: Option<String>,
+    output_device_id: Option<String>,
     directory: PathBuf,
     manifest: SharedRecordingManifest,
     segment_tx: async_mpsc::UnboundedSender<SealedSegmentEvent>,
@@ -142,11 +208,17 @@ struct TokenUser {
     avatar: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecordingStatus {
     is_recording: bool,
+    is_uploading: bool,
     started_at: Option<String>,
+    mic_device_id: Option<String>,
+    output_device_id: Option<String>,
+    details: Option<RecordingDetails>,
+    last_upload: Option<UploadJob>,
+    media_file: Option<media_import::FileSummary>,
 }
 
 #[derive(Clone, Serialize)]
@@ -347,6 +419,8 @@ struct RetainedRecordingManifestV1 {
 #[serde(rename_all = "camelCase")]
 struct RetainedRecordingManifest {
     version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account_marker: Option<String>,
     recording_id: String,
     started_at: String,
     stopped_at: String,
@@ -362,10 +436,11 @@ struct RetainedRecordingManifest {
     segments: Vec<RetainedRecordingSegment>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RetainedRecording {
     recording_id: String,
+    confirm_destination: bool,
     started_at: String,
     stopped_at: String,
     retained_at: String,
@@ -420,35 +495,41 @@ fn get_session(
     api_base_url: String,
     state: State<'_, AppState>,
 ) -> Result<Option<DesktopUser>, String> {
+    // Restoring the window ends any browser request started by its previous renderer.
+    state.approvals.finish(None)?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
     let session = get_cached_or_stored_session(&api_base_url, &state)?;
     Ok(session.map(|session| session.user))
 }
 
 #[tauri::command]
-async fn login(api_base_url: String, state: State<'_, AppState>) -> Result<LoginResult, String> {
+async fn login(
+    app: tauri::AppHandle,
+    request_id: String,
+    api_base_url: String,
+    consent: Option<studio::Consent>,
+    state: State<'_, AppState>,
+) -> Result<LoginResult, String> {
     let api_base_url = normalize_api_base_url(&api_base_url)?;
-    let PendingLogin {
-        listener,
-        authorize_url,
-        redirect_uri,
-        state: auth_state,
-        code_verifier,
-    } = begin_login(&api_base_url)?;
-    open::that(authorize_url.as_str()).map_err(|error| error.to_string())?;
-    let callback = tokio::task::spawn_blocking(move || {
-        wait_for_login_callback(listener, &auth_state, &redirect_uri)
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    let token_response = exchange_authorization_code(
-        &api_base_url,
-        &callback.code,
-        &callback.redirect_uri,
-        &code_verifier,
-    )
-    .await?;
-    let session = session_from_token_response(&api_base_url, token_response);
+    let scopes = match consent.as_ref() {
+        Some(permission) => permission.scopes(
+            state.session.lock().map_err(lock_error)?.as_ref(),
+            &api_base_url,
+        )?,
+        None => DESKTOP_SCOPES.to_string(),
+    };
+    let (session, _refresh) = state
+        .approvals
+        .run(request_id, async {
+            let session = browser_login::connect(&app, &api_base_url, &scopes).await?;
+            let guard = state.session_refresh.lock().await;
+            Ok((session, guard))
+        })
+        .await?;
+    if let Some(permission) = consent {
+        let current = state.session.lock().map_err(lock_error)?;
+        permission.verify(current.as_ref(), &session)?;
+    }
     let persistence_warning = persist_session(&session).err();
     set_cached_session(&state, Some(session.clone()))?;
     Ok(LoginResult {
@@ -459,10 +540,18 @@ async fn login(api_base_url: String, state: State<'_, AppState>) -> Result<Login
 }
 
 #[tauri::command]
+fn cancel_login(request_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.approvals.finish(Some(&request_id))?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn logout(api_base_url: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.approvals.finish(None)?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
+    let _refresh = state.session_refresh.lock().await;
     if let Some(session) = get_cached_or_stored_session(&api_base_url, &state)? {
-        let client = reqwest::Client::new();
+        let client = desktop_client()?;
         let _ = post_json::<_, serde_json::Value>(
             &client,
             &format!("{api_base_url}/api/desktop/auth/revoke"),
@@ -483,18 +572,13 @@ fn list_audio_devices() -> Result<Vec<AudioDevice>, String> {
 
 #[tauri::command]
 fn get_recording_status(state: State<'_, AppState>) -> Result<RecordingStatus, String> {
-    let recording = state.recording.lock().map_err(lock_error)?;
-    Ok(RecordingStatus {
-        is_recording: recording.is_some(),
-        started_at: recording
-            .as_ref()
-            .map(|recording| recording.started_at.clone()),
-    })
+    studio::recording_status(&state)
 }
 
 #[tauri::command]
 async fn start_recording(
     api_base_url: String,
+    user_id: String,
     title: Option<String>,
     tags: Vec<String>,
     mic_device_id: Option<String>,
@@ -504,13 +588,17 @@ async fn start_recording(
 ) -> Result<RecordingStatus, String> {
     let _work = state.reserve_recording_work()?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
-    let title = normalize_optional_title(title);
-    let tags = normalize_tags(tags);
+    let details = RecordingDetails::new(title, tags)?;
     let mut recording = state.recording.lock().map_err(lock_error)?;
     if recording.is_some() {
         return Err("A recording is already in progress.".to_string());
     }
 
+    *state.playback.lock().map_err(lock_error)? = None;
+    let upload_session =
+        get_cached_or_stored_session(&api_base_url, &state)?.ok_or("Sign in before recording.")?;
+    let account = RecordingAccount::from_session(&upload_session);
+    account.check_view(&api_base_url, &user_id)?;
     let directory = recording_directory()?;
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let recording_id = recording_id_from_directory(&directory)?;
@@ -527,14 +615,15 @@ async fn start_recording(
             label: "System/Other".to_string(),
         },
     ];
-    let upload_session = get_cached_or_stored_session(&api_base_url, &state)?;
-    let manifest = Arc::new(Mutex::new(create_active_recording_manifest(
+    let mut draft = create_active_recording_manifest(
         &recording_id,
         &started_at,
-        title,
-        tags,
+        details.title.clone(),
+        details.tags.clone(),
         &sources,
-    )));
+    );
+    draft.account_marker = Some(account.marker(&recording_id));
+    let manifest = Arc::new(Mutex::new(draft));
     write_shared_recording_manifest(&directory, &manifest)?;
     let (segment_tx, segment_rx) = async_mpsc::unbounded_channel();
     let upload_task = spawn_segment_upload_worker(
@@ -543,14 +632,16 @@ async fn start_recording(
         directory.clone(),
         Arc::clone(&manifest),
         segment_rx,
-        upload_session,
+        Some(upload_session),
     );
+    let captions = captions::Controller::new();
     let mic = match start_source_capture(
         "owner_mic",
         "owner_mic",
         "Me",
         CaptureDirection::Input,
-        mic_device_id,
+        captions.mic(),
+        mic_device_id.clone(),
         &directory,
         &app,
         segment_tx.clone(),
@@ -566,7 +657,8 @@ async fn start_recording(
         "system_output",
         "System/Other",
         CaptureDirection::Output,
-        output_device_id,
+        captions.system(),
+        output_device_id.clone(),
         &directory,
         &app,
         segment_tx.clone(),
@@ -581,8 +673,12 @@ async fn start_recording(
         }
     };
 
+    state.remember_upload(None);
     *recording = Some(ActiveRecording {
+        captions,
         started_at: started_at.clone(),
+        mic_device_id,
+        output_device_id,
         directory,
         manifest,
         segment_tx,
@@ -593,108 +689,106 @@ async fn start_recording(
     Ok(RecordingStatus {
         is_recording: true,
         started_at: Some(started_at),
+        details: Some(details),
+        ..RecordingStatus::default()
     })
 }
 
 #[tauri::command]
 async fn stop_and_upload_recording(
     api_base_url: String,
-    title: Option<String>,
-    tags: Vec<String>,
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<UploadResult, String> {
-    let _work = state.reserve_recording_work()?;
+    let _work = state.reserve_submission().await?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
-    let title = normalize_optional_title(title);
-    let tags = normalize_tags(tags);
     let active = {
         let mut recording = state.recording.lock().map_err(lock_error)?;
         recording
             .take()
             .ok_or_else(|| "No recording is in progress.".to_string())?
     };
+    drop(active.captions);
     let directory = active.directory.clone();
     let manifest = Arc::clone(&active.manifest);
     let upload_task = active.upload_task;
     stop_recording_sources(active.sources)?;
     drop(active.segment_tx);
+    let _ = app.emit("recording-sources-stopped", active.started_at);
     upload_task
         .await
         .map_err(|error| format!("Recording upload worker failed: {error}"))?;
-    update_manifest_after_stop(&directory, &manifest, title.clone(), tags.clone())?;
-    let upload_result =
-        submit_recording_manifest(&api_base_url, &state, &directory, &manifest).await;
-    match upload_result {
+    update_manifest_after_stop(&directory, &manifest)?;
+    finish_recording_upload(&api_base_url, &state, &directory, &manifest, None).await
+}
+
+async fn finish_recording_upload(
+    api_base_url: &str,
+    state: &State<'_, AppState>,
+    directory: &Path,
+    manifest: &SharedRecordingManifest,
+    expected_user: Option<&str>,
+) -> Result<UploadResult, String> {
+    match submit_recording_manifest(api_base_url, state, directory, manifest, expected_user).await {
         Ok(job) => {
-            let _ = fs::remove_dir_all(directory);
+            state.remember_upload(Some(&job));
+            if recording_checkpoint::has_unrecovered_audio(directory)
+                || fs::remove_dir_all(directory).is_err()
+            {
+                // Keep the receipt even if clearing the local files was interrupted.
+                if let Ok(mut saved) = manifest.lock() {
+                    saved.status = RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED.into();
+                    saved.error_message = Some(CONFIRMED_UPLOAD.into());
+                    if write_retained_recording_manifest_file(directory, &saved).is_err() {
+                        eprintln!("Could not update local recording cleanup status.");
+                    }
+                }
+            }
             Ok(UploadResult { job })
         }
         Err(error) => {
-            mark_recording_manifest_failed(&directory, &manifest, &error.to_string())?;
-            Err(retained_upload_error_message(&manifest, &error.to_string()))
+            let message = error.to_string();
+            mark_recording_manifest_failed(directory, manifest, &message)?;
+            Err(retained_upload_error_message(manifest, &message))
         }
     }
 }
 
 #[tauri::command]
-fn list_retained_recordings(state: State<'_, AppState>) -> Result<Vec<RetainedRecording>, String> {
+fn list_retained_recordings(
+    api_base_url: String,
+    user_id: String,
+    state: State<'_, AppState>,
+) -> Result<retained_files::Inventory, String> {
+    let account = RecordingAccount::for_view(&state, &api_base_url, &user_id)?;
     let _work = state.reserve_recording_work()?;
-    let base = recording_base_directory()?;
-    if !base.exists() {
-        return Ok(Vec::new());
-    }
-
-    let mut recordings = Vec::new();
-    let entries = fs::read_dir(base).map_err(|error| error.to_string())?;
-    for entry in entries {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let manifest_path = retained_manifest_path(&path);
-        if !manifest_path.exists() {
-            continue;
-        }
-        let manifest = match repair_retained_recording_manifest(&path) {
-            Ok(manifest) => manifest,
-            Err(error) => {
-                eprintln!(
-                    "Skipping unreadable retained recording manifest {}: {}",
-                    manifest_path.display(),
-                    error
-                );
-                continue;
-            }
-        };
-        let sources = summarize_retained_sources(&manifest);
-        recordings.push(RetainedRecording {
-            recording_id: manifest.recording_id,
-            started_at: manifest.started_at,
-            stopped_at: manifest.stopped_at,
-            retained_at: manifest.retained_at,
-            title: manifest.title,
-            tags: manifest.tags,
-            status: manifest.status,
-            error_message: manifest.error_message,
-            local_path: path.display().to_string(),
-            sources,
-        });
-    }
-    recordings.sort_by(|a, b| b.retained_at.cmp(&a.retained_at));
-    Ok(recordings)
+    let active_directory = state
+        .recording
+        .lock()
+        .map_err(lock_error)?
+        .as_ref()
+        .map(|r| r.directory.clone());
+    retained_files::list(
+        &recording_base_directory()?,
+        active_directory.as_deref(),
+        &account,
+    )
 }
 
 #[tauri::command]
 async fn retry_retained_recording(
     api_base_url: String,
+    user_id: String,
+    confirm_destination: bool,
     recording_id: String,
     state: State<'_, AppState>,
 ) -> Result<UploadResult, String> {
-    let _work = state.reserve_recording_work()?;
+    let _work = state.reserve_submission().await?;
     let api_base_url = normalize_api_base_url(&api_base_url)?;
     let directory = retained_recording_directory(&recording_id)?;
-    let mut manifest = read_retained_recording_manifest(&directory)?;
+    let account = RecordingAccount::for_view(&state, &api_base_url, &user_id)?;
+    let manifest = retained_files::for_action(&directory, &account)?;
+    account.check_retry(&manifest, confirm_destination)?;
     if manifest.status == RETAINED_RECORDING_STATUS_PAUSED {
         return Err(PAUSED_DRAFT_MESSAGE.to_string());
     }
@@ -704,38 +798,32 @@ async fn retry_retained_recording(
                 .to_string(),
         );
     }
-    let shared_manifest = Arc::new(Mutex::new(manifest.clone()));
-    let upload_result =
-        submit_recording_manifest(&api_base_url, &state, &directory, &shared_manifest).await;
-    match upload_result {
-        Ok(job) => {
-            if let Err(error) = fs::remove_dir_all(&directory) {
-                let message = format!(
-                    "Upload completed, but Chronote could not delete local saved recording files: {error}"
-                );
-                manifest.retained_at = now_iso();
-                manifest.status = RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED.to_string();
-                manifest.error_message = Some(message.clone());
-                write_retained_recording_manifest_file(&directory, &manifest)?;
-                return Err(format!("{message}. Open the folder or delete it manually."));
-            }
-            Ok(UploadResult { job })
-        }
-        Err(error) => {
-            mark_recording_manifest_failed(&directory, &shared_manifest, &error.to_string())?;
-            Err(retained_upload_error_message(
-                &shared_manifest,
-                &error.to_string(),
-            ))
-        }
-    }
+    state.remember_upload(None);
+    let shared_manifest = Arc::new(Mutex::new(manifest));
+    finish_recording_upload(
+        &api_base_url,
+        &state,
+        &directory,
+        &shared_manifest,
+        Some(&user_id),
+    )
+    .await
 }
 
 #[tauri::command]
-fn open_retained_recording(recording_id: String) -> Result<(), String> {
+fn open_retained_recording(
+    recording_id: String,
+    api_base_url: String,
+    user_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let account = RecordingAccount::for_view(&state, &api_base_url, &user_id)?;
     let directory = retained_recording_directory(&recording_id)?;
     if !directory.exists() {
         return Err("Retained recording was not found.".to_string());
+    }
+    if let Ok(manifest) = read_retained_recording_manifest(&directory) {
+        account.check(&manifest)?;
     }
     open::that(directory).map_err(|error| error.to_string())
 }
@@ -743,13 +831,26 @@ fn open_retained_recording(recording_id: String) -> Result<(), String> {
 #[tauri::command]
 fn delete_retained_recording(
     recording_id: String,
+    api_base_url: String,
+    user_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let _work = state.reserve_recording_work()?;
     let directory = retained_recording_directory(&recording_id)?;
+    if state
+        .recording
+        .lock()
+        .map_err(lock_error)?
+        .as_ref()
+        .is_some_and(|r| r.directory == directory)
+    {
+        return Err("Cannot delete an active recording.".to_string());
+    }
     if !directory.exists() {
         return Ok(());
     }
+    let account = RecordingAccount::for_view(&state, &api_base_url, &user_id)?;
+    retained_files::for_action(&directory, &account)?;
     fs::remove_dir_all(directory).map_err(|error| error.to_string())
 }
 
@@ -760,7 +861,7 @@ async fn get_upload_status(
     state: State<'_, AppState>,
 ) -> Result<UploadResult, String> {
     let api_base_url = normalize_api_base_url(&api_base_url)?;
-    let client = reqwest::Client::new();
+    let client = desktop_client()?;
     let access_token = access_token_for(&api_base_url, &state, &client).await?;
     let response = get_json_auth::<UploadJobResponse>(
         &client,
@@ -768,6 +869,7 @@ async fn get_upload_status(
         &access_token,
     )
     .await?;
+    state.refresh_upload(&upload_id, &response.job);
     Ok(UploadResult { job: response.job })
 }
 
@@ -833,20 +935,47 @@ fn main() {
         builder
     };
     builder
+        .register_asynchronous_uri_scheme_protocol("chronote-audio", playback::handle)
         .manage(initial_app_state())
+        .on_page_load(|webview, payload| {
+            // Reloading the main document bypasses React's unmount cleanup.
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                if let Ok(mut current) = webview.state::<AppState>().playback.lock() {
+                    *current = None;
+                }
+            }
+        })
+        .on_window_event(studio::guard_close)
         .invoke_handler(tauri::generate_handler![
             get_session,
             login,
+            cancel_login,
             logout,
             list_audio_devices,
             get_recording_status,
             start_recording,
+            recording_details::save_recording_details,
             stop_and_upload_recording,
             list_retained_recordings,
             retry_retained_recording,
             open_retained_recording,
             delete_retained_recording,
             get_upload_status,
+            meeting_export::save_meeting_copy,
+            media_import::choose_media_file,
+            media_import::clear_media_file,
+            media_import::import_media_file,
+            playback::open_recording_audio,
+            playback::close_recording_audio,
+            studio::read_desktop_meetings,
+            studio::desktop_action,
+            studio::edit_personal_meeting,
+            studio::get_recording_progress,
+            captions::local_captions,
+            studio::set_compact_window,
+            studio::pin_compact_window,
             open_external_url,
             start_window_drag,
             minimize_window,
@@ -905,151 +1034,22 @@ fn test_session_from_env() -> Option<DesktopSession> {
             id: user_id,
             username,
             avatar: None,
-            scopes: DESKTOP_SCOPES
-                .split_whitespace()
-                .map(ToString::to_string)
-                .collect(),
-        },
-    })
-}
-
-struct PendingLogin {
-    listener: TcpListener,
-    authorize_url: Url,
-    redirect_uri: String,
-    state: String,
-    code_verifier: String,
-}
-
-struct LoginCallback {
-    code: String,
-    redirect_uri: String,
-}
-
-fn begin_login(api_base_url: &str) -> Result<PendingLogin, String> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| error.to_string())?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| error.to_string())?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| error.to_string())?
-        .port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/auth/callback");
-    let state = random_url_token(32)?;
-    let code_verifier = random_url_token(32)?;
-    let code_challenge = pkce_challenge(&code_verifier);
-    let mut authorize_url = Url::parse(&format!("{api_base_url}/api/desktop/auth/authorize"))
-        .map_err(|error| error.to_string())?;
-    authorize_url
-        .query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("redirect_uri", &redirect_uri)
-        .append_pair("code_challenge", &code_challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("scope", DESKTOP_SCOPES)
-        .append_pair("state", &state);
-    Ok(PendingLogin {
-        listener,
-        authorize_url,
-        redirect_uri,
-        state,
-        code_verifier,
-    })
-}
-
-fn wait_for_login_callback(
-    listener: TcpListener,
-    expected_state: &str,
-    redirect_uri: &str,
-) -> Result<LoginCallback, String> {
-    let deadline = SystemTime::now() + Duration::from_secs(LOGIN_TIMEOUT_SECONDS);
-    loop {
-        match listener.accept() {
-            Ok((mut stream, _addr)) => {
-                let mut buffer = [0_u8; 4096];
-                let size = stream
-                    .read(&mut buffer)
-                    .map_err(|error| error.to_string())?;
-                let request = String::from_utf8_lossy(&buffer[..size]);
-                let callback = parse_callback_request(&request, expected_state, redirect_uri);
-                let body = match &callback {
-                    Ok(_) => "Chronote Desktop sign-in complete. You can return to the app.",
-                    Err(_) => "Chronote Desktop sign-in failed. You can close this tab and retry.",
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body,
-                );
-                let _ = stream.write_all(response.as_bytes());
-                return callback;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if SystemTime::now() > deadline {
-                    return Err("Sign-in timed out.".to_string());
+            scopes: {
+                let mut scopes = DESKTOP_SCOPES
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<String>>();
+                if std::env::var("CHRONOTE_DESKTOP_TEST_PLAYBACK").as_deref() == Ok("1") {
+                    scopes.push("audio:read".into());
                 }
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-}
-
-fn parse_callback_request(
-    request: &str,
-    expected_state: &str,
-    redirect_uri: &str,
-) -> Result<LoginCallback, String> {
-    let request_target = request
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .ok_or_else(|| "Invalid callback request.".to_string())?;
-    let callback_url = Url::parse(&format!("http://127.0.0.1{request_target}"))
-        .map_err(|error| error.to_string())?;
-    if callback_url.path() != "/auth/callback" {
-        return Err("Unexpected callback path.".to_string());
-    }
-    let query: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
-    if query.get("state").map(String::as_str) != Some(expected_state) {
-        return Err("Sign-in state did not match.".to_string());
-    }
-    if let Some(error) = query.get("error") {
-        return Err(query
-            .get("error_description")
-            .cloned()
-            .unwrap_or_else(|| error.clone()));
-    }
-    let code = query
-        .get("code")
-        .cloned()
-        .ok_or_else(|| "Authorization code missing from callback.".to_string())?;
-    Ok(LoginCallback {
-        code,
-        redirect_uri: redirect_uri.to_string(),
-    })
-}
-
-async fn exchange_authorization_code(
-    api_base_url: &str,
-    code: &str,
-    redirect_uri: &str,
-    code_verifier: &str,
-) -> Result<TokenResponse, String> {
-    let client = reqwest::Client::new();
-    post_json(
-        &client,
-        &format!("{api_base_url}/api/desktop/auth/token"),
-        &TokenRequest {
-            grant_type: "authorization_code",
-            code: Some(code),
-            redirect_uri: Some(redirect_uri),
-            code_verifier: Some(code_verifier),
-            refresh_token: None,
+                #[cfg(all(debug_assertions, feature = "synthetic-audio"))]
+                if std::env::var("CHRONOTE_DESKTOP_TEST_EDIT").as_deref() == Ok("1") {
+                    scopes.push("personal_meetings:write".into());
+                }
+                scopes
+            },
         },
-    )
-    .await
+    })
 }
 
 async fn refresh_session(
@@ -1096,16 +1096,43 @@ async fn access_token_for(
     state: &State<'_, AppState>,
     client: &reqwest::Client,
 ) -> Result<String, String> {
-    let session = get_cached_or_stored_session(api_base_url, state)?
-        .ok_or_else(|| "Sign in before uploading recordings.".to_string())?;
-    if session.expires_at > now_epoch_seconds() + TOKEN_REFRESH_SKEW_SECONDS {
-        return Ok(session.access_token);
-    }
+    Ok(current_session(api_base_url, state, client, None)
+        .await?
+        .access_token)
+}
 
+// The recorder, status poller and library can all see an expired token at once.
+// Re-read under the lock so only one of them spends the rotating refresh token.
+async fn current_session(
+    api_base_url: &str,
+    state: &State<'_, AppState>,
+    client: &reqwest::Client,
+    expected_user: Option<&str>,
+) -> Result<DesktopSession, String> {
+    let _refresh = state.session_refresh.lock().await;
+    let session = get_cached_or_stored_session(api_base_url, state)?
+        .ok_or_else(|| "Sign in before continuing.".to_string())?;
+    if expected_user.is_some_and(|id| id != session.user.id) {
+        return Err("invalid_token".to_string());
+    }
+    if session.expires_at > now_epoch_seconds() + TOKEN_REFRESH_SKEW_SECONDS {
+        return Ok(session);
+    }
     let refreshed = refresh_session(api_base_url, client, &session.refresh_token).await?;
+    if refreshed.user.id != session.user.id {
+        return Err("invalid_token".to_string());
+    }
     let _ = persist_session(&refreshed);
     set_cached_session(state, Some(refreshed.clone()))?;
-    Ok(refreshed.access_token)
+    Ok(refreshed)
+}
+
+fn desktop_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 async fn access_token_for_stored_session(
@@ -1144,12 +1171,19 @@ async fn access_token_for_session_snapshot(
     if current.expires_at > now_epoch_seconds() + TOKEN_REFRESH_SKEW_SECONDS {
         return Ok(current.access_token);
     }
-    let refreshed = refresh_session(api_base_url, client, &current.refresh_token).await?;
-    let _ = persist_session(&refreshed);
     let state = app.state::<AppState>();
-    set_cached_session(&state, Some(refreshed.clone()))?;
+    let refreshed = current_session(api_base_url, &state, client, Some(&current.user.id)).await?;
     *session = Some(refreshed.clone());
     Ok(refreshed.access_token)
+}
+
+// A request error can include the full storage or API address.
+fn request_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "Chronote took too long to respond. Try again in a moment.".to_string()
+    } else {
+        "Could not reach Chronote. Check your connection.".to_string()
+    }
 }
 
 async fn post_json<B: Serialize, T: DeserializeOwned>(
@@ -1162,7 +1196,7 @@ async fn post_json<B: Serialize, T: DeserializeOwned>(
         .json(body)
         .send()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(request_error)?;
     parse_api_response(response).await
 }
 
@@ -1176,13 +1210,13 @@ async fn get_json_auth<T: DeserializeOwned>(
         .bearer_auth(access_token)
         .send()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(request_error)?;
     parse_api_response(response).await
 }
 
 async fn parse_api_response<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, String> {
     let status = response.status();
-    let text = response.text().await.map_err(|error| error.to_string())?;
+    let text = response.text().await.map_err(request_error)?;
     if status.is_success() {
         return serde_json::from_str(&text).map_err(|error| error.to_string());
     }
@@ -1247,6 +1281,7 @@ fn create_active_recording_manifest(
 ) -> RetainedRecordingManifest {
     RetainedRecordingManifest {
         version: RETAINED_RECORDING_MANIFEST_VERSION,
+        account_marker: None,
         recording_id: recording_id.to_string(),
         started_at: started_at.to_string(),
         stopped_at: started_at.to_string(),
@@ -1271,15 +1306,11 @@ fn create_active_recording_manifest(
 fn update_manifest_after_stop(
     directory: &Path,
     manifest: &SharedRecordingManifest,
-    title: Option<String>,
-    tags: Vec<String>,
 ) -> Result<(), String> {
     {
         let mut manifest = manifest.lock().map_err(lock_error)?;
         manifest.stopped_at = now_iso();
         manifest.retained_at = manifest.stopped_at.clone();
-        manifest.title = title;
-        manifest.tags = tags;
         if manifest.status != RETAINED_RECORDING_STATUS_PAUSED {
             manifest.status = RETAINED_RECORDING_STATUS_PENDING_UPLOAD.to_string();
         }
@@ -1294,7 +1325,7 @@ fn retained_upload_error_message(manifest: &SharedRecordingManifest, error: &str
     {
         return format!("{error} Recording is still saved locally.");
     }
-    format!("{error} Recording saved locally for retry.")
+    format!("{error} Your recording is saved on this computer.")
 }
 
 fn mark_recording_manifest_failed(
@@ -1307,7 +1338,9 @@ fn mark_recording_manifest_failed(
         manifest.retained_at = now_iso();
         if manifest.status != RETAINED_RECORDING_STATUS_PAUSED {
             manifest.status = RETAINED_RECORDING_STATUS_FAILED_UPLOAD.to_string();
-            manifest.error_message = Some(error_message.to_string());
+            if !interrupted_capture(&manifest) {
+                manifest.error_message = Some(error_message.to_string());
+            }
         }
     }
     write_shared_recording_manifest(directory, manifest)
@@ -1414,7 +1447,7 @@ fn write_shared_recording_manifest(
     directory: &Path,
     manifest: &SharedRecordingManifest,
 ) -> Result<(), String> {
-    let manifest = manifest.lock().map_err(lock_error)?.clone();
+    let manifest = manifest.lock().map_err(lock_error)?;
     write_retained_recording_manifest_file(directory, &manifest)
 }
 
@@ -1505,6 +1538,7 @@ fn start_source_capture(
     kind: &str,
     label: &str,
     direction: CaptureDirection,
+    captions: captions::Tap,
     device_id: Option<String>,
     directory: &Path,
     app: &tauri::AppHandle,
@@ -1521,8 +1555,11 @@ fn start_source_capture(
         path.clone(),
         source_id.to_string(),
         recording_segment_duration(),
-        Some(signal_tx),
-        capture_segment_tx,
+        audio::CaptureOutputs {
+            signals: signal_tx,
+            segments: capture_segment_tx,
+            captions,
+        },
     ) {
         Ok(capture) => capture,
         Err(error) => {
@@ -1668,17 +1705,28 @@ fn get_cached_or_stored_session(
     Ok(matching)
 }
 
-fn set_cached_session(
-    state: &State<'_, AppState>,
-    session: Option<DesktopSession>,
-) -> Result<(), String> {
-    *state.session.lock().map_err(lock_error)? = session;
+fn set_cached_session(state: &AppState, session: Option<DesktopSession>) -> Result<(), String> {
+    let mut current = state.session.lock().map_err(lock_error)?;
+    let identity = |s: &DesktopSession| (s.api_base_url.clone(), s.user.id.clone());
+    let changed = current.as_ref().map(identity) != session.as_ref().map(identity);
+    if changed || !session.as_ref().is_some_and(playback::allowed) {
+        *state.playback.lock().map_err(lock_error)? = None;
+    }
+    if changed {
+        state.remember_upload(None);
+        *state.media.lock().map_err(lock_error)? = None;
+    }
+    *current = session;
     Ok(())
 }
 
+#[cfg(not(feature = "test-hooks"))]
+fn session_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| error.to_string())
+}
+
 fn load_stored_session() -> Result<Option<DesktopSession>, String> {
-    let entry =
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| error.to_string())?;
+    let entry = session_entry()?;
     match entry.get_password() {
         Ok(value) => serde_json::from_str(&value)
             .map(Some)
@@ -1689,8 +1737,7 @@ fn load_stored_session() -> Result<Option<DesktopSession>, String> {
 }
 
 fn store_session(session: &DesktopSession) -> Result<(), String> {
-    let entry =
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|error| error.to_string())?;
+    let entry = session_entry()?;
     entry
         .set_password(&serde_json::to_string(session).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())
@@ -1712,7 +1759,7 @@ fn persist_session(session: &DesktopSession) -> Result<(), String> {
 }
 
 fn clear_stored_session() {
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT) {
+    if let Ok(entry) = session_entry() {
         let _ = entry.delete_credential();
     }
 }
@@ -1728,20 +1775,6 @@ fn normalize_api_base_url(value: &str) -> Result<String, String> {
 
 fn recording_directory() -> Result<PathBuf, String> {
     Ok(recording_base_directory()?.join(Uuid::new_v4().to_string()))
-}
-
-fn normalize_optional_title(title: Option<String>) -> Option<String> {
-    title
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn normalize_tags(tags: Vec<String>) -> Vec<String> {
-    tags.into_iter()
-        .map(|tag| tag.trim().to_string())
-        .filter(|tag| !tag.is_empty())
-        .take(20)
-        .collect()
 }
 
 fn recording_base_directory() -> Result<PathBuf, String> {
@@ -1781,7 +1814,19 @@ fn write_retained_recording_manifest_file(
 ) -> Result<(), String> {
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let body = serde_json::to_string_pretty(manifest).map_err(|error| error.to_string())?;
-    fs::write(retained_manifest_path(directory), body).map_err(|error| error.to_string())
+    // Keep the previous manifest intact until a complete replacement is on disk.
+    let pending = directory.join(format!("recording-{}.tmp", Uuid::new_v4()));
+    let save = || -> std::io::Result<()> {
+        let mut file = fs::File::create_new(&pending)?;
+        file.write_all(body.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&pending, retained_manifest_path(directory))
+    };
+    save().map_err(|error| {
+        let _ = fs::remove_file(pending);
+        error.to_string()
+    })
 }
 
 fn read_retained_recording_manifest(directory: &Path) -> Result<RetainedRecordingManifest, String> {
@@ -1789,6 +1834,17 @@ fn read_retained_recording_manifest(directory: &Path) -> Result<RetainedRecordin
         fs::read_to_string(retained_manifest_path(directory)).map_err(|error| error.to_string())?;
     let value: serde_json::Value =
         serde_json::from_str(&body).map_err(|error| error.to_string())?;
+    let folder_id = recording_id_from_directory(directory)?;
+    if value.get("recordingId").and_then(serde_json::Value::as_str) != Some(folder_id.as_str()) {
+        return Err("The recording details do not match this folder.".into());
+    }
+    if !value
+        .get("status")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(retained_files::recognized)
+    {
+        return Err("This recording uses an unknown state.".into());
+    }
     let version = value
         .get("version")
         .and_then(serde_json::Value::as_u64)
@@ -1851,6 +1907,7 @@ fn migrate_retained_recording_manifest_v1(
     });
     let next = RetainedRecordingManifest {
         version: RETAINED_RECORDING_MANIFEST_VERSION,
+        account_marker: None,
         recording_id: manifest.recording_id,
         started_at: manifest.started_at,
         stopped_at: manifest.stopped_at,
@@ -1874,19 +1931,58 @@ fn migrate_retained_recording_manifest_v1(
     Ok(next)
 }
 
+fn interrupted_capture(manifest: &RetainedRecordingManifest) -> bool {
+    manifest.status == RETAINED_RECORDING_STATUS_FAILED_UPLOAD
+        && manifest.error_message.as_deref().is_some_and(|message| {
+            message == UNFINISHED_CAPTURE
+                || message.starts_with("Chronote Desktop stopped before the recording ended.")
+        })
+}
+
+// Older manifests can contain URLs or local paths in raw transport errors.
+fn retained_notice(manifest: &RetainedRecordingManifest) -> Option<String> {
+    match manifest.status.as_str() {
+        RETAINED_RECORDING_STATUS_PAUSED => Some(PAUSED_DRAFT_MESSAGE.into()),
+        RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED => Some(CONFIRMED_UPLOAD.into()),
+        _ if interrupted_capture(manifest) => Some(UNFINISHED_CAPTURE.into()),
+        _ => None,
+    }
+}
+
+// Only run with no active submission. A receipt moves every segment to submitted
+// in the same manifest write. Before that point the original upload ID is reusable.
+fn recover_interrupted_upload(manifest: &mut RetainedRecordingManifest) {
+    let confirmed = !manifest.segments.is_empty()
+        && manifest
+            .segments
+            .iter()
+            .all(|segment| segment.status == RECORDING_SEGMENT_STATUS_SUBMITTED);
+    if confirmed {
+        manifest.status = RETAINED_RECORDING_STATUS_UPLOADED_CLEANUP_FAILED.into();
+        manifest.error_message = Some(CONFIRMED_UPLOAD.into());
+    } else {
+        manifest.status = RETAINED_RECORDING_STATUS_FAILED_UPLOAD.into();
+        manifest.error_message = None;
+    }
+}
+
+#[cfg(test)]
 fn repair_retained_recording_manifest(
     directory: &Path,
 ) -> Result<RetainedRecordingManifest, String> {
-    let mut manifest = read_retained_recording_manifest(directory)?;
+    repair_saved_files(directory, read_retained_recording_manifest(directory)?)
+}
+
+fn repair_saved_files(
+    directory: &Path,
+    mut manifest: RetainedRecordingManifest,
+) -> Result<RetainedRecordingManifest, String> {
     let mut repaired = false;
     if manifest.status == RETAINED_RECORDING_STATUS_RECORDING {
         manifest.status = RETAINED_RECORDING_STATUS_FAILED_UPLOAD.to_string();
         manifest.stopped_at = now_iso();
         manifest.retained_at = manifest.stopped_at.clone();
-        manifest.error_message = Some(
-            "Chronote Desktop stopped before the recording ended. Sealed segments were recovered; the active segment may be incomplete."
-                .to_string(),
-        );
+        manifest.error_message = Some(UNFINISHED_CAPTURE.into());
         repaired = true;
     }
     for source in manifest.sources.clone() {
@@ -1934,6 +2030,18 @@ fn repair_retained_recording_manifest(
             );
             repaired = true;
         }
+        if interrupted_capture(&manifest) {
+            if let Some(segment) =
+                recording_checkpoint::recover(directory, &source.source_id, &manifest)
+            {
+                upsert_manifest_segment(&mut manifest, segment);
+                repaired = true;
+            }
+        }
+    }
+    if manifest.status == RETAINED_RECORDING_STATUS_PENDING_UPLOAD {
+        recover_interrupted_upload(&mut manifest);
+        repaired = true;
     }
     if repaired {
         write_retained_recording_manifest_file(directory, &manifest)?;
@@ -2110,7 +2218,8 @@ mod tests {
         fs::write(&segment_path, vec![0_u8; (WAV_HEADER_BYTES + 8) as usize]).unwrap();
         let manifest = RetainedRecordingManifest {
             version: RETAINED_RECORDING_MANIFEST_VERSION,
-            recording_id: "recording-1".to_string(),
+            account_marker: None,
+            recording_id: recording_id_from_directory(&directory).unwrap(),
             started_at: "2026-06-15T00:00:00.000Z".to_string(),
             stopped_at: "2026-06-15T00:00:00.000Z".to_string(),
             retained_at: "2026-06-15T00:00:00.000Z".to_string(),
@@ -2157,7 +2266,7 @@ mod tests {
             retained_manifest_path(&directory),
             serde_json::json!({
                 "version": 1,
-                "recordingId": "recording-1",
+                "recordingId": recording_id_from_directory(&directory).unwrap(),
                 "startedAt": "2026-06-15T00:00:00.000Z",
                 "stoppedAt": "2026-06-15T00:01:00.000Z",
                 "retainedAt": "2026-06-15T00:01:00.000Z",
