@@ -1,5 +1,6 @@
 import { AppShell, Container } from "@mantine/core";
 import { useFocusReturn } from "@mantine/hooks";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import SiteNavbar from "../components/SiteNavbar";
@@ -10,7 +11,6 @@ import {
   shellHeights,
 } from "../uiTokens";
 
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { usePortalShellStyles } from "./portalShellStyles";
 type PortalShellProps = {
   children: ReactNode;
@@ -30,22 +30,26 @@ function useNavigationOverlay(
   onClose: () => void,
 ) {
   const coversPage = !desktop && opened;
+  const shellRef = useRef<HTMLDivElement>(null);
   useFocusReturn({ opened: coversPage });
-  return {
-    coversPage,
-    hidden: !desktop && !opened,
-    onKeyDown(event: KeyboardEvent) {
-      // React also bubbles Escape from the account menu rendered outside the shell.
-      if (
-        coversPage &&
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        event.nativeEvent.composedPath().includes(event.currentTarget)
-      ) {
-        onClose();
-      }
-    },
-  };
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!coversPage || !shell) return;
+    // A blank tap can focus the body. Check for menus before document handlers
+    // dismiss them, even when WebKit has left focus on the body.
+    const body = shell.ownerDocument.body;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== body && !event.composedPath().includes(shell))
+        return;
+      if (shell.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'))
+        return;
+      onClose();
+    };
+    body.addEventListener("keydown", onEscape);
+    return () => body.removeEventListener("keydown", onEscape);
+  }, [coversPage, onClose]);
+  return { shellRef, coversPage, hidden: !desktop && !opened };
 }
 
 export default function PortalShell({
@@ -74,7 +78,7 @@ export default function PortalShell({
   );
   return (
     <AppShell
-      onKeyDown={overlay.onKeyDown}
+      ref={overlay.shellRef}
       padding={0}
       header={{ height: shellHeights.header }}
       footer={meetingsPage ? undefined : { height: shellHeights.footer }}

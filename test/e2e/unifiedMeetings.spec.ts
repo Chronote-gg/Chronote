@@ -239,6 +239,69 @@ test("every meeting has one named action and returns focus after Escape or Back"
   await expect(page).toHaveURL(/meetingId=record-1/);
 });
 
+test("desktop navigation is interactive from its first portal render", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/");
+  const portal = page.getByTestId("portal-cta").first();
+  await expect(portal).toHaveAttribute("href", "/portal");
+  const initiallyInert = page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver((records) => {
+          const nav = document.getElementById("portal-navigation");
+          if (!nav) return;
+          observer.disconnect();
+          // React may apply the media query effect before the observer runs.
+          const firstChange = records.find(
+            (record) =>
+              record.target === nav && record.attributeName === "inert",
+          );
+          resolve(firstChange ? firstChange.oldValue !== null : nav.inert);
+        });
+        observer.observe(document, {
+          childList: true,
+          subtree: true,
+          attributeFilter: ["inert"],
+          attributeOldValue: true,
+        });
+      }),
+  );
+  await portal.click();
+  await expect(page.getByTestId("nav-meetings")).toBeInViewport();
+  expect(await initiallyInert).toBe(false);
+});
+
+test("Escape dismisses mobile navigation after a blank click leaves focus on the body", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const nav = page.locator("#portal-navigation");
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  await expect(nav).toHaveAttribute("inert");
+  await toggle.click();
+  const meetingsUrl = page.url();
+  await nav.getByText("Workspace", { exact: true }).click();
+  await expect(page.locator("body")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(nav).toHaveAttribute("inert");
+
+  await toggle.click();
+  await page.getByRole("button", { name: "Open account menu" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(nav).not.toHaveAttribute("inert");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(page).toHaveURL(meetingsUrl);
+});
+
 test("mobile portal navigation keeps focus above the page and closes on Escape", async ({
   page,
 }) => {

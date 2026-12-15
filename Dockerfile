@@ -30,18 +30,15 @@ ENV DAVEY_NATIVE_ARTIFACT=/tmp/davey.node
 # CPU binaries are bundled; do not download optional CUDA libraries.
 ENV ONNXRUNTIME_NODE_INSTALL=skip
 
-# Install dependencies. Package registries can return brief 5xx responses, so
-# keep image builds resilient without hiding persistent failures.
-# Yarn uses Git for the pinned design system. Keep Git and the download cache out of the release images.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
+# The portal builds separately. Keep its Git dependency out of bot and worker installs.
+# Retry transient registry failures and discard the Yarn cache in this layer.
+RUN npm pkg delete 'devDependencies.@bitrate-labs/design-system' \
     && for attempt in 1 2 3; do \
       npx yarn install --frozen-lockfile --network-timeout 600000 && break; \
       if [ "$attempt" -eq 3 ]; then exit 1; fi; \
       echo "Dependency installation failed on attempt $attempt. Retrying in 15 seconds."; \
       sleep 15; \
-    done && npx yarn cache clean \
-    && apt-get purge -y --auto-remove git \
-    && rm -rf /var/lib/apt/lists/*
+    done && npx yarn cache clean
 
 # Copy the rest of the application code
 COPY . .
