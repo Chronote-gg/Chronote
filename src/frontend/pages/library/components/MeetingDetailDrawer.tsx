@@ -850,7 +850,7 @@ export default function MeetingDetailDrawer({
 
   const playback = useMeetingPlayback(
     displayEvents,
-    layout,
+    { ...layout, liveStreamEnabled, activeFilters },
     selectedMeetingId,
     meeting,
   );
@@ -862,9 +862,6 @@ export default function MeetingDetailDrawer({
       audioUrl={meeting.audioUrl}
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
-      transcriptVisible={
-        layout.compact ? liveStreamEnabled : meeting.transcriptAccessEnabled
-      }
     />
   ) : null;
 

@@ -391,6 +391,9 @@ test.describe("visual regression", () => {
       await expect(page.getByTestId("nav-settings")).toBeInViewport({
         ratio: 1,
       });
+      await expect(
+        page.getByTestId("settings-config-entry-context.instructions"),
+      ).toContainText("Status: Overridden");
       await expectVisualScreenshot(page, "settings", mode);
 
       await settingsPage.expandGroup("Experimental");

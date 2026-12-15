@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import type { MeetingChapter } from "../../../../types/meetingChapters";
-import type { MeetingEvent } from "../../../../types/meetingTimeline";
+import type {
+  MeetingEvent,
+  MeetingEventType,
+} from "../../../../types/meetingTimeline";
 import type { ChapterPlayback } from "../../../components/ChapterPlaybackButton";
 
 function activePlaybackRows(
@@ -29,14 +32,34 @@ function activePlaybackRows(
   return latest && !latest.speechRanges?.length ? [latest.id] : [];
 }
 
+type PlaybackView = {
+  compact: boolean;
+  mobile: boolean;
+  liveStreamEnabled: boolean;
+  activeFilters: MeetingEventType[];
+};
+
+function transcriptChapters(
+  chapters: MeetingChapter[] | undefined,
+  { compact, liveStreamEnabled, activeFilters }: PlaybackView,
+  transcriptAccessEnabled?: boolean,
+) {
+  const hasTranscript = compact ? liveStreamEnabled : transcriptAccessEnabled;
+  if (!hasTranscript) return undefined;
+  if (activeFilters.length && !activeFilters.includes("voice"))
+    return undefined;
+  return chapters;
+}
+
 export function useMeetingPlayback(
   displayEvents: MeetingEvent[],
-  { compact, mobile }: { compact: boolean; mobile: boolean },
+  view: PlaybackView,
   selectedMeetingId: string | null | undefined,
   meeting:
     | {
         audioUrl?: string | null;
         audioAccessEnabled?: boolean;
+        transcriptAccessEnabled?: boolean;
         audioStartOffsetSeconds?: number;
         chapters?: MeetingChapter[];
       }
@@ -54,6 +77,11 @@ export function useMeetingPlayback(
       ),
     [availableChapters, duration],
   );
+  const headings = transcriptChapters(
+    chapters,
+    view,
+    meeting?.transcriptAccessEnabled,
+  );
   const chapterAnchorPrefix = useId();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playbackEventIds, setPlaybackEventIds] = useState<string[]>([]);
@@ -62,7 +90,7 @@ export function useMeetingPlayback(
     setPlaybackEventIds([]);
     setPlayingChapter(undefined);
     setDuration(0);
-  }, [compact, mobile, selectedMeetingId, audioUrl]);
+  }, [view.compact, view.mobile, selectedMeetingId, audioUrl]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
     setPlayingChapter(
@@ -116,6 +144,7 @@ export function useMeetingPlayback(
     audioPanelProps: {
       audioRef,
       chapters,
+      chapterHeadingsVisible: Boolean(headings?.length),
       onDurationChange: setDuration,
       onPlaybackTimeChange: updatePlaybackEvent,
       chapterPlayback,
@@ -123,8 +152,8 @@ export function useMeetingPlayback(
     timelineProps: {
       playbackEventIds,
       onPause: pause,
-      chapters,
-      chapterPlayback: chapters?.length ? chapterPlayback : undefined,
+      chapters: headings,
+      chapterPlayback: headings?.length ? chapterPlayback : undefined,
       recordingStart,
       onPlayFrom: audioUrl
         ? (seconds: number) => playAt(Math.max(0, seconds - recordingStart))

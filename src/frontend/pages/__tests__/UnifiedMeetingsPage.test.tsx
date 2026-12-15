@@ -143,7 +143,9 @@ test.each([
     showServer("managed");
     expect(mockAutomationStatus).toHaveBeenCalledWith({ serverId: "managed" });
     expect(screen.getByText(message)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Review settings" }));
+    const review = screen.getByRole("button", { name: "Review settings" });
+    expect(review).toHaveAccessibleDescription(message);
+    fireEvent.click(review);
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/portal/server/$serverId/settings",
       params: { serverId: "managed" },

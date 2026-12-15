@@ -15,7 +15,7 @@ type MeetingAudioPanelProps = {
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
   chapterPlayback?: ChapterPlayback;
-  transcriptVisible?: boolean;
+  chapterHeadingsVisible?: boolean;
   onDurationChange?: (seconds: number) => void;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
@@ -28,7 +28,7 @@ export function MeetingAudioPanel({
   onPlaybackTimeChange,
   chapters: candidates = [],
   chapterPlayback,
-  transcriptVisible = false,
+  chapterHeadingsVisible = false,
 }: MeetingAudioPanelProps) {
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
@@ -38,7 +38,7 @@ export function MeetingAudioPanel({
   const chapters = localDuration
     ? candidates.filter(({ seconds }) => seconds < localDuration)
     : candidates;
-  const jump = transcriptVisible ? chapterPlayback?.jump : undefined;
+  const jump = chapterHeadingsVisible ? chapterPlayback?.jump : undefined;
   const activeChapter = chapters.findLastIndex(
     ({ seconds }) => seconds <= position,
   );

@@ -65,6 +65,24 @@ for (const width of [390, 1280]) {
     await line.getByRole("button", { name: /^Pause,/ }).click();
     await expect(player).toHaveJSProperty("paused", true);
     await expect(chapterPauses).toHaveCount(0);
+
+    await drawer.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Chat", exact: true }).check();
+    await expect(line).toHaveCount(0);
+    await expect(heading).toHaveCount(0);
+    await expect(
+      drawer.getByRole("heading", { name: "Project brief" }),
+    ).toHaveCount(0);
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Seek to chapter in audio",
+    );
+    const showAll = page.getByRole("button", { name: "Show all", exact: true });
+    await showAll.click();
+    await expect(showAll).toBeVisible();
+    await expect(heading).toBeVisible();
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Jump to chapter in transcript",
+    );
   });
 }
 
