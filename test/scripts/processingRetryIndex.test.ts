@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import * as dynamo from "@aws-sdk/client-dynamodb";
 import { runDynamoInitialization } from "./dynamoInitScript.fixture";
+import { FINISHER_INDEX } from "../../src/repositories/meetingFinisherScan";
 import { PROCESSING_RETRY_DUE_INDEX } from "../../src/types/meetingProcessingRetry";
 import { PROCESSING_RETRY_WORKER_FAILED_LOG } from "../../src/services/processingRetryWorkerService";
 
@@ -61,10 +62,53 @@ test("local MeetingHistoryTable declares the sparse retry due index", async () =
   ]);
 });
 
+test("the local lifecycle index matches the opt-in projection and upgrades existing tables", async () => {
+  const send = await initialize([
+    "UpdateDeliveryDueIndex",
+    PROCESSING_RETRY_DUE_INDEX,
+  ]);
+  const history = commandsOf(send, dynamo.CreateTableCommand).find(
+    (command) => command.input.TableName === "MeetingHistoryTable",
+  );
+  const index = {
+    IndexName: FINISHER_INDEX,
+    KeySchema: [{ AttributeName: "lifecycleVersion", KeyType: "HASH" }],
+    Projection: {
+      ProjectionType: "INCLUDE",
+      NonKeyAttributes: ["status", "finish", "recordingJob"],
+    },
+  };
+  expect(history?.input.GlobalSecondaryIndexes).toContainEqual(index);
+  expect(
+    commandsOf(send, dynamo.UpdateTableCommand).map((command) => command.input),
+  ).toEqual([
+    {
+      TableName: "MeetingHistoryTable",
+      AttributeDefinitions: [
+        { AttributeName: "lifecycleVersion", AttributeType: "N" },
+      ],
+      GlobalSecondaryIndexUpdates: [{ Create: index }],
+    },
+  ]);
+  const terraform = readFileSync("_infra/main.tf", "utf8");
+  expect(terraform).toMatch(
+    /for_each\s*= var\.ENABLE_FINISHER_INDEX \? \[1\] : \[\]\s*content \{\s*name\s*= "lifecycleVersion"\s*type\s*= "N"/,
+  );
+  expect(terraform).toMatch(
+    /name\s*= "FinisherLifecycleIndex"\s*hash_key\s*= "lifecycleVersion"\s*projection_type\s*= "INCLUDE"\s*non_key_attributes\s*= \["status", "finish", "recordingJob"\]/,
+  );
+  const flags = readFileSync("_infra/finisher.tf", "utf8");
+  expect(flags.match(/default\s*= false/g)).toHaveLength(2);
+  expect(flags).toContain(
+    "!var.USE_FINISHER_INDEX || var.ENABLE_FINISHER_INDEX",
+  );
+});
+
 test("an existing local retry index is never recreated", async () => {
   const send = await initialize([
     "UpdateDeliveryDueIndex",
     PROCESSING_RETRY_DUE_INDEX,
+    FINISHER_INDEX,
   ]);
   expect(commandsOf(send, dynamo.UpdateTableCommand)).toHaveLength(0);
 });

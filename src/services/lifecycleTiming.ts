@@ -43,6 +43,7 @@ export const LIFECYCLE = {
   deliveryHourlySeconds: 3_600,
   deliveryGiveUpSeconds: 86_400,
   finisherScanMs: 60_000,
+  finisherRepairMs: 15 * 60_000,
   // Kept below the scan interval, so a hung pass never outlives the next tick.
   finisherScanTimeoutMs: 45_000,
   finisherLeaseReadMs: 10_000,

@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { getEventListeners } from "node:events";
+import * as metrics from "../../src/lifecycleMetrics";
 import { config } from "../../src/services/configService";
 import * as dispatch from "../../src/services/dispatchNotesFinish";
 import { LIFECYCLE } from "../../src/services/lifecycleTiming";
@@ -284,6 +285,65 @@ describe("the finisher scan dead-man line", () => {
       [MEETING_FINISHER_SCAN_LOG, { seen: 2, taken: 0, failed: 0 }],
     ]);
     await world.settle();
+  });
+
+  test("read totals survive the heartbeat throttle without meeting identifiers", async () => {
+    const world = setup([]);
+    const scan = world.deps.repository.scan;
+    const first = { source: "repair", tableUnits: 2, indexUnits: 0 } as const;
+    const reads = { source: "index", tableUnits: 2, indexUnits: 0.5 } as const;
+    let initial = true;
+    jest
+      .spyOn(world.deps.repository, "scan")
+      .mockImplementation((signal, report) => {
+        report?.(initial ? first : reads);
+        initial = false;
+        return scan(signal);
+      });
+    await world.scan();
+    world.advance(41);
+    await world.scan();
+    expect(scanLogs()).toHaveLength(1);
+    const usage = jest
+      .mocked(console.log)
+      .mock.calls.filter(
+        ([line]) => line === "Meeting finisher discovery reads",
+      );
+    expect(usage).toEqual([
+      ["Meeting finisher discovery reads", first],
+      ["Meeting finisher discovery reads", reads],
+    ]);
+  });
+
+  test("a partial repair reports its own signal while indexed discovery stays live", async () => {
+    const world = setup([]);
+    const emitted = jest.spyOn(metrics, "emitMetric");
+    const scan = world.deps.repository.scan;
+    const reads = [
+      { source: "repair", tableUnits: 60, indexUnits: 0, repairPending: true },
+      { source: "index", tableUnits: 0, indexUnits: 1, repairPending: true },
+      { source: "repair", tableUnits: 20, indexUnits: 0 },
+      { source: "index", tableUnits: 0, indexUnits: 1, repairPending: true },
+    ] as const;
+    let pass = 0;
+    jest
+      .spyOn(world.deps.repository, "scan")
+      .mockImplementation((signal, report) => {
+        report?.(reads[pass++]);
+        return scan(signal);
+      });
+    for (const heartbeats of [0, 0, 1, 2]) {
+      await world.scan();
+      expect(scanLogs()).toHaveLength(heartbeats);
+      world.advance(60);
+    }
+    expect(emitted.mock.calls.map(([name]) => name)).toEqual([
+      "FinisherRepairPending",
+      "FinisherRepairPending",
+      "FinisherScanCompleted",
+      "FinisherRepairPending",
+      "FinisherScanCompleted",
+    ]);
   });
 
   test("a scan that throws does not log it", async () => {

@@ -61,8 +61,7 @@ locals {
       description        = "No worker has reported itself eligible for five minutes, so new meetings cannot start. Check the ECS service and the bot logs for \"Worker eligible heartbeat\"."
     }
     finisher_scan_missing = {
-      # Each eligible worker emits this at most once a minute after a scan that
-      # read the table through, so two silent periods mean no scan completed.
+      # A complete discovery pass counts even if a separate repair is pending.
       metric             = "FinisherScanCompleted"
       threshold          = 1
       comparison         = "LessThanThreshold"
@@ -70,6 +69,15 @@ locals {
       evaluation_periods = 2
       treat_missing_data = "breaching"
       description        = "No eligible worker completed a finisher scan for ten minutes, so unfinished meetings, retries and pending deliveries are not being picked up. Also fires alongside no_eligible_worker when no worker is eligible. Check the bot logs for \"Meeting finisher scan failed\" and DynamoDB errors."
+    }
+    finisher_repair_stalled = {
+      metric             = "FinisherRepairPending"
+      threshold          = 1
+      comparison         = "GreaterThanOrEqualToThreshold"
+      period             = 300
+      evaluation_periods = 3
+      treat_missing_data = "notBreaching"
+      description        = "Strong meeting-history repair remained pending across three five-minute periods. Indexed discovery may still work. Check scan failures, page progress and DynamoDB throttling."
     }
     renewal_recovery_stalled = {
       # One transient lease error also emits this, so only a stall that
@@ -147,7 +155,8 @@ resource "aws_cloudwatch_metric_alarm" "lifecycle" {
   # A parked environment runs no worker by design, so its silence is not an alarm.
   for_each = local.alerts_enabled ? {
     for key, alarm in local.lifecycle_alarms : key => alarm
-    if !contains(local.worker_silence_alarms, key) || var.ECS_DESIRED_COUNT > 0
+    if(!contains(local.worker_silence_alarms, key) || var.ECS_DESIRED_COUNT > 0) &&
+    (key != "finisher_repair_stalled" || var.USE_FINISHER_INDEX)
   } : {}
   alarm_name          = "${local.name_prefix}-${replace(each.key, "_", "-")}"
   alarm_description   = each.value.description

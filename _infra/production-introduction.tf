@@ -82,7 +82,7 @@ resource "aws_iam_role" "production_introduction" {
   })
   lifecycle {
     precondition {
-      condition     = var.github_owner == "Chronote-gg" && var.github_repository == "Chronote" && var.github_environment == "production" && length(aws_lb_listener.api_https) == 1 && (each.key != "introduction" || length(var.production_introduction_task_definitions) == 4)
+      condition     = var.github_owner == "Chronote-gg" && var.github_repository == "Chronote" && var.github_environment == "production" && (length(aws_lb_listener.api_https) == 1 || (each.key == "prompt-guard" && local.production_tunnel_active)) && (each.key != "introduction" || length(var.production_introduction_task_definitions) == 4)
       error_message = "Production authority requires exact repository/environment, HTTPS routing, and four reviewed immutable definitions."
     }
     precondition {

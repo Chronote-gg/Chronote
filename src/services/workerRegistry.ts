@@ -36,6 +36,7 @@ export type WorkerRegistryOptions = {
   mode: "all" | "bot" | "api";
   isGatewayReady(): boolean;
   isServerListening(): boolean;
+  initialConnectorReady?(): Promise<boolean>;
   load(): WorkerLoad;
 };
 
@@ -48,7 +49,18 @@ export type WorkerRegistryDeps = {
   isShuttingDown(): boolean;
 };
 
-function probesReady(options: WorkerRegistryOptions): boolean {
+async function probesReady(
+  options: WorkerRegistryOptions,
+  everReady: boolean,
+): Promise<boolean> {
+  // Keep the previous release serving until this task's connector works.
+  // After the first successful ready write, connector failures only page.
+  if (
+    !everReady &&
+    options.initialConnectorReady &&
+    !(await options.initialConnectorReady())
+  )
+    return false;
   const gateway = options.mode === "api" || options.isGatewayReady();
   const server = options.mode === "bot" || options.isServerListening();
   return gateway && server;
@@ -181,9 +193,10 @@ export function createWorkerRegistry(deps: WorkerRegistryDeps) {
     const nowMs = deps.nowMs();
     const now = Math.floor(nowMs / MS_PER_SECOND);
     const legacyHeartbeats = await refreshView();
+    const probed = hasRead && (await probesReady(current, everReady));
     const shuttingDown = deps.isShuttingDown();
     // A draining worker must stop advertising readiness, or peers on lower releases keep deferring to it.
-    const ready = hasRead && probesReady(current) && !shuttingDown;
+    const ready = probed && !shuttingDown;
     const decision = resolveEligibility({
       self: { instanceId: self.instanceId, release: self.release, ready },
       shuttingDown,
@@ -196,7 +209,8 @@ export function createWorkerRegistry(deps: WorkerRegistryDeps) {
     if (stopping) return;
     if ((await writeRecord(self, current, ready, now)) && ready)
       everReady = true;
-    setEligible(decision.eligible && !stopping, nowMs);
+    const advertised = everReady || !current.initialConnectorReady;
+    setEligible(decision.eligible && advertised && !stopping, nowMs);
   }
 
   async function runHeartbeat(

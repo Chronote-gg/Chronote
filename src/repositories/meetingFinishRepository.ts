@@ -31,28 +31,22 @@ import { classifyDeploymentTransactionError } from "./deploymentControlErrors";
 import { config } from "../services/configService";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { getMockStore } from "./mockStore";
+import {
+  createFinisherScan,
+  FINISHER_ROW_FIELDS,
+  type FinisherRow,
+  type FinisherScan,
+  isLive,
+  isOpen,
+  LIFECYCLE_VERSION,
+  LIVE_STATUSES,
+  needsFinisher,
+  OPEN_STATUSES,
+  recordingAlarmSince,
+} from "./meetingFinisherScan";
 
-export type { FinishState };
+export type { FinishState, FinisherRow };
 
-const recordingAlarmSince = () =>
-  Math.floor(Date.now() / 1000) - LIFECYCLE.abandonSeconds;
-
-export type FinisherRow = Pick<
-  MeetingHistory,
-  | "guildId"
-  | "channelId_timestamp"
-  | "meetingId"
-  | "status"
-  | "timestamp"
-  | "updatedAt"
-  | "lifecycleVersion"
-  | "finish"
-  | "ownerInstanceId"
-  | "recordingJob"
-  | "finishWorkerVersions"
-  | "checkpoint"
-  | "transcriptS3Key"
->;
 export type FinishClaim = {
   key: HistoryKey;
   meetingId: string;
@@ -93,7 +87,7 @@ type RetrySchedule = Pick<
 type ClaimOptions = { operator?: boolean; reopen?: boolean };
 
 export type MeetingFinishRepository = {
-  scan(signal: AbortSignal): AsyncIterable<FinisherRow>;
+  scan: FinisherScan;
   recordCaptureEnd(input: {
     reservation: SessionReservation;
     patch: CaptureEndPatch;
@@ -166,16 +160,6 @@ export type MeetingFinishTables = {
 };
 
 const MS_PER_SECOND = 1000;
-const LIFECYCLE_VERSION = 2;
-const LIVE_STATUSES: readonly MeetingStatus[] = [
-  MEETING_STATUS.STARTING,
-  MEETING_STATUS.IN_PROGRESS,
-];
-/** Statuses that are not terminal: a meeting in one of these still needs finishing. */
-const OPEN_STATUSES: readonly MeetingStatus[] = [
-  ...LIVE_STATUSES,
-  MEETING_STATUS.PROCESSING,
-];
 const STRANDED_RESTORED_FIELDS = [
   "status",
   "capture",
@@ -186,32 +170,11 @@ const STRANDED_RESTORED_FIELDS = [
   "chatS3Key",
   "finish",
 ] as const satisfies readonly (keyof MeetingHistory)[];
-const FINISHER_ROW_FIELDS = [
-  "guildId",
-  "channelId_timestamp",
-  "meetingId",
-  "status",
-  "timestamp",
-  "updatedAt",
-  "lifecycleVersion",
-  "finish",
-  "ownerInstanceId",
-  "recordingJob",
-  "finishWorkerVersions",
-  "checkpoint",
-  "transcriptS3Key",
-] as const satisfies readonly (keyof FinisherRow)[];
-
 const isoAt = (now: number) => new Date(now * MS_PER_SECOND).toISOString();
 const keyOf = (row: HistoryKey): HistoryKey => ({
   guildId: row.guildId,
   channelId_timestamp: row.channelId_timestamp,
 });
-const isOpen = (status: MeetingStatus | undefined) =>
-  status !== undefined && OPEN_STATUSES.includes(status);
-const isLive = (status: MeetingStatus | undefined) =>
-  status !== undefined && LIVE_STATUSES.includes(status);
-
 const unfinishedRecovery = (row: MeetingHistory) =>
   row.recovery !== undefined && row.recovery.disposition !== "done";
 
@@ -415,6 +378,7 @@ function heldClaimCondition(e: Expression, claim: FinishClaim, now: number) {
 export function createDynamoMeetingFinishRepository(
   client: DynamoDBClient,
   tables: MeetingFinishTables,
+  useIndex = false,
 ): MeetingFinishRepository {
   const TableName = tables.meetingHistory;
 
@@ -488,26 +452,7 @@ export function createDynamoMeetingFinishRepository(
   }
 
   return {
-    async *scan(signal) {
-      const e = new Expression();
-      const recentRecordingFailure = `${e.path("recordingJob", "failedAt")} >= ${e.value(recordingAlarmSince())}`;
-      const pendingRecording = `${e.path("recordingJob", "state")} = ${e.value("pending")}`;
-      const filter = `${e.path("lifecycleVersion")} = ${e.value(LIFECYCLE_VERSION)} AND (${e.path("status")} IN (${e.list(OPEN_STATUSES)}) OR attribute_exists(${e.path("finish")}) OR ${pendingRecording} OR ${recentRecordingFailure})`;
-      const projection = FINISHER_ROW_FIELDS.map((field) => e.path(field)).join(
-        ", ",
-      );
-      // ponytail: full table scan each minute, add a sparse GSI on open meetings when the table grows
-      for await (const item of scanAll(
-        {
-          ConsistentRead: true,
-          FilterExpression: filter,
-          ProjectionExpression: projection,
-          ...e.attributes(),
-        },
-        signal,
-      ))
-        yield item as FinisherRow;
-    },
+    scan: createFinisherScan(client, TableName, useIndex),
 
     async recordCaptureEnd({ reservation, patch, claimOwner, now }) {
       if (reservation.sessionMode !== "meeting")
@@ -791,13 +736,7 @@ export function createMockMeetingFinishRepository(
     async *scan(signal) {
       for (const row of allRows()) {
         if (signal.aborted) return;
-        if (
-          row.lifecycleVersion === LIFECYCLE_VERSION &&
-          (isOpen(row.status) ||
-            row.finish !== undefined ||
-            row.recordingJob?.state === "pending" ||
-            (row.recordingJob?.failedAt ?? 0) >= recordingAlarmSince())
-        )
+        if (needsFinisher(row, recordingAlarmSince()))
           yield projectFinisherRow(row);
       }
     },
@@ -983,10 +922,14 @@ export function createMockMeetingFinishRepository(
 
 export function getMeetingFinishRepository(): MeetingFinishRepository {
   if (!config.mock.enabled)
-    return createDynamoMeetingFinishRepository(dynamoDbClient, {
-      meetingHistory: tableName("MeetingHistoryTable"),
-      activeMeeting: tableName("ActiveMeetingTable"),
-    });
+    return createDynamoMeetingFinishRepository(
+      dynamoDbClient,
+      {
+        meetingHistory: tableName("MeetingHistoryTable"),
+        activeMeeting: tableName("ActiveMeetingTable"),
+      },
+      config.database.useFinisherIndex,
+    );
   const store = getMockStore();
   return createMockMeetingFinishRepository(
     store.meetingHistoryByGuild,

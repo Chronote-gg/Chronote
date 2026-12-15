@@ -21,6 +21,7 @@ function fixture(overrides = {}, tunnel = false) {
     runningCount: 1,
     pendingCount: 0,
     taskDefinition: "sandbox:48",
+    deployments: [{ id: "deploy-1", rolloutState: "COMPLETED" }],
     loadBalancers: [{ targetGroupArn: target }],
     ...overrides,
   };
@@ -119,6 +120,31 @@ test("drains an active capture, scales to zero, then detaches the target", async
     [0, undefined],
     [undefined, []],
   ]);
+});
+
+test("parking refuses an active Sandbox rollout without touching the worker", async () => {
+  const { runtime, aws } = fixture({
+    deployments: [{ id: "deploy-1", rolloutState: "IN_PROGRESS" }],
+  });
+  await expect(runtime.drain()).rejects.toThrow(
+    "Wait for the Sandbox deployment",
+  );
+  expect(aws.mock.calls.some(([, op]) => op === "update-service")).toBe(false);
+});
+
+test("a redeploy after the final idle sample cancels parking", async () => {
+  const { runtime, aws, svc } = fixture({ loadBalancers: [] }, true);
+  const original = aws.getMockImplementation();
+  let checks = 0;
+  aws.mockImplementation(async (provider, operation, input) => {
+    const result = await original(provider, operation, input);
+    if (operation === "query" && ++checks === 3)
+      svc.deployments = [{ id: "deploy-2", rolloutState: "COMPLETED" }];
+    return result;
+  });
+  await expect(runtime.drain()).rejects.toThrow("Sandbox changed during drain");
+  expect(svc.desiredCount).toBe(1);
+  expect(aws.mock.calls.some(([, op]) => op === "update-service")).toBe(false);
 });
 
 test("starts the existing task revision against the restored ALB and waits for readiness", async () => {

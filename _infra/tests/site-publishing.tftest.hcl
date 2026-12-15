@@ -302,7 +302,8 @@ run "prod_role_requires_https_alb" {
     github_environment = "production"
     ENABLE_API_ALB     = false
   }
-  expect_failures = [aws_iam_role.production_deploy]
+  # The route guard rejects an unserved production API before IAM planning.
+  expect_failures = [var.PRODUCTION_TUNNEL_STAGE]
 }
 
 run "prod_role_requires_https_domain" {

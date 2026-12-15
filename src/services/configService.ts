@@ -254,6 +254,7 @@ class ConfigService {
       process.env.NODE_ENV === "development" &&
       process.env.USE_LOCAL_DYNAMODB === "true",
     tablePrefix: process.env.DDB_TABLE_PREFIX || "",
+    useFinisherIndex: process.env.USE_FINISHER_INDEX === "true",
   };
 
   readonly paths = {
@@ -313,6 +314,8 @@ class ConfigService {
   // Server Configuration
   readonly server = {
     port: parseInt(process.env.PORT || "3001", 10),
+    productionTunnel: process.env.PRODUCTION_API_TUNNEL === "true",
+    productionTunnelOrigin: process.env.PRODUCTION_API_TUNNEL_ORIGIN,
     nodeEnv: process.env.NODE_ENV || "development",
     sessionSecret: process.env.SESSION_SECRET || process.env.OAUTH_SECRET || "",
     oauthSecret: process.env.OAUTH_SECRET || "",

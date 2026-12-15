@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "discord.js";
 import { getMeetingFinishRepository } from "../repositories/meetingFinishRepository";
+import { isLive, isOpen } from "../repositories/meetingFinisherScan";
 import type {
   FinishClaim,
   FinisherRow,
@@ -28,11 +29,7 @@ import type {
   CheckpointSegment,
   RecordingCheckpoint,
 } from "../types/recordingCheckpoint";
-import {
-  MEETING_END_REASONS,
-  MEETING_STATUS,
-  type MeetingStatus,
-} from "../types/meetingLifecycle";
+import { MEETING_END_REASONS, MEETING_STATUS } from "../types/meetingLifecycle";
 import { getAllMeetings } from "../meetings";
 import { getDiscordClient } from "./discordClientAccessor";
 import { LIFECYCLE } from "./lifecycleTiming";
@@ -74,23 +71,10 @@ export type CoverageReader = (
 export type AdoptedCaptureEnd = { confirmedAt?: string; estimatedAt?: string };
 
 const MS_PER_SECOND = 1000;
-const LIVE_STATUSES: readonly MeetingStatus[] = [
-  MEETING_STATUS.STARTING,
-  MEETING_STATUS.IN_PROGRESS,
-];
-const OPEN_STATUSES: readonly MeetingStatus[] = [
-  ...LIVE_STATUSES,
-  MEETING_STATUS.PROCESSING,
-];
-
 const epochSeconds = (iso: string) =>
   Math.floor(Date.parse(iso) / MS_PER_SECOND);
 const isoAt = (seconds: number) =>
   new Date(seconds * MS_PER_SECOND).toISOString();
-const isOpen = (status: MeetingStatus | undefined) =>
-  status !== undefined && OPEN_STATUSES.includes(status);
-const isLive = (status: MeetingStatus | undefined) =>
-  status !== undefined && LIVE_STATUSES.includes(status);
 const ageOf = (row: FinisherRow, now: number) =>
   now - epochSeconds(row.timestamp);
 const rowId = (key: HistoryKey) => `${key.guildId}#${key.channelId_timestamp}`;
@@ -634,7 +618,21 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
 
   async function scanRows(signal: AbortSignal) {
     const counts = { seen: 0, taken: 0, failed: 0 };
-    for await (const row of deps.repository.scan(signal)) {
+    let discoveryComplete = true;
+    const rows = deps.repository.scan(signal, (reads) => {
+      // A fast query can finish less than a minute after a slow repair.
+      console.log("Meeting finisher discovery reads", reads);
+      if (reads.repairPending) {
+        emitMetric(LIFECYCLE_METRICS.finisherRepairPending);
+      }
+      // Only a full repair or strong fallback can establish the first heartbeat.
+      // Later queries still report discovery while a slow repair makes progress.
+      discoveryComplete =
+        reads.source === "index"
+          ? lastScanLogMs !== undefined
+          : !reads.repairPending;
+    });
+    for await (const row of rows) {
       // A pass abandoned at its deadline may wake later; it must not take another row.
       signal.throwIfAborted();
       counts.seen += 1;
@@ -653,10 +651,10 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     // Every row failing (a lease table permission or key regression) is a failed scan.
     if (counts.seen > 0 && counts.failed === counts.seen)
       throw new Error(`Every one of ${counts.seen} scanned rows failed`);
-    return counts;
+    if (discoveryComplete) logScanCompleted(counts);
   }
 
-  /** The dead-man line: only a pass that read the table through logs it. */
+  /** Only a pass that completed discovery and handled its candidates logs this. */
   function logScanCompleted(counts: {
     seen: number;
     taken: number;
@@ -678,7 +676,6 @@ export function createMeetingFinisherLoop(deps: MeetingFinisherDeps) {
     if (scanning || stopping || !deps.isEligible()) return Promise.resolve();
     // Only the scanning is bounded: an attempt it started keeps its own claim and cap.
     const pass = within(LIFECYCLE.finisherScanTimeoutMs, signal, scanRows)
-      .then(logScanCompleted)
       .catch((error: unknown) => {
         if (!signal.aborted)
           console.error("Meeting finisher scan failed", { error });

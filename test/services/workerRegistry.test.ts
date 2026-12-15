@@ -17,7 +17,12 @@ const START_SECONDS = 1_000_000;
 const SELF = "synthetic-self";
 const RELEASE = 3;
 
-function setup(options: { cutover?: boolean } = {}) {
+function setup(
+  options: {
+    cutover?: boolean;
+    initialConnectorReady?(): Promise<boolean>;
+  } = {},
+) {
   const items = new Map<string, RegistryItem>();
   const legacy = new Map<string, LegacyRow>();
   const repository = createMockWorkerRegistryRepository(items, legacy);
@@ -53,6 +58,7 @@ function setup(options: { cutover?: boolean } = {}) {
     registry.start({
       mode,
       isGatewayReady: () => probes.gateway,
+      initialConnectorReady: options.initialConnectorReady,
       isServerListening: () => probes.server,
       load: () => load,
     });
@@ -123,6 +129,51 @@ test("start writes a ready record with the current load", async () => {
   expect(s.registry.isEligible()).toBe(true);
   expect(s.registry.hasBeenReady()).toBe(true);
   expect(s.registry.getWorkerRelease()).toBe(RELEASE);
+});
+
+test("the older worker stays eligible until the incoming connector and registry are ready", async () => {
+  let connected = false;
+  const probe = jest.fn(async () => connected);
+  const incoming = setup({ initialConnectorReady: probe });
+  const previous = setup();
+  const firstWork = jest.fn();
+  incoming.registry.onFirstEligible(firstWork);
+  await previous.start();
+  await incoming.start();
+  const refreshPrevious = async () => {
+    previous.peer({ ready: incoming.own()?.ready });
+    await previous.heartbeat();
+  };
+  await refreshPrevious();
+  expect(previous.registry.isEligible()).toBe(true);
+  expect(incoming.own()?.ready).toBe(false);
+  expect(incoming.registry.isEligible()).toBe(false);
+  expect(incoming.registry.hasBeenReady()).toBe(false);
+
+  connected = true;
+  jest
+    .spyOn(incoming.repository, "put")
+    .mockRejectedValueOnce(new Error("synthetic outage"));
+  await incoming.heartbeat();
+  expect(incoming.registry.isEligible()).toBe(false);
+  expect(firstWork).not.toHaveBeenCalled();
+  await incoming.heartbeat();
+  await refreshPrevious();
+  expect(previous.registry.isEligible()).toBe(false);
+  expect(incoming.registry.isEligible()).toBe(true);
+  expect(incoming.registry.hasBeenReady()).toBe(true);
+  expect(firstWork).toHaveBeenCalledTimes(1);
+
+  connected = false;
+  probe.mockClear();
+  await incoming.heartbeat();
+  expect(probe).not.toHaveBeenCalled();
+  expect(incoming.registry.isEligible()).toBe(true);
+  expect(incoming.own()?.ready).toBe(true);
+  incoming.probes.gateway = false;
+  await incoming.heartbeat();
+  expect(incoming.own()?.ready).toBe(false);
+  expect(incoming.registry.hasBeenReady()).toBe(true);
 });
 
 test("failed read keeps last view", async () => {

@@ -41,7 +41,7 @@ Concretely: identical workers register themselves in the deployment control tabl
 - A meeting that ends on a draining worker is finished by another worker from S3: it has no raw chat log object and its final pass runs on a mix rendered from the pieces.
 - The first deployment needs one operator `StopTask` at an idle moment and has a start gap of about two to four minutes. There is no return to the old protocol after cutover.
 - Meetings left unfinished by the old runtime are finished only by an operator command, never automatically.
-- The finisher scans the whole MeetingHistory table every minute, a known ceiling; an index on open meetings is the upgrade.
+- The default finisher scans the table each minute. [Indexed discovery](../_infra/README.md#meeting-history-reads) queries projected lifecycle rows, confirms candidates with strong reads and retains a periodic full repair.
 - Unused infrastructure (the spare target group, the weighted listener, coordinator IAM, the voice alarms) stays in place for one release.
 - Deferred, in order: bot and API as separate services; steady state with more than one worker; scaling on capture count; a per-meeting memory budget; continuing a live recording on another worker; Discord sharding.
 

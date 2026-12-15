@@ -88,6 +88,26 @@ run "lifecycle_alarms_route_by_name_and_notify" {
   }
 }
 
+run "pending_repair_has_a_separate_signal_only_with_indexed_reads" {
+  command = plan
+  plan_options { target = [aws_cloudwatch_metric_alarm.lifecycle] }
+  variables {
+    alert_email           = "alerts@example.com"
+    ENABLE_FINISHER_INDEX = true
+    USE_FINISHER_INDEX    = true
+  }
+  assert {
+    condition = alltrue([
+      aws_cloudwatch_metric_alarm.lifecycle["finisher_repair_stalled"].metric_name == "FinisherRepairPending",
+      aws_cloudwatch_metric_alarm.lifecycle["finisher_repair_stalled"].treat_missing_data == "notBreaching",
+      aws_cloudwatch_metric_alarm.lifecycle["finisher_repair_stalled"].evaluation_periods == 3,
+      aws_cloudwatch_metric_alarm.lifecycle["finisher_repair_stalled"].alarm_actions == aws_cloudwatch_metric_alarm.lifecycle["finisher_scan_missing"].alarm_actions,
+      aws_cloudwatch_metric_alarm.lifecycle["finisher_repair_stalled"].ok_actions == aws_cloudwatch_metric_alarm.lifecycle["finisher_scan_missing"].ok_actions,
+    ])
+    error_message = "Persistent unfinished repairs must notify separately from discovery silence."
+  }
+}
+
 run "lifecycle_alarms_follow_alerting" {
   command = plan
   plan_options {
