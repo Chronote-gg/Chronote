@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "@jest/globals";
 import { parse } from "yaml";
@@ -302,6 +303,37 @@ test("unit and scenario jobs bound the FFmpeg install before running tests", () 
       runs(job).findIndex((run) => run.startsWith("yarn test")),
     );
   }
+});
+
+test("a stalled index refresh still allows a second FFmpeg download", () => {
+  const installer = readFileSync(
+    "scripts/deployment/install-test-ffmpeg.sh",
+    "utf8",
+  ).replace(/\r\n/g, "\n");
+  const result = spawnSync("bash", ["-s"], {
+    encoding: "utf8",
+    input: `PATH=/empty
+attempt=0
+ready=false
+ffmpeg() { "$ready"; }
+ffprobe() { "$ready"; }
+sudo() {
+  case " $* " in
+    *" --download-only "*) echo download; (( ++attempt == 2 )) ;;
+    *" update "*) echo refresh; return 124 ;;
+    *" --no-download "*) echo install; ready=true ;;
+    *) return 127 ;;
+  esac
+}
+${installer}`,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout.match(/^(download|refresh|install)$/gm)).toEqual([
+    "download",
+    "refresh",
+    "download",
+    "install",
+  ]);
 });
 
 test("both amd64 builds read shared layers without importing them for ARM", () => {

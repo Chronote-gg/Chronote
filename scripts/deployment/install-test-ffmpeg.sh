@@ -13,7 +13,9 @@ download() {
   sudo timeout 90s "${apt[@]}" --download-only "${packages[@]}"
 }
 if ! download; then
-  sudo timeout 90s "${apt[@]}" update
+  if ! sudo timeout 90s "${apt[@]}" update; then
+    echo "::warning::Package index refresh failed. Retrying FFmpeg with the available indexes."
+  fi
   download
 fi
 
