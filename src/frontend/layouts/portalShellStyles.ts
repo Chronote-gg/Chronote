@@ -102,6 +102,8 @@ function shellSectionStyles({
         }
       : {
           overflow: useInnerScroll ? "hidden" : "auto",
+          display: meetingsPage ? "flex" : undefined,
+          flexDirection: meetingsPage ? "column" : undefined,
           height: meetingsPage
             ? "100dvh"
             : "calc(100dvh - var(--app-shell-header-offset) - var(--app-shell-footer-offset))",

@@ -26,6 +26,9 @@ for (const width of [390, 1280]) {
       .getByRole("button", { name: /^Review handoff/ })
       .first();
     await expect(audioJump).toContainText("0:00");
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Jump to chapter in transcript",
+    );
     await expect(heading.locator("..")).toContainText("Audio 0:00");
     await audioJump.scrollIntoViewIfNeeded();
     const before = await scroll.evaluate((node) => node.scrollTop);
@@ -73,9 +76,14 @@ test("switching from fullscreen to mobile clears playback for the replaced playe
   await mockUnifiedMeetings(page, { scenario: "chapters" });
   await page.goto("/portal/meetings");
   await libraryPage.openFirstMeeting();
-  await libraryPage.drawerFullscreenToggle().click();
   const drawer = libraryPage.drawer();
   const audio = drawer.locator("audio");
+  const seek = drawer.getByRole("button", { name: /^Review handoff/ });
+  await expect(seek).toHaveAccessibleDescription("Seek to chapter in audio");
+  await seek.click();
+  await expect(audio).toHaveJSProperty("currentTime", 0.5);
+  await expect(audio).toHaveJSProperty("paused", true);
+  await libraryPage.drawerFullscreenToggle().click();
   await audio.evaluate((element: HTMLAudioElement) => {
     element.playbackRate = 0.25;
   });
@@ -283,6 +291,27 @@ test("denied source settles without loading or first-meeting guidance", async ({
     timeout: 15000,
   });
 });
+
+for (const width of [390, 1280]) {
+  test(`short Meetings list keeps the footer at the bottom at ${width}px`, async ({
+    page,
+  }) => {
+    const height = 1024;
+    await page.setViewportSize({ width, height });
+    await mockUnifiedMeetings(page, { scenario: "empty" });
+    await page.goto("/portal/meetings");
+    await expect(
+      page.getByRole("button", { name: "Upload recording", exact: true }),
+    ).toBeVisible();
+    const link = page
+      .getByTestId("meeting-browse-scroll")
+      .getByRole("link", { name: "Docs" });
+    await expect(link).toBeInViewport();
+    await expect
+      .poll(() => link.evaluate((node) => node.getBoundingClientRect().bottom))
+      .toBeGreaterThan(height - 100);
+  });
+}
 
 for (const width of [390, 767, 768, 1280])
   test(`ordinary portal scroll boundaries at ${width}px`, async ({

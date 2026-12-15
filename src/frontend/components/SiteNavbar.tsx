@@ -9,6 +9,7 @@ import {
   ThemeIcon,
   useMantineTheme,
 } from "@mantine/core";
+import { usePrevious } from "@mantine/hooks";
 import {
   IconCalendarEvent,
   IconCreditCard,
@@ -135,8 +136,11 @@ export function SiteNavbarView({
   const theme = useMantineTheme();
   const viewportRef = useRef<HTMLDivElement>(null);
   const activeLinkRef = useRef<HTMLAnchorElement>(null);
+  const onMeetings = pathname === "/portal/meetings";
+  const wasOnMeetings = usePrevious(onMeetings);
   useEffect(() => {
     // Leaving Meetings restores the footer and can clip the selected link.
+    if (!wasOnMeetings || onMeetings) return;
     const viewport = viewportRef.current?.getBoundingClientRect();
     const link = activeLinkRef.current;
     if (!viewport || !link) return;
@@ -144,7 +148,7 @@ export function SiteNavbarView({
     if (top < viewport.top || bottom > viewport.bottom) {
       link.scrollIntoView({ block: "center", inline: "nearest" });
     }
-  }, [pathname]);
+  }, [wasOnMeetings, onMeetings]);
 
   const serverIdFromPath = pathname.match(/\/portal\/server\/([^/]+)/)?.[1];
   const activeScope: MeetingBrowseScope =

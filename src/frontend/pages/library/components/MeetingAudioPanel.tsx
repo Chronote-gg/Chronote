@@ -15,6 +15,7 @@ type MeetingAudioPanelProps = {
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
   chapterPlayback?: ChapterPlayback;
+  transcriptVisible?: boolean;
   onDurationChange?: (seconds: number) => void;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
@@ -25,12 +26,19 @@ export function MeetingAudioPanel({
   audioRef,
   onDurationChange,
   onPlaybackTimeChange,
-  chapters = [],
+  chapters: candidates = [],
   chapterPlayback,
+  transcriptVisible = false,
 }: MeetingAudioPanelProps) {
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
   const [position, setPosition] = useState(0);
+  const [localDuration, setLocalDuration] = useState(0);
+  const reportDuration = onDurationChange ?? setLocalDuration;
+  const chapters = localDuration
+    ? candidates.filter(({ seconds }) => seconds < localDuration)
+    : candidates;
+  const jump = transcriptVisible ? chapterPlayback?.jump : undefined;
   const activeChapter = chapters.findLastIndex(
     ({ seconds }) => seconds <= position,
   );
@@ -57,7 +65,7 @@ export function MeetingAudioPanel({
           ref={playerRef}
           onDurationChange={(event) => {
             const length = event.currentTarget.duration;
-            onDurationChange?.(Number.isFinite(length) ? length : 0);
+            reportDuration(Number.isFinite(length) ? length : 0);
           }}
           controls
           preload="metadata"
@@ -78,7 +86,7 @@ export function MeetingAudioPanel({
           onWaiting={() => onPlaybackTimeChange?.(null)}
           onEnded={() => onPlaybackTimeChange?.(null)}
           onEmptied={() => {
-            onDurationChange?.(0);
+            reportDuration(0);
             setPosition(0);
             onPlaybackTimeChange?.(null);
           }}
@@ -113,6 +121,11 @@ export function MeetingAudioPanel({
                   variant={index === activeChapter ? "light" : "subtle"}
                   color="cyan"
                   aria-current={index === activeChapter ? "true" : undefined}
+                  title={
+                    jump
+                      ? "Jump to chapter in transcript"
+                      : "Seek to chapter in audio"
+                  }
                   rightSection={formatElapsedSeconds(chapter.seconds)}
                   styles={{
                     root: { minHeight: 36, height: "auto", paddingBlock: 6 },
@@ -128,7 +141,7 @@ export function MeetingAudioPanel({
                     },
                   }}
                   onClick={() => {
-                    if (chapterPlayback?.jump(chapter.seconds)) return;
+                    if (jump?.(chapter.seconds)) return;
                     const audio = playerRef.current;
                     if (
                       audio &&

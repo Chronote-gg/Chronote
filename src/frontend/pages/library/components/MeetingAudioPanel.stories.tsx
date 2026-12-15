@@ -39,6 +39,7 @@ export const ChaptersMobile: Story = {
     chapters: [
       { title: "Project updates", seconds: 0 },
       { title: finalChapterTitle, seconds: 1.02 },
+      { title: "Outside recording", seconds: 9999 },
     ],
   },
   play: async ({ canvas, canvasElement, userEvent }) => {
@@ -51,6 +52,12 @@ export const ChaptersMobile: Story = {
       const chapter = () =>
         canvas.getByRole("button", { name: /Equipment handoff/ });
       await waitFor(() => expect(audio.readyState).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(canvas.queryByText("Outside recording")).not.toBeInTheDocument(),
+      );
+      await expect(chapter()).toHaveAccessibleDescription(
+        "Seek to chapter in audio",
+      );
       await userEvent.click(chapter());
       await waitFor(() => expect(audio.currentTime).toBeCloseTo(1.02));
       await expect(audio.paused).toBe(true);

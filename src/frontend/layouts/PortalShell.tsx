@@ -79,6 +79,8 @@ export default function PortalShell({
       >
         <Container
           size="xl"
+          w={meetingsPage ? "100%" : undefined}
+          flex={meetingsPage ? "1 0 auto" : undefined}
           px={pagePaddingX}
           pt={pagePaddingY}
           pb={{

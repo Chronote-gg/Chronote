@@ -22,6 +22,7 @@ import {
   type MeetingBrowseSearch,
 } from "../utils/meetingBrowseSearch";
 import { meetingBrowseScope } from "./hooks/useMeetingBrowse";
+import { LibraryNotionStatus } from "./library/components/LibraryNotionStatus";
 import MeetingDetailDrawer from "./library/components/MeetingDetailDrawer";
 import { UnifiedMeetingControls } from "./UnifiedMeetingControls";
 import { UnifiedMeetingResults } from "./UnifiedMeetingResults";
@@ -143,6 +144,9 @@ export default function UnifiedMeetingsPage() {
           This source is unavailable. Choose another source to browse accessible
           recordings.
         </Text>
+      ) : null}
+      {sourceAvailable && guild?.canManage ? (
+        <LibraryNotionStatus serverId={guild.id} />
       ) : null}
       <Group justify="space-between" gap="xs">
         <Checkbox

@@ -862,6 +862,9 @@ export default function MeetingDetailDrawer({
       audioUrl={meeting.audioUrl}
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
+      transcriptVisible={
+        layout.compact ? liveStreamEnabled : meeting.transcriptAccessEnabled
+      }
     />
   ) : null;
 

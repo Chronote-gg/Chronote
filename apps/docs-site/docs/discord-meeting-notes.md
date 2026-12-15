@@ -50,13 +50,13 @@ See [Interrupted recordings](/core-concepts/meeting-lifecycle/#interrupted-recor
 
 Open the saved meeting in **Meetings**. Use **Filters** in the transcript to show just voice, chat, spoken chat, joins and leaves, or Chronote events. Select **Show all** to clear the filters. On a recorded voice line, select **Play from here** to jump to that point in the audio. While a line is playing, select **Pause** on that line to stop playback. Supported chat images appear inline for signed-in meeting viewers when the attachment is still available. On public share pages, open the attachment link to view the file.
 
-Chapters appear in **Audio** and as headings in the transcript when a recording has reliable timing and clear topic changes. With the transcript open, select a chapter title to scroll to its heading. Use the chapter's **Play** button to start from that topic or **Pause** to pause the shared player.
+Chapters appear in **Audio** and as headings in the transcript when a recording has reliable timing and clear topic changes. With the transcript open, select a chapter title to scroll to its heading without moving the playhead. In the compact desktop drawer, where the transcript is hidden, selecting a title moves the playhead to that chapter. Use **Play** to start from a chapter or **Pause** to pause the shared player.
 
 ## Changing saved notes
 
 Edit or import notes, approve a correction, or rename a meeting using the usual permissions. Chronote saves the meeting record and updates its existing Discord posts automatically. The portal distinguishes saved changes, a pending Discord update, verified delivery, and updates needing attention or held publication. Your saved notes remain available while Discord catches up.
 
-See [Saved notes and Discord updates](/features/#saved-notes-and-discord-updates) for status meanings and limits. Notion export is separate.
+See [Saved notes and Discord updates](/features/#saved-notes-and-discord-updates) for status meanings and limits. Notion export is separate. If automatic exports pause or need attention, server managers can select the server in **Meetings** and choose **Review settings**.
 
 ## More than transcription
 
