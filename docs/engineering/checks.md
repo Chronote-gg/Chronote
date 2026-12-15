@@ -4,7 +4,7 @@
 
 On same-repository PRs, the shared [CI selector](https://github.com/BITRATE-Labs/ci-select/tree/v1) can skip Storybook, visual regression and E2E independently. It reads the changed paths and the base branch's [architecture overview](architecture.md). A missing key, request error or uncertain answer keeps the check. Rerun all jobs or add `ci:full` before the next push or reopen to bypass selection. Draft and visual path rules still apply.
 
-Direct inputs take precedence. When the browser starts using a shared utility, add its path to `ui_utils` in `.github/workflows/ci.yml`. The selection test checks the runtime imports of the frontend, stories, desktop web view and browser tests. When E2E skips, the build still checks mock startup. Deployments retain the full Core CI defaults.
+Direct inputs take precedence. When the browser starts using a shared utility, add its path to `ui_utils` in `.github/workflows/ci.yml`. The selection test checks the runtime imports of the frontend, stories, desktop web view and browser tests. When E2E skips, the build still checks mock startup. If PR E2E skipped, [deployment CI](../deployment.md#the-deploy-job) runs it and can reuse only a passing Deployment Integration result for the same files.
 
 ## Why each check exists
 

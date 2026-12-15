@@ -2,10 +2,21 @@ const { execFileSync } = require("node:child_process");
 const { appendFileSync } = require("node:fs");
 
 const sha = /^[0-9a-f]{40}$/;
-const deployProofJobs = [
-  "Core CI / Deployment Integration",
-  "Core CI / E2E Tests",
-];
+
+function completedResult(jobs, name) {
+  const matches = jobs.filter((job) => job.name === name);
+  if (matches.length === 1 && matches[0].status === "completed")
+    return matches[0].conclusion;
+}
+
+function verifiedChecks({ jobs, total_count: count }) {
+  if (!Array.isArray(jobs) || jobs.length !== count) return;
+  if (completedResult(jobs, "Core CI / Deployment Integration") !== "success")
+    return;
+  const e2e = completedResult(jobs, "Core CI / E2E Tests");
+  if (e2e === "success") return "all";
+  if (e2e === "skipped") return "integration";
+}
 
 function latestMatchingRun(get, repo, root, pr) {
   const { workflow_runs: runs } = get(
@@ -34,18 +45,10 @@ function latestMatchingRun(get, repo, root, pr) {
       path === repo + "/.github/workflows/ci-core.yml@" + tested,
   );
   if (!workflow) return;
-  const { jobs } = get(root + "/actions/runs/" + run.id + "/jobs?per_page=100");
-  if (
-    deployProofJobs.every((requiredJob) =>
-      jobs.some(
-        ({ name, status, conclusion }) =>
-          name === requiredJob &&
-          status === "completed" &&
-          conclusion === "success",
-      ),
-    )
-  )
-    return { id: run.id, tested: workflow.sha };
+  const reuse = verifiedChecks(
+    get(root + "/actions/runs/" + run.id + "/jobs?per_page=100"),
+  );
+  if (reuse) return { id: run.id, tested: workflow.sha, reuse };
 }
 
 function verifiedPrCi(get, repo, commit) {
@@ -75,7 +78,7 @@ function verifiedPrCi(get, repo, commit) {
       sha.test(tree) &&
       tree === deployed.tree?.sha
     )
-      return run.id;
+      return { id: run.id, reuse: run.reuse };
   } catch {
     // Missing provider evidence takes the full CI path.
   }
@@ -90,15 +93,20 @@ if (require.main === module) {
         stdio: ["ignore", "pipe", "ignore"],
       }),
     );
-  const id = verifiedPrCi(
+  const proof = verifiedPrCi(
     get,
     process.env.GITHUB_REPOSITORY,
     process.env.GITHUB_SHA,
   );
-  appendFileSync(process.env.GITHUB_OUTPUT, "reuse=" + Boolean(id) + "\n");
-  const summary = id
-    ? "Reusing successful PR CI run " + id + " because the Git trees match."
-    : "Matching PR CI could not be verified. Running full CI.";
+  appendFileSync(
+    process.env.GITHUB_OUTPUT,
+    `reuse=${proof?.reuse ?? "none"}\n`,
+  );
+  let summary = "Matching PR CI could not be verified. Running full CI.";
+  if (proof?.reuse === "all")
+    summary = `Reusing successful PR CI run ${proof.id} because the Git trees match.`;
+  if (proof?.reuse === "integration")
+    summary = `Reusing Deployment Integration from matching PR run ${proof.id}. PR E2E skipped, so E2E and the remaining checks run here.`;
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
 }
 

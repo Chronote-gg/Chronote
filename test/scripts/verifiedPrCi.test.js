@@ -41,6 +41,7 @@ function provider() {
   };
   const e2e = { ...integration, name: "Core CI / E2E Tests" };
   const jobs = [integration, e2e];
+  const listing = { jobs, total_count: jobs.length };
   const testedCommit = { sha: tested, tree: { sha: tree } };
   const responses = new Map([
     [root + "/commits/" + deploy + "/pulls", [pr]],
@@ -50,7 +51,7 @@ function provider() {
         head,
       { workflow_runs: [run] },
     ],
-    [root + "/actions/runs/123/jobs?per_page=100", { jobs }],
+    [root + "/actions/runs/123/jobs?per_page=100", listing],
     [root + "/git/commits/" + tested, testedCommit],
     [root + "/git/commits/" + deploy, { sha: deploy, tree: { sha: tree } }],
   ]);
@@ -60,6 +61,7 @@ function provider() {
     integration,
     e2e,
     jobs,
+    listing,
     testedCommit,
     get(path) {
       if (!responses.has(path)) throw new Error("No response for " + path);
@@ -69,7 +71,19 @@ function provider() {
 }
 
 test("reuses successful CI for the same tree under a different squash commit", () => {
-  expect(verifiedPrCi(provider().get, repo, deploy)).toBe(123);
+  expect(verifiedPrCi(provider().get, repo, deploy)).toEqual({
+    id: 123,
+    reuse: "all",
+  });
+});
+
+test("reuses only integration when E2E explicitly skipped on the deployed tree", () => {
+  const fixture = provider();
+  fixture.e2e.conclusion = "skipped";
+  expect(verifiedPrCi(fixture.get, repo, deploy)).toEqual({
+    id: 123,
+    reuse: "integration",
+  });
 });
 
 test.each([
@@ -110,15 +124,49 @@ test.each([
     },
   ],
   [
-    "skipped E2E",
+    "failed E2E",
     ({ e2e }) => {
+      e2e.conclusion = "failure";
+    },
+  ],
+  [
+    "unfinished E2E",
+    ({ e2e }) => {
+      e2e.status = "in_progress";
       e2e.conclusion = "skipped";
     },
   ],
   [
+    "ambiguous integration results",
+    ({ jobs, listing, integration }) => {
+      jobs.push({ ...integration, conclusion: "failure" });
+      listing.total_count = jobs.length;
+    },
+  ],
+  [
+    "ambiguous E2E results",
+    ({ jobs, listing, e2e }) => {
+      jobs.push({ ...e2e });
+      listing.total_count = jobs.length;
+    },
+  ],
+  [
+    "an incomplete job list",
+    ({ listing }) => {
+      listing.total_count = 101;
+    },
+  ],
+  [
+    "an unknown job count",
+    ({ listing }) => {
+      delete listing.total_count;
+    },
+  ],
+  [
     "missing E2E evidence",
-    ({ jobs }) => {
+    ({ jobs, listing }) => {
       jobs.pop();
+      listing.total_count = jobs.length;
     },
   ],
   [
@@ -134,9 +182,12 @@ test.each([
     },
   ],
 ])("runs full CI for %s", (_label, change) => {
-  const fixture = provider();
-  change(fixture);
-  expect(verifiedPrCi(fixture.get, repo, deploy)).toBeUndefined();
+  for (const outcome of ["success", "skipped"]) {
+    const fixture = provider();
+    fixture.e2e.conclusion = outcome;
+    change(fixture);
+    expect(verifiedPrCi(fixture.get, repo, deploy)).toBeUndefined();
+  }
 });
 
 test("runs full CI when GitHub cannot return evidence", () => {
