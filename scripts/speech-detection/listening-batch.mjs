@@ -397,6 +397,9 @@ export async function main(args = process.argv.slice(2)) {
   );
   if (identity.Account !== values.account) throw Error("aws_account_mismatch");
   const { S3Client, GetObjectCommand } = await import("@aws-sdk/client-s3");
+  const {
+    readCheckpointBody,
+  } = require("../../dist/services/checkpointManifestStorage.js");
   const s3 = new S3Client({ region: values.region });
   const read = async (key) => {
     const result = await s3.send(
@@ -412,7 +415,7 @@ export async function main(args = process.argv.slice(2)) {
       result.ContentLength > maxObjectBytes
     )
       throw Error("source_size_invalid");
-    return result.Body.transformToByteArray();
+    return readCheckpointBody(key, result);
   };
   await mkdir(output, { mode: 0o700 });
   const batch = {

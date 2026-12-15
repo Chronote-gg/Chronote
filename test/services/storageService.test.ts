@@ -13,6 +13,9 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { fixture, input } from "../fixtures/recordingCheckpoint";
+import { createRecordingCheckpointService } from "../../src/services/recordingCheckpointService";
 import { MOCK_STORAGE_UPLOAD_PATH } from "../../src/constants";
 import { resetMockStore } from "../../src/repositories/mockStore";
 import { config } from "../../src/services/configService";
@@ -315,6 +318,86 @@ describe("storageService upload POST signing", () => {
       Buffer.from((await fetchObjectBytesFromS3("checkpoint"))!).toString(),
     ).toBe("ordinary");
   });
+  test("a plain and a gzipped checkpoint recover the same manifest and reject a changed digest", async () => {
+    const { repository, objects, service } = fixture();
+    const saved = await service.flush(input);
+    if (saved.kind !== "committed") throw new Error("Checkpoint not saved");
+    const { checkpoint } = saved;
+    const plain = objects.get(checkpoint.manifest.key)!;
+    const expected = await service.readMetadata(checkpoint);
+    const reader = createRecordingCheckpointService({
+      repository,
+      objects: { read: fetchObjectBytesFromS3, upload: uploadObjectToS3 },
+    });
+    useRemoteStorage();
+    const changed = Buffer.from(plain);
+    changed[0] ^= 1;
+    const send = jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementation(async () => ({}));
+    for (const encoded of [false, true]) {
+      send.mockImplementationOnce(async () =>
+        storedBody(encoded ? gzipSync(plain) : plain, encoded),
+      );
+      await expect(reader.readMetadata(checkpoint)).resolves.toEqual(expected);
+    }
+    send.mockImplementationOnce(async () => storedBody(gzipSync(changed)));
+    await expect(reader.readMetadata(checkpoint)).rejects.toThrow(
+      "manifest was not preserved",
+    );
+  });
+
+  test("only manifest keys opt into gzip and malformed or oversized data cannot be read", async () => {
+    useRemoteStorage();
+    const key = `folder/checkpoints/v1/3-owner/manifests/7-${"a".repeat(64)}.json`;
+    const bytes = gzipSync("original");
+    const send = jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementation(async () => storedBody(bytes));
+    await expect(fetchObjectBytesFromS3("folder/audio")).resolves.toEqual(
+      bytes,
+    );
+    for (const invalid of [
+      bytes.subarray(0, -2),
+      gzipSync(Buffer.alloc(16 * 1024 * 1024 + 1)),
+    ]) {
+      send.mockImplementationOnce(async () => storedBody(invalid));
+      await expect(fetchObjectBytesFromS3(key)).rejects.toThrow(
+        "Failed to read checkpoint",
+      );
+    }
+    for (const cancel of [
+      jest.fn(() => Promise.reject(new Error("already closed"))),
+      jest.fn(() => new Promise<void>(() => {})),
+    ]) {
+      send.mockImplementationOnce(async () => ({
+        ContentEncoding: " GZip, identity ",
+        ContentLength: 17 * 1024 * 1024,
+        Body: { transformToWebStream: () => ({ cancel }) },
+      }));
+      await expect(fetchObjectBytesFromS3(key)).rejects.toThrow(
+        "Failed to read checkpoint",
+      );
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test("manifest decoding tolerates a stripped header or an already decoded response", async () => {
+    useRemoteStorage();
+    const key = `folder/checkpoints/v1/3-owner/manifests/7-${"a".repeat(64)}.json`;
+    const json = Buffer.from('{"revision":7}');
+    const encoded = gzipSync(json);
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementationOnce(async () => storedBody(encoded, false))
+      .mockImplementationOnce(async () => ({
+        ...storedBody(json),
+        ContentLength: encoded.length,
+      }));
+    for (let i = 0; i < 2; i++)
+      await expect(fetchObjectBytesFromS3(key)).resolves.toEqual(json);
+  });
+
   test("checkpoint upload uses existing SDK immutable condition and actual AbortSignal", async () => {
     useRemoteStorage();
     const send = jest
@@ -408,6 +491,14 @@ describe("storageService upload POST signing", () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+function storedBody(bytes: Buffer, gzip = true) {
+  return {
+    ContentEncoding: gzip ? "gzip" : undefined,
+    ContentLength: bytes.length,
+    Body: { transformToByteArray: async () => bytes },
+  };
+}
 
 function useRemoteStorage() {
   Object.defineProperty(config.mock, "enabled", {

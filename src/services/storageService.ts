@@ -13,6 +13,7 @@ import {
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { config } from "./configService";
+import { readCheckpointBody } from "./checkpointManifestStorage";
 import { getMockStore } from "../repositories/mockStore";
 import { MOCK_STORAGE_UPLOAD_PATH } from "../constants";
 
@@ -479,9 +480,7 @@ export async function fetchObjectBytesFromS3(
       }),
       { abortSignal: signal },
     );
-    const bytes = await response.Body?.transformToByteArray();
-    signal?.throwIfAborted();
-    return bytes;
+    return await readCheckpointBody(key, response, signal);
   } catch (error) {
     if (isMissingKeyError(error)) return undefined;
     throw new StoredObjectMetadataError("Failed to read checkpoint object", {
