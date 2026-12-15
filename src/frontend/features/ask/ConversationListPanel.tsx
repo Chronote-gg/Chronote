@@ -20,7 +20,8 @@ import type {
   AskConversation,
   AskSharedConversation,
 } from "../../../types/ask";
-import { formatUpdated, type ListMode } from "../../utils/askLinks";
+import type { ListMode } from "../../utils/askLinks";
+import { formatUpdated } from "./askTime";
 import { uiColors, uiEffects, uiSpacing } from "../../uiTokens";
 
 type ConversationListPanelProps = {

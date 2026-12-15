@@ -11,6 +11,9 @@
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": {
+      "zod": ["./node_modules/zod"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,

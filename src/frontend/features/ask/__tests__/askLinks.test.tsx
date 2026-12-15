@@ -2,11 +2,10 @@ import {
   buildAskUrl,
   buildDisplayMessages,
   buildPublicAskUrl,
-  formatTime,
-  formatUpdated,
   resolveListMode,
   truncate,
 } from "../../../utils/askLinks";
+import { formatTime, formatUpdated } from "../askTime";
 import type { AskMessage } from "../../../../types/ask";
 
 describe("askLinks helpers", () => {

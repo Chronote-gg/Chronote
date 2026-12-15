@@ -210,7 +210,7 @@ Sign-in requires an explicit approval in the browser, on a consent page that lis
 
 ## Local Commands
 
-Run from the repository root:
+Run these commands from the repository root. To reproduce the Windows check, use a clean checkout and run `yarn desktop:ci` before installing root dependencies. The Windows job installs only `apps/desktop`. Its TypeScript configuration resolves the shared action schemas against Desktop’s own Zod development dependency. Keep portal-only formatting out of the shared URL helpers.
 
 ```powershell
 yarn desktop:ci

@@ -10,7 +10,7 @@ import MarkdownBody, {
   type MarkdownLinkHandler,
 } from "../../components/MarkdownBody";
 import type { AskMessage } from "../../../types/ask";
-import { formatTime } from "../../utils/askLinks";
+import { formatTime } from "./askTime";
 import { uiColors, uiEffects, uiRadii } from "../../uiTokens";
 
 type AskMessageBubbleProps = {
