@@ -403,11 +403,11 @@ describe("storageService upload POST signing", () => {
     const json = "application/json";
     const raw = Buffer.from(JSON.stringify({ text: "abc".repeat(6000) }));
     const options = { immutable: true, compressCheckpointManifest: true };
-    const put = jest
+    const send = jest
       .spyOn(S3Client.prototype, "send")
       .mockImplementation(async () => ({}));
     await expect(uploadObjectToS3(key, raw, json, options)).resolves.toBe(key);
-    const stored = (put.mock.calls[0][0] as PutObjectCommand).input;
+    const stored = (send.mock.calls[0][0] as PutObjectCommand).input;
     const encoded = stored.Body as Buffer;
     expect(stored).toMatchObject({
       ContentEncoding: "gzip",
@@ -417,15 +417,24 @@ describe("storageService upload POST signing", () => {
     });
     expect(encoded.length).toBeLessThan(raw.length);
     expect(gunzipSync(encoded)).toEqual(raw);
+    send.mockImplementationOnce(async (command) => {
+      expect(command).toBeInstanceOf(GetObjectCommand);
+      expect(command.input).toMatchObject({
+        Bucket: stored.Bucket,
+        Key: stored.Key,
+      });
+      return { ...stored, Body: storedBody(encoded).Body };
+    });
+    await expect(fetchObjectBytesFromS3(key)).resolves.toEqual(raw);
 
     // A lost receipt must not trigger a second write with a different encoding.
-    put.mockClear().mockImplementationOnce(async () => {
+    send.mockClear().mockImplementationOnce(async () => {
       throw new Error("lost receipt");
     });
     await expect(
       uploadObjectToS3(key, raw, json, options),
     ).resolves.toBeUndefined();
-    expect(put).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
 
     for (const [path, bytes, type, settings] of [
       [key, raw, json, { immutable: true }],
@@ -436,11 +445,11 @@ describe("storageService upload POST signing", () => {
       [key, Buffer.alloc(16 * 1024 * 1024 + 1), json, options],
       [key, randomBytes(16 * 1024), json, options],
     ] as const) {
-      put.mockClear();
+      send.mockClear();
       await expect(uploadObjectToS3(path, bytes, type, settings)).resolves.toBe(
         path,
       );
-      const plain = (put.mock.calls[0][0] as PutObjectCommand).input;
+      const plain = (send.mock.calls[0][0] as PutObjectCommand).input;
       expect(plain.ContentEncoding).toBeUndefined();
       expect(plain.Body).toBe(bytes);
       expect(plain.ContentLength).toBe(bytes.length);
