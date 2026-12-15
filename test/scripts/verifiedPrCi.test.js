@@ -163,6 +163,13 @@ test.each([
     },
   ],
   [
+    "missing integration evidence",
+    ({ jobs, listing }) => {
+      jobs.shift();
+      listing.total_count = jobs.length;
+    },
+  ],
+  [
     "missing E2E evidence",
     ({ jobs, listing }) => {
       jobs.pop();

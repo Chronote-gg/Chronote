@@ -85,14 +85,24 @@ function verifiedPrCi(get, repo, commit) {
 }
 
 if (require.main === module) {
-  const get = (path) =>
-    JSON.parse(
+  let summary = "Matching PR CI could not be verified. Running full CI.";
+  const get = (path) => {
+    const result = JSON.parse(
       execFileSync("gh", ["api", path], {
         encoding: "utf8",
         timeout: 10000,
         stdio: ["ignore", "pipe", "ignore"],
       }),
     );
+    if (
+      Array.isArray(result?.jobs) &&
+      Number.isSafeInteger(result.total_count) &&
+      result.jobs.length < result.total_count
+    ) {
+      summary = `GitHub returned only ${result.jobs.length} of ${result.total_count} PR jobs. Running full CI because the job list is incomplete.`;
+    }
+    return result;
+  };
   const proof = verifiedPrCi(
     get,
     process.env.GITHUB_REPOSITORY,
@@ -102,7 +112,6 @@ if (require.main === module) {
     process.env.GITHUB_OUTPUT,
     `reuse=${proof?.reuse ?? "none"}\n`,
   );
-  let summary = "Matching PR CI could not be verified. Running full CI.";
   if (proof?.reuse === "all")
     summary = `Reusing successful PR CI run ${proof.id} because the Git trees match.`;
   if (proof?.reuse === "integration")
