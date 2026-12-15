@@ -112,6 +112,7 @@ jobs:
               - '.yarnrc.yml'
               - '.nvmrc'
               - 'scripts/ci-install-dependencies.sh'
+              - '.github/actions/install-dependencies/**'
               - 'babel.config.js'
               - 'tsconfig*.json'
               - 'vite.config.mts'
@@ -139,6 +140,7 @@ jobs:
               - 'test/e2e/**'
               - 'playwright.config.ts'
               - 'scripts/ci-install-dependencies.sh'
+              - '.github/actions/install-dependencies/**'
               - 'package.json'
               - 'yarn.lock'
               - '.nvmrc'
@@ -156,6 +158,7 @@ jobs:
               - 'playwright.config.ts'
               - 'public/**'
               - 'scripts/ci-install-dependencies.sh'
+              - '.github/actions/install-dependencies/**'
               - 'scripts/run-visual-tests.js'
               - 'scripts/visual/**'
               - 'src/**'
@@ -248,10 +251,14 @@ jobs:
           # Includes the Windows loopback TCP crash fix.
           # https://github.com/nodejs/node/issues/63620
           node-version-file: ".nvmrc"
-          cache: "yarn"
+          # Saving the Windows Yarn archive took over three minutes on a typical miss.
+          # Keep the smaller, targeted native and Playwright caches instead.
+          package-manager-cache: false
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh --ignore-scripts
+        uses: ./.github/actions/install-dependencies
+        with:
+          ignore-scripts: "true"
 
       - name: Get Playwright version
         id: pw-version-visual

@@ -212,7 +212,7 @@ jobs:
         run: node scripts/deployment/terraform-runs.cjs wait-apply-idle production
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -436,7 +436,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build frontend (Vite)
         run: yarn build:web
@@ -537,7 +537,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.docs-config.outputs.enabled == 'true'
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build docs site
         if: steps.docs-config.outputs.enabled == 'true'
@@ -687,7 +687,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Show pending prompt changes
         env:
@@ -742,7 +742,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Configure reviewed connection-sync identity
         uses: aws-actions/configure-aws-credentials@v6

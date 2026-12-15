@@ -41,7 +41,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Test consumer quality contracts
         run: yarn test:quality
@@ -70,7 +70,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Run Langfuse prompt check
         env:
@@ -100,7 +100,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Run Langfuse LLM connection check
         env:
@@ -187,7 +187,7 @@ jobs:
           node-version-file: ".nvmrc"
           cache: yarn
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build application image for native deployment fixtures
@@ -271,7 +271,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build backend and frontend
         run: yarn build:all
@@ -334,7 +334,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build and validate docs
         run: yarn docs:check
@@ -355,7 +355,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build Storybook
         run: yarn build-storybook --quiet
@@ -394,7 +394,7 @@ jobs:
           cache: "yarn"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Get Playwright version
         id: pw-version
