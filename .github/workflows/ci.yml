@@ -190,7 +190,8 @@ jobs:
   core-ci:
     name: Core CI
     needs: [pr-changes, ci-selection]
-    if: ${{ always() }}
+    # Keep coverage if selection fails or skips, but let a newer PR run cancel this one.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci-core.yml
