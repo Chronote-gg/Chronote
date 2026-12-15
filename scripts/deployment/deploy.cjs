@@ -34,8 +34,8 @@ const AWS_OUTPUT_LIMIT_BYTES = 4 * 1024 * 1024;
 const WORKERS_PK = "WORKERS";
 const WORKER_SK_PREFIX = "WORKER#";
 const CUTOVER_SK = "CUTOVER";
-const REGISTRY_READ_ATTEMPTS = 3;
-const REGISTRY_RETRY_MS = 5 * SECOND_MS;
+const READ_ATTEMPTS = 3;
+const READ_RETRY_MS = 5 * SECOND_MS;
 const CUTOVER = { present: "present", absent: "absent", unknown: "unknown" };
 const DRAIN_METRIC = "DrainWaitTimedOut";
 const RETIRE_REASON = "Retired by a deployment";
@@ -229,24 +229,22 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return (Items ?? []).map((item) => unmarshall(item));
   }
 
-  /** One failed read must not fail a step, so every registry read gets three tries. */
-  async function registryWithRetry(label) {
+  // A transient read failure should not roll back a healthy release.
+  async function readWithRetry(label, read) {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await registry();
+        return await read();
       } catch (error) {
-        log(
-          `${label} ${attempt} of ${REGISTRY_READ_ATTEMPTS} failed: ${error.message}`,
-        );
-        if (attempt === REGISTRY_READ_ATTEMPTS) throw error;
-        await sleep(REGISTRY_RETRY_MS);
+        log(`${label} ${attempt} of ${READ_ATTEMPTS} failed`);
+        if (attempt === READ_ATTEMPTS) throw error;
+        await sleep(READ_RETRY_MS);
       }
     }
   }
 
   async function workers() {
     const nowSeconds = Math.floor(now() / SECOND_MS);
-    return (await registryWithRetry("Worker registry read")).filter(
+    return (await readWithRetry("Worker registry read", registry)).filter(
       (record) =>
         String(record.sk).startsWith(WORKER_SK_PREFIX) &&
         record.heartbeatAt >= nowSeconds - HEARTBEAT_FRESH_SECONDS,
@@ -259,9 +257,9 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
 
   async function cutoverState() {
     try {
-      const marked = (await registryWithRetry("Cutover marker read")).some(
-        (record) => record.sk === CUTOVER_SK,
-      );
+      const marked = (
+        await readWithRetry("Cutover marker read", registry)
+      ).some((record) => record.sk === CUTOVER_SK);
       return marked ? CUTOVER.present : CUTOVER.absent;
     } catch {
       return CUTOVER.unknown;
@@ -579,8 +577,9 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     if (!Number.isInteger(release) || release < 1)
       throw new Error("--release must be a task definition revision");
     const started = now();
-    const definition = await taskDefinition(
-      `${required("ECS_TASK_FAMILY")}:${release}`,
+    const reference = `${required("ECS_TASK_FAMILY")}:${release}`;
+    const definition = await readWithRetry("Task definition read", () =>
+      taskDefinition(reference),
     );
     for (;;) {
       const ready = (await readyWorkers()).filter(

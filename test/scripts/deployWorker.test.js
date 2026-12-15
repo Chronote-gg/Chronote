@@ -145,8 +145,8 @@ describe("wait-drain", () => {
     const h = harness({ registry: failingReads(2, () => []) });
     await expect(h.deploy.waitDrain()).resolves.toBeUndefined();
     expect(h.logs.slice(0, 2)).toEqual([
-      "Cutover marker read 1 of 3 failed: ProvisionedThroughputExceeded",
-      "Cutover marker read 2 of 3 failed: ProvisionedThroughputExceeded",
+      "Cutover marker read 1 of 3 failed",
+      "Cutover marker read 2 of 3 failed",
     ]);
     expect(h.elapsed()).toBeLessThan(MINUTE_MS);
   });
@@ -465,6 +465,36 @@ describe("wait-ready", () => {
     await expect(h.deploy.waitReady({ release: 8 })).resolves.toBeUndefined();
     expect(h.elapsed()).toBe(2 * MINUTE_MS);
   });
+  test.each([2, 3])(
+    "ready wait retries the same revision after %i definition read failures",
+    async (failures) => {
+      const lookup = failingReads(failures, () => taskDefinition(8, NEW_IMAGE));
+      const reference = FAMILY + ":8";
+      const h = harness({
+        definitions: {
+          get [reference]() {
+            return lookup();
+          },
+        },
+        registry: (clock) => [
+          worker("i-new", { release: 8, heartbeatAt: clock / 1000 }),
+        ],
+      });
+      const result = h.deploy.waitReady({ release: 8 });
+      if (failures === 2) await expect(result).resolves.toBeUndefined();
+      else
+        await expect(result).rejects.toThrow(/ProvisionedThroughputExceeded/);
+      expect(h.elapsed()).toBe(10_000);
+      expect(
+        h
+          .named("ecs.describe-task-definition")
+          .map(({ params }) => params.taskDefinition),
+      ).toEqual([reference, reference, reference]);
+      expect(h.named("dynamodb.query")).toHaveLength(failures === 2 ? 1 : 0);
+      expect(h.named("ecs.update-service")).toHaveLength(0);
+      expect(h.logs.join(" ")).not.toContain("ProvisionedThroughputExceeded");
+    },
+  );
   test("ready wait survives a registry read that fails once", async () => {
     const h = harness({
       registry: failingReads(1, (clock) => [
