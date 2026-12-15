@@ -12,8 +12,8 @@ import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { createHash, randomBytes } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { fixture, input } from "../fixtures/recordingCheckpoint";
 import { createRecordingCheckpointService } from "../../src/services/recordingCheckpointService";
 import { MOCK_STORAGE_UPLOAD_PATH } from "../../src/constants";
@@ -302,21 +302,20 @@ describe("storageService upload POST signing", () => {
       get: () => true,
       configurable: true,
     });
-    await uploadObjectToS3("checkpoint", "original", "text/plain", {
-      immutable: true,
-    });
+    const json = Buffer.from(JSON.stringify({ text: "ab".repeat(9000) }));
+    const key = `test/checkpoints/v1/1-test/manifests/1-${createHash("sha256").update(json).digest("hex")}.json`;
+    const options = { immutable: true, compressCheckpointManifest: true };
+    await uploadObjectToS3(key, json, "application/json", options);
     await expect(
-      uploadObjectToS3("checkpoint", "replacement", "text/plain", {
-        immutable: true,
-      }),
+      uploadObjectToS3(key, "replacement", "text/plain", options),
     ).resolves.toBeUndefined();
-    expect(
-      Buffer.from((await fetchObjectBytesFromS3("checkpoint"))!).toString(),
-    ).toBe("original");
-    await uploadObjectToS3("checkpoint", "ordinary", "text/plain");
-    expect(
-      Buffer.from((await fetchObjectBytesFromS3("checkpoint"))!).toString(),
-    ).toBe("ordinary");
+    expect(Buffer.from((await fetchObjectBytesFromS3(key))!).equals(json)).toBe(
+      true,
+    );
+    await uploadObjectToS3(key, "ordinary", "text/plain");
+    expect(Buffer.from((await fetchObjectBytesFromS3(key))!).toString()).toBe(
+      "ordinary",
+    );
   });
   test("a plain and a gzipped checkpoint recover the same manifest and reject a changed digest", async () => {
     const { repository, objects, service } = fixture();
@@ -396,6 +395,80 @@ describe("storageService upload POST signing", () => {
       }));
     for (let i = 0; i < 2; i++)
       await expect(fetchObjectBytesFromS3(key)).resolves.toEqual(json);
+  });
+
+  test("only an opted-in immutable manifest uses the shorter gzip payload", async () => {
+    useRemoteStorage();
+    const key = `test/checkpoints/v1/1-owner/manifests/1-${"f".repeat(64)}.json`;
+    const json = "application/json";
+    const raw = Buffer.from(JSON.stringify({ text: "abc".repeat(6000) }));
+    const options = { immutable: true, compressCheckpointManifest: true };
+    const put = jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementation(async () => ({}));
+    await expect(uploadObjectToS3(key, raw, json, options)).resolves.toBe(key);
+    const stored = (put.mock.calls[0][0] as PutObjectCommand).input;
+    const encoded = stored.Body as Buffer;
+    expect(stored).toMatchObject({
+      ContentEncoding: "gzip",
+      ContentLength: encoded.length,
+      ContentType: json,
+      IfNoneMatch: "*",
+    });
+    expect(encoded.length).toBeLessThan(raw.length);
+    expect(gunzipSync(encoded)).toEqual(raw);
+
+    // A lost receipt must not trigger a second write with a different encoding.
+    put.mockClear().mockImplementationOnce(async () => {
+      throw new Error("lost receipt");
+    });
+    await expect(
+      uploadObjectToS3(key, raw, json, options),
+    ).resolves.toBeUndefined();
+    expect(put).toHaveBeenCalledTimes(1);
+
+    for (const [path, bytes, type, settings] of [
+      [key, raw, json, { immutable: true }],
+      [key, raw, json, { ...options, immutable: false }],
+      ["folder/context.json", raw, json, options],
+      [key, raw, "audio/pcm", options],
+      [key, Buffer.alloc(16 * 1024 - 1), json, options],
+      [key, Buffer.alloc(16 * 1024 * 1024 + 1), json, options],
+      [key, randomBytes(16 * 1024), json, options],
+    ] as const) {
+      put.mockClear();
+      await expect(uploadObjectToS3(path, bytes, type, settings)).resolves.toBe(
+        path,
+      );
+      const plain = (put.mock.calls[0][0] as PutObjectCommand).input;
+      expect(plain.ContentEncoding).toBeUndefined();
+      expect(plain.Body).toBe(bytes);
+      expect(plain.ContentLength).toBe(bytes.length);
+    }
+  });
+
+  test("cancelling compression suppresses the put and acknowledgment", async () => {
+    useRemoteStorage();
+    const send = jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementation(async () => ({}));
+    const controller = new AbortController();
+    const onAcknowledged = jest.fn();
+    const pending = uploadObjectToS3(
+      `test/checkpoints/v1/1-owner/manifests/2-${"a".repeat(64)}.json`,
+      Buffer.alloc(128 * 1024),
+      "application/json",
+      {
+        immutable: true,
+        compressCheckpointManifest: true,
+        signal: controller.signal,
+        onAcknowledged,
+      },
+    );
+    controller.abort();
+    await expect(pending).resolves.toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    expect(onAcknowledged).not.toHaveBeenCalled();
   });
 
   test("checkpoint upload uses existing SDK immutable condition and actual AbortSignal", async () => {

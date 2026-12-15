@@ -189,13 +189,26 @@ and repository in `FINISH_WORKER_ECR_REGISTRY` and `ECR_REPOSITORY`, and
 
 If ECS rolls back, leave the updated readers in place so they can finish work
 a candidate writer already durably saved.
-Reader changes must support checkpoints from the old and new bot versions. The
-checkpoint pointer always describes the original JSON, including when the
-object in S3 is compressed. The current writer still saves plain JSON.
-Before enabling gzip, verify that the active worker, both finish functions
-and their rollback builds can read both formats. Check the saved versions
-for new meetings in environments that pin finish workers. Keep older
-meetings on their original format and version pair.
+Reader changes must support checkpoints from the old and new bot versions.
+
+#### Checkpoint compression
+
+The checkpoint pointer always describes the original JSON. New captures can
+gzip manifests from 16 KiB through 16 MiB when the result is smaller. Older
+captures, audio, context and other artifacts keep their format. Existing
+recordings are never rewritten.
+
+Leave `COMPRESS_CHECKPOINT_MANIFESTS` off until the active worker, both
+finish functions and their rollback builds can read both formats. Check the
+saved versions for new meetings where finish workers are pinned. Start in
+Sandbox. Set `TFVAR_COMPRESS_CHECKPOINT_MANIFESTS=true` for that environment,
+review the saved plan, apply and deploy the backend. Verify a mixed recording
+with both plain and compressed checkpoints, recovery, notes and audio while
+a second meeting records. Rehearse rollback there before a production plan.
+
+To stop compressing new recordings, set the flag to false, apply and
+redeploy. Leave compatible readers in place for earlier recordings and
+retries. A worker already recording keeps its original setting until it drains.
 
 #### Version-pinned finish workers
 
