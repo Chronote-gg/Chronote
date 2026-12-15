@@ -1034,6 +1034,7 @@ export default function MeetingDetailDrawer({
             flexDirection: "column",
             flex: 1,
             minHeight: 0,
+            overflowX: "hidden",
             overflowY: layout.mobile ? "auto" : "hidden",
           }}
         >

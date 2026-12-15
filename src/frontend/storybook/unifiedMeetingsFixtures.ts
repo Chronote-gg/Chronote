@@ -145,7 +145,10 @@ const chapterEvents: MeetingEvent[] = [
     type: "chat",
     speaker: "Jordan",
     time: "0:12",
-    text: `Planning comment ${index + 1}`,
+    text:
+      index === 0
+        ? `https://example.com/plan/${"a".repeat(180)}`
+        : `Planning comment ${index + 1}`,
     offsetSeconds: 12.1 + index * 0.02,
   })),
   {

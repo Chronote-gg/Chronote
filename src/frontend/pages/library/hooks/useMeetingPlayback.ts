@@ -7,11 +7,7 @@ import type {
 } from "../../../../types/meetingTimeline";
 import type { ChapterPlayback } from "../../../components/ChapterPlaybackButton";
 
-function activePlaybackRows(
-  events: MeetingEvent[],
-  position: number,
-): string[] {
-  const voice = events.filter((event) => event.type === "voice");
+function activePlaybackRows(voice: MeetingEvent[], position: number): string[] {
   const verified = voice
     .filter((event) =>
       event.speechRanges?.some(
@@ -39,16 +35,13 @@ type PlaybackView = {
   activeFilters: MeetingEventType[];
 };
 
-function transcriptChapters(
-  chapters: MeetingChapter[] | undefined,
+function voiceRowsVisible(
   { compact, liveStreamEnabled, activeFilters }: PlaybackView,
   transcriptAccessEnabled?: boolean,
 ) {
   const hasTranscript = compact ? liveStreamEnabled : transcriptAccessEnabled;
-  if (!hasTranscript) return undefined;
-  if (activeFilters.length && !activeFilters.includes("voice"))
-    return undefined;
-  return chapters;
+  if (!hasTranscript) return false;
+  return activeFilters.length === 0 || activeFilters.includes("voice");
 }
 
 export function useMeetingPlayback(
@@ -77,10 +70,12 @@ export function useMeetingPlayback(
       ),
     [availableChapters, duration],
   );
-  const headings = transcriptChapters(
-    chapters,
-    view,
-    meeting?.transcriptAccessEnabled,
+  const showVoice = voiceRowsVisible(view, meeting?.transcriptAccessEnabled);
+  const headings = showVoice ? chapters : undefined;
+  const voiceRows = useMemo(
+    () =>
+      showVoice ? displayEvents.filter((event) => event.type === "voice") : [],
+    [displayEvents, showVoice],
   );
   const chapterAnchorPrefix = useId();
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -101,7 +96,7 @@ export function useMeetingPlayback(
     const active =
       seconds === null
         ? []
-        : activePlaybackRows(displayEvents, seconds + recordingStart);
+        : activePlaybackRows(voiceRows, seconds + recordingStart);
     setPlaybackEventIds((previous) =>
       previous.length === active.length &&
       previous.every((id, index) => id === active[index])

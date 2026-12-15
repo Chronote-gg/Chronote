@@ -22,6 +22,14 @@ for (const width of [390, 1280]) {
         : libraryPage.drawerContent();
     const player = drawer.locator("audio");
     await expect(player).toHaveJSProperty("paused", true);
+    const longMessage = drawer.locator('[data-event-id="chapter-chat-0"]');
+    await expect(longMessage).toContainText("https://example.com/plan/");
+    for (const container of [longMessage, libraryPage.drawerContent()]) {
+      expect(
+        await container.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    await expect(libraryPage.drawerContent()).toHaveCSS("overflow-x", "hidden");
     const audioJump = drawer
       .getByRole("button", { name: /^Review handoff/ })
       .first();
@@ -100,6 +108,16 @@ test("switching from fullscreen to mobile clears playback for the replaced playe
   await expect(seek).toHaveAccessibleDescription("Seek to chapter in audio");
   await seek.click();
   await expect(audio).toHaveJSProperty("currentTime", 0.5);
+  await expect(audio).toHaveJSProperty("paused", true);
+  await audio.evaluate((element: HTMLAudioElement) => {
+    element.playbackRate = 0.25;
+  });
+  await drawer
+    .getByRole("button", { name: "Play chapter, Project brief" })
+    .click();
+  await drawer
+    .getByRole("button", { name: "Pause chapter, Project brief" })
+    .click();
   await expect(audio).toHaveJSProperty("paused", true);
   await libraryPage.drawerFullscreenToggle().click();
   await audio.evaluate((element: HTMLAudioElement) => {

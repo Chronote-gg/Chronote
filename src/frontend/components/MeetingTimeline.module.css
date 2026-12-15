@@ -3,6 +3,10 @@
   transition: box-shadow 140ms ease-out;
 }
 
+.row {
+  overflow-wrap: anywhere;
+}
+
 .row[aria-current="true"] .avatar {
   box-shadow: 0 0 0 2px var(--mantine-color-green-5);
   transition-duration: 100ms;

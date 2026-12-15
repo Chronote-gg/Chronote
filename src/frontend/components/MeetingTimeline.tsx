@@ -252,8 +252,10 @@ export default function MeetingTimeline({
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
   const isFillHeight = height === "100%";
-  const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } =
-    timelineFilterState(events, activeFilters, showFilters);
+  const { showAllImplicitly, isFiltered, visibleEvents, filterLabel } = useMemo(
+    () => timelineFilterState(events, activeFilters, showFilters),
+    [events, activeFilters, showFilters],
+  );
   const chapterGroups = useMemo(
     () => groupTranscriptChapters(chapters, visibleEvents, recordingStart),
     [chapters, visibleEvents, recordingStart],
