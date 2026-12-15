@@ -34,7 +34,8 @@ of meeting completion; see [meeting lifecycle](apps/docs-site/docs/core-concepts
 
 ## Run locally
 
-1. Set up the [native voice build prerequisites](#native-voice-build-prerequisites), then run `yarn install`.
+1. Set up the [native voice build prerequisites](#native-voice-build-prerequisites), then run `yarn install --frozen-lockfile`.
+   - The portal uses Git to install the shared design system. `yarn.lock` pins the reviewed commit. A dependency refresh can pick up newer `0.x` releases. The bot and worker images omit the portal source and its Git dependency.
 2. Install FFMPEG (e.g., `choco install ffmpeg` on Windows).
 3. Copy `.env.example` to `.env`; set required keys: `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `OPENAI_API_KEY`. Optional: Stripe keys to enable checkout/portal endpoints; `USE_LOCAL_DYNAMODB=true` for local tables. For Langfuse prompt sync or tracing, set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`. Optional: `LANGFUSE_BASE_URL`, `LANGFUSE_PROMPT_LABEL`, `LANGFUSE_PROMPT_DICTIONARY_TEACHING`. For Notion export, set `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, and `NOTION_REDIRECT_URI`.
    - For mock portal data + OAuth bypass, set `MOCK_MODE=true` (no Discord/Dynamo required), or run `yarn start:mock` / `yarn dev:mock` to toggle mock mode without editing `.env`.

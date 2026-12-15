@@ -1,0 +1,19 @@
+.search {
+  flex: 1 1 13rem;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.search .label {
+  display: none;
+}
+
+@container (width < 13.5rem) {
+  .search .label {
+    display: block;
+  }
+
+  .search .field::placeholder {
+    color: transparent;
+  }
+}

@@ -56,6 +56,17 @@ export const meetingBrowseSearchSchema = z
   });
 export type MeetingBrowseSearch = z.infer<typeof meetingBrowseSearchSchema>;
 
+export function hasBrowseFilters(search: MeetingBrowseSearch) {
+  return Boolean(
+    search.attended ||
+    search.q?.trim() ||
+    search.tags ||
+    search.channelId ||
+    search.range !== "all" ||
+    search.archive !== "active",
+  );
+}
+
 export function selectMeetingSource(
   search: MeetingBrowseSearch,
   scope: MeetingBrowseScope,

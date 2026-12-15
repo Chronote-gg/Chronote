@@ -202,6 +202,307 @@ test("mobile keeps results visible and secondary filters available on demand", a
   await expect(page.getByTestId("library-range")).toBeHidden();
 });
 
+test("dragging over a meeting summary selects text and a click opens the meeting", async ({
+  page,
+  libraryPage,
+}) => {
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const first = libraryPage.firstMeeting();
+  const summary = first.getByText(/Decisions and next steps/);
+  const title = first.getByText("Engineering planning", { exact: true });
+  for (const [text, word] of [
+    [summary, "Decisions"],
+    [title, "Engineering"],
+  ] as const) {
+    await expect(text).toBeVisible();
+    const box = await text.boundingBox();
+    if (!box) throw new Error("Meeting text has no bounds");
+    await page.mouse.move(box.x + 1, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 112, box.y + 8, { steps: 10 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() =>
+      window.getSelection()?.toString(),
+    );
+    expect(selected).toContain(word);
+    await expect(libraryPage.drawer()).toBeHidden();
+  }
+  await title.click({ position: { x: 25, y: 8 } });
+  await expect(libraryPage.drawer()).toContainText("Decision 1");
+});
+
+test("every meeting has one named action and returns focus after Escape or Back", async ({
+  page,
+  libraryPage,
+}) => {
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const first = libraryPage.firstMeeting();
+  const open = first.getByRole("button", {
+    name: /^Engineering planning, Engineering HQ,/,
+  });
+  await expect(first.getByRole("button")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(
+    0,
+  );
+  await libraryPage.refreshButton().focus();
+  await page.keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(libraryPage.drawer()).toContainText("Decision 1");
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Tab");
+  const second = libraryPage.meetingRows().nth(1);
+  const next = second.getByRole("button", {
+    name: /^Community workshop, Community Studio,/,
+  });
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(libraryPage.drawer()).toBeVisible();
+  await expect(page).toHaveURL(/meetingId=record-1/);
+  await page.goBack();
+  await expect(next).toBeFocused();
+  await second.click({ position: { x: 8, y: 8 } });
+  await expect(libraryPage.drawer()).toBeVisible();
+  await expect(page).toHaveURL(/meetingId=record-1/);
+});
+
+test("desktop navigation is interactive from its first portal render", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/");
+  const portal = page.getByTestId("portal-cta").first();
+  await expect(portal).toHaveAttribute("href", "/portal");
+  const initiallyInert = page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const observer = new MutationObserver((records) => {
+          const nav = document.getElementById("portal-navigation");
+          if (!nav) return;
+          observer.disconnect();
+          // React may apply the media query effect before the observer runs.
+          const firstChange = records.find(
+            (record) =>
+              record.target === nav && record.attributeName === "inert",
+          );
+          resolve(firstChange ? firstChange.oldValue !== null : nav.inert);
+        });
+        observer.observe(document, {
+          childList: true,
+          subtree: true,
+          attributeFilter: ["inert"],
+          attributeOldValue: true,
+        });
+      }),
+  );
+  await portal.click();
+  await expect(page.getByTestId("nav-meetings")).toBeInViewport();
+  expect(await initiallyInert).toBe(false);
+});
+
+test("Escape dismisses mobile navigation after a blank click leaves focus on the body", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const nav = page.locator("#portal-navigation");
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  await expect(nav).toHaveAttribute("inert");
+  await toggle.click();
+  const meetingsUrl = page.url();
+  await nav.getByText("Workspace", { exact: true }).click();
+  await expect(page.locator("body")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(nav).toHaveAttribute("inert");
+
+  await toggle.click();
+  await page.getByRole("button", { name: "Open account menu" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(nav).not.toHaveAttribute("inert");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(page).toHaveURL(meetingsUrl);
+});
+
+test("mobile portal navigation keeps focus above the page and closes on Escape", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  const account = page.getByRole("button", { name: "Open account menu" });
+  const upload = page.getByTestId("nav-upload");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("meeting-browse-scroll")).toHaveAttribute(
+    "inert",
+  );
+  await account.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.getByTestId("logout-cta").press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Close navigation" }),
+  ).toBeVisible();
+  await account.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("nav-meetings")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(upload).toBeFocused();
+  await expect(upload).toHaveAttribute("href", "/portal/upload");
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(page.getByTestId("meeting-browse-scroll")).not.toHaveAttribute(
+    "inert",
+  );
+  await account.focus();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Upload media", exact: true }),
+  ).toBeFocused();
+});
+
+test("open portal navigation keeps long sources readable on phones and desktop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await mockUnifiedMeetings(page, { manySources: true });
+  // Meetings uses a separate phone picker. Upload shows sources in the drawer.
+  await page.goto("/portal/upload");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  const nav = page.locator("#portal-navigation");
+  const sources = nav.getByRole("region", { name: "Meeting sources" });
+  const label = sources.getByTitle(
+    "Long collaboration source 1 with a missing icon",
+  );
+  for (const [width, text, navWidth] of [
+    [320, 100, 320],
+    [320, 200, 320],
+    [390, 100, 390],
+    [390, 200, 390],
+    [1280, 100, 300],
+    [1280, 200, 512],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}%`;
+    }, text);
+    await expect(nav).toHaveCSS("width", `${navWidth}px`);
+    await label.scrollIntoViewIfNeeded();
+    await expect(label).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await sources.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0);
+  }
+});
+
+test("enlarged tablet controls fit beside the sidebar", async ({
+  page,
+  libraryPage,
+}) => {
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  await expect(libraryPage.firstMeeting()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  for (const width of [768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByTestId("nav-meetings")).toBeInViewport();
+    await expect
+      .poll(() =>
+        page
+          .getByTestId("meeting-browse-scroll")
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      )
+      .toBe(0);
+    const filters = page.locator("#meeting-secondary-filters input:visible");
+    await expect(filters).toHaveCount(4);
+    expect(
+      await filters.evaluateAll((nodes) =>
+        nodes.every((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width >= 200 && rect.right <= innerWidth;
+        }),
+      ),
+    ).toBe(true);
+    const logo = await page.getByTestId("site-logo").boundingBox();
+    const actions = page
+      .getByTestId(/^(portal-cta|header-menu|admin-cta)$/)
+      .first();
+    expect(logo!.x + logo!.width).toBeLessThanOrEqual(
+      (await actions.boundingBox())!.x,
+    );
+    const label = page
+      .getByTestId("nav-personal-settings")
+      .locator(".mantine-NavLink-body");
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  }
+});
+
+test("narrow double text keeps the header, search, filters and meeting names separate", async ({
+  page,
+  libraryPage,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  await expect(libraryPage.firstMeeting()).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const account = page.getByRole("button", { name: "Open account menu" });
+  const navigation = page.getByRole("button", { name: "Open navigation" });
+  const siteLogo = page.getByTestId("site-logo");
+  await expect(siteLogo.getByText("Chronote", { exact: true })).toBeHidden();
+  const logo = await siteLogo.locator("img").boundingBox();
+  const nav = await navigation.boundingBox();
+  expect(nav!.x + nav!.width).toBeLessThanOrEqual(logo!.x);
+  expect(logo!.x + logo!.width).toBeLessThanOrEqual(
+    (await account.boundingBox())!.x,
+  );
+  await account.click();
+  const menu = await page.getByRole("menu").boundingBox();
+  expect(menu!.x + menu!.width).toBeLessThanOrEqual(320);
+  await page.keyboard.press("Escape");
+  const search = libraryPage.searchInput();
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  const box = await search.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(
+    (await filters.boundingBox())!.y,
+  );
+  const title = libraryPage
+    .firstMeeting()
+    .getByText("Engineering planning", { exact: true });
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await filters.click();
+  await page.getByTestId("library-range").click();
+  await page.getByRole("option", { name: "Custom dates" }).click();
+  const scrollArea = page.getByTestId("meeting-browse-scroll");
+  expect(
+    await scrollArea.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBe(0);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await search.fill("workshop");
+  await expect(libraryPage.meetingRows()).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(search).toHaveValue("");
+  await expect(libraryPage.meetingRows()).toHaveCount(3);
+});
+
 test("default browsing, source isolation, attendance and paging survive browser history", async ({
   page,
   libraryPage,

@@ -1,0 +1,15 @@
+.meetings {
+  --mantine-color-placeholder: var(--mantine-color-dimmed);
+  --mantine-color-dimmed: var(--mantine-color-dark-1);
+}
+
+:global(html[data-mantine-color-scheme="light"]) .meetings {
+  --mantine-color-dimmed: var(--mantine-color-gray-7);
+}
+
+@media (pointer: coarse), (width < 48em) {
+  .meetings :global(.mantine-Button-root),
+  .meetings :global(.mantine-Input-input) {
+    min-height: 44px;
+  }
+}
