@@ -366,16 +366,36 @@ describe("storageService upload POST signing", () => {
         "Failed to read checkpoint",
       );
     }
-    const cancel = jest.fn(async () => undefined);
-    send.mockImplementationOnce(async () => ({
-      ContentEncoding: "gzip",
-      ContentLength: 17 * 1024 * 1024,
-      Body: { transformToWebStream: () => ({ cancel }) },
-    }));
-    await expect(fetchObjectBytesFromS3(key)).rejects.toThrow(
-      "Failed to read checkpoint",
-    );
-    expect(cancel).toHaveBeenCalledTimes(1);
+    for (const cancel of [
+      jest.fn(() => Promise.reject(new Error("already closed"))),
+      jest.fn(() => new Promise<void>(() => {})),
+    ]) {
+      send.mockImplementationOnce(async () => ({
+        ContentEncoding: " GZip, identity ",
+        ContentLength: 17 * 1024 * 1024,
+        Body: { transformToWebStream: () => ({ cancel }) },
+      }));
+      await expect(fetchObjectBytesFromS3(key)).rejects.toThrow(
+        "Failed to read checkpoint",
+      );
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test("manifest decoding tolerates a stripped header or an already decoded response", async () => {
+    useRemoteStorage();
+    const key = `folder/checkpoints/v1/3-owner/manifests/7-${"a".repeat(64)}.json`;
+    const json = Buffer.from('{"revision":7}');
+    const encoded = gzipSync(json);
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockImplementationOnce(async () => storedBody(encoded, false))
+      .mockImplementationOnce(async () => ({
+        ...storedBody(json),
+        ContentLength: encoded.length,
+      }));
+    for (let i = 0; i < 2; i++)
+      await expect(fetchObjectBytesFromS3(key)).resolves.toEqual(json);
   });
 
   test("checkpoint upload uses existing SDK immutable condition and actual AbortSignal", async () => {

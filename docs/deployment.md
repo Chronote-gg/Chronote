@@ -183,7 +183,13 @@ and repository in `FINISH_WORKER_ECR_REGISTRY` and `ECR_REPOSITORY`, and
 
 If ECS rolls back, leave the updated readers in place so they can finish work
 a candidate writer already durably saved.
-Reader changes must support checkpoints from the old and new bot versions.
+Reader changes must support checkpoints from the old and new bot versions. The
+checkpoint pointer always describes the original JSON, including when the
+object in S3 is compressed. The current writer still saves plain JSON.
+Before enabling gzip, verify that the active worker, both finish functions
+and their rollback builds can read both formats. Check the saved versions
+for new meetings in environments that pin finish workers. Keep older
+meetings on their original format and version pair.
 
 #### Version-pinned finish workers
 
