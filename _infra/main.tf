@@ -67,6 +67,39 @@ variable "ECS_DESIRED_COUNT" {
   }
 }
 
+variable "ECS_REPLACEMENT_ALERTS" {
+  description = "Leave off until the worker publishes task and disk data. Run parallel to test the alarms and email delivery, then set verified."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "parallel", "verified"], var.ECS_REPLACEMENT_ALERTS)
+    error_message = "Use off, parallel or verified for the replacement alarms."
+  }
+}
+
+variable "DISABLE_CONTAINER_INSIGHTS" {
+  description = "Retire production Container Insights and its legacy alarms after verifying the parallel alarms."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.DISABLE_CONTAINER_INSIGHTS || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS == "verified" && trimspace(var.alert_email) != "")
+    error_message = "Disabling production Insights requires email alerts and prior verification of the parallel alarms."
+  }
+}
+
+variable "USE_VERIFIED_40_GIB_STORAGE" {
+  description = "Opt production into 40 GiB only after a long recording and recovery test demonstrate sufficient free space at that capacity."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.USE_VERIFIED_40_GIB_STORAGE || (var.environment == "prod" && var.ECS_REPLACEMENT_ALERTS == "verified" && trimspace(var.alert_email) != "")
+    error_message = "Using 40 GiB requires production email alerts, verified replacement telemetry and a successful recording and recovery test."
+  }
+}
+
 variable "ENABLE_DEPLOY_RETIRE" {
   description = "Grant the backend deploy role ecs:StopTask on this cluster's tasks, so a dispatched deploy with retire_older_tasks can stop older tasks instead of waiting for them to drain. Set through the GitHub Actions variable TFVAR_ENABLE_DEPLOY_RETIRE."
   type        = bool
@@ -166,6 +199,29 @@ variable "TRANSCRIPTS_BUCKET" {
   description = "S3 bucket name for storing full meeting transcripts (leave blank to auto-generate)"
   type        = string
   default     = ""
+}
+
+variable "TRANSCRIPTS_BUCKET_KEY_MODE" {
+  description = "Use S3 Bucket Keys on new transcript and recording writes only. Production requires a separate decision after the Sandbox trial and an access review."
+  type        = string
+  default     = "off"
+  nullable    = false
+
+  validation {
+    # The acceptance collector authorizes KMS by individual object ARN.
+    # Preserve that boundary and keep a Sandbox trial on its own bucket.
+    condition = var.TRANSCRIPTS_BUCKET_KEY_MODE == "off" || (
+      var.TRANSCRIPTS_BUCKET_KEY_MODE == "sandbox" &&
+      var.environment == "sandbox" && var.github_environment == "sandbox" &&
+      local.transcripts_bucket_name == "meeting-notes-sandbox-transcripts-${data.aws_caller_identity.current.account_id}"
+      ) || (
+      var.TRANSCRIPTS_BUCKET_KEY_MODE == "production-after-sandbox" &&
+      var.environment == "prod" && var.github_environment == "production" &&
+      !var.enable_production_acceptance_collector &&
+      !startswith(local.transcripts_bucket_name, "meeting-notes-sandbox-")
+    )
+    error_message = "Use off, sandbox on the dedicated Sandbox bucket, or production-after-sandbox with the object-scoped acceptance collector disabled."
+  }
 }
 
 variable "TRANSCRIPTS_PREFIX" {
@@ -544,10 +600,10 @@ locals {
   name_prefix                = "${var.project_name}-${var.environment}"
   bot_task_cpu               = var.environment == "prod" ? 1024 : 512
   bot_task_memory            = var.environment == "prod" ? 2048 : 1024
-  container_insights_enabled = var.environment != "sandbox"
+  container_insights_enabled = var.environment != "sandbox" && !var.DISABLE_CONTAINER_INSIGHTS
   # Per-speaker PCM is about 0.69 GB per speaker-hour, so one long meeting with
   # many speakers can fill the 20 GiB Fargate default. Sandbox keeps the default.
-  bot_task_storage_gib = var.environment == "prod" ? 60 : 20
+  bot_task_storage_gib = var.environment == "prod" ? (var.USE_VERIFIED_40_GIB_STORAGE ? 40 : 60) : 20
   # EphemeralStorageUtilized reports decimal GB: 20 GiB reads as 21.47.
   bot_task_storage_gb     = local.bot_task_storage_gib * 1.073741824
   app_log_group_name      = "/ecs/${local.name_prefix}-bot"
@@ -1133,7 +1189,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "transcripts" {
 
   rule {
     blocked_encryption_types = ["SSE-C"]
-    bucket_key_enabled       = false
+    bucket_key_enabled       = var.TRANSCRIPTS_BUCKET_KEY_MODE != "off"
 
     apply_server_side_encryption_by_default {
       kms_master_key_id = aws_kms_key.app_general.arn
@@ -1522,7 +1578,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "transcripts" {
 }
 
 resource "aws_ecs_cluster" "main" {
-  #checkov:skip=CKV_AWS_65:Production keeps Container Insights enabled. Sandbox disables it to control test-environment costs, with both settings asserted in task-capacity.tftest.hcl.
+  #checkov:skip=CKV_AWS_65:Sandbox skips Insights. Production keeps it until email-backed task, eligibility and disk alarms are verified. See task-capacity.tftest.hcl.
   name = "${local.name_prefix}-bot-cluster"
 
   setting {
@@ -1761,6 +1817,14 @@ resource "aws_ecs_task_definition" "app_task" {
   execution_role_arn       = aws_iam_role.ecs_task_execution_role.arn
   task_role_arn            = aws_iam_role.ecs_task_app_role.arn
 
+  dynamic "runtime_platform" {
+    for_each = var.ECS_CPU_ARCHITECTURE == "ARM64" ? ["ARM64"] : []
+    content {
+      operating_system_family = "LINUX"
+      cpu_architecture        = runtime_platform.value
+    }
+  }
+
   # Fargate accepts 21 to 200 GiB here; 20 is the default and is left implicit.
   dynamic "ephemeral_storage" {
     for_each = local.bot_task_storage_gib > 20 ? [local.bot_task_storage_gib] : []
@@ -1773,8 +1837,8 @@ resource "aws_ecs_task_definition" "app_task" {
     merge({
       name        = "${local.name_prefix}-bot"
       image       = aws_ecr_repository.app_ecr_repo.repository_url
-      cpu         = local.bot_task_cpu - (local.sandbox_tunnel_enabled ? 64 : 0)
-      memory      = local.bot_task_memory - (local.sandbox_tunnel_enabled ? 128 : 0)
+      cpu         = local.bot_task_cpu - (local.api_tunnel_enabled ? 64 : 0)
+      memory      = local.bot_task_memory - (local.api_tunnel_enabled ? 128 : 0)
       essential   = true
       stopTimeout = 120
       portMappings = [
@@ -1791,7 +1855,11 @@ resource "aws_ecs_task_definition" "app_task" {
           "awslogs-stream-prefix" = "ecs"
         }
       }
-      environment = concat(local.search_runtime_environment, local.recording_mix_environment, [
+      environment = concat(local.search_runtime_environment, local.recording_mix_environment, local.production_tunnel_env, var.COMPRESS_CHECKPOINT_MANIFESTS ? [
+        { name = "COMPRESS_CHECKPOINT_MANIFESTS", value = "true" }
+        ] : [], var.USE_FINISHER_INDEX ? [
+        { name = "USE_FINISHER_INDEX", value = "true" }
+        ] : [], [
         {
           name  = "DISCORD_CLIENT_ID"
           value = var.DISCORD_CLIENT_ID
@@ -2083,7 +2151,7 @@ resource "aws_ecs_task_definition" "app_task" {
         },
         {
           name      = "DISCORD_CLIENT_SECRET"
-          valueFrom = aws_secretsmanager_secret.discord_client_secret.arn
+          valueFrom = local.ecs_discord_client_secret_arn
         },
         {
           name      = "OAUTH_SECRET"
@@ -2111,14 +2179,14 @@ resource "aws_ecs_task_definition" "app_task" {
         },
         {
           name      = "STRIPE_WEBHOOK_SECRET"
-          valueFrom = aws_secretsmanager_secret.stripe_webhook_secret.arn
+          valueFrom = local.ecs_stripe_webhook_secret_arn
         },
         ], var.ENABLE_DEEPGRAM ? [{
           name      = "DEEPGRAM_API_KEY"
           valueFrom = aws_secretsmanager_secret.deepgram_api_key.arn
       }] : [])
-    }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {})
-  ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : []))
+    }, local.sandbox_tunnel_enabled ? { healthCheck = local.sandbox_tunnel_app_health } : {}, local.production_tunnel_enabled ? { healthCheck = local.production_tunnel_app_health } : {})
+  ], local.sandbox_tunnel_enabled ? [local.sandbox_tunnel_container] : [], local.production_tunnel_enabled ? [local.production_tunnel_container] : []))
 }
 
 #checkov:skip=CKV_AWS_333 reason: Assigning public IP for now to avoid NAT Gateway cost; will migrate to private subnets with NAT when budget allows.
@@ -2147,8 +2215,8 @@ resource "aws_ecs_service" "app_service" {
   deployment_maximum_percent         = 200
   # Must equal HEALTH_CHECK_GRACE_PERIOD_SECONDS in scripts/deployment/deploy.cjs,
   # which sets it on every rollout, or each apply and deploy would undo the other.
-  # ECS accepts a grace period only on a service bound to a load balancer.
-  health_check_grace_period_seconds = var.ENABLE_API_ALB ? 300 : null
+  # ECS uses the grace period for load balancer and container health checks.
+  health_check_grace_period_seconds = var.ENABLE_API_ALB || local.production_tunnel_enabled ? 300 : null
 
   network_configuration {
     subnets          = [aws_subnet.app_public_subnet_1.id, aws_subnet.app_public_subnet_2.id]
@@ -3040,6 +3108,26 @@ resource "aws_dynamodb_table" "meeting_history_table" {
       hash_key        = "processingRetryQueue"
       range_key       = "processingRetryDueAt"
       projection_type = "KEYS_ONLY"
+    }
+  }
+
+  # The lifecycle marker predates this index. DynamoDB indexes old and new
+  # rows without a separate write path for retries or recording renders.
+  dynamic "attribute" {
+    for_each = var.ENABLE_FINISHER_INDEX ? [1] : []
+    content {
+      name = "lifecycleVersion"
+      type = "N"
+    }
+  }
+
+  dynamic "global_secondary_index" {
+    for_each = var.ENABLE_FINISHER_INDEX ? [1] : []
+    content {
+      name               = "FinisherLifecycleIndex"
+      hash_key           = "lifecycleVersion"
+      projection_type    = "INCLUDE"
+      non_key_attributes = ["status", "finish", "recordingJob"]
     }
   }
 

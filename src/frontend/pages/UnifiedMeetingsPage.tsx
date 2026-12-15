@@ -7,6 +7,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { useFocusReturn } from "@mantine/hooks";
 import type { MeetingBrowseScope } from "../../types/meetingBrowse";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -17,6 +18,7 @@ import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { useInvalidateMeetingLists } from "../hooks/useInvalidateMeetingLists";
 import {
+  hasBrowseFilters,
   meetingBrowseSearchSchema,
   selectMeetingSource,
   type MeetingBrowseSearch,
@@ -26,6 +28,7 @@ import { LibraryNotionStatus } from "./library/components/LibraryNotionStatus";
 import MeetingDetailDrawer from "./library/components/MeetingDetailDrawer";
 import { UnifiedMeetingControls } from "./UnifiedMeetingControls";
 import { UnifiedMeetingResults } from "./UnifiedMeetingResults";
+import classes from "./UnifiedMeetingsPage.module.css";
 
 function MeetingSourcePicker({
   sources,
@@ -103,6 +106,7 @@ export default function UnifiedMeetingsPage() {
   const search = meetingBrowseSearchSchema.parse(
     useSearch({ from: "/portal/meetings" }),
   );
+  useFocusReturn({ opened: Boolean(search.meetingId) });
   const browse = useMeetingBrowseContext();
   const { guilds } = useGuildContext();
   const navigate = useNavigate({ from: "/portal/meetings" });
@@ -129,9 +133,13 @@ export default function UnifiedMeetingsPage() {
     <Flex
       direction="column"
       gap={{ base: "sm", sm: "lg" }}
+      className={classes.meetings}
       data-testid="unified-meetings-page"
     >
-      <Title order={2}>Meetings</Title>
+      <Group justify="space-between" gap="xs">
+        <Title order={2}>Meetings</Title>
+        <Button onClick={openUpload}>Upload media</Button>
+      </Group>
       <MeetingSourcePicker
         sources={browse.sources}
         scope={scope}
@@ -148,22 +156,17 @@ export default function UnifiedMeetingsPage() {
       {sourceAvailable && guild?.canManage ? (
         <LibraryNotionStatus serverId={guild.id} />
       ) : null}
-      <Group justify="space-between" gap="xs">
-        <Checkbox
-          label="Only meetings I attended"
-          checked={search.attended}
-          onChange={(event) =>
-            update({ attended: event.currentTarget.checked })
-          }
-        />
-        <Button onClick={openUpload}>Upload media</Button>
-      </Group>
+      <Checkbox
+        label="Only meetings I attended"
+        checked={search.attended}
+        onChange={(event) => update({ attended: event.currentTarget.checked })}
+      />
       <UnifiedMeetingControls
         search={search}
         update={update}
         rows={browse.rows}
       />
-      <Group justify="space-between" gap="xs">
+      <Group justify="space-between" gap={4}>
         <Text size="sm" c="dimmed">
           {!browse.error && !browse.isLoading
             ? `${browse.items.length} loaded meetings`
@@ -171,20 +174,22 @@ export default function UnifiedMeetingsPage() {
           {browse.hasMore ? ", more available" : ""}
         </Text>
         <Group gap={4}>
-          <Button
-            size="compact-sm"
-            variant="subtle"
-            onClick={() =>
-              navigate({
-                search: meetingBrowseSearchSchema.parse({
-                  scope: search.scope,
-                  serverId: search.serverId,
-                }),
-              })
-            }
-          >
-            Clear filters
-          </Button>
+          {hasBrowseFilters(search) ? (
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              onClick={() =>
+                navigate({
+                  search: meetingBrowseSearchSchema.parse({
+                    scope: search.scope,
+                    serverId: search.serverId,
+                  }),
+                })
+              }
+            >
+              Clear filters
+            </Button>
+          ) : null}
           <Button
             size="compact-sm"
             variant="subtle"

@@ -43,7 +43,7 @@ locals {
   }
   sandbox_tunnel_container = {
     name      = "cloudflared"
-    image     = "docker.io/cloudflare/cloudflared@sha256:a402a90577df31aa392dbce73d056ece0fe9083642eeefff28a5a94656e9e4a2"
+    image     = "docker.io/cloudflare/cloudflared@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6"
     cpu       = 64
     memory    = 128
     essential = false

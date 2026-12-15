@@ -212,8 +212,21 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
     );
   }
 
-  async function scaleToZero() {
+  // A drain can outlive a test session. Do not park a replacement release,
+  // including a redeploy of the same task definition.
+  function deployment(current) {
+    const [active, other] = current.deployments ?? [];
+    if (!active?.id || other || active.rolloutState !== "COMPLETED")
+      throw new Error(
+        "Wait for the Sandbox deployment to finish before parking",
+      );
+    return active.id;
+  }
+
+  async function scaleToZero(expected) {
     const before = await service();
+    if (deployment(before) !== expected || before.pendingCount !== 0)
+      throw new Error("Sandbox changed during drain. Check with testers first");
     if (before.desiredCount !== 0)
       await aws("ecs", "update-service", {
         ...serviceArgs,
@@ -233,15 +246,21 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
 
   async function drain() {
     await verifyIdentity();
+    const expected = deployment(await service());
     let idlePolls = 0;
     await until("two idle worker checks", 160 * 60_000, async () => {
-      if (!(await idle(await service()))) {
+      const current = await service();
+      if (deployment(current) !== expected)
+        throw new Error(
+          "Sandbox changed during drain. Check with testers first",
+        );
+      if (!(await idle(current))) {
         idlePolls = 0;
         return false;
       }
       return ++idlePolls === 2;
     });
-    await scaleToZero();
+    await scaleToZero(expected);
     if ((await service()).loadBalancers?.length)
       await aws("ecs", "update-service", {
         ...serviceArgs,
@@ -257,9 +276,7 @@ function createRuntime({ aws, routing, waitReady, probe, now, sleep, log }) {
         !live.loadBalancers?.length
       );
     });
-    log(
-      "Sandbox ECS is at zero and detached. The ALB can now be removed with a reviewed local plan.",
-    );
+    log("Sandbox is parked with no running or pending ECS tasks.");
   }
 
   async function replaceTaskDefinition(params) {

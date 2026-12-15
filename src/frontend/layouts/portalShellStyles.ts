@@ -24,7 +24,6 @@ type StyleInput = {
   isDark: boolean;
 };
 function shellStyle({ visualMode, visualNavbar, theme, isDark }: StyleInput) {
-  const navbarWidth = 300;
   const portalBackgroundImage = portalBackground(isDark);
   const gridTemplateAreas = visualNavbar
     ? `"header header" "navbar main" "footer footer"`
@@ -37,7 +36,7 @@ function shellStyle({ visualMode, visualNavbar, theme, isDark }: StyleInput) {
     display: visualMode ? "grid" : undefined,
     gridTemplateColumns: visualMode
       ? visualNavbar
-        ? `${navbarWidth}px minmax(0, 1fr)`
+        ? "var(--app-shell-navbar-width, 300px) minmax(0, 1fr)"
         : "minmax(0, 1fr)"
       : undefined,
     gridTemplateRows: visualMode ? "auto 1fr auto" : undefined,
@@ -65,7 +64,9 @@ function shellSectionStyles({
 
   const baseNavbarStyles = {
     borderRight: shellBorder(theme, isDark),
-    backgroundColor: shellNavbarBackground(isDark),
+    backgroundColor: visualNavbar
+      ? shellNavbarBackground(isDark)
+      : appBackground(theme, isDark),
   };
 
   const baseFooterStyles = {
@@ -123,7 +124,11 @@ export function usePortalShellStyles(
 ) {
   const theme = useMantineTheme();
   const isDark = useComputedColorScheme("dark") === "dark";
-  const desktopNavbar = useMediaQuery(`(min-width: ${theme.breakpoints.sm})`);
+  const desktopNavbar = useMediaQuery(
+    `(min-width: ${theme.breakpoints.sm})`,
+    undefined,
+    { getInitialValueInEffect: false },
+  );
   const input = {
     visualMode,
     visualNavbar: showNavbar && desktopNavbar,
@@ -132,5 +137,9 @@ export function usePortalShellStyles(
     theme,
     isDark,
   };
-  return { style: shellStyle(input), styles: shellSectionStyles(input) };
+  return {
+    desktopNavbar,
+    style: shellStyle(input),
+    styles: shellSectionStyles(input),
+  };
 }

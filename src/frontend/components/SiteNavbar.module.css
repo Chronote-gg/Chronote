@@ -1,0 +1,22 @@
+.navigation :global(.mantine-NavLink-root[data-disabled]) {
+  --description-color: currentColor;
+  opacity: 0.72;
+}
+
+.navigation {
+  container-type: inline-size;
+}
+
+.navigation :global(.mantine-NavLink-body) {
+  overflow-wrap: anywhere;
+}
+
+@container (width < 14rem) {
+  .navigation :global(.mantine-NavLink-section) {
+    display: none;
+  }
+
+  .navigation :global(.mantine-NavLink-root) {
+    padding-inline: 8px;
+  }
+}

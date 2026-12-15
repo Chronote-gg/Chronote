@@ -246,6 +246,7 @@ const tables = [
       { AttributeName: "updateDeliveryDueAt", AttributeType: "N" },
       { AttributeName: "processingRetryQueue", AttributeType: "S" },
       { AttributeName: "processingRetryDueAt", AttributeType: "N" },
+      { AttributeName: "lifecycleVersion", AttributeType: "N" },
     ],
     GlobalSecondaryIndexes: [
       {
@@ -263,6 +264,14 @@ const tables = [
           { AttributeName: "processingRetryDueAt", KeyType: "RANGE" },
         ],
         Projection: { ProjectionType: "KEYS_ONLY" },
+      },
+      {
+        IndexName: "FinisherLifecycleIndex",
+        KeySchema: [{ AttributeName: "lifecycleVersion", KeyType: "HASH" }],
+        Projection: {
+          ProjectionType: "INCLUDE",
+          NonKeyAttributes: ["status", "finish", "recordingJob"],
+        },
       },
       {
         IndexName: "GuildTimestampIndex",
@@ -518,6 +527,9 @@ async function createTables() {
   await ensureMeetingHistoryIndexExists("ProcessingRetryDueIndex", [
     "processingRetryQueue",
     "processingRetryDueAt",
+  ]);
+  await ensureMeetingHistoryIndexExists("FinisherLifecycleIndex", [
+    "lifecycleVersion",
   ]);
   await ensureTableTtlEnabled("MeetingControlCommandTable");
   await ensureTableTtlEnabled("DeploymentControlTable");

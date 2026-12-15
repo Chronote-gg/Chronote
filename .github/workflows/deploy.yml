@@ -212,7 +212,7 @@ jobs:
         run: node scripts/deployment/terraform-runs.cjs wait-apply-idle production
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -276,99 +276,24 @@ jobs:
           set -euo pipefail
           aws sts get-caller-identity --output json 2>/dev/null | node scripts/deployment/assert-production-identity.cjs
 
-      - name: Preflight Secrets Manager values
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          set -euo pipefail
-
-          SECRETS_PREFIX="${SECRETS_PREFIX:-}"
-          if [ -z "$SECRETS_PREFIX" ] && [ -n "${ECS_TASK_FAMILY:-}" ]; then
-            SECRETS_PREFIX="${ECS_TASK_FAMILY%-bot-task}"
-          fi
-          if [ -z "$SECRETS_PREFIX" ]; then
-            echo "ERROR: SECRETS_PREFIX is not set and could not be derived."
-            exit 1
-          fi
-
-          SECRETS=(
-            "${SECRETS_PREFIX}/discord-bot-token"
-            "${SECRETS_PREFIX}/discord-client-secret"
-            "${SECRETS_PREFIX}/oauth-secret"
-            "${SECRETS_PREFIX}/openai-api-key"
-            "${SECRETS_PREFIX}/langfuse-public-key"
-            "${SECRETS_PREFIX}/langfuse-secret-key"
-            "${SECRETS_PREFIX}/stripe-secret-key"
-            "${SECRETS_PREFIX}/stripe-webhook-secret"
-          )
-
-          missing=()
-          for secret in "${SECRETS[@]}"; do
-            if ! versions=$(aws secretsmanager list-secret-version-ids --secret-id "$secret" --region "$AWS_REGION" 2>/dev/null); then
-              missing+=("$secret (missing)")
-              continue
-            fi
-            if ! echo "$versions" | jq -e '.Versions[]? | select(.VersionStages | index("AWSCURRENT"))' >/dev/null; then
-              missing+=("$secret (no AWSCURRENT value)")
-            fi
-          done
-
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "ERROR: Missing or unset Secrets Manager values:"
-            printf ' - %s\n' "${missing[@]}"
-            exit 1
-          fi
-
-          echo "Secrets Manager preflight passed."
-
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Check candidate image tag in Amazon ECR
+      - name: Build and pin the tested ECS image
         id: build-image
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-          IMAGE_TAG: ${{ github.sha }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          set -euo pipefail
-          IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$IMAGE_TAG" --region "$AWS_REGION" >/dev/null 2>&1; then
-            echo "Image tag already exists, skipping build and push."
-          else
-            echo "needs_build=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up Docker Buildx
-        id: application-buildx
-        if: steps.build-image.outputs.needs_build == 'true'
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Build application image using the CI cache
-        if: steps.build-image.outputs.needs_build == 'true'
-        timeout-minutes: 20
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        timeout-minutes: 65
+        uses: ./.github/actions/build-ecs
         with:
-          context: .
-          load: true
-          tags: ${{ steps.build-image.outputs.image }}
-          cache-from: type=gha,scope=chronote-application,timeout=2m
+          registry: ${{ steps.login-ecr.outputs.registry }}
+          repository: ${{ vars.ECR_REPOSITORY }}
 
-      - name: Verify and push image to Amazon ECR
-        if: steps.build-image.outputs.needs_build == 'true'
+      - name: Preflight runtime credential references
+        timeout-minutes: 3
         env:
-          IMAGE: ${{ steps.build-image.outputs.image }}
-        run: |
-          set -euo pipefail
-          docker run --rm --pull=never "$IMAGE" ls -la dist/index.js
-          docker run --rm --pull=never --network none --cpus 0.5 --memory 1g "$IMAGE" node scripts/speech-detection/runtime-smoke.mjs --compiled
-          docker push "$IMAGE"
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          BASE_REVISION: ${{ steps.build-image.outputs.revision }}
+        run: node scripts/deployment/preflight-credentials.cjs
 
       - name: Build and publish the finish-worker image
         if: vars.FINISH_WORKER_DEPLOY_PREFIX != ''
@@ -377,16 +302,7 @@ jobs:
         with:
           registry: ${{ steps.login-ecr.outputs.registry }}
           repository: ${{ vars.ECR_REPOSITORY }}
-          builder: ${{ steps.application-buildx.outputs.name }}
-
-      - name: Pin candidate image
-        env:
-          IMAGE: ${{ steps.build-image.outputs.image }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-        run: |
-          set -euo pipefail
-          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="${IMAGE##*:}" --query 'imageDetails[0].imageDigest' --output text)
-          echo "CANDIDATE_IMAGE=${IMAGE%:*}@$digest" >> "$GITHUB_ENV"
+          builder: ${{ steps.build-image.outputs.builder }}
 
       - name: Preflight service and listener
         run: node scripts/deployment/deploy.cjs preflight
@@ -431,12 +347,15 @@ jobs:
       - name: Roll out candidate revision
         id: rollout
         env:
+          CANDIDATE_IMAGE: ${{ steps.build-image.outputs.image }}
+          IMAGE_PLATFORM: ${{ steps.build-image.outputs.platform }}
+          BASE_REVISION: ${{ steps.build-image.outputs.revision }}
           ENABLE_FINISH_WORKER_VERSIONS: ${{ vars.ENABLE_FINISH_WORKER_VERSIONS }}
         run: |
           set -uo pipefail
           output="$RUNNER_TEMP/rollout.jsonl"
           set +e
-          timeout 5m node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" > "$output"
+          timeout 5m node scripts/deployment/deploy.cjs rollout --image "$CANDIDATE_IMAGE" --platform "$IMAGE_PLATFORM" --base-revision "$BASE_REVISION" > "$output"
           status=$?
           set -e
           echo "previous_image=$(jq -rs 'map(.previousImage // empty) | last // ""' "$output")" >> "$GITHUB_OUTPUT"
@@ -517,7 +436,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build frontend (Vite)
         run: yarn build:web
@@ -618,7 +537,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.docs-config.outputs.enabled == 'true'
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Build docs site
         if: steps.docs-config.outputs.enabled == 'true'
@@ -768,7 +687,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Show pending prompt changes
         env:
@@ -823,7 +742,7 @@ jobs:
           cache-dependency-path: "yarn.lock"
 
       - name: Install dependencies
-        run: bash scripts/ci-install-dependencies.sh
+        uses: ./.github/actions/install-dependencies
 
       - name: Configure reviewed connection-sync identity
         uses: aws-actions/configure-aws-credentials@v6

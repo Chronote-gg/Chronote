@@ -8,6 +8,12 @@ variable "FINISH_WORKER_IMAGE_DIGEST" {
   }
 }
 
+variable "COMPRESS_CHECKPOINT_MANIFESTS" {
+  description = "Store eligible new recording manifests as gzip after confirming the current and rollback readers in this environment."
+  type        = bool
+  default     = false
+}
+
 variable "ENABLE_FINISH_WORKER_VERSIONS" {
   description = "Publish a pair of finish-worker versions and pin new ECS releases to it."
   type        = bool

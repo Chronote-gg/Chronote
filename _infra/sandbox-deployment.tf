@@ -121,7 +121,7 @@ resource "aws_iam_role_policy" "sandbox_deploy" {
       {
         Sid    = "SandboxImagePublish",
         Effect = "Allow",
-        Action = [
+        Action = concat([
           "ecr:DescribeImages",
           "ecr:BatchCheckLayerAvailability",
           "ecr:InitiateLayerUpload",
@@ -129,7 +129,7 @@ resource "aws_iam_role_policy" "sandbox_deploy" {
           "ecr:CompleteLayerUpload",
           "ecr:PutImage",
           "ecr:BatchGetImage"
-        ],
+        ], local.ecs_image_inspection),
         Resource = aws_ecr_repository.app_ecr_repo.arn
       },
       {
@@ -190,16 +190,7 @@ resource "aws_iam_role_policy" "sandbox_deploy" {
         Action = [
           "secretsmanager:ListSecretVersionIds"
         ],
-        Resource = [
-          aws_secretsmanager_secret.discord_bot_token.arn,
-          aws_secretsmanager_secret.discord_client_secret.arn,
-          aws_secretsmanager_secret.oauth_secret.arn,
-          aws_secretsmanager_secret.openai_api_key.arn,
-          aws_secretsmanager_secret.langfuse_public_key.arn,
-          aws_secretsmanager_secret.langfuse_secret_key.arn,
-          aws_secretsmanager_secret.stripe_secret_key.arn,
-          aws_secretsmanager_secret.stripe_webhook_secret.arn
-        ]
+        Resource = local.deploy_secret_arns
       },
       {
         # PutMetricData supports no resource ARNs; the namespace condition scopes it.
@@ -213,7 +204,7 @@ resource "aws_iam_role_policy" "sandbox_deploy" {
           }
         }
       }
-      ], var.ENABLE_DEPLOY_RETIRE ? [
+      ], local.deploy_parameter_metadata, var.ENABLE_DEPLOY_RETIRE ? [
       {
         Sid      = "RetireOlderTasks",
         Effect   = "Allow",

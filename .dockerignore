@@ -8,6 +8,8 @@
 .venv
 node_modules
 **/node_modules
+# Vite builds the portal outside the bot and worker images.
+src/frontend
 **/.terraform
 tmp
 dist

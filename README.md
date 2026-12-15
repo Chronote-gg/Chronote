@@ -34,7 +34,8 @@ of meeting completion; see [meeting lifecycle](apps/docs-site/docs/core-concepts
 
 ## Run locally
 
-1. Set up the [native voice build prerequisites](#native-voice-build-prerequisites), then run `yarn install`.
+1. Set up the [native voice build prerequisites](#native-voice-build-prerequisites), then run `yarn install --frozen-lockfile`.
+   - The portal uses Git to install the shared design system. `yarn.lock` pins the reviewed commit. A dependency refresh can pick up newer `0.x` releases. The bot and worker images omit the portal source and its Git dependency.
 2. Install FFMPEG (e.g., `choco install ffmpeg` on Windows).
 3. Copy `.env.example` to `.env`; set required keys: `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `OPENAI_API_KEY`. Optional: Stripe keys to enable checkout/portal endpoints; `USE_LOCAL_DYNAMODB=true` for local tables. For Langfuse prompt sync or tracing, set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`. Optional: `LANGFUSE_BASE_URL`, `LANGFUSE_PROMPT_LABEL`, `LANGFUSE_PROMPT_DICTIONARY_TEACHING`. For Notion export, set `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, and `NOTION_REDIRECT_URI`.
    - For mock portal data + OAuth bypass, set `MOCK_MODE=true` (no Discord/Dynamo required), or run `yarn start:mock` / `yarn dev:mock` to toggle mock mode without editing `.env`.
@@ -93,7 +94,7 @@ Install [rustup](https://rustup.rs/) and the native linker/build tools for your 
 
 The source and MIT license live in [`native/davey`](native/davey/UPSTREAM.md). `scripts/build-native-davey.mjs` installs the rebuilt N-API binding into the pinned JavaScript package; its loader requires that artifact instead of an unpatched prebuilt fallback. The build targets the host OS and architecture through Cargo. Native execution is verified on Windows x64 and glibc Linux x64; other upstream native targets, including macOS and arm64, are not qualified by those results.
 
-Docker compiles the same source in a Rust builder stage and installs the artifact during Node postinstall. CI's dependency installer builds it even with `--ignore-scripts`, and the unit-test job checks the native parser before Jest. Keep this build path when changing installation or CI settings.
+Docker compiles the same source in a Rust builder stage and installs the artifact during Node postinstall. The unit-test job builds from source and tests the parser before Jest. Other [CI installs](.github/actions/install-dependencies/action.yml) can reuse an exact, loadable build of that source, including Windows visual tests with `--ignore-scripts`. Missing or invalid builds fall back to Cargo. Keep the patched binding and the independent source builds when changing installation or CI settings.
 
 ## Checks
 
@@ -200,7 +201,7 @@ Portal sign-in reconnects expired sessions and returns to the requested page. It
 - Static hosting variables (frontend): `FRONTEND_BUCKET`, `FRONTEND_DOMAIN` (optional), `FRONTEND_CERT_ARN` (when custom domain is set).
 - Static hosting variables (docs): `DOCS_BUCKET`, `DOCS_DOMAIN` (optional), `DOCS_CERT_ARN` (when custom domain is set).
 - Allow the SPA to call the API by setting `FRONTEND_ALLOWED_ORIGINS` (comma-separated, e.g., CloudFront domain). CloudFront distribution outputs are emitted by Terraform.
-- API hosting: backend runs behind an ALB when `ENABLE_API_ALB` is true (the default). `API_DOMAIN` (e.g., `api.chronote.gg`) selects the hostname and adds the HTTPS listener, Route53 alias and ACM cert, but the two are independent: a parked environment can keep `API_DOMAIN` set while `ENABLE_API_ALB=false` removes the load balancer. Terraform sets a GitHub Actions env var `VITE_API_BASE_URL` so the frontend uses the API domain at build time. OAuth callback should be `https://api.<domain>/auth/discord/callback`.
+- The public API uses an ALB by default. A [staged production tunnel](docs/production-api-tunnel.md) can take over the same `API_DOMAIN` after parallel validation. Keep `VITE_API_BASE_URL` and `https://api.<domain>/auth/discord/callback` on the public hostname.
 - Local dev uses Vite proxying for `/auth`, `/user`, `/api`, and `/trpc` (tRPC).
 
 ## Architecture decision records
@@ -247,7 +248,7 @@ Notes:
 ## Infrastructure
 
 - Terraform in `_infra/` provisions ECS/Fargate bot, Dynamo tables, transcripts bucket, SessionTable, the static frontend (S3 + CloudFront with OAC, SPA fallback), and the docs site (S3 + CloudFront with OAC).
-- Terraform provisions an internet-facing ALB for the API (listener on 80/443) unless `ENABLE_API_ALB=false`, and adds the Route53 alias + ACM cert when `API_DOMAIN` is also set. A bot-only environment needs neither, because the Discord gateway connection is outbound. See `_infra/README.md` for parking a non-production environment.
+- See [infrastructure notes](_infra/README.md#changing-worker-capacity-and-operating-costs) for the optional worker platform, storage, alerts, indexed reads and encrypted parameter references. [Park Sandbox](_infra/README.md#parking-a-non-production-environment) when testing finishes.
 - Runtime secrets for ECS are stored in **AWS Secrets Manager** and referenced by the task definition (see `_infra/README.md`).
 - Hosted desktop recorder routes are open to any signed-in account, gated by desktop OAuth token scopes rather than an allowlist. Desktop recordings use segmented upload state in DynamoDB plus S3 audio objects.
 - The Desktop Studio source includes Windows recording, optional on-device English captions, saved recording recovery with account checks, media import, notes and transcript search, file export, opt-in playback, Ask with citations, meeting and chat sharing, reviewed notes corrections and personal meeting edits. Availability depends on the installed build and server support. See [Desktop productization and release gates](docs/desktop-productization.md) for build and verification details.

@@ -2,7 +2,7 @@
 
 ## Bot worker capacity
 
-The task definition selects CPU, memory and ephemeral storage from `environment`:
+The task definition starts with these defaults. See [capacity changes](#changing-worker-capacity-and-operating-costs) for the separate production disk option.
 
 | Environment                           | CPU      | Memory | Ephemeral storage    |
 | ------------------------------------- | -------- | ------ | -------------------- |
@@ -87,7 +87,11 @@ the daily delivery check are in
 
 | Alarm                       | Condition                                       | Period     |
 | --------------------------- | ----------------------------------------------- | ---------- |
-| ECS no running tasks        | Bot service running task count < 1 for 10 min   | 5 min x 2  |
+| ECS no running tasks        | Insights running task count < 1 for 10 min      | 5 min x 2  |
+| ECS no live tasks           | LiveTaskCount missing or below one              | 5 min x 2  |
+| Worker disk problem         | Per task >75% for 3 h or no reading for 5 min   | 5 min x 1  |
+| Worker disk critical        | Any task at or above 95% of reserved storage    | 5 min x 1  |
+| Worker disk missing         | No disk samples from any task                   | 5 min x 1  |
 | ECS disk leak               | Bot task disk minimum above 75% for 3 h         | 1 h x 3    |
 | ECS disk critical           | Bot task disk at or above 95% of reserved       | 5 min x 1  |
 | ALB target 5xx errors       | 10+ target HTTP 5xx responses in 10 min         | 5 min x 2  |
@@ -172,7 +176,7 @@ because one is already worth looking at. The worker design keeps no durable
 voice record, so these lines belong to the old runtime; both alarms stay in
 place with the rest of the unused deployment infrastructure until it is removed.
 
-**The two ephemeral storage alarms exist because a task with a full disk is
+**The two Container Insights storage alarms exist because a task with a full disk is
 still running.** It passes its health check and keeps answering the load
 balancer, so running task count, target health and both 5xx metrics stay clean
 while recording, transcription and notes fail on write. That is the shape of the
@@ -308,6 +312,139 @@ Example CLI:
 aws secretsmanager put-secret-value --secret-id ${project_name}-${environment}/langfuse-public-key --secret-string "lf_public_..."
 aws secretsmanager put-secret-value --secret-id ${project_name}-${environment}/langfuse-secret-key --secret-string "lf_secret_..."
 ```
+
+## Changing worker capacity and operating costs
+
+Treat each switch as a separate rollout. Rehearse the change and reversal in
+Sandbox where supported. Use the [saved-plan process](../docs/terraform-delivery.md)
+and review the exact resources. A task definition update needs a backend deploy
+before it affects a running worker. Never stop a recording to complete a change.
+
+### Worker platform and temporary storage
+
+The ECS app defaults to `X86_64`. Establish a working x86 deployment on the
+current template before changing `ECS_CPU_ARCHITECTURE` to `ARM64` on its
+own. The Lambda finish workers stay on x86. Check the native audio and speech
+tests, live capture and rendered audio, recovery from a saved recording, peak
+CPU and memory, and a deployment with a recording in progress. Rehearse returning
+to x86. If ECS rejects the service transition, stop and keep the existing
+service. Do not recreate it in place. See [deployment](../docs/deployment.md#worker-rollout-checks).
+
+Deploy the publishing worker with `ECS_REPLACEMENT_ALERTS=off`. Confirm disk,
+task and readiness samples before setting `ECS_REPLACEMENT_ALERTS=parallel`
+in a separate plan. Keep Container Insights enabled during this test. Allow
+the new worker to report for a full three-hour leak window.
+Compare `AWS/ECS` `LiveTaskCount` with running tasks and check
+`WorkerEligibleHeartbeat` separately. Starting and draining tasks can still
+count. Compare the worker's `TaskDiskUsedPercent` in the lifecycle namespace
+with the Insights ratio of used to reserved storage on one steady task.
+Each worker tracks its own disk pressure while it runs, including during a
+drain. `TaskDiskProblem` includes the reason in the log. Look for `sustained`
+after three hours above 75% or `missing` after five minutes without a reading.
+A new task's lower usage cannot clear a draining task's condition.
+
+Verify delivery of both ALARM and OK emails for the replacement paths. Check
+for missing samples as well as zero tasks, a rising disk floor and a near-full
+disk. Only then set `ECS_REPLACEMENT_ALERTS=verified` and review a plan
+with `DISABLE_CONTAINER_INSIGHTS=true`. Recheck task counts and email both
+ways after the change. To restore Insights, clear the disable switch and
+confirm the original alarms receive data. Before returning to an image
+without disk reporting, restore the original storage and monitoring first,
+then turn the replacement alarms off.
+
+For the separate 40 GiB production trial, first measure peak usage through a
+long multi-speaker recording, simultaneous processing, cleanup and recovery.
+Keep 60 GiB if the peak leaves inadequate room for a second job or a retry.
+Set `USE_VERIFIED_40_GIB_STORAGE=true` only after the recording test and alert
+verification. Check both percentage thresholds and the actual reservation on
+the new task. To restore 60 GiB, clear the switch, apply and redeploy.
+
+### Meeting history reads
+
+`ENABLE_FINISHER_INDEX` creates the projected index on the numeric lifecycle
+version. Check for unexpected types first. Leave `USE_FINISHER_INDEX` off
+until [DescribeTable](https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GlobalSecondaryIndexDescription.html)
+reports `IndexStatus=ACTIVE` for `FinisherLifecycleIndex` and `Backfilling` is
+absent or false. Every version 2 row shares one partition key. The query reads the
+whole projected set, so read cost grows with history and index writes can
+throttle table updates. Check `ConsumedWriteCapacityUnits`, `WriteThrottleEvents`
+and `OnlineIndexThrottleEvents` on the table and index during backfill and
+peak recording traffic. Stop the rollout if writes throttle or meeting
+transitions fail. Disabling reads alone does not stop index writes. Review
+index removal separately with the owner after restoring table scans.
+
+Enable reads and deploy only after checking write capacity. Compare table
+and index read units in `Meeting finisher discovery reads` over normal passes
+and a full 15-minute repair interval. Verify the first strong repair or fallback
+completes before relying on the scan heartbeat. An index query cannot establish
+the first heartbeat after startup. Each new worker resumes the first repair
+on every tick, including after a timeout. It starts pages for up to 35 seconds
+per tick, reserving 10 seconds for a lease read before the 45-second deadline.
+Only complete pages advance the cursor. Later repairs leave alternate ticks
+for queries. Exercise a retry, abandoned
+capture and pending delivery. Check `FinisherRepairPending` and
+`FinisherScanCompleted` independently. If repairs fail or fallback persists,
+disable reads and redeploy while keeping the index in place.
+
+### S3 Bucket Keys for new writes
+
+Leave `TRANSCRIPTS_BUCKET_KEY_MODE=off` unless the owner has reviewed the
+[audit and access differences](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html).
+The transcript bucket also holds recordings. S3 still uses the application KMS
+key. With a Bucket Key, KMS uses the bucket ARN as the encryption context.
+A cached key can serve later requests without another KMS policy check or
+CloudTrail KMS event for each file. Check which audit events are required and
+review every reader and writer, including older Lambda versions, role session
+policies and recovery tools. Keep object restrictions in S3 and IAM. If a
+consumer relies on per-object KMS checks, leave this off.
+
+1. Set `TFVAR_TRANSCRIPTS_BUCKET_KEY_MODE=sandbox` only in Sandbox. Check for
+   one in-place encryption setting change on its transcript bucket. Stop on
+   permission changes, key changes or other buckets. Use synthetic files to
+   verify uploads, reads, processing and recovery via each real role. Verify
+   forbidden prefixes stay denied and the expected audit evidence exists.
+2. Confirm the key ID, `aws:kms` and `BucketKeyEnabled` on a fresh file.
+   Confirm the previous fixture is readable and unchanged. Set the option
+   back to `off`, then verify the next write reverts to per-object KMS and
+   **both earlier fixtures remain readable**. Reverting the setting only
+   affects subsequent writes. Do not rewrite or delete historical recordings.
+3. Compare KMS calls per upload and read over similar workloads. Only after
+   the Sandbox trial and a separate review may production use
+   `production-after-sandbox`. The setting records operator confirmation.
+   Terraform cannot verify that the rehearsal occurred. Keep the prior
+   object-scoped acceptance collector disabled. Verify the same role, audit
+   and rollback behavior before counting a reduction.
+
+### Encrypted credential references
+
+The only supported readers here are the Discord OAuth client secret and the
+Stripe webhook signing secret. Move one at a time. Use a separately controlled
+session to verify the source has no other readers, field selection, rotation
+or writers. Copy the current whole string into a new Standard SecureString
+with the same name prefixed by a single slash, the existing app key, and the
+same project and environment tags. Verify parity privately. Keep values out of
+Terraform, command arguments, logs and CI.
+
+Set the corresponding `ECS_DISCORD_CLIENT_SECRET_SOURCE` or
+`ECS_STRIPE_WEBHOOK_SECRET_SOURCE` to `prepare` first. Review the address
+moves and the exact reader permissions. The current source must remain usable.
+After checking access, switch to `ssm`, apply and deploy. Verify a fresh
+task, then a real sign-in or a correctly signed webhook. Rehearse returning to
+`prepare` and redeploying before moving back to `ssm`.
+
+Retiring the source requires a separate reviewed change after all old tasks
+and rollback dependencies are accounted for. Set only the matching
+`RETIRE_DISCORD_CLIENT_SECRET_NAME` or `RETIRE_STRIPE_WEBHOOK_SECRET_NAME` to
+the exact old name without the initial slash. Keep that input set with the
+reader on `ssm`. During the 30-day recovery period, restore and reconcile the
+original resource and permissions before reverting a reader.
+
+### Production API
+
+The [production API tunnel guide](../docs/production-api-tunnel.md) covers the
+parallel route, client certificate, DNS change, alert tests and rollback.
+Keep the load balancer until the new route passes a live rollout, reversal and
+all five alert checks.
 
 ## API domain (ALB)
 
@@ -545,7 +682,9 @@ existing connector identifiers. Its Secrets Manager resource policy grants
 Park Sandbox before planning or applying Terraform, since Terraform reconciles
 the service to zero tasks. Start it afterward when needed.
 
-**Stop after a test.** Wait for any Sandbox deploy or Terraform apply to finish.
+**Stop after a test.** Coordinate with other testers first. Keep Sandbox up for
+reserved tests, including Discord sessions without API traffic. After the last
+tester confirms, wait for any Sandbox deploy or Terraform apply to finish.
 Run `node scripts/deployment/sandbox-runtime.cjs drain` with the Sandbox AWS
 session. It checks for fresh, idle workers before scaling to zero. If it waits
 on active work, end any test meetings and let them finish normally.

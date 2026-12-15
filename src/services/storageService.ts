@@ -13,6 +13,10 @@ import {
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { config } from "./configService";
+import {
+  compressCheckpointManifest,
+  readCheckpointBody,
+} from "./checkpointManifestStorage";
 import { getMockStore } from "../repositories/mockStore";
 import { MOCK_STORAGE_UPLOAD_PATH } from "../constants";
 
@@ -75,22 +79,26 @@ function acknowledgeUpload(
 ) {
   options.onAcknowledged?.({ key, versionId: versionId ?? null });
 }
+
+function storeMockObject(
+  key: string,
+  body: string | Uint8Array,
+  immutable?: boolean,
+) {
+  const objects = getMockStore().objectsByKey;
+  if (immutable && objects.has(key)) return undefined;
+  objects.set(key, typeof body === "string" ? body : Buffer.from(body));
+  return key;
+}
+
 export async function uploadObjectToS3(
   key: string,
   body: string | Uint8Array | Buffer,
   contentType: string,
-  options: StorageWriteOptions = {},
+  options: StorageWriteOptions & { compressCheckpointManifest?: boolean } = {},
 ): Promise<string | undefined> {
   if (options.signal?.aborted) return undefined;
-  if (config.mock.enabled) {
-    if (options.immutable && getMockStore().objectsByKey.has(key))
-      return undefined;
-    getMockStore().objectsByKey.set(
-      key,
-      typeof body === "string" ? body : Buffer.from(body),
-    );
-    return key;
-  }
+  if (config.mock.enabled) return storeMockObject(key, body, options.immutable);
 
   if (!config.storage.transcriptBucket) {
     console.warn("TRANSCRIPTS_BUCKET not set; skipping upload to S3.");
@@ -98,20 +106,21 @@ export async function uploadObjectToS3(
   }
 
   try {
-    const contentLength =
-      typeof body === "string"
-        ? Buffer.byteLength(body)
-        : Buffer.isBuffer(body)
-          ? body.byteLength
-          : body.length;
+    const encoded =
+      options.immutable && options.compressCheckpointManifest
+        ? await compressCheckpointManifest(key, body, contentType)
+        : undefined;
+    options.signal?.throwIfAborted();
+    const payload = encoded ?? body;
 
     const receipt = await s3Client.send(
       new PutObjectCommand({
         Bucket: config.storage.transcriptBucket,
         Key: key,
-        Body: body,
+        Body: payload,
         ContentType: contentType,
-        ContentLength: contentLength,
+        ContentLength: Buffer.byteLength(payload),
+        ...(encoded ? { ContentEncoding: "gzip" } : {}),
         ...(options.immutable ? { IfNoneMatch: "*" } : {}),
       }),
       { abortSignal: options.signal },
@@ -210,7 +219,8 @@ export async function uploadVerifiedObjectToS3(
 ): Promise<StoredArtifact | undefined> {
   let acknowledged: { key: string; versionId: string | null } | undefined;
   const uploaded = await uploadObjectToS3(key, body, contentType, {
-    ...options,
+    signal: options.signal,
+    immutable: options.immutable,
     onAcknowledged(receipt) {
       acknowledged = receipt;
       options.onAcknowledged?.(receipt);
@@ -479,9 +489,7 @@ export async function fetchObjectBytesFromS3(
       }),
       { abortSignal: signal },
     );
-    const bytes = await response.Body?.transformToByteArray();
-    signal?.throwIfAborted();
-    return bytes;
+    return await readCheckpointBody(key, response, signal);
   } catch (error) {
     if (isMissingKeyError(error)) return undefined;
     throw new StoredObjectMetadataError("Failed to read checkpoint object", {

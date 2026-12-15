@@ -1,0 +1,100 @@
+name: Build ECS application
+description: Publish a tested digest for the latest Linux Fargate task revision
+inputs:
+  registry:
+    description: Account ECR registry
+    required: true
+  repository:
+    description: Application ECR repository
+    required: true
+outputs:
+  builder:
+    description: Buildx builder to reuse for the x86 finish workers
+    value: ${{ steps.buildx.outputs.name }}
+  platform:
+    description: Validated Docker platform
+    value: ${{ steps.target.outputs.platform }}
+  revision:
+    description: Task revision checked before the build
+    value: ${{ steps.target.outputs.revision }}
+  image:
+    description: Pinned release digest
+    value: ${{ steps.pin.outputs.image }}
+runs:
+  using: composite
+  steps:
+    - id: target
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        REPOSITORY: ${{ inputs.repository }}
+      run: |
+        set -euo pipefail
+        target=$(node scripts/deployment/deploy.cjs build-target)
+        platform=$(jq -er '.platform' <<< "$target")
+        revision=$(jq -er '.revision' <<< "$target")
+        [[ "$revision" =~ ^[1-9][0-9]*$ ]]
+        case "$platform" in
+          linux/amd64) tag="$GITHUB_SHA"; scope=chronote-application ;;
+          linux/arm64) tag="arm64-$GITHUB_SHA"; scope=chronote-application-arm64 ;;
+          *) exit 1 ;;
+        esac
+        echo "platform=$platform" >> "$GITHUB_OUTPUT"
+        echo "revision=$revision" >> "$GITHUB_OUTPUT"
+        echo "scope=$scope" >> "$GITHUB_OUTPUT"
+        echo "uri=$REGISTRY/$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
+        if result=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=$tag" 2>&1); then
+          echo 'needs_build=false' >> "$GITHUB_OUTPUT"
+        elif [[ "$result" == *'(ImageNotFoundException)'* ]]; then
+          echo 'needs_build=true' >> "$GITHUB_OUTPUT"
+        else
+          echo "::error::Could not check the ECS image in ECR."
+          exit 1
+        fi
+    - if: steps.target.outputs.needs_build == 'true' && steps.target.outputs.platform == 'linux/arm64'
+      uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      with:
+        image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 # qemu-v10.2.3
+        platforms: arm64
+    - id: buildx
+      if: steps.target.outputs.needs_build == 'true'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+    - if: steps.target.outputs.needs_build == 'true'
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: "false"
+      with:
+        context: .
+        target: application
+        platforms: ${{ steps.target.outputs.platform }}
+        tags: ${{ steps.target.outputs.uri }}
+        load: true
+        provenance: false
+        sbom: false
+        cache-from: type=gha,scope=${{ steps.target.outputs.scope }},timeout=2m
+        cache-to: ${{ steps.target.outputs.platform == 'linux/arm64' && 'type=gha,scope=chronote-application-arm64,mode=max,timeout=2m,ignore-error=true' || '' }}
+    - if: steps.target.outputs.needs_build == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.target.outputs.uri }}
+        PLATFORM: ${{ steps.target.outputs.platform }}
+      run: |
+        set -euo pipefail
+        bash scripts/deployment/smoke-ecs.sh "$IMAGE" "$PLATFORM"
+        docker push "$IMAGE"
+    - id: pin
+      shell: bash
+      env:
+        IMAGE: ${{ steps.target.outputs.uri }}
+        PLATFORM: ${{ steps.target.outputs.platform }}
+        REPOSITORY: ${{ inputs.repository }}
+      run: |
+        set -euo pipefail
+        digest=$(aws ecr describe-images --repository-name "$REPOSITORY" --image-ids "imageTag=${IMAGE##*:}" --query 'imageDetails[0].imageDigest' --output text)
+        [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+        pinned="${IMAGE%:*}@$digest"
+        if [[ "$PLATFORM" == linux/arm64 ]]; then
+          docker buildx imagetools inspect "$pinned" --format '{{json .Image}}' |
+            jq -e '.os == "linux" and .architecture == "arm64"' >/dev/null
+        fi
+        echo "image=$pinned" >> "$GITHUB_OUTPUT"

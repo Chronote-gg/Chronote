@@ -2,6 +2,12 @@
 const { execFile } = require("node:child_process");
 const { isDeepStrictEqual, promisify } = require("node:util");
 const { unmarshall } = require("@aws-sdk/util-dynamodb");
+const {
+  productionConnector,
+  requireProductionRoute,
+  hasReadyConnector,
+} = require("./production-route.cjs");
+const { imagePlatform, imageTarget } = require("./ecs-platform.cjs");
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -28,8 +34,8 @@ const AWS_OUTPUT_LIMIT_BYTES = 4 * 1024 * 1024;
 const WORKERS_PK = "WORKERS";
 const WORKER_SK_PREFIX = "WORKER#";
 const CUTOVER_SK = "CUTOVER";
-const REGISTRY_READ_ATTEMPTS = 3;
-const REGISTRY_RETRY_MS = 5 * SECOND_MS;
+const READ_ATTEMPTS = 3;
+const READ_RETRY_MS = 5 * SECOND_MS;
 const CUTOVER = { present: "present", absent: "absent", unknown: "unknown" };
 const DRAIN_METRIC = "DrainWaitTimedOut";
 const RETIRE_REASON = "Retired by a deployment";
@@ -102,7 +108,18 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     const bound = (svc.loadBalancers ?? [])
       .map((binding) => binding.targetGroupArn)
       .filter(Boolean);
-    if (!bound.length) return;
+    if (!bound.length) {
+      // Check the incoming revision before promoting the finish Lambdas.
+      // A parked Sandbox can have neither an ALB nor a tunnel.
+      const prefix = required("SECRETS_PREFIX");
+      if (prefix === "meeting-notes-prod")
+        requireProductionRoute(
+          svc,
+          await taskDefinition(required("ECS_TASK_FAMILY")),
+          prefix,
+        );
+      return;
+    }
     const { Listeners } = await aws("elbv2", "describe-listeners", {
       ListenerArns: [required("DEPLOYMENT_LISTENER_ARN")],
     });
@@ -212,24 +229,22 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return (Items ?? []).map((item) => unmarshall(item));
   }
 
-  /** One failed read must not fail a step, so every registry read gets three tries. */
-  async function registryWithRetry(label) {
+  // A transient read failure should not roll back a healthy release.
+  async function readWithRetry(label, read) {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await registry();
+        return await read();
       } catch (error) {
-        log(
-          `${label} ${attempt} of ${REGISTRY_READ_ATTEMPTS} failed: ${error.message}`,
-        );
-        if (attempt === REGISTRY_READ_ATTEMPTS) throw error;
-        await sleep(REGISTRY_RETRY_MS);
+        log(`${label} ${attempt} of ${READ_ATTEMPTS} failed`);
+        if (attempt === READ_ATTEMPTS) throw error;
+        await sleep(READ_RETRY_MS);
       }
     }
   }
 
   async function workers() {
     const nowSeconds = Math.floor(now() / SECOND_MS);
-    return (await registryWithRetry("Worker registry read")).filter(
+    return (await readWithRetry("Worker registry read", registry)).filter(
       (record) =>
         String(record.sk).startsWith(WORKER_SK_PREFIX) &&
         record.heartbeatAt >= nowSeconds - HEARTBEAT_FRESH_SECONDS,
@@ -242,9 +257,9 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
 
   async function cutoverState() {
     try {
-      const marked = (await registryWithRetry("Cutover marker read")).some(
-        (record) => record.sk === CUTOVER_SK,
-      );
+      const marked = (
+        await readWithRetry("Cutover marker read", registry)
+      ).some((record) => record.sk === CUTOVER_SK);
       return marked ? CUTOVER.present : CUTOVER.absent;
     } catch {
       return CUTOVER.unknown;
@@ -365,6 +380,16 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return matches[0];
   }
 
+  async function buildTarget() {
+    const definition = await taskDefinition(required("ECS_TASK_FAMILY"));
+    // Check the transition before building or changing the finish Lambdas.
+    // Check it again at registration in case the family or service moved.
+    const previous = await taskDefinition((await service()).taskDefinition);
+    if (imagePlatform(definition) !== imagePlatform(previous))
+      assertTransition(definition, previous, await cutoverState());
+    return imageTarget(definition, applicationContainer(definition));
+  }
+
   const workerVersionsEnv = "FINISH_WORKER_VERSIONS";
   const pinningCapableEnv = "FINISH_WORKER_PINNING_CAPABLE";
 
@@ -393,6 +418,8 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
         );
     const application = applicationContainer(input);
     application.image = image;
+    const connector = productionConnector(input);
+    if (connector) connector.image = image;
     if (pinningCapable)
       (application.environment ??= []).push({
         name: pinningCapableEnv,
@@ -431,7 +458,14 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
    */
   async function deployImage(
     image,
-    { template, rolloutState = {}, versions, pinningCapable = true } = {},
+    {
+      template,
+      rolloutState = {},
+      versions,
+      pinningCapable = true,
+      platform,
+      baseRevision,
+    } = {},
   ) {
     const family = required("ECS_TASK_FAMILY");
     const svc = await service();
@@ -443,6 +477,14 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     const previousImage = applicationContainer(previous).image;
     const base = template ?? (await taskDefinition(family));
     if (base.family !== family) throw new Error("Task family mismatch");
+    requireProductionRoute(svc, base, required("SECRETS_PREFIX"));
+    if (!template)
+      assertBuildTarget(base, previous, {
+        platform,
+        baseRevision,
+        image,
+        cutover: rolloutState.cutover,
+      });
     const registered = (
       await aws(
         "ecs",
@@ -477,7 +519,39 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     return { revision: registered.revision, previousImage };
   }
 
-  async function rollout({ image }) {
+  function assertBuildTarget(
+    base,
+    previous,
+    { platform, baseRevision, image, cutover },
+  ) {
+    const target = imagePlatform(base);
+    if (
+      platform !== target ||
+      (baseRevision !== undefined && baseRevision !== base.revision)
+    )
+      throw new Error(
+        "ECS task revision or platform changed during the image build",
+      );
+    if (target === imagePlatform(previous)) return;
+    if (!Number.isInteger(baseRevision))
+      throw new Error("An ECS CPU change requires the checked base revision");
+    assertTransition(base, previous, cutover, image);
+  }
+
+  function assertTransition(base, previous, cutover, image) {
+    const before = applicationContainer(previous).image;
+    if (
+      cutover !== CUTOVER.present ||
+      !DIGEST_IMAGE.test(before) ||
+      image === before ||
+      !sameConfiguration(base, previous)
+    )
+      throw new Error(
+        "Change the ECS architecture alone with a pinned rollback image and a confirmed cutover",
+      );
+  }
+
+  async function rollout({ image, platform = "linux/amd64", baseRevision }) {
     if (!DIGEST_IMAGE.test(image ?? ""))
       throw new Error("--image must pin a sha256 digest");
     // Read before the update: a marker written later, while the new worker
@@ -492,6 +566,8 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
         "Backend rollout is missing the published finish worker pair",
       );
     return deployImage(image, {
+      platform,
+      baseRevision,
       versions,
       rolloutState: { cutover: await cutoverState() },
     });
@@ -501,11 +577,25 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     if (!Number.isInteger(release) || release < 1)
       throw new Error("--release must be a task definition revision");
     const started = now();
+    const reference = `${required("ECS_TASK_FAMILY")}:${release}`;
+    const definition = await readWithRetry("Task definition read", () =>
+      taskDefinition(reference),
+    );
     for (;;) {
-      const ready = (await readyWorkers()).some(
+      const ready = (await readyWorkers()).filter(
         (record) => record.release === release,
       );
-      if (ready) {
+      if (
+        ready.length &&
+        (await hasReadyConnector({
+          aws,
+          log,
+          cluster: cluster(),
+          service: serviceName(),
+          definition,
+          ready,
+        }))
+      ) {
         log(`A worker on revision ${release} is ready`);
         return;
       }
@@ -517,20 +607,23 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     }
   }
 
-  /**
-   * Rollback swaps only the image back. It never restores an earlier task
-   * definition, because the next deployment starts from the family's latest
-   * revision and would silently drop a Terraform change. So a failure the
-   * task definition may have caused is left for a forward repair.
-   */
+  // The image and its CPU are one release. All other Terraform settings
+  // must match, since the next deployment uses the family's latest revision.
+  function sameConfiguration(failed, previous) {
+    const comparable = (definition) => {
+      imagePlatform(definition); // Only the two Linux CPU variants may differ.
+      const input = registrationInput(definition, "");
+      delete input.runtimePlatform;
+      return sortedByName(input);
+    };
+    return isDeepStrictEqual(comparable(failed), comparable(previous));
+  }
+
   function assertImageOnlyChange(failed, previous) {
     const sameImage =
       applicationContainer(failed).image ===
       applicationContainer(previous).image;
-    const sameDefinition = isDeepStrictEqual(
-      sortedByName(registrationInput(failed, "")),
-      sortedByName(registrationInput(previous, "")),
-    );
+    const sameDefinition = sameConfiguration(failed, previous);
     const samePins = workerVersions(failed) === workerVersions(previous);
     if (sameDefinition && (!sameImage || !samePins)) return;
     if (sameImage && sameDefinition)
@@ -570,6 +663,10 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
       );
     const failed = await taskDefinition(failedArn);
     const previous = await taskDefinition(previousTaskDefinition);
+    if (image !== applicationContainer(previous).image)
+      throw new Error(
+        "Rollback image does not match the previous task definition",
+      );
     assertImageOnlyChange(failed, previous);
     const versions = workerVersions(previous);
     if (versions !== undefined && !/^[1-9]\d*,[1-9]\d*$/.test(versions))
@@ -581,7 +678,7 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     // Registered from the revision just compared, so a revision Terraform
     // registered since then cannot slip in uncompared.
     const { revision } = await deployImage(image, {
-      template: failed,
+      template: { ...failed, runtimePlatform: previous.runtimePlatform },
       versions,
       pinningCapable: supportsPinnedJobs(previous),
     });
@@ -590,7 +687,7 @@ function createDeploy({ aws, env, now, sleep, log, output }) {
     );
   }
 
-  return { preflight, waitDrain, rollout, waitReady, rollback };
+  return { preflight, waitDrain, buildTarget, rollout, waitReady, rollback };
 }
 
 function parseArguments(argv) {
@@ -600,6 +697,9 @@ function parseArguments(argv) {
     const flag = rest[index];
     if (flag === "--retire") options.retire = true;
     else if (flag === "--image") options.image = rest[++index];
+    else if (flag === "--platform") options.platform = rest[++index];
+    else if (flag === "--base-revision")
+      options.baseRevision = Number(rest[++index]);
     else if (flag === "--release") options.release = Number(rest[++index]);
     else if (flag === "--previous-task-definition")
       options.previousTaskDefinition = rest[++index];
@@ -612,6 +712,7 @@ function parseArguments(argv) {
 
 const COMMANDS = {
   preflight: "preflight",
+  "build-target": "buildTarget",
   "wait-drain": "waitDrain",
   rollout: "rollout",
   "wait-ready": "waitReady",

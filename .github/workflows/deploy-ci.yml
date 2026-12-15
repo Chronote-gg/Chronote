@@ -32,8 +32,10 @@ jobs:
   full-ci:
     name: Full CI
     needs: proof
-    if: ${{ !cancelled() && needs.proof.outputs.reuse != 'true' }}
+    if: ${{ !cancelled() && (needs.proof.result != 'success' || needs.proof.outputs.reuse != 'all') }}
     uses: ./.github/workflows/ci-core.yml
+    with:
+      reuse_integration: ${{ needs.proof.result == 'success' && needs.proof.outputs.reuse == 'integration' }}
     secrets: inherit
 
   gate:
@@ -50,4 +52,4 @@ jobs:
           if [ "$FULL_CI_RESULT" = success ]; then
             exit 0
           fi
-          test "$PROOF_RESULT" = success && test "$REUSE" = true && test "$FULL_CI_RESULT" = skipped
+          test "$PROOF_RESULT" = success && test "$REUSE" = all && test "$FULL_CI_RESULT" = skipped

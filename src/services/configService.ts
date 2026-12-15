@@ -254,6 +254,7 @@ class ConfigService {
       process.env.NODE_ENV === "development" &&
       process.env.USE_LOCAL_DYNAMODB === "true",
     tablePrefix: process.env.DDB_TABLE_PREFIX || "",
+    useFinisherIndex: process.env.USE_FINISHER_INDEX === "true",
   };
 
   readonly paths = {
@@ -271,6 +272,8 @@ class ConfigService {
     notesFinishFunction: process.env.NOTES_FINISH_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
     transcriptPrefix: process.env.TRANSCRIPTS_PREFIX || "",
+    compressCheckpointManifests:
+      process.env.COMPRESS_CHECKPOINT_MANIFESTS === "true",
     awsRegion: process.env.AWS_REGION || "us-east-1",
     endpoint: process.env.STORAGE_ENDPOINT,
     forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true",
@@ -313,6 +316,8 @@ class ConfigService {
   // Server Configuration
   readonly server = {
     port: parseInt(process.env.PORT || "3001", 10),
+    productionTunnel: process.env.PRODUCTION_API_TUNNEL === "true",
+    productionTunnelOrigin: process.env.PRODUCTION_API_TUNNEL_ORIGIN,
     nodeEnv: process.env.NODE_ENV || "development",
     sessionSecret: process.env.SESSION_SECRET || process.env.OAUTH_SECRET || "",
     oauthSecret: process.env.OAUTH_SECRET || "",

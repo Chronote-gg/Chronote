@@ -65,18 +65,23 @@ test("reuse and full fallback share the cancellable CI job", () => {
   expect(deployment.jobs.ci.uses).toBe("./.github/workflows/deploy-ci.yml");
   const { jobs } = readWorkflow("deploy-ci.yml");
   expect(jobs["full-ci"].uses).toBe("./.github/workflows/ci-core.yml");
-  expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'true'");
+  expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'all'");
   expect(jobs.gate.needs).toEqual(["proof", "full-ci"]);
 });
 
 test("offline smoke tests the local image before pushing a new build", () => {
-  const step = deployment.jobs.deploybackend.steps?.find((step) =>
-    step.run?.includes("runtime-smoke.mjs"),
-  );
-  expect(step?.if).toBe("steps.build-image.outputs.needs_build == 'true'");
+  const { runs } = parse(
+    readFileSync(".github/actions/build-ecs/action.yml", "utf8"),
+  ) as { runs: Job };
+  const step = runs.steps?.find((step) => step.run?.includes("smoke-ecs.sh"));
+  expect(step?.if).toBe("steps.target.outputs.needs_build == 'true'");
   expect(step?.run).toMatch(
-    /docker run --rm --pull=never --network none.*runtime-smoke[.]mjs --compiled\n.*docker push "\$IMAGE"/,
+    /smoke-ecs\.sh "\$IMAGE" "\$PLATFORM"\n.*docker push "\$IMAGE"/,
   );
+  const smoke = readFileSync("scripts/deployment/smoke-ecs.sh", "utf8");
+  expect(smoke).toContain("--pull=never --network none");
+  expect(smoke).toContain("runtime-smoke.mjs --compiled");
+  expect(smoke).toContain("daveAuthenticatedActivation.test.js");
 });
 
 test("no deploy job can be cancelled once it starts", () => {

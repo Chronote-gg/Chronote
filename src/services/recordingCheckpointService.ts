@@ -321,6 +321,7 @@ export function createRecordingCheckpointService(
     | undefined;
   let pinnedCapture: RecordingCaptureProvenance | undefined;
   let pinnedOwnership: CheckpointPublication["ownership"] | undefined;
+  let compressManifests: boolean | undefined;
   let publishing = false;
   async function verifiedBytes(
     reference: CheckpointObject,
@@ -342,11 +343,13 @@ export function createRecordingCheckpointService(
     bytes: Uint8Array,
     contentType: string,
     signal?: AbortSignal,
+    compressCheckpointManifest?: boolean,
   ) {
     signal?.throwIfAborted();
     await objects.upload(reference.key, bytes, contentType, {
       immutable: true,
       signal,
+      compressCheckpointManifest,
     });
     signal?.throwIfAborted();
     if (!(await verifiedBytes(reference, signal)))
@@ -487,7 +490,13 @@ export function createRecordingCheckpointService(
         `${attemptFolder(capture, folder)}manifests/${manifest.revision}-${checksum(bytes)}.json`,
         bytes,
       );
-      await preserve(reference, bytes, "application/json", input.signal);
+      await preserve(
+        reference,
+        bytes,
+        "application/json",
+        input.signal,
+        compressManifests,
+      );
       checkpoint = {
         artifactFolder: folder,
         schemaVersion: 1,
@@ -644,6 +653,10 @@ export function createRecordingCheckpointService(
       };
     pinnedCapture ??= recordingCaptureProvenanceSchema.parse(input.capture);
     pinnedOwnership ??= { ...input.ownership };
+    // Older finish workers may require plain JSON. Once we see an existing
+    // checkpoint before our first commit, even a retry without it stays plain.
+    if (!acknowledged && input.previous) compressManifests = false;
+    compressManifests ??= config.storage.compressCheckpointManifests;
     publishing = true;
     try {
       return await flushInternal(input);

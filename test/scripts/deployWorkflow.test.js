@@ -195,6 +195,31 @@ test("both workflows invoke the same deploy script", () => {
   );
 });
 
+test("partial deployment proof changes only integration and keeps the final gate", () => {
+  const { jobs } = parse(read("deploy-ci.yml"));
+  expect(jobs.proof.outputs.reuse).toBe("${{ steps.verify.outputs.reuse }}");
+  expect(jobs.proof.steps).toContainEqual(
+    expect.objectContaining({
+      id: "verify",
+      run: "node scripts/deployment/verified-pr-ci.cjs",
+    }),
+  );
+  expect(jobs["full-ci"].with).toEqual({
+    reuse_integration:
+      "${{ needs.proof.result == 'success' && needs.proof.outputs.reuse == 'integration' }}",
+  });
+  const core = parse(read("ci-core.yml"));
+  expect(core.on.workflow_call.inputs.reuse_integration.default).toBe(false);
+  expect(core.jobs.integration.if).toBe(
+    "github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration",
+  );
+  expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
+  expect(core.jobs.e2e.if).toBe("inputs.run_e2e");
+  expect(jobs.gate.steps[0].run).toContain(
+    'test "$PROOF_RESULT" = success && test "$REUSE" = all && test "$FULL_CI_RESULT" = skipped',
+  );
+});
+
 test("the integration suite builds and smoke-tests the Lambda image offline", () => {
   const ci = parse(read("ci-core.yml"));
   const steps = ci.jobs.integration.steps;

@@ -134,9 +134,11 @@ export function harness({ env: releaseEnv = env, ...overrides } = {}) {
         )
         .map((t) => t.taskArn),
     }),
-    "ecs.describe-tasks": ({ tasks }) => ({
-      tasks: state.tasks.filter((t) => tasks.includes(t.taskArn)),
-    }),
+    "ecs.describe-tasks":
+      state.describeTasks ??
+      (({ tasks }) => ({
+        tasks: state.tasks.filter((t) => tasks.includes(t.taskArn)),
+      })),
     // A stopped task stays listed for two more polls, as ECS keeps it while it shuts down.
     "ecs.stop-task": ({ task }) => {
       state.stopping.set(task, 0);

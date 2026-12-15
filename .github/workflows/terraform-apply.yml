@@ -142,12 +142,15 @@ jobs:
       # state that changed since it was made, so there is no replan here.
       # Output goes only to the log stored beside the plan.
       - name: Apply the saved plan
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
         run: |
           set +x
           unset TF_LOG TF_LOG_CORE TF_LOG_PROVIDER TF_LOG_PATH
           log="$RUNNER_TEMP/terraform.log"
           fail() { echo "::error::terraform $1 failed with exit code $2; read the apply log in the plan store"; exit 1; }
           terraform -chdir=_infra init -input=false -lockfile=readonly >> "$log" 2>&1 || fail init $?
+          node scripts/deployment/production-ingress-guard.cjs || exit 1
           terraform -chdir=_infra apply -input=false -lock-timeout=5m tfplan >> "$log" 2>&1 || fail apply $?
 
       - name: Store log

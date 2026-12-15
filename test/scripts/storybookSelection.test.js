@@ -7,11 +7,18 @@ import { parse } from "yaml";
 
 const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
-const { jobs } = workflow("ci");
+const { concurrency, jobs } = workflow("ci");
 const core = workflow("ci-core");
 const filters = parse(jobs["pr-changes"].steps[0].with.filters);
 const consumer = jobs["core-ci"].with;
 const visual = jobs["visual-regression"];
+
+test("Core CI tolerates skipped or failed selection but respects PR cancellation", () => {
+  expect(concurrency.group).toContain("github.event.pull_request.number");
+  expect(concurrency["cancel-in-progress"]).toBe(true);
+  expect(jobs["core-ci"].needs).toEqual(["pr-changes", "ci-selection"]);
+  expect(jobs["core-ci"].if).toBe("${{ !cancelled() }}");
+});
 
 test("asks the shared selector about all optional checks in one call", () => {
   const selector = jobs["ci-selection"];

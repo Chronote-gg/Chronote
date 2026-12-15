@@ -46,7 +46,7 @@ resource "aws_iam_role" "production_deploy" {
   })
   lifecycle {
     precondition {
-      condition     = var.github_environment == "production" && (var.ENABLE_API_ALB && var.API_DOMAIN != "" && (var.API_CERT_ARN != "" || var.HOSTED_ZONE_NAME != ""))
+      condition     = var.github_environment == "production" && (local.production_tunnel_active || (var.ENABLE_API_ALB && var.API_DOMAIN != "" && (var.API_CERT_ARN != "" || var.HOSTED_ZONE_NAME != "")))
       error_message = "Production deployment requires the production GitHub environment and HTTPS deployment routing."
     }
   }
@@ -121,7 +121,7 @@ resource "aws_iam_role_policy" "production_deploy" {
       {
         Sid    = "ProductionImagePublish",
         Effect = "Allow",
-        Action = [
+        Action = concat([
           "ecr:DescribeImages",
           "ecr:BatchCheckLayerAvailability",
           "ecr:InitiateLayerUpload",
@@ -129,7 +129,7 @@ resource "aws_iam_role_policy" "production_deploy" {
           "ecr:CompleteLayerUpload",
           "ecr:PutImage",
           "ecr:BatchGetImage"
-        ],
+        ], local.ecs_image_inspection),
         Resource = "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${local.name_prefix}-bot-repo"
       },
       {
@@ -190,16 +190,7 @@ resource "aws_iam_role_policy" "production_deploy" {
         Action = [
           "secretsmanager:ListSecretVersionIds"
         ],
-        Resource = [
-          aws_secretsmanager_secret.discord_bot_token.arn,
-          aws_secretsmanager_secret.discord_client_secret.arn,
-          aws_secretsmanager_secret.oauth_secret.arn,
-          aws_secretsmanager_secret.openai_api_key.arn,
-          aws_secretsmanager_secret.langfuse_public_key.arn,
-          aws_secretsmanager_secret.langfuse_secret_key.arn,
-          aws_secretsmanager_secret.stripe_secret_key.arn,
-          aws_secretsmanager_secret.stripe_webhook_secret.arn
-        ]
+        Resource = local.deploy_secret_arns
       },
       {
         # PutMetricData supports no resource ARNs; the namespace condition scopes it.
@@ -213,7 +204,7 @@ resource "aws_iam_role_policy" "production_deploy" {
           }
         }
       }
-      ], var.ENABLE_DEPLOY_RETIRE ? [
+      ], local.deploy_parameter_metadata, var.ENABLE_DEPLOY_RETIRE ? [
       {
         Sid      = "RetireOlderTasks",
         Effect   = "Allow",
@@ -225,7 +216,7 @@ resource "aws_iam_role_policy" "production_deploy" {
 }
 
 resource "aws_iam_role_policy_attachment" "production_deploy_routing" {
-  count      = var.environment == "prod" ? 1 : 0
+  count      = var.environment == "prod" && var.ENABLE_API_ALB ? 1 : 0
   role       = aws_iam_role.production_deploy[0].name
   policy_arn = aws_iam_policy.deployment_routing[0].arn
 }
