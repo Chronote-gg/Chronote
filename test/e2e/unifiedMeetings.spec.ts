@@ -278,6 +278,40 @@ test("mobile portal navigation keeps focus above the page and closes on Escape",
   ).toBeFocused();
 });
 
+test("open portal navigation keeps long sources readable on phones and desktop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await mockUnifiedMeetings(page, { manySources: true });
+  // Meetings uses a separate phone picker. Upload shows sources in the drawer.
+  await page.goto("/portal/upload");
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  const nav = page.locator("#portal-navigation");
+  const sources = nav.getByRole("region", { name: "Meeting sources" });
+  const label = sources.getByTitle(
+    "Long collaboration source 1 with a missing icon",
+  );
+  for (const [width, text, navWidth] of [
+    [320, 100, 320],
+    [320, 200, 320],
+    [390, 100, 390],
+    [390, 200, 390],
+    [1280, 100, 300],
+    [1280, 200, 512],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}%`;
+    }, text);
+    await expect(nav).toHaveCSS("width", `${navWidth}px`);
+    await label.scrollIntoViewIfNeeded();
+    await expect(label).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await sources.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0);
+  }
+});
+
 test("enlarged tablet controls fit beside the sidebar", async ({
   page,
   libraryPage,
