@@ -16,6 +16,7 @@ import {
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
 import Davey from "@snazzah/davey";
 import { generatedOpus } from "./fixtures/generatedOpus.mjs";
+import { connectVoiceSender } from "./fixtures/voiceTransport.mjs";
 import { createExternalSender } from "./fixtures/daveExternalSender.mjs";
 
 const ALICE = "100";
@@ -33,11 +34,14 @@ function createMembers(bobOptions = {}) {
   return { alice, bob, external };
 }
 
-function prepareWelcome(alice, bob, external, transitionId) {
+function prepareWelcome(alice, bob, external, transitionId, guests = []) {
+  const members = [bob, ...guests];
   const { commit, welcome } = alice.session.processProposals(
     Davey.ProposalsOperationType.APPEND,
-    external.add(bob.session.getSerializedKeyPackage()),
-    [BOB],
+    external.add(
+      ...members.map((member) => member.session.getSerializedKeyPackage()),
+    ),
+    members.map((member) => member.userId),
   );
   const prefix = Buffer.alloc(2);
   prefix.writeUInt16BE(transitionId);
@@ -124,8 +128,7 @@ test("rejects altered authenticated media rather than returning it as plaintext"
     expect(
       bob.processWelcome(prepareWelcome(alice, bob, external, 1)).success,
     ).toBe(true);
-    const ciphertext = alice.session.encryptOpus(generatedOpus());
-    ciphertext[0] ^= 1;
+    const ciphertext = damagedAudio(alice, generatedOpus());
     expect(bob.decrypt(ciphertext, ALICE)).toBeNull();
     expect(bob.session.getDecryptionStats(ALICE)).toMatchObject({
       attempts: 1,
@@ -146,26 +149,118 @@ function createReceiver(dave) {
     networking: { state: { code: NetworkingStatusCode.Ready, dave } },
   };
   const receiver = new VoiceReceiver(connection);
-  let input;
-  receiver.decrypt = () => input;
-  receiver.connectionData = {
-    encryptionMode: "aead_aes256_gcm_rtpsize",
-    nonceBuffer: Buffer.alloc(12),
-    secretKey: Buffer.alloc(32),
-  };
-  receiver.ssrcMap.update({ userId: ALICE, audioSSRC: 123 });
-  const rtp = Buffer.alloc(16);
-  rtp[0] = 0x80;
-  rtp[1] = 0x78;
-  rtp.writeUInt32BE(123, 8);
-  const feed = (payload) => {
-    input = payload;
-    receiver.onUdpMessage(rtp);
-  };
+  const feed = connectVoiceSender(receiver, ALICE);
   return { receiver, connection, feed };
 }
 
-test("requests DAVE recovery after repeated failures following an initial welcome", () => {
+test("a burst rejected before key authentication preserves the following encrypted audio", () => {
+  const { alice, bob, external } = createMembers();
+  const { receiver, feed } = createReceiver(bob);
+  const stream = receiver.subscribe(ALICE);
+  const dropped = jest.fn();
+  const pending = jest.fn();
+  stream.on("daveDecryptDrop", dropped);
+  stream.on("davePendingInput", pending);
+  try {
+    expect(
+      bob.processWelcome(prepareWelcome(alice, bob, external, 0)).success,
+    ).toBe(true);
+    bob.session.setPassthroughMode(false, 0);
+    const opus = generatedOpus();
+    const reset = bob.resetDiagnostics;
+    feed(alice.session.encryptOpus(opus));
+    expect(stream.read()?.equals(opus)).toBe(true);
+
+    for (let n = 0; n < 52; n++) feed(opus);
+    expect(bob.resetDiagnostics).toBe(reset);
+    expect(stream.read()).toBeNull();
+    expect(dropped).toHaveBeenCalledTimes(52);
+    expect(
+      dropped.mock.calls.every(
+        ([, reason, state]) =>
+          reason === "passthroughDisabled" && !state.daveDecryptReset,
+      ),
+    ).toBe(true);
+    expect(bob.session.getDecryptionStats(ALICE)).toMatchObject({
+      attempts: 1,
+      successes: 1,
+      failures: 52,
+      passthroughs: 0,
+    });
+    for (let n = 0; n < 50; n++) {
+      feed(alice.session.encryptOpus(opus));
+      const received = stream.read();
+      expect(received?.equals(opus)).toBe(true);
+      expect(
+        !!receiver.packetDiagnostics.get(received)
+          .daveAuthenticatedReadyStreakBreak,
+      ).toBe(n === 0);
+    }
+    expect(pending).not.toHaveBeenCalled();
+  } finally {
+    stream.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+test("sustained frame rejections preserve another speaker until a signaled transition", () => {
+  const { alice, bob, external } = createMembers();
+  const guest = new DAVESession(1, "400", CHANNEL, {});
+  jest.useFakeTimers();
+  try {
+    guest.reinit("initial");
+    guest.setExternalSender(external.package);
+    const welcome = prepareWelcome(alice, bob, external, 1, [guest]);
+    for (const member of [bob, guest]) {
+      expect(member.processWelcome(welcome).success).toBe(true);
+      expect(member.executeTransition(1)).toBe(true);
+      member.session.setPassthroughMode(false, 0);
+    }
+
+    const opus = generatedOpus();
+    const reset = bob.resetDiagnostics;
+    for (let frame = 0; frame < 400; frame++) {
+      expect(bob.decrypt(opus, ALICE)).toBeNull();
+      jest.advanceTimersByTime(20);
+    }
+    expect(bob.session.getDecryptionStats(ALICE)).toMatchObject({
+      failures: 400,
+      attempts: 0,
+      passthroughs: 0,
+    });
+    expect(bob.resetDiagnostics).toBe(reset);
+    expect(bob.protocolVersion).toBe(1);
+    for (let frame = 0; frame < 50; frame++) {
+      const encrypted = guest.session.encryptOpus(opus);
+      expect(bob.decrypt(encrypted, guest.userId)).toEqual(opus);
+    }
+    expect(bob.session.getDecryptionStats(guest.userId)).toMatchObject({
+      successes: 50,
+      passthroughs: 0,
+    });
+
+    expect(
+      bob.prepareTransition({ transition_id: 2, protocol_version: 0 }),
+    ).toBe(true);
+    expect(bob.executeTransition(2)).toBe(true);
+    expect(bob.protocolVersion).toBe(0);
+    expect(bob.decrypt(opus, ALICE)).toEqual(opus);
+  } finally {
+    jest.useRealTimers();
+    guest.destroy();
+    alice.destroy();
+    bob.destroy();
+  }
+});
+
+function damagedAudio(sender, opus) {
+  const encrypted = sender.session.encryptOpus(opus);
+  encrypted[0] ^= 1;
+  return encrypted;
+}
+
+test("only failed authentication advances recovery after an initial welcome", () => {
   const { alice, bob, external } = createMembers({
     decryptionFailureTolerance: 1,
   });
@@ -185,14 +280,16 @@ test("requests DAVE recovery after repeated failures following an initial welcom
     bob.session.setPassthroughMode(false, 0);
 
     const opus = generatedOpus();
+    feed(damagedAudio(alice, opus));
     feed(opus);
     expect(invalidation).not.toHaveBeenCalled();
-    feed(opus);
+    feed(damagedAudio(alice, opus));
     expect(
       onDrop.mock.calls.map(([, reason, state]) => [reason, state]),
     ).toEqual([
+      ["cryptorRejected", { networkingCode: 4, daveDecryptReset: false }],
       ["passthroughDisabled", { networkingCode: 4, daveDecryptReset: false }],
-      ["passthroughDisabled", { networkingCode: 4, daveDecryptReset: true }],
+      ["cryptorRejected", { networkingCode: 4, daveDecryptReset: true }],
     ]);
     feed(alice.session.encryptOpus(opus));
     expect(onPending).toHaveBeenCalledWith(
@@ -236,8 +333,8 @@ test("authenticated audio during voice resume clears the deferred failure streak
     connection.state.status = VoiceConnectionStatus.Connecting;
     connection.state.networking.state.code = NetworkingStatusCode.Resuming;
 
-    feed(opus);
-    feed(opus);
+    feed(damagedAudio(alice, opus));
+    feed(damagedAudio(alice, opus));
     expect(stream.read()).toBeNull();
     expect(onDrop.mock.calls.map(([, , state]) => state)).toEqual(
       Array(2).fill({ networkingCode: 5, daveDecryptReset: false }),
@@ -252,7 +349,7 @@ test("authenticated audio during voice resume clears the deferred failure streak
 
     connection.state.status = VoiceConnectionStatus.Ready;
     connection.state.networking.state.code = NetworkingStatusCode.Ready;
-    feed(opus);
+    feed(damagedAudio(alice, opus));
     expect(bob.session.ready).toBe(true);
     expect(bob.resetDiagnostics).toBe(reset);
     feed(alice.session.encryptOpus(opus));
@@ -636,6 +733,7 @@ test("CJS and ESM wrappers authenticate real two-member activation with passthro
         const activated = bob.executeTransition(1);
         bob.session.setPassthroughMode(false, 0);
         const drop = { networkingCode: 4 };
+        for (let i = 0; i < 51; i++) bob.decrypt(opus, '100');
         bob.decrypt(opus, '100', drop);
         const recovered = { networkingCode: 4 };
         const plaintext = bob.decrypt(ciphertext, '100', recovered);

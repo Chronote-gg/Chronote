@@ -2,6 +2,7 @@
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 jest.mock("../../src/services/recordingContentService");
 
+import { createRecordingCheckpointCapture } from "../../src/services/recordingCheckpointCapture";
 import { createMeeting } from "./fixtures/voiceSubscriptionMeeting";
 import { subscribeToUserVoice, stopRecordingCapture } from "../../src/audio";
 import { OpusDiagnosticDecoder } from "../../src/utils/opusDiagnosticDecoder";
@@ -26,6 +27,9 @@ test("a small DAVE drop leaves capture active and eligible to finish without a w
   }
   expect(streams[0].listenerCount("davePendingInput")).toBe(0);
   expect(streams[0].listenerCount("daveDecryptDrop")).toBe(0);
+  expect(streams[0].listenerCount("rtpNonMedia")).toBe(0);
+  expect(streams[0].listenerCount("rtpShortDatagram")).toBe(0);
+  expect(streams[0].listenerCount("rtpInvalidLength")).toBe(0);
 });
 
 test("small losses across reset episodes are counted together and logged at stop", async () => {
@@ -75,6 +79,9 @@ test("small losses across reset episodes are counted together and logged at stop
     expect(summaries).toEqual([
       {
         meetingId: meeting.meetingId,
+        rtpNonMediaPackets: 0,
+        rtpShortDatagrams: 0,
+        rtpInvalidLengthPackets: 0,
         pendingPackets: 4,
         decryptFailedPackets: 1,
         audioUpperBoundMs: 600,
@@ -102,19 +109,29 @@ test("small losses across reset episodes are counted together and logged at stop
   }
 });
 
-test("no-drop coverage is emitted once for a captured meeting", async () => {
-  const { meeting } = createMeeting([]);
-  const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+test("no-drop coverage separates empty packets, invalid lengths and short datagrams", async () => {
+  const streams: PassThrough[] = [];
+  const { meeting } = createMeeting(streams);
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
   try {
     await subscribeToUserVoice(meeting, "user-1");
+    for (let i = 0; i < 52; i++) streams[0].emit("rtpNonMedia");
+    for (let i = 0; i < 19; i++) streams[0].emit("rtpShortDatagram");
+    streams[0].emit("rtpInvalidLength");
+    expect(meeting.audioData.captureIncomplete).toBeUndefined();
     stopRecordingCapture(meeting);
     stopRecordingCapture(meeting);
-    expect(info).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
     const prefix = "DAVE receive loss summary ";
-    expect(info.mock.calls[0][0]).toContain(prefix);
+    expect(warn.mock.calls[0][0]).toContain(prefix);
     expect(
-      JSON.parse(String(info.mock.calls[0][0]).slice(prefix.length)),
+      JSON.parse(String(warn.mock.calls[0][0]).slice(prefix.length)),
     ).toMatchObject({
+      rtpNonMediaPackets: 52,
+      rtpShortDatagrams: 19,
+      rtpInvalidLengthPackets: 1,
+      decryptFailedPackets: 0,
+      pendingPackets: 0,
       audioUpperBoundMs: 0,
       rtpEstimatedPackets: 0,
       rtpUnknownPackets: 0,
@@ -129,7 +146,34 @@ test("no-drop coverage is emitted once for a captured meeting", async () => {
     });
   } finally {
     stopRecordingCapture(meeting);
+    warn.mockRestore();
+  }
+});
+
+test.each([
+  ["rtpNonMedia", "info"],
+  ["rtpShortDatagram", "warn"],
+  ["rtpInvalidLength", "warn"],
+])("logs %s at the appropriate level once at stop", async (event, level) => {
+  const streams: PassThrough[] = [];
+  const { meeting } = createMeeting(streams);
+  const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    for (let n = 0; n < 60; n++) streams[0].emit(event);
+    expect(info).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    stopRecordingCapture(meeting);
+    stopRecordingCapture(meeting);
+    expect(info).toHaveBeenCalledTimes(level === "info" ? 1 : 0);
+    expect(warn).toHaveBeenCalledTimes(level === "warn" ? 1 : 0);
+    expect(meeting.audioData.captureIncomplete).toBeUndefined();
+    expect(meeting.audioData.daveLossUpperBoundMs).toBeUndefined();
+  } finally {
+    stopRecordingCapture(meeting);
     info.mockRestore();
+    warn.mockRestore();
   }
 });
 
@@ -233,5 +277,61 @@ test("stop separates decrypt resets, resume drops, and authenticated Ready strea
   } finally {
     stopRecordingCapture(meeting);
     warn.mockRestore();
+  }
+});
+
+test("capture stop reports only aggregate checkpoint corrections from decoded RTP", async () => {
+  jest.useFakeTimers({ now: 1000 });
+  const streams: PassThrough[] = [];
+  const { meeting, receiver } = createMeeting(streams);
+  const capture = createRecordingCheckpointCapture({
+    directory: "unused",
+    remoteOnly: true,
+    startedAt: Date.now(),
+    signal: new AbortController().signal,
+    stopCapture: (reason) => {
+      throw new Error(reason);
+    },
+    commit: async () => true,
+  });
+  meeting.recordingCapture = capture;
+  const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+  try {
+    await subscribeToUserVoice(meeting, "user-1");
+    for (let i = 0; i < 14; i++) {
+      const packet = Buffer.from([0xf8, 0xff, 0xfe]);
+      const receivedAtMs = i === 0 ? 1000 : 1220;
+      jest.setSystemTime(receivedAtMs);
+      receiver.packetDiagnostics.set(packet, {
+        rtp: {
+          sequence: i,
+          timestamp: i * 960,
+          ssrc: 42,
+          marker: false,
+          receivedAtMs,
+        },
+      });
+      streams[0].write(packet);
+    }
+    stopRecordingCapture(meeting);
+    stopRecordingCapture(meeting);
+    const prefix = "DAVE receive loss summary ";
+    const lines = info.mock.calls
+      .map(([value]) => String(value))
+      .filter((line) => line.startsWith(prefix));
+    expect(lines).toHaveLength(1);
+    const summary = JSON.parse(lines[0].slice(prefix.length));
+    expect(summary.checkpointRtpTiming).toEqual({
+      candidates: 1,
+      correctedGaps: 1,
+      correctedMs: 200,
+    });
+    expect(summary.audioUpperBoundMs).toBe(0);
+  } finally {
+    stopRecordingCapture(meeting);
+    info.mockRestore();
+    await capture.finish();
+    capture.releaseSettledBuffers();
+    jest.useRealTimers();
   }
 });

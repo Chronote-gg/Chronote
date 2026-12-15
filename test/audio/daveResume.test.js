@@ -1,7 +1,6 @@
 /** @jest-environment node */
 
 import { Buffer } from "node:buffer";
-import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { setImmediate } from "node:timers/promises";
 import { expect, jest, test } from "@jest/globals";
@@ -10,9 +9,11 @@ import {
   NetworkingStatusCode,
   VoiceConnection,
   VoiceConnectionStatus,
+  VoiceReceiver,
   EndBehaviorType,
 } from "@discordjs/voice";
 import prism from "prism-media";
+import { sealRtp } from "./fixtures/voiceTransport.mjs";
 
 // Exercise the installed library's state machine without opening network sockets.
 class OfflineNetworking extends Networking {
@@ -85,17 +86,7 @@ test.each([
     header[0] = 0x80;
     header[1] = 0x78;
     header.writeUInt32BE(123, 8);
-    const nonce = Buffer.alloc(12);
-    nonce.writeUInt32BE(1);
-    const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce);
-    cipher.setAAD(header);
-    const rtp = Buffer.concat([
-      header,
-      cipher.update(hasDave ? ciphertext : plaintext),
-      cipher.final(),
-      cipher.getAuthTag(),
-      nonce.subarray(0, 4),
-    ]);
+    const rtp = sealRtp(key, header, hasDave ? ciphertext : plaintext, 1);
 
     async function receive() {
       dave.decrypt.mockClear();
@@ -153,6 +144,148 @@ test.each([
       expect(await receive()).toEqual(expected);
     } finally {
       connection.destroy();
+    }
+  },
+);
+
+function packetWithPadding(
+  headerFlags,
+  extensionType,
+  media,
+  paddingSize,
+  sequence,
+) {
+  const key = Buffer.alloc(32, 1);
+  const count = headerFlags & 15;
+  const base = Buffer.alloc(12 + count * 4);
+  base[0] = headerFlags;
+  base[1] = 0x78;
+  base.writeUInt16BE(sequence, 2);
+  base.writeUInt32BE(123, 8);
+  const extension = Buffer.alloc(extensionType ? 4 : 0);
+  const prefix = Buffer.alloc(extensionType ? 8 : 0);
+  if (extensionType) {
+    extension.writeUInt16BE(extensionType);
+    extension.writeUInt16BE(prefix.length / 4, 2);
+  }
+  const padding = Buffer.alloc(paddingSize, paddingSize);
+  const header = Buffer.concat([base, extension]);
+  const body = Buffer.concat([prefix, media, padding]);
+  return sealRtp(key, header, body, sequence);
+}
+
+test.each([
+  [0xa0, 0, 32],
+  [0xa0, 0, 0],
+  [0xb0, 0xbede, 0],
+  [0xb0, 0xbede, 24],
+  // The last byte claims eight padding bytes but just six follow the extension.
+  [0xb0, 0x1000, 0, Buffer.from([0, 0, 0, 0, 0, 8]), "rtpInvalidLength"],
+  [0xb1, 0x1000, 8],
+  [0x90, 0xbede, 0],
+  [0x80, 0, 0],
+])(
+  "RTP flags %i and extension %i skip empty media but preserve the next padded packet",
+  (
+    flags,
+    extension,
+    padding,
+    emptyBody = Buffer.alloc(0),
+    event = "rtpNonMedia",
+  ) => {
+    const dave = { decrypt: jest.fn((data) => data) };
+    const connection = new EventEmitter();
+    connection.state = {
+      status: VoiceConnectionStatus.Ready,
+      networking: { state: { code: NetworkingStatusCode.Ready, dave } },
+    };
+    const receiver = new VoiceReceiver(connection);
+    const stream = receiver.subscribe("speaker");
+    const empty = jest.fn();
+    stream.on(event, empty);
+    const unexpected = jest.fn();
+    stream.on(
+      event === "rtpNonMedia" ? "rtpInvalidLength" : "rtpNonMedia",
+      unexpected,
+    );
+    const receive = (bytes, sequence, size = padding) =>
+      receiver.parsePacket(
+        packetWithPadding(flags, extension, bytes, size, sequence),
+        "aead_aes256_gcm_rtpsize",
+        Buffer.alloc(12),
+        Buffer.alloc(32, 1),
+        "speaker",
+      );
+    try {
+      expect(receive(emptyBody, 1)).toBeNull();
+      expect(empty.mock.calls).toEqual([[]]);
+      expect(dave.decrypt).not.toHaveBeenCalled();
+      const media = Buffer.from([0xf8, 0xff, 0xfe]);
+      const validPadding = flags & 32 ? padding || 1 : 0;
+      expect(receive(media, 2, validPadding)).toEqual(media);
+      expect(dave.decrypt).toHaveBeenCalledTimes(1);
+      expect(empty).toHaveBeenCalledTimes(1);
+      expect(unexpected).not.toHaveBeenCalled();
+    } finally {
+      stream.destroy();
+    }
+  },
+);
+
+test.each([false, true])(
+  "an empty UDP packet keeps the speaker subscribed for the next decode (truncated first: %s)",
+  async (truncated) => {
+    const connection = new EventEmitter();
+    connection.state = {
+      status: VoiceConnectionStatus.Ready,
+      networking: { state: { code: NetworkingStatusCode.Ready } },
+    };
+    const receiver = new VoiceReceiver(connection);
+    receiver.connectionData = {
+      encryptionMode: "aead_aes256_gcm_rtpsize",
+      nonceBuffer: Buffer.alloc(12),
+      secretKey: Buffer.alloc(32, 1),
+    };
+    receiver.ssrcMap.update({ userId: "speaker", audioSSRC: 123 });
+    const stream = receiver.subscribe("speaker");
+    const decoder = new prism.opus.Decoder({
+      rate: 48000,
+      channels: 2,
+      frameSize: 960,
+    });
+    const empty = jest.fn();
+    const short = jest.fn();
+    const error = jest.fn();
+    const decoded = jest.fn();
+    stream.on("rtpNonMedia", empty);
+    stream.on("rtpShortDatagram", short);
+    stream.on("error", error);
+    decoder.on("data", decoded);
+    decoder.on("error", error);
+    stream.pipe(decoder);
+    try {
+      const packet = packetWithPadding(0xb1, 0x1000, Buffer.alloc(0), 8, 1);
+      // A CSRC and extension preamble put the minimum encrypted size at 40.
+      const undersized = Buffer.from(packet.subarray(0, 39));
+      if (truncated) receiver.onUdpMessage(undersized);
+      receiver.onUdpMessage(undersized.subarray(0, 11));
+      undersized[1] = 0;
+      receiver.onUdpMessage(undersized);
+      undersized[1] = 0x78;
+      undersized.writeUInt32BE(456, 8);
+      receiver.onUdpMessage(undersized);
+      receiver.onUdpMessage(packet);
+      const media = Buffer.from([0xf8, 0xff, 0xfe]);
+      receiver.onUdpMessage(packetWithPadding(0xa0, 0, media, 8, 2));
+      await setImmediate();
+      expect(error).not.toHaveBeenCalled();
+      expect(stream.destroyed).toBe(false);
+      expect(short.mock.calls).toEqual(truncated ? [[]] : []);
+      expect(empty.mock.calls).toEqual([[]]);
+      expect(decoded).toHaveBeenCalledTimes(1);
+    } finally {
+      stream.destroy();
+      decoder.destroy();
     }
   },
 );

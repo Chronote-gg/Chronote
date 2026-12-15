@@ -28,8 +28,8 @@ export type DaveLossTimingSummary = {
   rtpUnestimatedPacketCounts: Partial<Record<RtpUnestimatedReason, number>>;
 };
 
-const RTP_TICKS_PER_MS = 48;
-const MAX_NEIGHBOR_AGE_MS = 1000;
+export const RTP_TICKS_PER_MS = 48;
+export const MAX_NEIGHBOR_AGE_MS = 1000;
 const MAX_CAPTURE_JITTER_MS = 60;
 const OPUS_FRAME_TICKS = 120;
 
@@ -58,19 +58,22 @@ function validOpusDuration(ticks?: number): ticks is number {
   );
 }
 
-export function hasContinuousDecodedRtp(
+export function decodedRtpStep(
   previous: VoicePacketTiming,
   previousDecodedTicks: number,
   next: VoicePacketTiming,
-): boolean {
-  return (
-    !next.marker &&
-    !adjacencyIssue(previous, next) &&
-    validOpusDuration(previousDecodedTicks) &&
-    next.receivedAtMs - previous.receivedAtMs <=
-      previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS &&
-    ticksBetween(previous, next) === previousDecodedTicks
-  );
+): "adjacent" | "delayed" | "unrelated" {
+  if (
+    next.marker ||
+    adjacencyIssue(previous, next) ||
+    !validOpusDuration(previousDecodedTicks) ||
+    ticksBetween(previous, next) !== previousDecodedTicks
+  )
+    return "unrelated";
+  return next.receivedAtMs - previous.receivedAtMs <=
+    previousDecodedTicks / RTP_TICKS_PER_MS + MAX_CAPTURE_JITTER_MS
+    ? "adjacent"
+    : "delayed";
 }
 
 export class DaveLossTiming {
@@ -201,6 +204,8 @@ export class DaveLossTiming {
 }
 
 type DaveDropKind = "pendingPackets" | "decryptFailedPackets";
+export type RtpDiscardKind =
+  "rtpNonMediaPackets" | "rtpShortDatagrams" | "rtpInvalidLengthPackets";
 type DaveDecryptFailure =
   "noDecryptor" | "passthroughDisabled" | "cryptorRejected" | "other";
 export type DaveDecryptDropDiagnostics = Pick<
@@ -218,7 +223,7 @@ function emptyReceiverRecovery() {
 }
 
 type DaveReceiveSummary = DaveLossTimingSummary &
-  Record<DaveDropKind, number> & {
+  Record<DaveDropKind | RtpDiscardKind, number> & {
     decryptFailureCounts: Partial<Record<DaveDecryptFailure, number>>;
     receiverRecovery: ReturnType<typeof emptyReceiverRecovery>;
     firstDropAgeMs?: number;
@@ -232,6 +237,9 @@ function getDaveReceiveSummary(meeting: MeetingData): DaveReceiveSummary {
   const existing = daveReceiveLoss.get(meeting);
   if (existing) return existing;
   const summary: DaveReceiveSummary = {
+    rtpNonMediaPackets: 0,
+    rtpShortDatagrams: 0,
+    rtpInvalidLengthPackets: 0,
     pendingPackets: 0,
     decryptFailedPackets: 0,
     decryptFailureCounts: {},
@@ -258,6 +266,10 @@ function decryptFailureCategory(failure: unknown): DaveDecryptFailure {
     default:
       return "other";
   }
+}
+
+export function recordRtpDiscard(meeting: MeetingData, kind: RtpDiscardKind) {
+  getDaveReceiveSummary(meeting)[kind]++;
 }
 
 export function recordDaveDecryptFailure(
@@ -343,6 +355,10 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
     "DAVE receive loss summary " +
     JSON.stringify({
       meetingId: meeting.meetingId,
+      checkpointRtpTiming: meeting.recordingCapture?.rtpGapTiming,
+      rtpNonMediaPackets: loss.rtpNonMediaPackets,
+      rtpShortDatagrams: loss.rtpShortDatagrams,
+      rtpInvalidLengthPackets: loss.rtpInvalidLengthPackets,
       pendingPackets,
       decryptFailedPackets,
       audioUpperBoundMs,
@@ -362,6 +378,11 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
       firstDropAgeMs,
       lastDropAgeMs,
     });
-  if (pendingPackets + decryptFailedPackets > 0) console.warn(message);
+  if (
+    pendingPackets + decryptFailedPackets > 0 ||
+    loss.rtpInvalidLengthPackets > 0 ||
+    loss.rtpShortDatagrams > 0
+  )
+    console.warn(message);
   else console.info(message);
 }

@@ -63,6 +63,8 @@ If Notion automation is enabled, Chronote exports completed meeting notes after 
 
 Chronote saves audio in short pieces while it records. If the Chronote process recording a meeting stops unexpectedly, for example during a restart, Chronote finishes the meeting automatically from the audio saved before the interruption. It does not join the voice channel again. Processing follows the meeting's original transcription and notes settings. It does not generate notes when notes were disabled, and it does not invent notes when no usable saved speech remains. A meeting with no saved audio at all ends as failed without a notice.
 
+If Chronote tells you it stopped because it could not safely save audio, the last part of the conversation may be missing. Start a new recording before continuing the discussion. Check where the saved recording ends before relying on the notes.
+
 Partial notes from an interrupted recording keep an **Interrupted** status and say that the recording was interrupted. They show when it ended where Chronote knows that time, and say so when it does not. A warning explains that they cover only the saved recording. The warning remains after notes edits and corrections, and appears in Discord, the library, shared meetings, copied or downloaded notes, Remote MCP, and Notion exports. Known transcription gaps still carry a warning even when recording itself finished.
 
 The server can start a new meeting within about a minute of the interruption. It does not wait for the interrupted meeting to finish processing.

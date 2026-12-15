@@ -55,9 +55,11 @@ import {
   recordDaveDrop,
   recordDaveDecryptFailure,
   recordDaveAuthenticatedReadyStreakBreak,
+  recordRtpDiscard,
   startDaveReceiveTiming,
   type DaveDecryptDropDiagnostics,
   type DaveLossTiming,
+  type RtpDiscardKind,
   type VoicePacketTiming,
   type VoiceReceiverDiagnostics,
 } from "./utils/daveLossTiming";
@@ -658,10 +660,24 @@ export async function subscribeToUserVoice(
       recordDaveDecryptFailure(meeting, failure, diagnostics);
       lossTiming.drop(rtp);
     };
+    const countRtpDiscard = (kind: RtpDiscardKind) => {
+      if (subscriptionState.suppressResubscribe || !isCaptureActive(meeting))
+        return;
+      recordRtpDiscard(meeting, kind);
+    };
+    const onRtpNonMedia = () => countRtpDiscard("rtpNonMediaPackets");
+    const onRtpShort = () => countRtpDiscard("rtpShortDatagrams");
+    const onInvalidLength = () => countRtpDiscard("rtpInvalidLengthPackets");
+    opusStream.on("rtpNonMedia", onRtpNonMedia);
+    opusStream.on("rtpShortDatagram", onRtpShort);
+    opusStream.on("rtpInvalidLength", onInvalidLength);
     opusStream.on("davePendingInput", onDavePendingInput);
     opusStream.on("daveDecryptDrop", onDaveDecryptDrop);
     const opusListenerCleanups = [
       () => opusStream.removeListener("error", onOpusError),
+      () => opusStream.removeListener("rtpNonMedia", onRtpNonMedia),
+      () => opusStream.removeListener("rtpShortDatagram", onRtpShort),
+      () => opusStream.removeListener("rtpInvalidLength", onInvalidLength),
       () => opusStream.removeListener("davePendingInput", onDavePendingInput),
       () => opusStream.removeListener("daveDecryptDrop", onDaveDecryptDrop),
     ];
