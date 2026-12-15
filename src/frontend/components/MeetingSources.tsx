@@ -13,11 +13,21 @@ export type MeetingSourcesProps = {
   scope: MeetingBrowseScope;
   onSelect: (scope: MeetingBrowseScope) => void;
 };
-function SourceIcon({ source }: { source: MeetingSource }) {
+export function MeetingSourceIcon({
+  source,
+  compact = false,
+}: {
+  source: MeetingSource;
+  compact?: boolean;
+}) {
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   const icon = source.icon;
   return (
-    <span className={classes.icon}>
+    <span
+      className={classes.icon}
+      data-compact={compact || undefined}
+      aria-hidden={compact || undefined}
+    >
       {icon && failedIcon !== icon ? (
         <img
           alt=""
@@ -81,7 +91,7 @@ export default function MeetingSources({
             }
             onClick={() => onSelect({ kind: "guild", serverId: source.id })}
           >
-            <SourceIcon source={source} />
+            <MeetingSourceIcon source={source} />
             <span className={classes.name} title={source.name}>
               {source.name}
               {source.retainedAccess ? <small>Previous server</small> : null}

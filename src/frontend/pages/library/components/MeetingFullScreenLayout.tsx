@@ -1,11 +1,60 @@
 import type { ReactNode } from "react";
-import { Box, useMantineTheme } from "@mantine/core";
+import { Box, ScrollArea, Stack, useMantineTheme } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
+import { uiSpacing } from "../../../uiTokens";
+import Surface from "../../../components/Surface";
 
 type MeetingFullScreenLayoutProps = {
   left: ReactNode;
   right: ReactNode;
 };
+
+export function MeetingTranscriptSurface({
+  children,
+  contained,
+}: {
+  children: ReactNode;
+  contained: boolean;
+}) {
+  return (
+    <Surface
+      p="md"
+      style={
+        contained
+          ? {
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }
+          : undefined
+      }
+    >
+      {children}
+    </Surface>
+  );
+}
+
+export function MeetingFullScreenNotes({ children }: { children: ReactNode }) {
+  return (
+    <ScrollArea
+      style={{ flex: 1, minHeight: 0 }}
+      offsetScrollbars
+      type="always"
+      scrollbarSize={10}
+      data-visual-scroll
+      data-testid="meeting-detail-left-scroll"
+      styles={{
+        viewport: {
+          paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
+        },
+      }}
+    >
+      <Stack gap="md">{children}</Stack>
+    </ScrollArea>
+  );
+}
 
 export function MeetingFullScreenLayout({
   left,

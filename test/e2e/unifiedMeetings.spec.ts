@@ -1,15 +1,197 @@
 import { expect, test } from "./fixtures";
-import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
 import { assertPageCanScroll } from "./scrollAssertions";
+import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
+
+for (const width of [390, 1280]) {
+  test(`chapters jump to the transcript and share playback at ${width}px`, async ({
+    page,
+    libraryPage,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await mockUnifiedMeetings(page, { scenario: "chapters" });
+    await page.goto("/portal/meetings");
+    await libraryPage.openFirstMeeting();
+    if (width === 1280) await libraryPage.drawerFullscreenToggle().click();
+
+    const drawer = libraryPage.drawer();
+    const heading = drawer.getByRole("heading", { name: "Review handoff" });
+    const jump = heading.getByRole("button");
+    const scroll =
+      width === 1280
+        ? libraryPage.drawerTimelineViewport()
+        : libraryPage.drawerContent();
+    const player = drawer.locator("audio");
+    await expect(player).toHaveJSProperty("paused", true);
+    const longMessage = drawer.locator('[data-event-id="chapter-chat-0"]');
+    await expect(longMessage).toContainText("https://example.com/plan/");
+    for (const container of [longMessage, libraryPage.drawerContent()]) {
+      expect(
+        await container.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    await expect(libraryPage.drawerContent()).toHaveCSS("overflow-x", "hidden");
+    const audioJump = drawer
+      .getByRole("button", { name: /^Review handoff/ })
+      .first();
+    await expect(audioJump).toContainText("0:00");
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Jump to chapter in transcript",
+    );
+    await expect(heading.locator("..")).toContainText("Audio 0:00");
+    await audioJump.scrollIntoViewIfNeeded();
+    const before = await scroll.evaluate((node) => node.scrollTop);
+    await audioJump.click();
+    await expect(jump).toBeFocused();
+    await expect(jump).toBeInViewport();
+    await expect
+      .poll(() => scroll.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(before);
+    await expect(player).toHaveJSProperty("currentTime", 0);
+
+    const line = drawer.locator('[data-event-id="handoff-line"]');
+    await expect(
+      heading.locator("xpath=../following-sibling::*[1]"),
+    ).toHaveAttribute("data-event-id", "handoff-line");
+    await player.evaluate((element: HTMLAudioElement) => {
+      element.playbackRate = 0.25;
+    });
+    await drawer
+      .getByRole("button", { name: "Play chapter, Review handoff" })
+      .last()
+      .click();
+    const chapterPauses = drawer.getByRole("button", {
+      name: "Pause chapter, Review handoff",
+    });
+    await expect(chapterPauses).toHaveCount(2);
+    await expect(line.getByRole("button", { name: /^Pause,/ })).toBeVisible();
+    await chapterPauses.last().click();
+    await expect(player).toHaveJSProperty("paused", true);
+    await expect(chapterPauses).toHaveCount(0);
+
+    await player.evaluate((element: HTMLAudioElement) => element.play());
+    await expect(chapterPauses).toHaveCount(2);
+    await line.getByRole("button", { name: /^Pause,/ }).click();
+    await expect(player).toHaveJSProperty("paused", true);
+    await expect(chapterPauses).toHaveCount(0);
+
+    await drawer.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Chat", exact: true }).check();
+    await expect(line).toHaveCount(0);
+    await expect(heading).toHaveCount(0);
+    await expect(
+      drawer.getByRole("heading", { name: "Project brief" }),
+    ).toHaveCount(0);
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Seek to chapter in audio",
+    );
+    const showAll = page.getByRole("button", { name: "Show all", exact: true });
+    await showAll.click();
+    await expect(showAll).toBeVisible();
+    await expect(heading).toBeVisible();
+    await expect(audioJump).toHaveAccessibleDescription(
+      "Jump to chapter in transcript",
+    );
+  });
+}
+
+test("switching from fullscreen to mobile clears playback for the replaced player", async ({
+  page,
+  libraryPage,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockUnifiedMeetings(page, { scenario: "chapters" });
+  await page.goto("/portal/meetings");
+  await libraryPage.openFirstMeeting();
+  const drawer = libraryPage.drawer();
+  const audio = drawer.locator("audio");
+  const seek = drawer.getByRole("button", { name: /^Review handoff/ });
+  await expect(seek).toHaveAccessibleDescription("Seek to chapter in audio");
+  await seek.click();
+  await expect(audio).toHaveJSProperty("currentTime", 0.5);
+  await expect(audio).toHaveJSProperty("paused", true);
+  await audio.evaluate((element: HTMLAudioElement) => {
+    element.playbackRate = 0.25;
+  });
+  await drawer
+    .getByRole("button", { name: "Play chapter, Project brief" })
+    .click();
+  await drawer
+    .getByRole("button", { name: "Pause chapter, Project brief" })
+    .click();
+  await expect(audio).toHaveJSProperty("paused", true);
+  await libraryPage.drawerFullscreenToggle().click();
+  await audio.evaluate((element: HTMLAudioElement) => {
+    element.playbackRate = 0.25;
+  });
+  await drawer
+    .getByRole("button", { name: "Play chapter, Project brief" })
+    .first()
+    .click();
+  const pauses = drawer.getByRole("button", { name: /^Pause chapter,/ });
+  await expect(pauses).toHaveCount(2);
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  await expect(
+    drawer.getByRole("region", { name: "Meeting audio" }),
+  ).toBeVisible();
+  await expect(audio).toHaveJSProperty("paused", true);
+  await expect(pauses).toHaveCount(0);
+  await expect(
+    drawer.locator('[data-event-id][aria-current="true"]'),
+  ).toHaveCount(0);
+});
 
 test("mobile keeps results visible and secondary filters available on demand", async ({
   page,
   libraryPage,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockUnifiedMeetings(page);
+  const animatedIcon =
+    "https://cdn.discordapp.com/icons/engineering/a_sandbox_qa.gif?size=128";
+  await page.route(animatedIcon, (route) =>
+    route.fulfill({
+      contentType: "image/gif",
+      body: Buffer.from(
+        "R0lGODlhCAAIAIEAAGtn7wAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAEgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBEgABACwAAAAACAAIAIHpbcsAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7",
+        "base64",
+      ),
+    }),
+  );
+  await mockUnifiedMeetings(page, { manySources: true, animatedSource: true });
   await page.goto("/portal/meetings");
   await expect(libraryPage.firstMeeting()).toBeInViewport();
+  const source = page.getByRole("combobox", { name: "Meeting source" });
+  await expect(source).toHaveValue("All meetings");
+  await expect(
+    page
+      .getByTestId("meeting-browse-scroll")
+      .getByRole("link", { name: "Docs" }),
+  ).not.toBeInViewport();
+  await source.click();
+  const engineering = page.getByRole("option", {
+    name: "Engineering HQ",
+    exact: true,
+  });
+  const optionIcon = engineering.locator("img");
+  await expect(optionIcon).toHaveAttribute("src", animatedIcon);
+  await expect
+    .poll(() =>
+      optionIcon.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+    )
+    .toBe(8);
+  await page.screenshot({
+    path: testInfo.outputPath("mobile-source-options.png"),
+  });
+  await engineering.click();
+  await expect(source).toHaveValue("Engineering HQ");
+  const selectedIcon = source.locator("..").locator("img");
+  await expect(selectedIcon).toHaveAttribute("src", animatedIcon);
+  await expect
+    .poll(() =>
+      selectedIcon.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+    )
+    .toBe(8);
+  await expect(libraryPage.meetingRows()).toHaveCount(1);
   await expect(page.getByTestId("library-range")).toBeHidden();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await expect(page.getByTestId("library-range")).toBeVisible();
@@ -146,6 +328,27 @@ test("denied source settles without loading or first-meeting guidance", async ({
   });
 });
 
+for (const width of [390, 1280]) {
+  test(`short Meetings list keeps the footer at the bottom at ${width}px`, async ({
+    page,
+  }) => {
+    const height = 1024;
+    await page.setViewportSize({ width, height });
+    await mockUnifiedMeetings(page, { scenario: "empty" });
+    await page.goto("/portal/meetings");
+    await expect(
+      page.getByRole("button", { name: "Upload recording", exact: true }),
+    ).toBeVisible();
+    const link = page
+      .getByTestId("meeting-browse-scroll")
+      .getByRole("link", { name: "Docs" });
+    await expect(link).toBeInViewport();
+    await expect
+      .poll(() => link.evaluate((node) => node.getBoundingClientRect().bottom))
+      .toBeGreaterThan(height - 100);
+  });
+}
+
 for (const width of [390, 767, 768, 1280])
   test(`ordinary portal scroll boundaries at ${width}px`, async ({
     page,
@@ -164,16 +367,21 @@ for (const width of [390, 767, 768, 1280])
       .getByRole("region", { name: "Meeting sources" })
       .filter({ visible: true });
     await assertPageCanScroll(page, content);
-    await assertPageCanScroll(page, sources);
+    if (width >= 768) await assertPageCanScroll(page, sources);
+    else
+      await expect(
+        page.getByRole("combobox", { name: "Meeting source" }),
+      ).toBeVisible();
     expect(await content.evaluate((node) => node.scrollTop)).toBe(0);
-    const sourceBox = await sources.boundingBox();
     const contentBox = await page
       .getByTestId("unified-meetings-page")
       .boundingBox();
-    expect(sourceBox).not.toBeNull();
     expect(contentBox).not.toBeNull();
-    if (width >= 768) expect(sourceBox!.x).toBeLessThan(contentBox!.x);
-    else expect(sourceBox!.x).toBeGreaterThanOrEqual(contentBox!.x);
+    if (width >= 768) {
+      const sourceBox = await sources.boundingBox();
+      expect(sourceBox).not.toBeNull();
+      expect(sourceBox!.x).toBeLessThan(contentBox!.x);
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -181,6 +389,11 @@ for (const width of [390, 767, 768, 1280])
     ).toBe(true);
     await libraryPage.openFirstMeeting();
     await expect(libraryPage.drawer()).toContainText("Decision 1");
+    if (width < 768) {
+      await expect(libraryPage.drawerSummaryViewport()).toHaveCount(0);
+      await assertPageCanScroll(page, libraryPage.drawerContent());
+      return;
+    }
     await assertPageCanScroll(page, libraryPage.drawerSummaryViewport());
     await assertPageCanScroll(
       page,

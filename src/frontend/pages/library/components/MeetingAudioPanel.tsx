@@ -4,12 +4,19 @@ import type { MeetingChapter } from "../../../../types/meetingChapters";
 import { formatElapsedSeconds } from "../../../../utils/time";
 import { IconMicrophone } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
+import {
+  ChapterPlaybackButton,
+  type ChapterPlayback,
+} from "../../../components/ChapterPlaybackButton";
 
 type MeetingAudioPanelProps = {
   audioUrl?: string | null;
   accessEnabled?: boolean;
   audioRef?: RefObject<HTMLAudioElement | null>;
   chapters?: MeetingChapter[];
+  chapterPlayback?: ChapterPlayback;
+  chapterHeadingsVisible?: boolean;
+  onDurationChange?: (seconds: number) => void;
   onPlaybackTimeChange?: (seconds: number | null) => void;
 };
 
@@ -17,17 +24,22 @@ export function MeetingAudioPanel({
   audioUrl,
   accessEnabled = true,
   audioRef,
+  onDurationChange,
   onPlaybackTimeChange,
-  chapters = [],
+  chapters: candidates = [],
+  chapterPlayback,
+  chapterHeadingsVisible = false,
 }: MeetingAudioPanelProps) {
   const localAudioRef = useRef<HTMLAudioElement>(null);
   const playerRef = audioRef ?? localAudioRef;
   const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const playableChapters = chapters.filter(
-    ({ seconds }) => !duration || seconds < duration,
-  );
-  const activeChapter = playableChapters.findLastIndex(
+  const [localDuration, setLocalDuration] = useState(0);
+  const reportDuration = onDurationChange ?? setLocalDuration;
+  const chapters = localDuration
+    ? candidates.filter(({ seconds }) => seconds < localDuration)
+    : candidates;
+  const jump = chapterHeadingsVisible ? chapterPlayback?.jump : undefined;
+  const activeChapter = chapters.findLastIndex(
     ({ seconds }) => seconds <= position,
   );
   return (
@@ -53,7 +65,7 @@ export function MeetingAudioPanel({
           ref={playerRef}
           onDurationChange={(event) => {
             const length = event.currentTarget.duration;
-            setDuration(Number.isFinite(length) ? length : 0);
+            reportDuration(Number.isFinite(length) ? length : 0);
           }}
           controls
           preload="metadata"
@@ -74,7 +86,7 @@ export function MeetingAudioPanel({
           onWaiting={() => onPlaybackTimeChange?.(null)}
           onEnded={() => onPlaybackTimeChange?.(null)}
           onEmptied={() => {
-            setDuration(0);
+            reportDuration(0);
             setPosition(0);
             onPlaybackTimeChange?.(null);
           }}
@@ -87,7 +99,7 @@ export function MeetingAudioPanel({
           Audio isn't available for this meeting yet.
         </Text>
       )}
-      {accessEnabled && audioUrl && playableChapters.length > 0 ? (
+      {accessEnabled && audioUrl && chapters.length > 0 ? (
         <Stack gap="xs" mt="md">
           <Text component="h3" size="sm" fw={600}>
             Chapters
@@ -100,34 +112,56 @@ export function MeetingAudioPanel({
             p={0}
             style={{ listStyle: "none" }}
           >
-            {playableChapters.map(({ title, seconds }, index) => (
-              <li key={seconds}>
+            {chapters.map((chapter, index) => (
+              <Group component="li" key={chapter.seconds} gap={4} wrap="nowrap">
                 <Button
                   fullWidth
+                  style={{ flex: 1, minWidth: 0 }}
                   justify="space-between"
                   variant={index === activeChapter ? "light" : "subtle"}
                   color="cyan"
                   aria-current={index === activeChapter ? "true" : undefined}
-                  rightSection={formatElapsedSeconds(seconds)}
+                  title={
+                    jump
+                      ? "Jump to chapter in transcript"
+                      : "Seek to chapter in audio"
+                  }
+                  rightSection={formatElapsedSeconds(chapter.seconds)}
                   styles={{
-                    label: { whiteSpace: "normal", textAlign: "left" },
-                    root: { minHeight: 36, height: "auto" },
+                    root: { minHeight: 36, height: "auto", paddingBlock: 6 },
+                    inner: { height: "auto" },
+                    label: {
+                      display: "block",
+                      height: "auto",
+                      whiteSpace: "normal",
+                      textAlign: "left",
+                      overflowWrap: "anywhere",
+                      lineHeight: "var(--mantine-line-height-sm)",
+                      textBoxTrim: "none",
+                    },
                   }}
                   onClick={() => {
+                    if (jump?.(chapter.seconds)) return;
                     const audio = playerRef.current;
                     if (
                       audio &&
                       (!Number.isFinite(audio.duration) ||
-                        seconds < audio.duration)
+                        chapter.seconds < audio.duration)
                     ) {
-                      audio.currentTime = seconds;
-                      setPosition(seconds);
+                      audio.currentTime = chapter.seconds;
+                      setPosition(chapter.seconds);
                     }
                   }}
                 >
-                  {title}
+                  {chapter.title}
                 </Button>
-              </li>
+                {chapterPlayback ? (
+                  <ChapterPlaybackButton
+                    chapter={chapter}
+                    playback={chapterPlayback}
+                  />
+                ) : null}
+              </Group>
             ))}
           </Stack>
         </Stack>

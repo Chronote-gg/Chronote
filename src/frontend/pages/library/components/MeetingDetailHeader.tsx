@@ -23,6 +23,7 @@ type MeetingDetailHeaderProps = {
   shareDisabled: boolean;
   manageAccess?: ReactNode;
   fullScreen: boolean;
+  mobile: boolean;
   onEndMeeting: () => void;
   onDownload: () => void;
   onShare: () => void;
@@ -41,18 +42,33 @@ export default function MeetingDetailHeader({
   shareDisabled,
   manageAccess,
   fullScreen,
+  mobile,
   onEndMeeting,
   onDownload,
   onShare,
   onArchiveToggle,
   onToggleFullScreen,
 }: MeetingDetailHeaderProps) {
+  const actionPadding = mobile ? 8 : undefined;
+  const archiveAction = meeting.archivedAt
+    ? {
+        Icon: IconArchiveOff,
+        label: "Unarchive",
+        testId: "meeting-unarchive",
+      }
+    : { Icon: IconArchive, label: "Archive", testId: "meeting-archive" };
   return (
     <Stack gap={4}>
-      <Group justify="flex-end" align="center" wrap="wrap">
+      <Group
+        justify="flex-end"
+        align="center"
+        wrap="wrap"
+        gap={mobile ? 4 : "md"}
+      >
         {displayStatus === MEETING_STATUS.IN_PROGRESS &&
         canManageSelectedGuild ? (
           <Button
+            px={actionPadding}
             color="red"
             variant="light"
             loading={endMeetingPreflightLoading}
@@ -63,6 +79,7 @@ export default function MeetingDetailHeader({
         ) : null}
         <Button
           variant="light"
+          px={actionPadding}
           leftSection={<IconDownload size={16} />}
           onClick={onDownload}
           data-testid="meeting-download"
@@ -71,6 +88,7 @@ export default function MeetingDetailHeader({
         </Button>
         <Button
           variant="light"
+          px={actionPadding}
           leftSection={<IconLink size={16} />}
           onClick={onShare}
           disabled={sharePending || shareDisabled}
@@ -81,31 +99,26 @@ export default function MeetingDetailHeader({
         {manageAccess}
         {canManageMeetingMetadata ? (
           <Button
+            px={actionPadding}
             variant="subtle"
-            leftSection={
-              meeting.archivedAt ? (
-                <IconArchiveOff size={16} />
-              ) : (
-                <IconArchive size={16} />
-              )
-            }
+            leftSection={<archiveAction.Icon size={16} />}
             onClick={onArchiveToggle}
             loading={archivePending}
-            data-testid={
-              meeting.archivedAt ? "meeting-unarchive" : "meeting-archive"
-            }
+            data-testid={archiveAction.testId}
           >
-            {meeting.archivedAt ? "Unarchive" : "Archive"}
+            {archiveAction.label}
           </Button>
         ) : null}
-        <Button
-          variant={fullScreen ? "outline" : "light"}
-          leftSection={<IconFilter size={16} />}
-          onClick={onToggleFullScreen}
-          data-testid="meeting-fullscreen-toggle"
-        >
-          {fullScreen ? "Exit fullscreen" : "Open fullscreen"}
-        </Button>
+        {!mobile ? (
+          <Button
+            variant={fullScreen ? "outline" : "light"}
+            leftSection={<IconFilter size={16} />}
+            onClick={onToggleFullScreen}
+            data-testid="meeting-fullscreen-toggle"
+          >
+            {fullScreen ? "Exit fullscreen" : "Open fullscreen"}
+          </Button>
+        ) : null}
       </Group>
       <Text size="sm" c="dimmed">
         {meeting.dateLabel} | {meeting.durationLabel} | {meeting.channel}

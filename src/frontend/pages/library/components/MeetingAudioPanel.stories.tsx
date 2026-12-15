@@ -14,6 +14,9 @@ export default meta;
 
 type Story = StoryObj<typeof MeetingAudioPanel>;
 
+const finalChapterTitle =
+  "Equipment handoff and planning for the next round of changes, including outstanding tasks, review deadlines, and the final decisions";
+
 export const NoAudio: Story = {};
 
 export const WithAudio: Story = {
@@ -35,7 +38,8 @@ export const ChaptersMobile: Story = {
     audioUrl: "/mock-audio.wav",
     chapters: [
       { title: "Project updates", seconds: 0 },
-      { title: "Equipment handoff", seconds: 1.02 },
+      { title: finalChapterTitle, seconds: 1.02 },
+      { title: "Outside recording", seconds: 9999 },
     ],
   },
   play: async ({ canvas, canvasElement, userEvent }) => {
@@ -48,10 +52,26 @@ export const ChaptersMobile: Story = {
       const chapter = () =>
         canvas.getByRole("button", { name: /Equipment handoff/ });
       await waitFor(() => expect(audio.readyState).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(canvas.queryByText("Outside recording")).not.toBeInTheDocument(),
+      );
+      await expect(chapter()).toHaveAccessibleDescription(
+        "Seek to chapter in audio",
+      );
       await userEvent.click(chapter());
       await waitFor(() => expect(audio.currentTime).toBeCloseTo(1.02));
       await expect(audio.paused).toBe(true);
       await expect(chapter()).toHaveAttribute("aria-current", "true");
+      const label = canvas.getByText(finalChapterTitle);
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const bounds = label.getBoundingClientRect();
+      const lines = Array.from(range.getClientRects());
+      for (const line of lines) {
+        await expect(line.top).toBeGreaterThanOrEqual(bounds.top - 1);
+        await expect(line.bottom).toBeLessThanOrEqual(bounds.bottom + 1);
+        await expect(line.right).toBeLessThanOrEqual(bounds.right + 1);
+      }
       await expect(canvas.queryByRole("switch")).not.toBeInTheDocument();
     } finally {
       URL.revokeObjectURL(audioUrl);

@@ -53,6 +53,12 @@
   height: 100%;
   object-fit: cover;
 }
+.icon[data-compact] {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
 .name {
   min-width: 0;
   overflow-wrap: anywhere;

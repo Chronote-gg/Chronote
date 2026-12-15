@@ -1,11 +1,18 @@
 jest.mock("../../services/trpc", () => ({
-  trpc: { notion: { automationStatus: { useQuery: () => ({}) } } },
+  trpc: {
+    notion: {
+      automationStatus: {
+        useQuery: (input: { serverId: string }) => mockAutomationStatus(input),
+      },
+    },
+  },
 }));
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import UnifiedMeetingsPage from "../UnifiedMeetingsPage";
 import { meetingBrowseSearchSchema } from "../../utils/meetingBrowseSearch";
 const mockNavigate = jest.fn();
+const mockAutomationStatus = jest.fn();
 let mockSearch = meetingBrowseSearchSchema.parse({});
 import type { MeetingListItem } from "../library/types";
 import type { MeetingSource } from "../../components/MeetingSources";
@@ -40,7 +47,12 @@ jest.mock("../../contexts/MeetingBrowseContext", () => ({
   useMeetingBrowseContext: () => mockBrowse,
 }));
 jest.mock("../../contexts/GuildContext", () => ({
-  useGuildContext: () => ({ guilds: [] }),
+  useGuildContext: () => ({
+    guilds: [
+      { id: "managed", name: "Managed server", canManage: true },
+      { id: "member", name: "Member server", canManage: false },
+    ],
+  }),
 }));
 jest.mock("../../hooks/useInvalidateMeetingLists", () => ({
   useInvalidateMeetingLists: () => jest.fn(),
@@ -77,6 +89,7 @@ const show = () =>
 beforeEach(() => {
   mockSearch = meetingBrowseSearchSchema.parse({});
   jest.clearAllMocks();
+  mockAutomationStatus.mockReturnValue({});
   mockBrowse = {
     ...mockBrowse,
     items: [],
@@ -96,6 +109,66 @@ test("attendance defaults unchecked and complete All empty offers upload", () =>
   expect(
     screen.getByText("Choose a source or upload your first recording."),
   ).toBeInTheDocument();
+});
+
+function showServer(serverId: string) {
+  mockSearch = meetingBrowseSearchSchema.parse({ scope: "guild", serverId });
+  mockBrowse.sources = [{ id: serverId, name: "Example server" }];
+  show();
+}
+
+test.each([
+  {
+    enabled: false,
+    ownerConnected: true,
+    message: "Notion exports are paused.",
+  },
+  {
+    enabled: true,
+    ownerConnected: false,
+    message: "Notion exports need attention.",
+  },
+  {
+    enabled: true,
+    ownerConnected: true,
+    lastError: "failed",
+    message: "Notion exports need attention.",
+  },
+])(
+  "offers managers a way to fix interrupted exports (%j)",
+  ({ message, ...automation }) => {
+    mockAutomationStatus.mockReturnValue({
+      data: { configured: true, automation },
+    });
+    showServer("managed");
+    expect(mockAutomationStatus).toHaveBeenCalledWith({ serverId: "managed" });
+    expect(screen.getByText(message)).toBeVisible();
+    const review = screen.getByRole("button", { name: "Review settings" });
+    expect(review).toHaveAccessibleDescription(message);
+    fireEvent.click(review);
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/portal/server/$serverId/settings",
+      params: { serverId: "managed" },
+    });
+  },
+);
+
+test.each([undefined, { enabled: true, ownerConnected: true }])(
+  "keeps the meeting list free of Notion promotions and healthy statuses (%j)",
+  (automation) => {
+    mockAutomationStatus.mockReturnValue({
+      data: { configured: true, automation },
+    });
+    showServer("managed");
+    expect(
+      screen.queryByTestId("library-notion-status"),
+    ).not.toBeInTheDocument();
+  },
+);
+
+test("does not request automation status without management access", () => {
+  showServer("member");
+  expect(mockAutomationStatus).not.toHaveBeenCalled();
 });
 test.each([
   { isLoading: true },
@@ -186,7 +259,8 @@ test("source selection clears source-local filters and drawer, preserving date/a
   });
   mockBrowse.sources = [{ id: "guild", name: "Server" }];
   show();
-  fireEvent.click(screen.getByRole("button", { name: /Personal recordings/ }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Meeting source" }));
+  fireEvent.click(screen.getByRole("option", { name: "Personal recordings" }));
   expect(mockNavigate).toHaveBeenCalledWith({
     search: { scope: "personal", attended: false, range: "7", archive: "all" },
   });

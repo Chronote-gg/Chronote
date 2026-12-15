@@ -16,7 +16,8 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconFilter, IconUsers, IconSparkles } from "@tabler/icons-react";
+import { useMediaQuery } from "@mantine/hooks";
+import { IconUsers, IconSparkles } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
 import { buildApiUrl } from "../../../services/apiClient";
@@ -40,7 +41,6 @@ import {
 } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
-import MeetingTranscriptUnavailablePanel from "./MeetingTranscriptUnavailablePanel";
 import MeetingAudioPanel from "./MeetingAudioPanel";
 import { MeetingSummaryPanel } from "./MeetingSummaryPanel";
 import MeetingNotesEditorModal from "./MeetingNotesEditorModal";
@@ -108,6 +108,19 @@ function liveCaptureProps(
   };
 }
 
+function useDrawerLayout(fullScreen: boolean) {
+  const theme = useMantineTheme();
+  const mobile = !useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, true);
+  const compact = !mobile && !fullScreen;
+  return {
+    mobile,
+    compact,
+    size: compact ? "xl" : "100%",
+    offset: mobile ? 0 : theme.spacing.sm,
+    stackStyle: mobile ? undefined : { flex: 1, minHeight: 0 },
+  };
+}
+
 export default function MeetingDetailDrawer({
   opened,
   selectedMeetingId,
@@ -121,7 +134,6 @@ export default function MeetingDetailDrawer({
   const theme = useMantineTheme();
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
-  const drawerOffset = theme.spacing.sm;
   const search = useSearch({ strict: false });
   const fullScreenFromSearch = search.fullScreen === true;
   const trpcUtils = trpc.useUtils();
@@ -129,6 +141,7 @@ export default function MeetingDetailDrawer({
   const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
 
   const [fullScreen, setFullScreen] = useState(false);
+  const layout = useDrawerLayout(fullScreen);
   const [endMeetingModalOpen, setEndMeetingModalOpen] = useState(false);
   const [endMeetingLoading, setEndMeetingLoading] = useState(false);
   const [endMeetingPreflightLoading, setEndMeetingPreflightLoading] =
@@ -837,7 +850,7 @@ export default function MeetingDetailDrawer({
 
   const playback = useMeetingPlayback(
     displayEvents,
-    fullScreen,
+    { ...layout, liveStreamEnabled, activeFilters },
     selectedMeetingId,
     meeting,
   );
@@ -847,7 +860,6 @@ export default function MeetingDetailDrawer({
     <MeetingAudioPanel
       key={meeting.id}
       audioUrl={meeting.audioUrl}
-      chapters={meeting.chapters}
       {...playback.audioPanelProps}
       accessEnabled={meeting.audioAccessEnabled}
     />
@@ -931,7 +943,7 @@ export default function MeetingDetailDrawer({
       summaryFeedback={summaryFeedback}
       feedbackPending={feedbackMutation.isPending}
       copyDisabled={!canCopySummary}
-      scrollable={!fullScreen}
+      scrollable={layout.compact}
       onFeedbackUp={handleSummaryFeedbackUp}
       onFeedbackDown={handleSummaryFeedbackDown}
       onCopySummary={handleCopySummary}
@@ -960,29 +972,6 @@ export default function MeetingDetailDrawer({
     </Surface>
   ) : null;
 
-  const fullScreenCallout = meeting ? (
-    meeting.transcriptAccessEnabled ? (
-      <Surface p="md" tone="soft">
-        <Stack gap="xs">
-          <Text fw={600}>Full transcript</Text>
-          <Text size="sm" c="dimmed">
-            View the speaker timeline and transcript events in fullscreen.
-          </Text>
-          <Button
-            size="xs"
-            variant="light"
-            leftSection={<IconFilter size={14} />}
-            onClick={() => setFullScreen(true)}
-          >
-            Open fullscreen
-          </Button>
-        </Stack>
-      </Surface>
-    ) : (
-      <MeetingTranscriptUnavailablePanel />
-    )
-  ) : null;
-
   const manageAccess = (
     <MeetingDrawerAccess
       drawerOpened={opened}
@@ -1003,8 +992,8 @@ export default function MeetingDetailDrawer({
       onClose={handleCloseDrawer}
       closeOnEscape={!accessEditorOpen}
       position="right"
-      size={fullScreen ? "100%" : "xl"}
-      offset={drawerOffset}
+      size={layout.size}
+      offset={layout.offset}
       overlayProps={uiOverlays.modal}
       title={
         <MeetingDrawerTitle
@@ -1045,7 +1034,8 @@ export default function MeetingDetailDrawer({
             flexDirection: "column",
             flex: 1,
             minHeight: 0,
-            overflow: "hidden",
+            overflowX: "hidden",
+            overflowY: layout.mobile ? "auto" : "hidden",
           }}
         >
           <MeetingDetailModals
@@ -1141,7 +1131,7 @@ export default function MeetingDetailDrawer({
                 meeting={meeting}
                 resolveDelivery={deliveryFeedback.resolveDelivery}
               />
-              <Stack gap="md" style={{ flex: 1, minHeight: 0 }}>
+              <Stack gap="md" style={layout.stackStyle}>
                 {liveStreamEnabled ? (
                   <MeetingDetailStreamNotice
                     status={liveStream.status}
@@ -1163,6 +1153,7 @@ export default function MeetingDetailDrawer({
                   shareDisabled={shareDisabled}
                   manageAccess={manageAccess}
                   fullScreen={fullScreen}
+                  mobile={layout.mobile}
                   onEndMeeting={preflightEndMeeting}
                   onDownload={handleDownload}
                   onShare={handleOpenShare}
@@ -1190,6 +1181,7 @@ export default function MeetingDetailDrawer({
                 />
 
                 <MeetingDetailContent
+                  mobile={layout.mobile}
                   fullScreen={fullScreen}
                   transcriptAccessEnabled={meeting.transcriptAccessEnabled}
                   liveStreamEnabled={liveStreamEnabled}
@@ -1205,7 +1197,7 @@ export default function MeetingDetailDrawer({
                   audioSection={audioSection}
                   summarySection={summarySection}
                   attendeesSection={attendeesSection}
-                  fullScreenCallout={fullScreenCallout}
+                  onOpenFullScreen={handleToggleFullScreen}
                 />
               </Stack>
             </>

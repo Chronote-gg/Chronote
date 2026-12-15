@@ -6,16 +6,22 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
-import { ScrollArea, Stack, Switch } from "@mantine/core";
+import { Button, Stack, Switch, Text } from "@mantine/core";
+import { IconFilter } from "@tabler/icons-react";
 import MeetingTimeline from "../../../components/MeetingTimeline";
 import { LiveMeetingDescription } from "../../../components/LiveMeetingDescription";
 import Surface from "../../../components/Surface";
-import { uiSpacing } from "../../../uiTokens";
+import type { useMeetingPlayback } from "../hooks/useMeetingPlayback";
 import type { useMeetingDetail } from "../hooks/useMeetingDetail";
-import MeetingFullScreenLayout from "./MeetingFullScreenLayout";
+import MeetingFullScreenLayout, {
+  MeetingFullScreenNotes,
+  MeetingTranscriptSurface,
+} from "./MeetingFullScreenLayout";
+import { MobileMeetingSections } from "./MobileMeetingSections";
 import MeetingTranscriptUnavailablePanel from "./MeetingTranscriptUnavailablePanel";
 
 type Props = {
+  mobile: boolean;
   fullScreen: boolean;
   transcriptAccessEnabled?: boolean;
   liveStreamEnabled: boolean;
@@ -23,17 +29,13 @@ type Props = {
   meetingId: string;
   transcript: Pick<
     ComponentProps<typeof MeetingTimeline>,
-    | "events"
-    | "activeFilters"
-    | "onFiltersChange"
-    | "emptyLabel"
-    | "playbackEventIds"
-    | "onPlayFrom"
-  >;
+    "events" | "activeFilters" | "onFiltersChange" | "emptyLabel"
+  > &
+    ReturnType<typeof useMeetingPlayback>["timelineProps"];
   audioSection: ReactNode;
   summarySection: ReactNode;
   attendeesSection: ReactNode;
-  fullScreenCallout: ReactNode;
+  onOpenFullScreen: () => void;
 };
 type ViewportTestIdProps = HTMLAttributes<HTMLDivElement> & {
   "data-testid": string;
@@ -43,7 +45,62 @@ const timelineViewportProps: ViewportTestIdProps = {
   "data-testid": "meeting-timeline-scroll-viewport",
 };
 
+function FullScreenCallout({ onOpen }: { onOpen: () => void }) {
+  return (
+    <Surface p="md" tone="soft">
+      <Stack gap="xs">
+        <Text fw={600}>Full transcript</Text>
+        <Text size="sm" c="dimmed">
+          View the speaker timeline and transcript events in fullscreen.
+        </Text>
+        <Button
+          size="xs"
+          variant="light"
+          leftSection={<IconFilter size={14} />}
+          onClick={onOpen}
+        >
+          Open fullscreen
+        </Button>
+      </Stack>
+    </Surface>
+  );
+}
+
+function useLiveTimeline(
+  enabled: boolean,
+  mobile: boolean,
+  events: Props["transcript"]["events"],
+) {
+  // Following a live transcript on mobile moves the entire drawer.
+  const [autoScrollOverride, setAutoScrollOverride] = useState<boolean>();
+  const autoScroll = autoScrollOverride ?? !mobile;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!enabled || !autoScroll || !viewport) return;
+    if (mobile) {
+      viewport.scrollIntoView({ block: "end" });
+    } else {
+      viewport.scrollTop = viewport.scrollHeight;
+    }
+  }, [enabled, autoScroll, events, mobile]);
+
+  if (!enabled) return {};
+  return {
+    viewportRef,
+    headerActions: (
+      <Switch
+        size="xs"
+        label="Auto-scroll"
+        checked={autoScroll}
+        onChange={(event) => setAutoScrollOverride(event.currentTarget.checked)}
+      />
+    ),
+  };
+}
+
 export function MeetingDetailContent({
+  mobile,
   fullScreen,
   transcriptAccessEnabled,
   liveStreamEnabled,
@@ -53,17 +110,13 @@ export function MeetingDetailContent({
   audioSection,
   summarySection,
   attendeesSection,
-  fullScreenCallout,
+  onOpenFullScreen,
 }: Props) {
-  const [autoScroll, setAutoScroll] = useState(true);
-  const liveTimelineViewport = useRef<HTMLDivElement>(null);
-  const { events } = transcript;
-  useEffect(() => {
-    const viewport = liveTimelineViewport.current;
-    if (liveStreamEnabled && autoScroll && viewport) {
-      viewport.scrollTop = viewport.scrollHeight;
-    }
-  }, [liveStreamEnabled, autoScroll, events]);
+  const liveTimeline = useLiveTimeline(
+    liveStreamEnabled,
+    mobile,
+    transcript.events,
+  );
 
   const transcriptUnavailableSection = <MeetingTranscriptUnavailablePanel />;
   const livePreview =
@@ -77,73 +130,62 @@ export function MeetingDetailContent({
       <LiveMeetingDescription preview={livePreview} />
     </Surface>
   ) : null;
-  const renderTranscript = (height: number | string) => (
+  const renderTranscript = (height?: number | string) => (
     <MeetingTimeline
       inlineAttachmentPreviews
       {...transcript}
+      {...liveTimeline}
       height={height}
       title="Transcript"
-      viewportRef={liveStreamEnabled ? liveTimelineViewport : undefined}
       viewportProps={timelineViewportProps}
-      headerActions={
-        liveStreamEnabled ? (
-          <Switch
-            size="xs"
-            label="Auto-scroll"
-            checked={autoScroll}
-            onChange={(event) => setAutoScroll(event.currentTarget.checked)}
-          />
-        ) : undefined
-      }
     />
   );
 
-  return fullScreen ? (
-    <MeetingFullScreenLayout
-      left={
-        <ScrollArea
-          style={{ flex: 1, minHeight: 0 }}
-          offsetScrollbars
-          type="always"
-          scrollbarSize={10}
-          data-visual-scroll
-          data-testid="meeting-detail-left-scroll"
-          styles={{
-            viewport: {
-              paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
-            },
-          }}
-        >
-          <Stack gap="md">
+  const transcriptPanel = transcriptAccessEnabled ? (
+    <MeetingTranscriptSurface contained={!mobile}>
+      {renderTranscript(mobile ? undefined : "100%")}
+    </MeetingTranscriptSurface>
+  ) : (
+    transcriptUnavailableSection
+  );
+
+  if (mobile) {
+    return (
+      <MobileMeetingSections
+        notes={
+          livePreviewSection ? (
+            <Stack gap="md">
+              {livePreviewSection}
+              {summarySection}
+            </Stack>
+          ) : (
+            summarySection
+          )
+        }
+        audio={audioSection}
+        transcript={transcriptPanel}
+        attendees={attendeesSection}
+      />
+    );
+  }
+
+  if (fullScreen) {
+    return (
+      <MeetingFullScreenLayout
+        left={
+          <MeetingFullScreenNotes>
             {livePreviewSection}
             {audioSection}
             {summarySection}
             {attendeesSection}
-          </Stack>
-        </ScrollArea>
-      }
-      right={
-        transcriptAccessEnabled ? (
-          <Stack gap="sm" style={{ flex: 1, minHeight: 0 }}>
-            <Surface
-              p="md"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                display: "flex",
-                flexDirection: "column",
-                overflow: "hidden",
-              }}
-            >
-              {renderTranscript("100%")}
-            </Surface>
-          </Stack>
-        ) : (
-          transcriptUnavailableSection
-        )
-      }
-    />
-  ) : (
+          </MeetingFullScreenNotes>
+        }
+        right={transcriptPanel}
+      />
+    );
+  }
+
+  return (
     <Stack
       gap="md"
       style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
@@ -156,7 +198,12 @@ export function MeetingDetailContent({
       {audioSection}
       {summarySection}
       {attendeesSection}
-      {!liveStreamEnabled ? fullScreenCallout : null}
+      {!liveStreamEnabled &&
+        (transcriptAccessEnabled ? (
+          <FullScreenCallout onOpen={onOpenFullScreen} />
+        ) : (
+          transcriptUnavailableSection
+        ))}
     </Stack>
   );
 }

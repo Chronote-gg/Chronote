@@ -77,9 +77,76 @@ export const Drawer: Story = {
     path: "/portal/meetings?meetingServerId=engineering&meetingId=record-0",
   },
 };
+export const DrawerMobile: Story = {
+  args: Drawer.args,
+  play: async ({ canvasElement, userEvent }) => {
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+    );
+    const drawer = within(dialog);
+    await drawer.findByText(/Decision 1:/);
+    await expect(
+      drawer.queryByTestId("meeting-summary-scroll"),
+    ).not.toBeInTheDocument();
+    const scroll = drawer.getByTestId("meeting-drawer-content");
+    await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    await userEvent.click(drawer.getByRole("button", { name: /^Transcript$/ }));
+    await expect(
+      drawer.getByRole("region", { name: "Meeting transcript" }),
+    ).toHaveFocus();
+    await expect(scroll.scrollTop).toBeGreaterThan(0);
+    scroll.scrollTop = 0;
+  },
+};
+export const ChaptersMobile: Story = {
+  tags: ["transcript-chapters"],
+  args: { ...Drawer.args, scenario: "chapters" },
+  play: async ({ canvasElement, userEvent }) => {
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+    );
+    const drawer = within(dialog);
+    const audio = await drawer.findByRole("region", { name: "Meeting audio" });
+    const chapter = await drawer.findByRole("heading", {
+      name: "Review handoff",
+    });
+    await userEvent.click(
+      within(audio).getByRole("button", { name: /^Review handoff/ }),
+    );
+    await expect(within(chapter).getByRole("button")).toHaveFocus();
+    await expect(
+      drawer.getByText("We can hand off the review tomorrow."),
+    ).toBeVisible();
+  },
+};
 export const LongSources: Story = {
   args: { manySources: true, scenario: "long" },
 };
-export const Mobile: Story = { args: { manySources: true, scenario: "long" } };
+export const Mobile: Story = {
+  args: { manySources: true, scenario: "long" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first] = await canvas.findAllByTestId("library-meeting-row");
+    await expect(first.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.defaultView!.innerHeight,
+    );
+    await expect(
+      canvas.getByRole("combobox", { name: "Meeting source" }),
+    ).toHaveValue("All meetings");
+  },
+};
 export const Tablet: Story = { args: { scenario: "long" } };
+export const SourcePickerMobile: Story = {
+  args: SelectedGuild.args,
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const picker = await canvas.findByRole("combobox", {
+      name: "Meeting source",
+    });
+    await expect(picker).toHaveValue("Engineering HQ");
+    await userEvent.click(picker);
+    const engineering = canvas.getByRole("option", { name: "Engineering HQ" });
+    await expect(within(engineering).getByText("EH")).toBeVisible();
+  },
+};
 export const Light: Story = { args: { colorScheme: "light" } };

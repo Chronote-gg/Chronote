@@ -1,5 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { mockGuilds, mockLibrary } from "./mockData";
 import { buildLiveMeetingTimelineEvents } from "../../src/services/meetingTimelineService";
@@ -9,6 +10,26 @@ import {
 } from "../../src/services/speechDetectionPolicy";
 import type { MeetingData } from "../../src/types/meeting-data";
 import type { AudioFileData } from "../../src/types/audio";
+
+async function checkMobileLiveTranscript(page: Page) {
+  await page.setViewportSize({ width: 390, height: 710 });
+  const drawer = page.getByTestId("meeting-drawer-content");
+  const follow = drawer.getByRole("switch", { name: "Auto-scroll" });
+  await expect(follow).not.toBeChecked();
+  await expect(
+    drawer.getByRole("region", { name: "Meeting notes" }),
+  ).toContainText("The team is reviewing the plan.");
+  await expect.poll(() => drawer.evaluate((el) => el.scrollTop)).toBe(0);
+  await drawer.getByRole("button", { name: "Transcript", exact: true }).click();
+  await follow.check();
+  await expect(follow).toBeChecked();
+  await expect(
+    drawer.getByText("Retained synthetic speech", { exact: true }),
+  ).toBeInViewport();
+  await expect
+    .poll(() => drawer.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+}
 
 // Browser acceptance uses the committed timeline, hook and both existing entry paths.
 // A local SSE producer sends real timeline projections before/after a synthetic rejection.
@@ -129,6 +150,7 @@ for (const entry of ["legacy link", "meeting list"] as const) {
           path: "test/storybook/screenshots/unified-live-meeting-details.png",
           fullPage: true,
         });
+        await checkMobileLiveTranscript(page);
       }
       const guessRow = page.locator(`[data-event-id="${guess.id}"]`);
       const retainedRow = page.locator(`[data-event-id="${kept.id}"]`);

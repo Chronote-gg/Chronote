@@ -3,9 +3,27 @@
   transition: box-shadow 140ms ease-out;
 }
 
+.row {
+  overflow-wrap: anywhere;
+}
+
 .row[aria-current="true"] .avatar {
   box-shadow: 0 0 0 2px var(--mantine-color-green-5);
   transition-duration: 100ms;
+}
+
+.chapter {
+  background: var(--mantine-color-default-hover);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.chapterJump {
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 8px;
+}
+
+.chapterJump:hover {
+  text-decoration: underline;
 }
 
 .imageAttachment,

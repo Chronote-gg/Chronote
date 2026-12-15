@@ -24,8 +24,16 @@ import { notifications } from "@mantine/notifications";
 import MeetingDetailDrawer from "./MeetingDetailDrawer";
 describe("MeetingDetailDrawer summary copy", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
+  const matchMedia = window.matchMedia.bind(window);
 
-  beforeEach(() => resetDrawerFixtures(writeTextMock));
+  beforeEach(() => {
+    resetDrawerFixtures(writeTextMock);
+    jest.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query.includes("min-width"),
+    }));
+  });
+  afterEach(() => jest.mocked(window.matchMedia).mockRestore());
 
   it("offers access management on a canonical link whose meeting content is forbidden", () => {
     useMeetingDetailMock.mockReturnValue({
@@ -282,7 +290,53 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).toBeVisible();
   });
 
-  it.each(["verified", "legacy", "mixed"])(
+  it.each([
+    { audioAccessEnabled: false, audioUrl: "/mock-audio.wav" },
+    { audioAccessEnabled: true, audioUrl: null },
+  ])("hides chapter controls without playable audio (%j)", (audio) => {
+    jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        meeting: buildMeeting({
+          ...audio,
+          chapters: [{ title: "Agenda", seconds: 0 }],
+        }),
+      }),
+    );
+    renderDrawer();
+    expect(
+      screen.getByRole("region", { name: "Meeting transcript" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Agenda")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Play chapter/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses the same recording duration for audio and transcript chapters", () => {
+    jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        meeting: buildMeeting({
+          audioUrl: "/mock-audio.wav",
+          chapters: [
+            { title: "Agenda", seconds: 0 },
+            { title: "After recording", seconds: 20 },
+          ],
+        }),
+      }),
+    );
+    renderDrawer();
+    const audio = document.querySelector("audio")!;
+    jest.spyOn(audio, "duration", "get").mockReturnValue(20);
+    fireEvent.durationChange(audio);
+    expect(
+      screen.getAllByRole("button", { name: "Play chapter, Agenda" }),
+    ).toHaveLength(2);
+    expect(screen.queryByText("After recording")).not.toBeInTheDocument();
+  });
+
+  it.each(["verified", "legacy", "mixed", "mobile"])(
     "plays from the transcript with %s playback metadata",
     async (timing) => {
       const audioUrl = "/mock-audio.wav";
@@ -316,12 +370,30 @@ describe("MeetingDetailDrawer summary copy", () => {
       const play = jest
         .spyOn(HTMLMediaElement.prototype, "play")
         .mockResolvedValue();
+      const pause = jest
+        .spyOn(HTMLMediaElement.prototype, "pause")
+        .mockImplementation(function (this: HTMLMediaElement) {
+          fireEvent.pause(this);
+        });
       try {
+        const mobile = timing === "mobile";
+        if (mobile) {
+          jest.mocked(window.matchMedia).mockImplementation(matchMedia);
+        }
         renderDrawer();
-        fireEvent.click(
-          screen.getAllByRole("button", { name: "Open fullscreen" })[0],
-        );
+        if (!mobile) {
+          fireEvent.click(
+            screen.getAllByRole("button", { name: "Open fullscreen" })[0],
+          );
+        }
         const audio = document.querySelector("audio")!;
+        audio.currentTime = 0.25;
+        fireEvent.playing(audio);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Pause, Jamie at 0:00" }),
+        );
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(audio.currentTime).toBe(0.25);
         fireEvent.click(screen.getByText("First line"));
         expect(play).not.toHaveBeenCalled();
 
@@ -357,6 +429,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         expect(second).not.toHaveAttribute("aria-current");
       } finally {
         play.mockRestore();
+        pause.mockRestore();
       }
     },
   );

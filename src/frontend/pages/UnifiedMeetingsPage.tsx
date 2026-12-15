@@ -1,11 +1,21 @@
-import { Box, Button, Checkbox, Group, Stack, Text } from "@mantine/core";
+import {
+  Button,
+  Checkbox,
+  Group,
+  Select,
+  Flex,
+  Text,
+  Title,
+} from "@mantine/core";
+import type { MeetingBrowseScope } from "../../types/meetingBrowse";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import MeetingSources from "../components/MeetingSources";
-import PageHeader from "../components/PageHeader";
+import {
+  MeetingSourceIcon,
+  type MeetingSourcesProps,
+} from "../components/MeetingSources";
 import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { useInvalidateMeetingLists } from "../hooks/useInvalidateMeetingLists";
-import { trpc } from "../services/trpc";
 import {
   meetingBrowseSearchSchema,
   selectMeetingSource,
@@ -16,6 +26,78 @@ import { LibraryNotionStatus } from "./library/components/LibraryNotionStatus";
 import MeetingDetailDrawer from "./library/components/MeetingDetailDrawer";
 import { UnifiedMeetingControls } from "./UnifiedMeetingControls";
 import { UnifiedMeetingResults } from "./UnifiedMeetingResults";
+
+function MeetingSourcePicker({
+  sources,
+  scope,
+  onSelect,
+}: MeetingSourcesProps) {
+  const sourcesByValue = new Map(
+    sources.map((source) => [`guild:${source.id}`, source]),
+  );
+  const sourceValue =
+    scope.kind === "guild" ? `guild:${scope.serverId}` : scope.kind;
+  const selectedSource = sourcesByValue.get(sourceValue);
+  return (
+    <Select
+      hiddenFrom="sm"
+      aria-label="Meeting source"
+      searchable
+      allowDeselect={false}
+      comboboxProps={{ withinPortal: false }}
+      value={sourceValue}
+      leftSection={
+        selectedSource ? (
+          <MeetingSourceIcon source={selectedSource} compact />
+        ) : undefined
+      }
+      leftSectionWidth={selectedSource ? 40 : undefined}
+      leftSectionPointerEvents="none"
+      renderOption={({ option }) => {
+        const source = sourcesByValue.get(option.value);
+        return source ? (
+          <Group gap="xs" wrap="nowrap">
+            <MeetingSourceIcon source={source} compact />
+            <Text span size="sm" style={{ overflowWrap: "anywhere" }}>
+              {option.label}
+            </Text>
+          </Group>
+        ) : (
+          option.label
+        );
+      }}
+      data={[
+        { value: "all", label: "All meetings" },
+        { value: "personal", label: "Personal recordings" },
+        ...sources.map((source) => ({
+          value: `guild:${source.id}`,
+          label: source.retainedAccess
+            ? `${source.name} (previous server)`
+            : source.name,
+        })),
+        ...(!selectedSource && scope.kind === "guild"
+          ? [
+              {
+                value: sourceValue,
+                label: "Unavailable server",
+              },
+            ]
+          : []),
+      ]}
+      onChange={(value) => {
+        if (!value) return;
+        const next: MeetingBrowseScope =
+          value === "all" || value === "personal"
+            ? { kind: value }
+            : {
+                kind: "guild",
+                serverId: value.slice("guild:".length),
+              };
+        onSelect(next);
+      }}
+    />
+  );
+}
 
 export default function UnifiedMeetingsPage() {
   const search = meetingBrowseSearchSchema.parse(
@@ -32,10 +114,6 @@ export default function UnifiedMeetingsPage() {
   const guild = guilds.find(
     (item) => scope.kind === "guild" && item.id === scope.serverId,
   );
-  const notion = trpc.notion.automationStatus.useQuery(
-    { serverId: guild?.id ?? "" },
-    { enabled: Boolean(guild) },
-  );
   const sourceAvailable =
     scope.kind !== "guild" ||
     browse.sources.some((source) => source.id === scope.serverId);
@@ -48,30 +126,18 @@ export default function UnifiedMeetingsPage() {
   );
   const openUpload = () => navigate({ to: "/portal/upload" });
   return (
-    <Stack gap="lg" data-testid="unified-meetings-page">
-      <PageHeader
-        title="Meetings"
-        description="Recordings you can access, across servers and personal recordings."
-      />
-      <Box hiddenFrom="sm">
-        <MeetingSources
-          sources={browse.sources}
-          scope={scope}
-          onSelect={(next) =>
-            navigate({ search: selectMeetingSource(search, next) })
-          }
-        />
-      </Box>
-      <LibraryNotionStatus
-        status={notion.data}
-        canManage={guild?.canManage === true}
-        onOpenSettings={() => {
-          if (guild)
-            void navigate({
-              to: "/portal/server/$serverId/settings",
-              params: { serverId: guild.id },
-            });
-        }}
+    <Flex
+      direction="column"
+      gap={{ base: "sm", sm: "lg" }}
+      data-testid="unified-meetings-page"
+    >
+      <Title order={2}>Meetings</Title>
+      <MeetingSourcePicker
+        sources={browse.sources}
+        scope={scope}
+        onSelect={(next) =>
+          void navigate({ search: selectMeetingSource(search, next) })
+        }
       />
       {!sourceAvailable ? (
         <Text c="dimmed">
@@ -79,7 +145,10 @@ export default function UnifiedMeetingsPage() {
           recordings.
         </Text>
       ) : null}
-      <Group justify="space-between">
+      {sourceAvailable && guild?.canManage ? (
+        <LibraryNotionStatus serverId={guild.id} />
+      ) : null}
+      <Group justify="space-between" gap="xs">
         <Checkbox
           label="Only meetings I attended"
           checked={search.attended}
@@ -94,15 +163,16 @@ export default function UnifiedMeetingsPage() {
         update={update}
         rows={browse.rows}
       />
-      <Group justify="space-between">
+      <Group justify="space-between" gap="xs">
         <Text size="sm" c="dimmed">
           {!browse.error && !browse.isLoading
             ? `${browse.items.length} loaded meetings`
             : ""}
           {browse.hasMore ? ", more available" : ""}
         </Text>
-        <Group>
+        <Group gap={4}>
           <Button
+            size="compact-sm"
             variant="subtle"
             onClick={() =>
               navigate({
@@ -115,7 +185,11 @@ export default function UnifiedMeetingsPage() {
           >
             Clear filters
           </Button>
-          <Button variant="subtle" onClick={() => void browse.refresh()}>
+          <Button
+            size="compact-sm"
+            variant="subtle"
+            onClick={() => void browse.refresh()}
+          >
             Refresh
           </Button>
         </Group>
@@ -155,6 +229,6 @@ export default function UnifiedMeetingsPage() {
           }
         />
       ) : null}
-    </Stack>
+    </Flex>
   );
 }

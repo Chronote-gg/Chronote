@@ -388,7 +388,12 @@ test.describe("visual regression", () => {
       await settingsPage.waitForLoaded(
         mockSettings.overrideChannelName || undefined,
       );
-      await page.waitForTimeout(150); // allow config hydration to settle
+      await expect(page.getByTestId("nav-settings")).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(
+        page.getByTestId("settings-config-entry-context.instructions"),
+      ).toContainText("Status: Overridden");
       await expectVisualScreenshot(page, "settings", mode);
 
       await settingsPage.expandGroup("Experimental");
