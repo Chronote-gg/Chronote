@@ -272,11 +272,36 @@ test("only the checkpoint storage fixture moves to the parallel image job", () =
   );
   const [, pattern] = command.match(/--testPathIgnorePatterns='([^']+)'/);
   expect(pattern).toBe(
-    String.raw`/test/deployment/checkpointFinishStorage\.integration\.test\.ts$`,
+    String.raw`/node_modules/|/test/deployment/checkpointFinishStorage\.integration\.test\.ts$`,
   );
-  expect(runs(images)).toContain(
-    "node test/deployment/checkpointFinishStorage.mjs",
+  const imageCommands = runs(images);
+  const firstBuild = images.steps.findIndex((step) => step.with?.load);
+  const loadModules = imageCommands.findIndex((run) =>
+    run.includes("containerFixture.ts"),
   );
+  const pull = imageCommands.indexOf(
+    `docker pull ${host.services.dynamodb.image}`,
+  );
+  expect(loadModules).toBeGreaterThan(-1);
+  expect(loadModules).toBeLessThan(firstBuild);
+  expect(pull).toBeGreaterThan(-1);
+  expect(
+    imageCommands.indexOf("node test/deployment/checkpointFinishStorage.mjs"),
+  ).toBeGreaterThan(pull);
+});
+
+test("unit and scenario jobs bound the FFmpeg install before running tests", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  for (const job of [jobs.test, jobs.integration]) {
+    const install = job.steps.findIndex(
+      (step) => step.run === "bash scripts/deployment/install-test-ffmpeg.sh",
+    );
+    expect(install).toBeGreaterThan(-1);
+    expect(job.steps[install]["timeout-minutes"]).toBe(6);
+    expect(install).toBeLessThan(
+      runs(job).findIndex((run) => run.startsWith("yarn test")),
+    );
+  }
 });
 
 test("both amd64 builds read shared layers without importing them for ARM", () => {

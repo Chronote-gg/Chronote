@@ -76,7 +76,8 @@ jobs:
         run: bash scripts/ci-install-dependencies.sh
 
       - name: Install FFmpeg for conversion fixtures
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        timeout-minutes: 6
+        run: bash scripts/deployment/install-test-ffmpeg.sh
 
       - name: Run tests
         run: yarn test

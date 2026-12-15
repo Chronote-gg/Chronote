@@ -137,7 +137,8 @@ jobs:
         run: bash scripts/ci-install-dependencies.sh
 
       - name: Install FFmpeg for conversion fixtures
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        timeout-minutes: 6
+        run: bash scripts/deployment/install-test-ffmpeg.sh
 
       - name: Test patched native frame contract
         run: cargo +1.88.0 test --manifest-path native/davey/Cargo.toml --locked -p davey --lib
@@ -193,13 +194,14 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
       - name: Install FFmpeg for scenario audio
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        timeout-minutes: 6
+        run: bash scripts/deployment/install-test-ffmpeg.sh
       - name: Run integration tests
         env:
           # The serial Jest process exhausted its default heap near 4 GiB.
           NODE_OPTIONS: --max-old-space-size=6144
         # Only this fixture needs the locally built application image.
-        run: yarn test:integration --logHeapUsage --testPathIgnorePatterns='/test/deployment/checkpointFinishStorage\.integration\.test\.ts$'
+        run: yarn test:integration --logHeapUsage --testPathIgnorePatterns='/node_modules/|/test/deployment/checkpointFinishStorage\.integration\.test\.ts$'
 
   integration-images:
     name: Deployment Images
@@ -214,6 +216,15 @@ jobs:
         with:
           node-version-file: ".nvmrc"
           package-manager-cache: false
+      - name: Load storage fixture modules with plain Node
+        run: |
+          node --input-type=module -e '
+            import "./test/fixtures/meetingHistory.ts";
+            import "./test/deployment/containerFixture.ts";
+          '
+      - name: Pull DynamoDB Local for the isolated storage fixture
+        timeout-minutes: 4
+        run: docker pull amazon/dynamodb-local:3.1.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build application image for native deployment fixtures
