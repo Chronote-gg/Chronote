@@ -653,10 +653,10 @@ export function createRecordingCheckpointService(
       };
     pinnedCapture ??= recordingCaptureProvenanceSchema.parse(input.capture);
     pinnedOwnership ??= { ...input.ownership };
-    // Resumed captures can be tied to finish workers that only read JSON.
-    if (!acknowledged)
-      compressManifests =
-        !input.previous && config.storage.compressCheckpointManifests;
+    // Older finish workers may require plain JSON. Once we see an existing
+    // checkpoint before our first commit, even a retry without it stays plain.
+    if (!acknowledged && input.previous) compressManifests = false;
+    compressManifests ??= config.storage.compressCheckpointManifests;
     publishing = true;
     try {
       return await flushInternal(input);

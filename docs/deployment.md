@@ -202,9 +202,11 @@ Leave `COMPRESS_CHECKPOINT_MANIFESTS` off until the active worker, both
 finish functions and their rollback builds can read both formats. Check the
 saved versions for new meetings where finish workers are pinned. Start in
 Sandbox. Set `TFVAR_COMPRESS_CHECKPOINT_MANIFESTS=true` for that environment,
-review the saved plan, apply and deploy the backend. Verify a mixed recording
-with both plain and compressed checkpoints, recovery, notes and audio while
-a second meeting records. Rehearse rollback there before a production plan.
+review the saved plan, apply and deploy the backend. In a synthetic recording,
+confirm S3 reports both a plain manifest and one with `Content-Encoding: gzip`.
+A `Checkpoint manifest compression failed` warning means the worker fell back
+to plain JSON. Verify recovery, notes and audio while a second meeting
+records. Rehearse rollback there before a production plan.
 
 To stop compressing new recordings, set the flag to false, apply and
 redeploy. Leave compatible readers in place for earlier recordings and

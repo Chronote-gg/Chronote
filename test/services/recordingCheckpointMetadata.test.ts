@@ -35,6 +35,33 @@ test("metadata-only manifest loading never follows context or audio references",
   ]);
 });
 
+test("a failed recovery cannot enable compression by losing its pointer on retry", async () => {
+  const saved = await fixture().service.flush(input);
+  if (saved.kind !== "committed") throw new Error("stored checkpoint");
+  const f = fixture();
+  const producer = f.service.createProducerSession();
+  const flag = jest.replaceProperty(
+    config.storage,
+    "compressCheckpointManifests",
+    true,
+  );
+  try {
+    // The recovered pointer is known, but its object is missing from this store.
+    const start = { ...input, ownership, signal: new AbortController().signal };
+    await expect(
+      producer.flush({ ...start, previous: saved.checkpoint }),
+    ).resolves.toMatchObject({ kind: "preservation_failed" });
+    const retry = await producer.flush(start);
+    if (retry.kind !== "committed") throw new Error("retry checkpoint");
+    const put = f.upload.mock.calls.find(
+      ([key]) => key === retry.checkpoint.manifest.key,
+    );
+    expect(put?.at(3)).toMatchObject({ compressCheckpointManifest: false });
+  } finally {
+    flag.restore();
+  }
+});
+
 test("a new producer pins the compression choice and resumed captures stay plain", async () => {
   const flag = jest.replaceProperty(
     config.storage,

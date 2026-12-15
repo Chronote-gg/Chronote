@@ -28,6 +28,7 @@ export async function compressCheckpointManifest(
     const encoded = await compress(body, { level: 3 });
     return encoded.length < body.byteLength ? encoded : undefined;
   } catch {
+    console.warn("Checkpoint manifest compression failed. Saving plain JSON.");
     return undefined;
   }
 }

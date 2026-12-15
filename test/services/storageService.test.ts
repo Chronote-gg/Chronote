@@ -447,6 +447,28 @@ describe("storageService upload POST signing", () => {
     }
   });
 
+  test("compression failure warns without exposing the manifest or error", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await jest.isolateModulesAsync(async () => {
+      const zlib = jest.requireActual<typeof import("node:zlib")>("node:zlib");
+      jest.spyOn(zlib, "gzip").mockImplementationOnce(() => {
+        throw new Error("private compressor details");
+      });
+      const { compressCheckpointManifest } =
+        await import("../../src/services/checkpointManifestStorage");
+      await expect(
+        compressCheckpointManifest(
+          `private/checkpoints/v1/1-owner/manifests/2-${"a".repeat(64)}.json`,
+          Buffer.alloc(16 * 1024, "private"),
+          "application/json",
+        ),
+      ).resolves.toBeUndefined();
+    });
+    expect(warn.mock.calls).toEqual([
+      ["Checkpoint manifest compression failed. Saving plain JSON."],
+    ]);
+  });
+
   test("cancelling compression suppresses the put and acknowledgment", async () => {
     useRemoteStorage();
     const send = jest
