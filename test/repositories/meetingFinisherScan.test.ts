@@ -190,7 +190,8 @@ test("the first scan and periodic repairs find history omitted by a lagging inde
 });
 
 test("an interrupted repair stays pending through index queries until strong discovery succeeds", async () => {
-  const { send, run, report, clock, controller } = fixture();
+  const { send, run, report, clock, controller, start } =
+    await beforePeriodicRepair();
   send
     .mockImplementationOnce(async () => {
       controller.abort();
@@ -203,13 +204,42 @@ test("an interrupted repair stays pending through index queries until strong dis
   expect(report).not.toHaveBeenCalled();
   const signal = new AbortController().signal;
   for (let tick = 1; tick <= 3; tick++) {
-    clock.mockReturnValue(nowMs + tick * LIFECYCLE.finisherScanMs);
+    clock.mockReturnValue(start + tick * LIFECYCLE.finisherScanMs);
     await run(signal);
   }
   expect(report.mock.calls).toEqual([
     [{ source: "index", tableUnits: 0, indexUnits: 0.5, repairPending: true }],
     [{ source: "repair", tableUnits: 80, indexUnits: 0 }],
     [{ source: "index", tableUnits: 0, indexUnits: 0.5 }],
+  ]);
+});
+
+test("startup uses the second half of the pass and retries an interrupted page next tick", async () => {
+  const { send, run, report, clock, controller } = fixture();
+  const cursor = marshall(keyOf(a));
+  send
+    .mockImplementationOnce(async () => {
+      clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanTimeoutMs / 2);
+      return { ...page(20), LastEvaluatedKey: cursor };
+    })
+    .mockImplementationOnce(async () => {
+      controller.abort();
+      return {
+        ...page(1, [marshall(a)]),
+        LastEvaluatedKey: marshall(keyOf(b)),
+      };
+    })
+    .mockResolvedValueOnce(page(10, [marshall(a)]));
+  expect(await run()).toEqual([]);
+  expect(report).not.toHaveBeenCalled();
+  clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanMs);
+  expect(await run(new AbortController().signal)).toEqual([a]);
+  for (const [command] of send.mock.calls.slice(1)) {
+    expect(command).toBeInstanceOf(ScanCommand);
+    expect(command.input).toMatchObject({ ExclusiveStartKey: cursor });
+  }
+  expect(report.mock.calls).toEqual([
+    [{ source: "repair", tableUnits: 10, indexUnits: 0 }],
   ]);
 });
 
@@ -224,7 +254,9 @@ test("startup resumes on every tick until a strong scan establishes coverage", a
     const start = nowMs + tick * LIFECYCLE.finisherScanMs;
     clock.mockReturnValue(start);
     send.mockImplementationOnce(async () => {
-      clock.mockReturnValue(start + LIFECYCLE.finisherScanTimeoutMs - 1);
+      clock.mockReturnValue(
+        start + LIFECYCLE.finisherScanTimeoutMs - LIFECYCLE.finisherLeaseReadMs,
+      );
       return { ...page(20), LastEvaluatedKey: cursor };
     });
     await run();

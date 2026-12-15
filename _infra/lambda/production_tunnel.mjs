@@ -83,6 +83,31 @@ export async function routeHealthy(env, request = fetchHealth) {
   return direct.status === 403 && routes.every(Boolean);
 }
 
+function runningHealthy(resource) {
+  return (
+    resource?.lastStatus === "RUNNING" && resource.healthStatus === "HEALTHY"
+  );
+}
+
+// ECS reports desired RUNNING while a replacement is still pulling its image.
+// Bound provisioning and connector startup separately. Unknown status or
+// missing timestamps cannot establish a grace period.
+function connectorStarting(task, connector, now) {
+  if (
+    connector?.lastStatus === "STOPPED" ||
+    connector?.healthStatus === "UNHEALTHY" ||
+    task.healthStatus === "UNHEALTHY"
+  )
+    return false;
+  const provisioning = ["PROVISIONING", "PENDING", "ACTIVATING"].includes(
+    task.lastStatus,
+  );
+  if (!provisioning && task.lastStatus !== "RUNNING") return false;
+  const since = provisioning ? task.createdAt : task.startedAt;
+  const age = now - since;
+  return age >= 0 && age < STARTUP_GRACE;
+}
+
 // An older, still-recording task can answer /health throughout a rollout.
 // Inspect both generations, including a stopped nonessential connector.
 export function connectorsHealthy(tasks, now, albOnlyDefinition) {
@@ -101,16 +126,8 @@ export function connectorsHealthy(tasks, now, albOnlyDefinition) {
       task.taskDefinitionArn === albOnlyDefinition
     )
       continue;
-    if (
-      task.lastStatus === "RUNNING" &&
-      task.healthStatus === "HEALTHY" &&
-      connector?.lastStatus === "RUNNING" &&
-      connector.healthStatus === "HEALTHY"
-    ) {
-      checked++;
-    } else if (!task.startedAt || now - task.startedAt >= STARTUP_GRACE) {
-      return false;
-    }
+    if (runningHealthy(task) && runningHealthy(connector)) checked++;
+    else if (!connectorStarting(task, connector, now)) return false;
   }
   return checked > 0;
 }

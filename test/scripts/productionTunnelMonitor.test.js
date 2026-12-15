@@ -124,6 +124,32 @@ test("both generations need healthy connectors after their startup grace", () =>
   assert.equal(connectorsHealthy([current, newTask], now + 360_000), false);
   assert.equal(connectorsHealthy([current, current], now), true);
 
+  const pulling = {
+    ...newTask,
+    startedAt: undefined,
+    createdAt: new Date(now),
+  };
+  for (const lastStatus of ["PROVISIONING", "PENDING", "ACTIVATING"]) {
+    const task = { ...pulling, lastStatus };
+    assert.equal(connectorsHealthy([task], now), false);
+    assert.equal(connectorsHealthy([current, task], now + 359_999), true);
+    assert.equal(connectorsHealthy([current, task], now + 360_000), false);
+    for (const createdAt of [undefined, new Date(NaN), new Date(now + 1)]) {
+      assert.equal(
+        connectorsHealthy([current, { ...task, createdAt }], now),
+        false,
+      );
+    }
+  }
+  // A real RUNNING task needs its own start time, even with a creation time.
+  assert.equal(connectorsHealthy([current, pulling], now), false);
+  const started = { ...newTask, createdAt: new Date(now - 360_000) };
+  assert.equal(connectorsHealthy([current, started], now + 345_000), true);
+  assert.equal(
+    connectorsHealthy([current, { ...started, lastStatus: "STOPPING" }], now),
+    false,
+  );
+
   const previous = {
     ...current,
     taskDefinitionArn: "worker:7",
@@ -143,6 +169,17 @@ test("both generations need healthy connectors after their startup grace", () =>
     containers: [{ name: "production-cloudflared", lastStatus: "STOPPED" }],
   };
   assert.equal(connectorsHealthy([current, failed], now, "worker:7"), false);
+  const earlyFailure = { ...failed, startedAt: new Date(now) };
+  assert.equal(connectorsHealthy([current, earlyFailure], now), false);
+  for (const task of [
+    { ...newTask, healthStatus: "UNHEALTHY" },
+    {
+      ...newTask,
+      containers: [{ ...current.containers[0], healthStatus: "UNHEALTHY" }],
+    },
+  ]) {
+    assert.equal(connectorsHealthy([current, task], now), false);
+  }
 });
 
 test("minute weighting distinguishes bursts from a trickle and refuses missing telemetry", () => {

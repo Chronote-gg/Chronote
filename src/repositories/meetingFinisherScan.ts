@@ -134,10 +134,13 @@ export function createFinisherScan(
   async function* strongScan(pass: Pass) {
     const { signal, since, reads } = pass;
     const e = new Expression();
-    // Checkpoint only complete pages. Reserve half a pass for slow requests
-    // and row handling. A fallback still has to cover the entire table.
+    // Leave time for a bounded lease read before the hard deadline on startup.
+    // Later repairs yield earlier. A fallback still covers the entire table.
     const scheduled = reads.source === "repair";
-    const pauseAt = Date.now() + LIFECYCLE.finisherScanTimeoutMs / 2;
+    const budget = firstRepair
+      ? LIFECYCLE.finisherScanTimeoutMs - LIFECYCLE.finisherLeaseReadMs
+      : LIFECYCLE.finisherScanTimeoutMs / 2;
+    const pauseAt = Date.now() + budget;
     const pages = paginateScan(
       { client, startingToken: scheduled ? repairCursor : undefined },
       {
@@ -231,9 +234,10 @@ export function createFinisherScan(
   }
 
   async function* scanTable(pass: Pass, startedAt: number) {
-    // Leave a tick for discovery after errors and during periodic repairs.
+    // Schedule before awaiting I/O. Even a deadline that interrupts a page
+    // must resume initial coverage at the last complete page next tick.
     repairPending = useIndex;
-    repairAt = startedAt + 2 * LIFECYCLE.finisherScanMs;
+    repairAt = firstRepair ? 0 : startedAt + 2 * LIFECYCLE.finisherScanMs;
     try {
       yield* strongScan(pass);
     } catch (error) {
@@ -241,12 +245,7 @@ export function createFinisherScan(
       throw error;
     }
     if (pass.signal.aborted) return;
-    if (pass.reads.source === "repair" && repairCursor) {
-      // Before first coverage an index query cannot establish the heartbeat.
-      // Resume the next page on the next tick without extending the deadline.
-      if (firstRepair) repairAt = 0;
-      return;
-    }
+    if (pass.reads.source === "repair" && repairCursor) return;
     firstRepair = false;
     repairCursor = undefined;
     repairPending = false;
