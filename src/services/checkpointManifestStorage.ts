@@ -1,11 +1,37 @@
 import type { GetObjectCommandOutput } from "@aws-sdk/client-s3";
 import { promisify } from "node:util";
-import { gunzip } from "node:zlib";
+import { gunzip, gzip } from "node:zlib";
 
+const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 const maxManifestBytes = 16 * 1024 * 1024;
 const manifestKey =
   /\/checkpoints\/v1\/\d+-[^/]+\/manifests\/\d+-[a-f0-9]{64}\.json$/;
+
+// Keep small manifests and anything beyond the reader limit in plain JSON.
+// Compression can fail before the put. Never retry an ambiguous write with a
+// different body under the same immutable key.
+export async function compressCheckpointManifest(
+  key: string,
+  body: string | Uint8Array,
+  contentType: string,
+) {
+  if (
+    typeof body === "string" ||
+    contentType !== "application/json" ||
+    !manifestKey.test(key) ||
+    body.byteLength < 16 * 1024 ||
+    body.byteLength > maxManifestBytes
+  )
+    return undefined;
+  try {
+    const encoded = await compress(body, { level: 3 });
+    return encoded.length < body.byteLength ? encoded : undefined;
+  } catch {
+    console.warn("Checkpoint manifest compression failed. Saving plain JSON.");
+    return undefined;
+  }
+}
 
 type StoredResponse = Pick<
   GetObjectCommandOutput,

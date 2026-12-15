@@ -1855,7 +1855,9 @@ resource "aws_ecs_task_definition" "app_task" {
           "awslogs-stream-prefix" = "ecs"
         }
       }
-      environment = concat(local.search_runtime_environment, local.recording_mix_environment, local.production_tunnel_env, var.USE_FINISHER_INDEX ? [
+      environment = concat(local.search_runtime_environment, local.recording_mix_environment, local.production_tunnel_env, var.COMPRESS_CHECKPOINT_MANIFESTS ? [
+        { name = "COMPRESS_CHECKPOINT_MANIFESTS", value = "true" }
+        ] : [], var.USE_FINISHER_INDEX ? [
         { name = "USE_FINISHER_INDEX", value = "true" }
         ] : [], [
         {

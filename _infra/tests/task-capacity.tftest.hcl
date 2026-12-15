@@ -48,6 +48,10 @@ run "production_has_one_cpu_and_two_gib" {
   command = plan
   plan_options { target = [aws_ecs_cluster.main, aws_ecs_task_definition.app_task] }
   assert {
+    condition     = !contains([for entry in jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].environment : entry.name], "COMPRESS_CHECKPOINT_MANIFESTS")
+    error_message = "A default rollout must keep writing plain checkpoint manifests."
+  }
+  assert {
     condition     = one(aws_ecs_cluster.main.setting).value == "enabled"
     error_message = "Production must keep Container Insights enabled for its critical alarms."
   }
@@ -117,6 +121,20 @@ run "sandbox_keeps_existing_capacity" {
   assert {
     condition     = length(aws_ecs_task_definition.app_task.ephemeral_storage) == 0
     error_message = "Sandbox keeps the 20 GiB Fargate default, which costs nothing extra."
+  }
+}
+
+run "sandbox_can_enable_checkpoint_compression" {
+  command = plan
+  plan_options { target = [aws_ecs_task_definition.app_task] }
+  variables {
+    environment                   = "sandbox"
+    github_environment            = "sandbox"
+    COMPRESS_CHECKPOINT_MANIFESTS = true
+  }
+  assert {
+    condition     = one([for entry in jsondecode(aws_ecs_task_definition.app_task.container_definitions)[0].environment : entry.value if entry.name == "COMPRESS_CHECKPOINT_MANIFESTS"]) == "true"
+    error_message = "Sandbox must pass the checkpoint compression setting to the recording worker."
   }
 }
 
