@@ -191,6 +191,12 @@ test("personal empty offers the existing upload flow", () => {
     screen.getByText("Upload your first personal recording."),
   ).toBeInTheDocument();
 });
+test("the current source alone does not count as a filter", () => {
+  showServer("member");
+  expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+});
+
 test("filtered empty clears filters without switching the source", () => {
   mockSearch = meetingBrowseSearchSchema.parse({
     scope: "personal",
@@ -235,7 +241,7 @@ test("mixed guild, owned personal and shared personal rows use the row's exact d
   mockBrowse.rows = mockBrowse.items;
   show();
   expect(screen.getAllByTestId("library-meeting-row")).toHaveLength(3);
-  fireEvent.click(screen.getAllByTestId("library-meeting-row")[2]);
+  fireEvent.click(screen.getByRole("button", { name: /^shared,/ }));
   expect(mockNavigate).toHaveBeenCalledWith(
     expect.objectContaining({
       search: expect.objectContaining({

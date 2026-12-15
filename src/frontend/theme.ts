@@ -1,3 +1,4 @@
+import chronote from "@bitrate-labs/design-system/brands/chronote";
 import {
   ActionIcon,
   Alert,
@@ -20,8 +21,8 @@ const brand: MantineColorsTuple = [
   "#c4cbff",
   "#a6adff",
   "#8a8fff",
-  "#6f75ff",
-  "#5e64f2",
+  chronote.dark.primary,
+  chronote.light.primary,
   "#4c52d4",
   "#3f44aa",
   "#343b84",

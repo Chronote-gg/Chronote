@@ -3,7 +3,10 @@ import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { MeetingList } from "../features/library/MeetingList";
 import { meetingDateRangeState } from "../utils/meetingBrowseDates";
-import { type MeetingBrowseSearch } from "../utils/meetingBrowseSearch";
+import {
+  hasBrowseFilters,
+  type MeetingBrowseSearch,
+} from "../utils/meetingBrowseSearch";
 import { meetingBrowseScope } from "./hooks/useMeetingBrowse";
 import { FirstMeetingEmptyState } from "./library/components/FirstMeetingEmptyState";
 
@@ -15,16 +18,6 @@ type ResultsProps = {
   update: (patch: Partial<MeetingBrowseSearch>) => unknown;
   openUpload: () => unknown;
 };
-function hasBrowseFilters(search: MeetingBrowseSearch) {
-  return Boolean(
-    search.attended ||
-    search.q?.trim() ||
-    search.tags ||
-    search.channelId ||
-    search.range !== "all" ||
-    search.archive !== "active",
-  );
-}
 function isCompleteEmpty({
   search,
   browse,

@@ -42,8 +42,45 @@ describe("MeetingList", () => {
       </MantineProvider>,
     );
 
-    fireEvent.click(screen.getByTestId("library-meeting-row"));
+    fireEvent.click(screen.getByRole("button", { name: /^Weekly sync,/ }));
     expect(onSelect).toHaveBeenCalledWith("m1");
+  });
+
+  it("identifies recurring meetings by source, channel and start time", () => {
+    const onSelect = jest.fn();
+    render(
+      <MantineProvider>
+        <MeetingList
+          items={[
+            { ...baseItem, serverName: "Studio" },
+            {
+              ...baseItem,
+              id: "m2",
+              serverName: "Studio",
+              timestamp: "2024-01-02T01:00:00Z",
+            },
+          ]}
+          listLoading={false}
+          listError={false}
+          onSelect={onSelect}
+          selectedMeetingId={null}
+        />
+      </MantineProvider>,
+    );
+    const actions = screen.getAllByRole("button", {
+      name: /^Weekly sync, Studio, #general,/,
+    });
+    expect(actions).toHaveLength(2);
+    expect(screen.getAllByTestId("library-meeting-row")[0]).toHaveClass(
+      "ph-no-capture",
+      "ph-mask",
+    );
+    expect(actions[0].getAttribute("aria-label")).not.toBe(
+      actions[1].getAttribute("aria-label"),
+    );
+    fireEvent.click(actions[1]);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith("m2");
   });
 
   it("shows empty state when no items", () => {

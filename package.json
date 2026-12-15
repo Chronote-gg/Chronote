@@ -126,6 +126,7 @@
     "@aws-sdk/s3-presigned-post": "3.1179.0",
     "@aws-sdk/s3-request-presigner": "3.1179.0",
     "@aws-sdk/util-dynamodb": "^3.996.9",
+    "@bitrate-labs/design-system": "git+https://github.com/BITRATE-Labs/basic-design-system.git#semver:0.x",
     "@discordjs/opus": "^0.11.0",
     "@discordjs/rest": "^2.6.3",
     "@discordjs/voice": "^0.19.2",

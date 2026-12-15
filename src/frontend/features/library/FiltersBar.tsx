@@ -11,6 +11,7 @@ import { useState } from "react";
 import { IconSearch } from "@tabler/icons-react";
 import Surface from "../../components/Surface";
 import FormSelect from "../../components/FormSelect";
+import classes from "./FiltersBar.module.css";
 
 type FiltersBarProps = {
   query: string;
@@ -48,11 +49,16 @@ export function FiltersBar({
     Number(selectedRange !== "all") +
     Number(Boolean(selectedChannel));
   return (
-    <Surface p="lg" tone="soft">
+    <Surface p={{ base: "xs", sm: "md" }} tone="soft">
       <Stack gap="sm">
-        <Group wrap="nowrap" align="center">
+        <Group gap="xs" align="center">
           <TextInput
-            style={{ flex: 1, minWidth: 0 }}
+            classNames={{
+              root: classes.search,
+              label: classes.label,
+              input: classes.field,
+            }}
+            label="Search loaded meetings"
             value={query}
             onChange={(event) => onQueryChange(event.currentTarget.value)}
             placeholder="Search loaded meetings"
@@ -74,8 +80,13 @@ export function FiltersBar({
           id="meeting-secondary-filters"
           display={{ base: filtersOpen ? "block" : "none", sm: "block" }}
         >
-          <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing="md">
+          <SimpleGrid
+            type="container"
+            cols={{ base: 1, "22rem": 2, "42rem": 4 }}
+            spacing="md"
+          >
             <MultiSelect
+              aria-label="Tags"
               data={tagOptions}
               placeholder="Tags"
               value={selectedTags}
@@ -84,6 +95,7 @@ export function FiltersBar({
               clearable
             />
             <FormSelect
+              aria-label="Archive status"
               value={archiveFilter}
               onChange={(value) =>
                 onArchiveFilterChange(
@@ -98,6 +110,7 @@ export function FiltersBar({
               ]}
             />
             <FormSelect
+              aria-label="Date range"
               value={selectedRange}
               onChange={(value) => onRangeChange(value || "30")}
               data-testid="library-range"
@@ -111,6 +124,7 @@ export function FiltersBar({
               ]}
             />
             <FormSelect
+              aria-label="Channel"
               placeholder="Channel"
               value={selectedChannel}
               onChange={onChannelChange}

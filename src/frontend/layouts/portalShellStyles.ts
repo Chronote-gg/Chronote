@@ -65,7 +65,9 @@ function shellSectionStyles({
 
   const baseNavbarStyles = {
     borderRight: shellBorder(theme, isDark),
-    backgroundColor: shellNavbarBackground(isDark),
+    backgroundColor: visualNavbar
+      ? shellNavbarBackground(isDark)
+      : appBackground(theme, isDark),
   };
 
   const baseFooterStyles = {
@@ -132,5 +134,9 @@ export function usePortalShellStyles(
     theme,
     isDark,
   };
-  return { style: shellStyle(input), styles: shellSectionStyles(input) };
+  return {
+    desktopNavbar,
+    style: shellStyle(input),
+    styles: shellSectionStyles(input),
+  };
 }
