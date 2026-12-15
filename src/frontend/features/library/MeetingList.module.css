@@ -11,19 +11,18 @@
 
 .row {
   position: relative;
+  cursor: pointer;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--library-divider-color);
   transition: background-color 140ms ease;
 }
 
-.row:first-child,
-.row:first-child .openMeeting::after {
+.row:first-child {
   border-start-start-radius: var(--mantine-radius-md);
   border-start-end-radius: var(--mantine-radius-md);
 }
 
-.row:last-child,
-.row:last-child .openMeeting::after {
+.row:last-child {
   border-end-start-radius: var(--mantine-radius-md);
   border-end-end-radius: var(--mantine-radius-md);
 }
@@ -50,27 +49,28 @@
 }
 
 .heading {
-  padding-inline-end: 1.5rem;
+  padding-inline-end: 32px;
 }
 
-.openMeeting {
-  cursor: pointer;
+.title {
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.openMeeting::after {
-  content: "";
+.openMeeting {
   position: absolute;
-  inset: 0;
+  inset-inline-end: 0;
+  top: 0;
+  width: 44px;
+  height: max(44px, calc(var(--mantine-spacing-sm) + 0.25rem + 18px));
 }
 
 .openMeeting:focus-visible {
   outline: none;
 }
 
-.openMeeting:focus-visible::after {
+.row:has(.openMeeting:focus-visible) {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;
 }
@@ -83,15 +83,7 @@
 }
 
 @container (width < 16rem) {
-  .heading {
-    padding-inline-end: 0;
-  }
-
-  .chevron {
-    display: none;
-  }
-
-  .openMeeting {
+  .title {
     text-decoration: underline;
     text-underline-offset: 0.18em;
   }

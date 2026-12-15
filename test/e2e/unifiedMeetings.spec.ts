@@ -202,6 +202,36 @@ test("mobile keeps results visible and secondary filters available on demand", a
   await expect(page.getByTestId("library-range")).toBeHidden();
 });
 
+test("dragging over a meeting summary selects text and a click opens the meeting", async ({
+  page,
+  libraryPage,
+}) => {
+  await mockUnifiedMeetings(page);
+  await page.goto("/portal/meetings");
+  const first = libraryPage.firstMeeting();
+  const summary = first.getByText(/Decisions and next steps/);
+  const title = first.getByText("Engineering planning", { exact: true });
+  for (const [text, word] of [
+    [summary, "Decisions"],
+    [title, "Engineering"],
+  ] as const) {
+    await expect(text).toBeVisible();
+    const box = await text.boundingBox();
+    if (!box) throw new Error("Meeting text has no bounds");
+    await page.mouse.move(box.x + 1, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 112, box.y + 8, { steps: 10 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() =>
+      window.getSelection()?.toString(),
+    );
+    expect(selected).toContain(word);
+    await expect(libraryPage.drawer()).toBeHidden();
+  }
+  await title.click({ position: { x: 25, y: 8 } });
+  await expect(libraryPage.drawer()).toContainText("Decision 1");
+});
+
 test("every meeting has one named action and returns focus after Escape or Back", async ({
   page,
   libraryPage,
@@ -452,7 +482,9 @@ test("narrow double text keeps the header, search, filters and meeting names sep
   expect(box!.y + box!.height).toBeLessThanOrEqual(
     (await filters.boundingBox())!.y,
   );
-  const title = libraryPage.firstMeeting().getByRole("button");
+  const title = libraryPage
+    .firstMeeting()
+    .getByText("Engineering planning", { exact: true });
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );

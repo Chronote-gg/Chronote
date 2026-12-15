@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type MouseEvent, type ReactNode } from "react";
 import {
   Badge,
   Box,
@@ -51,6 +51,40 @@ export function MeetingList({
   emptyActionTestId,
   footer,
 }: MeetingListProps) {
+  const press = useRef<{ x: number; y: number } | null>(null);
+
+  function openFromRow(event: MouseEvent<HTMLDivElement>, id: string) {
+    const row = event.currentTarget;
+    const button = row.querySelector<HTMLButtonElement>(
+      `.${classes.openMeeting}`,
+    );
+    if (!button || !(event.target instanceof Element)) return;
+    const control = event.target.closest(
+      "a, button, input, select, textarea, [role=button]",
+    );
+    if (control && control !== button) return;
+
+    // A drag can generate a click. An existing selection must not swallow the next tap.
+    const start = press.current;
+    press.current = null;
+    if (
+      event.detail &&
+      start &&
+      (event.clientX !== start.x || event.clientY !== start.y)
+    ) {
+      const selection = window.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        selection.containsNode(row, true)
+      )
+        return;
+    }
+    // WebKit needs an explicit focus target for the drawer to return to.
+    button.focus({ preventScroll: true });
+    onSelect(id);
+  }
+
   return (
     <Surface
       p={0}
@@ -106,9 +140,16 @@ export function MeetingList({
               data-selected={selectedMeetingId === meetingItem.id}
               data-testid="library-meeting-row"
               data-meeting-id={meetingItem.id}
+              onMouseDown={(event) => {
+                press.current = { x: event.clientX, y: event.clientY };
+              }}
+              onClick={(event) => openFromRow(event, meetingItem.id)}
             >
               <Stack gap={6}>
                 <Group gap="xs" align="center" className={classes.heading}>
+                  <span className={classes.title} aria-hidden="true">
+                    {meetingItem.title}
+                  </span>
                   <UnstyledButton
                     className={classes.openMeeting}
                     aria-haspopup="dialog"
@@ -120,13 +161,7 @@ export function MeetingList({
                     ]
                       .filter(Boolean)
                       .join(", ")}
-                    onClick={(event) => {
-                      // WebKit does not focus a tapped button, so the drawer needs an explicit return target.
-                      event.currentTarget.focus({ preventScroll: true });
-                      onSelect(meetingItem.id);
-                    }}
                   >
-                    {meetingItem.title}
                     <IconChevronRight
                       aria-hidden="true"
                       size={18}
