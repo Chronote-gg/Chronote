@@ -128,6 +128,7 @@ export function createFinisherScan(
 ): FinisherScan {
   let repairAt = 0;
   let repairPending = false;
+  let firstRepair = true;
   let repairCursor: ScanCommandOutput["LastEvaluatedKey"];
 
   async function* strongScan(pass: Pass) {
@@ -230,7 +231,7 @@ export function createFinisherScan(
   }
 
   async function* scanTable(pass: Pass, startedAt: number) {
-    // Leave a tick for indexed discovery before resuming a slow repair.
+    // Leave a tick for discovery after errors and during periodic repairs.
     repairPending = useIndex;
     repairAt = startedAt + 2 * LIFECYCLE.finisherScanMs;
     try {
@@ -240,7 +241,13 @@ export function createFinisherScan(
       throw error;
     }
     if (pass.signal.aborted) return;
-    if (pass.reads.source === "repair" && repairCursor) return;
+    if (pass.reads.source === "repair" && repairCursor) {
+      // Before first coverage an index query cannot establish the heartbeat.
+      // Resume the next page on the next tick without extending the deadline.
+      if (firstRepair) repairAt = 0;
+      return;
+    }
+    firstRepair = false;
     repairCursor = undefined;
     repairPending = false;
     repairAt = startedAt + LIFECYCLE.finisherRepairMs;

@@ -377,9 +377,10 @@ Enable reads and deploy only after checking write capacity. Compare table
 and index read units in `Meeting finisher discovery reads` over normal passes
 and a full 15-minute repair interval. Verify the first strong repair or fallback
 completes before relying on the scan heartbeat. An index query cannot establish
-the first heartbeat after startup. Exercise a retry, abandoned capture
-and pending delivery. A slow repair resumes after its last complete page,
-leaving alternate ticks for discovery. Check `FinisherRepairPending` and
+the first heartbeat after startup. Each new worker resumes a slow first
+repair on consecutive ticks after each successful batch of pages. Later
+repairs leave alternate ticks for queries. Exercise a retry, abandoned
+capture and pending delivery. Check `FinisherRepairPending` and
 `FinisherScanCompleted` independently. If repairs fail or fallback persists,
 disable reads and redeploy while keeping the index in place.
 

@@ -101,32 +101,41 @@ jobs:
           aws s3api get-bucket-policy --bucket "$BUCKET" --query Policy --output text > "$RUNNER_TEMP/plan-policy.json"
           node scripts/deployment/terraform-runs.cjs check-plan-policy "$RUNNER_TEMP/plan-policy.json" "$ACCOUNT"
 
-      - name: Read search projection setting
-        id: search-projection
+      - name: Read Lambda package settings
+        id: packages
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           with open("_infra/terraform.auto.tfvars.json", encoding="utf-8") as source:
-              enabled = json.load(source).get("ENABLE_SEARCH_PROJECTION", False)
-          if type(enabled) is not bool:
+              variables = json.load(source)
+          search = variables.get("ENABLE_SEARCH_PROJECTION", False)
+          stage = variables.get("PRODUCTION_TUNNEL_STAGE", "off")
+          if type(search) is not bool:
               raise ValueError("ENABLE_SEARCH_PROJECTION must be a boolean")
-          print("enabled=" + str(enabled).lower())
+          if stage not in ("off", "prepare", "serve", "retire"):
+              raise ValueError("Unknown PRODUCTION_TUNNEL_STAGE")
+          print("search=" + str(search).lower())
+          print("probe=" + str(stage != "off").lower())
           PY
 
-      - name: Setup Node.js for search projection
-        if: steps.search-projection.outputs.enabled == 'true'
+      - name: Setup Node.js for Lambda packages
+        if: steps.packages.outputs.search == 'true' || steps.packages.outputs.probe == 'true'
         uses: actions/setup-node@v7
         with:
           node-version-file: ".nvmrc"
           cache: yarn
 
-      - name: Install search projection build dependencies
-        if: steps.search-projection.outputs.enabled == 'true'
+      - name: Install Lambda build dependencies
+        if: steps.packages.outputs.search == 'true' || steps.packages.outputs.probe == 'true'
         run: bash scripts/ci-install-dependencies.sh
 
       - name: Build reviewed search projection package
-        if: steps.search-projection.outputs.enabled == 'true'
+        if: steps.packages.outputs.search == 'true'
         run: node scripts/search/build-projection.mjs
+
+      - name: Build reviewed tunnel probe
+        if: steps.packages.outputs.probe == 'true'
+        run: yarn build:tunnel-probe
 
       # Terraform output can carry values, so it goes only to a log file that
       # is stored beside the plan in the state bucket; on failure the job

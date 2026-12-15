@@ -1,5 +1,14 @@
 import { get } from "node:https";
 import process from "node:process";
+import {
+  CloudWatchClient,
+  GetMetricStatisticsCommand,
+} from "@aws-sdk/client-cloudwatch";
+import {
+  DescribeTasksCommand,
+  ECSClient,
+  ListTasksCommand,
+} from "@aws-sdk/client-ecs";
 
 const MINUTE = 60_000;
 const CHECK_TIMEOUT = 5000;
@@ -106,18 +115,10 @@ export function connectorsHealthy(tasks, now, albOnlyDefinition) {
   return checked > 0;
 }
 
-function missingClient(name) {
-  // Do not emit the exception, request details or resource identifiers.
-  console.error("Tunnel probe could not load the " + name + " SDK client");
-  throw new Error("SDK client unavailable");
-}
-
 async function connectorHealth(
   { CLUSTER, SERVICE, ACTIVE, ALB_ONLY_DEFINITION },
   now,
 ) {
-  const { ECSClient, ListTasksCommand, DescribeTasksCommand } =
-    await import("@aws-sdk/client-ecs").catch(() => missingClient("ECS"));
   const client = new ECSClient({ maxAttempts: 2 });
   const { taskArns, nextToken } = await client.send(
     new ListTasksCommand({ cluster: CLUSTER, serviceName: SERVICE }),
@@ -161,10 +162,6 @@ export function edgeErrors(requests, rates, end) {
 }
 
 async function readEdge({ DISTRIBUTION }, now) {
-  const { CloudWatchClient, GetMetricStatisticsCommand } =
-    await import("@aws-sdk/client-cloudwatch").catch(() =>
-      missingClient("CloudWatch"),
-    );
   const client = new CloudWatchClient({ maxAttempts: 2 });
   const end = Math.floor(now / MINUTE) * MINUTE - 2 * MINUTE;
   const sample = async (MetricName, statistic) => {

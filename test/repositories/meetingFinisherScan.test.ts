@@ -213,12 +213,60 @@ test("an interrupted repair stays pending through index queries until strong dis
   ]);
 });
 
-test("a long repair yields to discovery and resumes after its last complete page", async () => {
+test("startup resumes on every tick until a strong scan establishes coverage", async () => {
   const { send, run, report, clock } = fixture();
+  // Six slow pages need more than the five repair slots available in ten
+  // minutes if we interleave index reads before the first full pass.
+  const cursors = Array.from({ length: 6 }, (_, i) =>
+    marshall(keyOf(historyRow(`row-${i}`))),
+  );
+  for (const [tick, cursor] of cursors.entries()) {
+    const start = nowMs + tick * LIFECYCLE.finisherScanMs;
+    clock.mockReturnValue(start);
+    send.mockImplementationOnce(async () => {
+      clock.mockReturnValue(start + LIFECYCLE.finisherScanTimeoutMs - 1);
+      return { ...page(20), LastEvaluatedKey: cursor };
+    });
+    await run();
+    expect(send.mock.calls[tick][0]).toBeInstanceOf(ScanCommand);
+    if (tick)
+      expect(send.mock.calls[tick][0].input).toMatchObject({
+        ExclusiveStartKey: cursors[tick - 1],
+      });
+    expect(report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: "repair", repairPending: true }),
+    );
+  }
+  clock.mockReturnValue(nowMs + cursors.length * LIFECYCLE.finisherScanMs);
+  send
+    .mockResolvedValueOnce(page(5, [marshall(a)]))
+    .mockResolvedValueOnce(page(0.5));
+  expect(await run()).toEqual([a]);
+  expect(report).toHaveBeenLastCalledWith({
+    source: "repair",
+    tableUnits: 5,
+    indexUnits: 0,
+  });
+  clock.mockReturnValue(
+    nowMs + (cursors.length + 1) * LIFECYCLE.finisherScanMs,
+  );
+  await run();
+  expect(send.mock.calls.at(-1)?.[0]).toBeInstanceOf(QueryCommand);
+});
+
+async function beforePeriodicRepair() {
+  const world = await afterStartup();
+  const start = nowMs + LIFECYCLE.finisherRepairMs;
+  world.clock.mockReturnValue(start);
+  return { ...world, start };
+}
+
+test("a long repair yields to discovery and resumes after its last complete page", async () => {
+  const { send, run, report, clock, start } = await beforePeriodicRepair();
   const cursor = marshall(keyOf(a));
   send
     .mockImplementationOnce(async () => {
-      clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanTimeoutMs - 1);
+      clock.mockReturnValue(start + LIFECYCLE.finisherScanTimeoutMs - 1);
       return { ...page(80, [marshall(a)]), LastEvaluatedKey: cursor };
     })
     .mockResolvedValueOnce(page(0.5))
@@ -226,16 +274,16 @@ test("a long repair yields to discovery and resumes after its last complete page
     .mockResolvedValueOnce(page(90));
   expect(await run()).toEqual([a]);
   expect(send).toHaveBeenCalledTimes(1);
-  clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanMs);
+  clock.mockReturnValue(start + LIFECYCLE.finisherScanMs);
   await run();
   expect(send.mock.calls[1][0]).toBeInstanceOf(QueryCommand);
-  clock.mockReturnValue(nowMs + 2 * LIFECYCLE.finisherScanMs);
+  clock.mockReturnValue(start + 2 * LIFECYCLE.finisherScanMs);
   expect(await run()).toEqual([b]);
   expect(send.mock.calls[2][0].input).toMatchObject({
     ExclusiveStartKey: cursor,
   });
   clock.mockReturnValue(
-    nowMs + 2 * LIFECYCLE.finisherScanMs + LIFECYCLE.finisherRepairMs,
+    start + 2 * LIFECYCLE.finisherScanMs + LIFECYCLE.finisherRepairMs,
   );
   await run();
   expect(send.mock.calls[3][0].input).not.toMatchObject({
@@ -252,16 +300,16 @@ test("a long repair yields to discovery and resumes after its last complete page
 });
 
 test("a failed index restarts strong fallback at the beginning during a partial repair", async () => {
-  const { send, run, clock } = fixture();
+  const { send, run, clock, start } = await beforePeriodicRepair();
   send
     .mockImplementationOnce(async () => {
-      clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanTimeoutMs - 1);
+      clock.mockReturnValue(start + LIFECYCLE.finisherScanTimeoutMs - 1);
       return { ...page(50), LastEvaluatedKey: marshall(keyOf(a)) };
     })
     .mockRejectedValueOnce(new Error("index unavailable"))
     .mockResolvedValueOnce(page(100, [marshall(a)]));
   await run();
-  clock.mockReturnValue(nowMs + LIFECYCLE.finisherScanMs);
+  clock.mockReturnValue(start + LIFECYCLE.finisherScanMs);
   expect(await run()).toEqual([a]);
   expect(send.mock.calls[2][0]).toBeInstanceOf(ScanCommand);
   expect(send.mock.calls[2][0].input).not.toMatchObject({

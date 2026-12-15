@@ -12,6 +12,7 @@
     "build": "tsc && node scripts/build-speech-assets.mjs",
     "build:web": "vite build && node scripts/build-route-html.mjs",
     "build:all": "yarn build && yarn build:web",
+    "build:tunnel-probe": "esbuild _infra/lambda/production_tunnel.mjs --bundle --platform=node --format=cjs --target=node24 --outfile=build/tunnel-probe/production_tunnel.js",
     "serve": "node dist/index.js",
     "serve:bot": "node dist/apps/bot/main.js",
     "serve:api": "node dist/apps/api/main.js",
@@ -266,6 +267,7 @@
     "**/nodemon/minimatch": "^11.0.8"
   },
   "devDependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1179.0",
     "@aws-sdk/client-secrets-manager": "^3.1179.0",
     "@babel/core": "^8.1.4",
     "@babel/preset-env": "^8.1.4",

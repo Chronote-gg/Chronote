@@ -67,7 +67,7 @@ resource "aws_cloudwatch_metric_alarm" "production_tunnel" {
 data "archive_file" "production_tunnel_probe" {
   count       = local.production_tunnel_enabled ? 1 : 0
   type        = "zip"
-  source_file = "${path.module}/lambda/production_tunnel.mjs"
+  source_file = "${path.module}/../build/tunnel-probe/production_tunnel.js"
   output_path = "${path.module}/production_tunnel.zip"
 }
 
