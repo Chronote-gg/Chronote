@@ -51,6 +51,16 @@ test("the host install cache leaves the native test build and Docker independent
   );
 });
 
+test("Windows visual tests cache browsers without archiving the Yarn download cache", () => {
+  const visual = workflow("ci")["visual-regression"];
+  const setup = visual.steps.find((step) => step.name === "Set up Node");
+  expect(setup.with.cache).toBeUndefined();
+  expect(setup.with["package-manager-cache"]).toBe(false);
+  expect(
+    visual.steps.find((step) => step.id === "pw-cache-visual").uses,
+  ).toMatch(/^actions\/cache@/);
+});
+
 test("native cache identity covers the exact source, runner and loader", () => {
   const [source, cache] = steps();
   expect(source.if).toContain("github.run_attempt == 1");
@@ -58,6 +68,9 @@ test("native cache identity covers the exact source, runner and loader", () => {
   expect(source.if).toContain("github.event_name == 'push'");
   expect(source.run).toContain("HEAD:native/davey");
   expect(source.run).toContain("ImageOS");
+  expect(source.run).toContain(
+    "::warning::Cannot identify the Davey source or runner image",
+  );
   expect(cache.uses).toBe("actions/cache@v6");
   expect(cache.with["restore-keys"]).toBeUndefined();
   for (const input of [
@@ -91,31 +104,41 @@ test("only an exact, loadable binding is used and ignored lifecycle scripts stay
         'cp "$TEST_BINDING" ' + binary,
       ].join("\n"),
     );
-    const run = (hit, ignoreScripts) => {
-      execFileSync(bash, ["-eo", "pipefail", "-c", steps().at(-1).run], {
-        cwd: root,
-        env: {
-          ...process.env,
-          RUNNER_TEMP: root,
-          TEST_BINDING: resolve(binary),
-          CACHE_HIT: hit,
-          IGNORE_SCRIPTS: ignoreScripts,
-          DAVEY_NATIVE_ARTIFACT: "",
+    const run = (hit, ignoreScripts, message) => {
+      const output = execFileSync(
+        bash,
+        ["-eo", "pipefail", "-c", steps().at(-1).run],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            RUNNER_TEMP: root,
+            TEST_BINDING: resolve(binary),
+            CACHE_HIT: hit,
+            IGNORE_SCRIPTS: ignoreScripts,
+            DAVEY_NATIVE_ARTIFACT: "",
+          },
+          stdio: "pipe",
         },
-        stdio: "pipe",
-      });
+      );
+      if (message) expect(output).toContain(message);
+      else expect(output).not.toContain("::warning::");
       return readFileSync(join(root, "observed"), "utf8").split("\n");
     };
     copyFileSync(binary, cached);
     expect(run("false", "false")).toEqual(["source", ""]);
-    expect(run("true", "true")).toEqual([
+    expect(
+      run("true", "true", "::notice::Reusing verified Davey binding"),
+    ).toEqual([
       expect.stringContaining("chronote-davey.node"),
       "--ignore-scripts",
     ]);
     writeFileSync(cached, "invalid binding");
-    expect(run("true", "false")).toEqual(["source", ""]);
+    const rejected = "::warning::Restored Davey binding is missing or unusable";
+    expect(run("true", "false", rejected)).toEqual(["source", ""]);
     rmSync(cached, { force: true });
-    expect(run("true", "false")).toEqual(["source", ""]);
+    expect(run("true", "false", rejected)).toEqual(["source", ""]);
     expect(run("", "false")).toEqual(["source", ""]);
     expect(readFileSync(cached)).toEqual(readFileSync(binary));
   } finally {

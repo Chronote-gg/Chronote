@@ -17,6 +17,8 @@ runs:
       run: |
         if [[ -n "$ImageOS" ]] && tree=$(git rev-parse --verify HEAD:native/davey); then
           echo "target=$ImageOS-$tree" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Cannot identify the Davey source or runner image. Building from source without caching."
         fi
 
     - name: Cache the patched native binding
@@ -39,6 +41,9 @@ runs:
         if [[ "$CACHE_HIT" == true && -s "$artifact" ]] &&
           node -e 'if (typeof require(process.argv[1]).DAVESession !== "function") process.exit(1)' "$artifact"; then
           export DAVEY_NATIVE_ARTIFACT="$artifact"
+          echo "::notice::Reusing verified Davey binding."
+        elif [[ "$CACHE_HIT" == true ]]; then
+          echo "::warning::Restored Davey binding is missing or unusable. Building from source. If this repeats, remove the affected cache entry."
         fi
 
         args=()
