@@ -367,6 +367,66 @@ test.each(["serve", "retire"])(
   },
 );
 
+function runGuard(f, body) {
+  const command = readFileSync(
+    "scripts/deployment/production-ingress-guard.cjs",
+    "utf8",
+  );
+  const execFileSync = jest.fn((program, args) => {
+    if (program === "terraform") return JSON.stringify(f.plan());
+    if (program === "aws") return JSON.stringify(f.aws(...args));
+    return body;
+  });
+  const module = {};
+  const error = jest.fn();
+  const require = Object.assign(() => ({ execFileSync }), { main: module });
+  const process = { env: { EXPECTED_ACCOUNT_ID: account } };
+  runInNewContext(command, { module, require, process, console: { error } });
+  return { execFileSync, process, error };
+}
+
+test.each([
+  [
+    "plan",
+    (f) => {
+      f.plan = () => {
+        throw new Error("private plan contents");
+      };
+    },
+  ],
+  ["stage", (f) => (f.plan = () => ({ resource_changes: [] }))],
+  [
+    "alias",
+    (f) => {
+      delete f.changes[edgeAddr];
+      f.changes[recordAddr].before.alias[0].name = "private";
+    },
+  ],
+  ["zone", (f) => (f.zone.Name = "private")],
+  ["service", (f) => (f.service.taskDefinition = "private")],
+  ["balancer", (f) => (f.lb.DNSName = "private")],
+  ["binding", (f) => delete f.changes["aws_lb_target_group.api_tg[0]"]],
+  ["listener", (f) => (f.weights[1].Weight = 5)],
+  ["target-health", (f) => (f.health.TargetHealth.State = "private")],
+])(
+  "the command identifies the %s check without copying input",
+  (label, change) => {
+    const f = example();
+    change(f);
+    const { error, process, execFileSync } = runGuard(f);
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("(" + label + ")"),
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toMatch(
+      /private|meeting-notes|arn:aws/,
+    );
+    expect(
+      execFileSync.mock.calls.some(([command]) => command === "curl"),
+    ).toBe(false);
+  },
+);
+
 test.each([
   ["sensitive\\n200", false],
   ['{"status":"healthy"}\n301', false],
@@ -375,20 +435,7 @@ test.each([
   "the command keeps the approved HTTPS Host, verifies status and suppresses plan contents, case %#",
   (body, ok) => {
     const f = example();
-    const command = readFileSync(
-      "scripts/deployment/production-ingress-guard.cjs",
-      "utf8",
-    );
-    const execFileSync = jest.fn((program, args) => {
-      if (program === "terraform") return JSON.stringify(f.plan());
-      if (program === "aws") return JSON.stringify(f.aws(...args));
-      return body;
-    });
-    const module = {};
-    const error = jest.fn();
-    const require = Object.assign(() => ({ execFileSync }), { main: module });
-    const process = { env: { EXPECTED_ACCOUNT_ID: account } };
-    runInNewContext(command, { module, require, process, console: { error } });
+    const { execFileSync, process, error } = runGuard(f, body);
     expect(execFileSync).toHaveBeenLastCalledWith(
       "curl",
       expect.arrayContaining([
@@ -400,6 +447,8 @@ test.each([
     );
     expect(process.exitCode).toBe(ok ? undefined : 1);
     expect(error).toHaveBeenCalledTimes(ok ? 0 : 1);
+    if (!ok)
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("(probe)"));
     expect(JSON.stringify(error.mock.calls)).not.toMatch(
       /sensitive|https:|meeting-notes/,
     );

@@ -114,7 +114,7 @@ function unchanged(change, arn) {
   );
 }
 
-function rollbackBalancer(aws, prefix, change, record) {
+function rollbackBalancer(aws, prefix, change) {
   const lb = one(
     aws("elbv2", "describe-load-balancers", { Names: [ALB] }).LoadBalancers,
   );
@@ -133,11 +133,10 @@ function rollbackBalancer(aws, prefix, change, record) {
     ),
   );
   unchanged(change, lb.LoadBalancerArn);
-  alias(record, lb.DNSName, lb.CanonicalHostedZoneId);
   return lb;
 }
 
-function healthyBinding(aws, prefix, changes, service, lb, allowOverlap) {
+function boundTarget(prefix, changes, service) {
   const binding = one(service.loadBalancers);
   verify(binding.containerName === BOT && binding.containerPort === 3001);
   const target = binding.targetGroupArn;
@@ -151,6 +150,10 @@ function healthyBinding(aws, prefix, changes, service, lb, allowOverlap) {
     ],
     target,
   );
+  return target;
+}
+
+function verifyListener(aws, changes, lb, target) {
   const { Listeners } = aws("elbv2", "describe-listeners", {
     LoadBalancerArn: lb.LoadBalancerArn,
   });
@@ -166,6 +169,9 @@ function healthyBinding(aws, prefix, changes, service, lb, allowOverlap) {
     action.ForwardConfig.TargetGroups.filter((group) => group.Weight > 0),
   );
   verify(active.TargetGroupArn === target);
+}
+
+function verifyTargets(aws, target, service, allowOverlap) {
   const { TargetHealthDescriptions } = aws("elbv2", "describe-target-health", {
     TargetGroupArn: target,
   });
@@ -178,7 +184,7 @@ function healthyBinding(aws, prefix, changes, service, lb, allowOverlap) {
   verify(healthy.length >= service.desiredCount);
 }
 
-function verifyPreviousRoute(aws, account, stage, before, edge, alb) {
+function verifyPreviousRoute(account, stage, before, edge, alb) {
   verify(
     edge.arn === `arn:aws:cloudfront::${account}:distribution/${edge.id}` &&
       edge.aliases.includes(API),
@@ -191,17 +197,24 @@ function verifyPreviousRoute(aws, account, stage, before, edge, alb) {
     verify(stage !== "retire");
     alias(before, alb.before.dns_name, alb.before.zone_id);
   }
-  verifyZone(aws, before);
 }
 
-function verifyProductionIngress(plan, account, aws, probe) {
+function verifyProductionIngress(
+  plan,
+  account,
+  aws,
+  probe,
+  checking = () => {},
+) {
   const changes = Object.fromEntries(
     plan.resource_changes.map((r) => [r.address, r.change]),
   );
   // Terraform 1.17.1 includes defaulted variables in the saved plan. Never
   // infer "off" when the plan is missing its routing decision.
+  checking("stage");
   const stage = plan.variables?.PRODUCTION_TUNNEL_STAGE?.value;
   verify(["off", "prepare", "serve", "retire"].includes(stage));
+  checking("alias");
   const edge =
     changes["aws_cloudfront_distribution.production_tunnel_api[0]"]?.before;
   const route = changes["aws_route53_record.api_alias[0]"];
@@ -217,8 +230,12 @@ function verifyProductionIngress(plan, account, aws, probe) {
       edge &&
       route.before.zone_id === route.after.zone_id,
   );
-  verifyPreviousRoute(aws, account, stage, route.before, edge, alb);
+  verifyPreviousRoute(account, stage, route.before, edge, alb);
+  checking("zone");
+  verifyZone(aws, route.before);
+  checking("plan");
   const allowOverlap = keepsServingRoute(changes, stage);
+  checking("service");
   const live = verifyService(
     aws,
     account,
@@ -226,14 +243,27 @@ function verifyProductionIngress(plan, account, aws, probe) {
     allowOverlap,
   );
   if (stage === "serve" || stage === "retire") {
+    checking("alias");
     alias(route.after, edge.domain_name, edge.hosted_zone_id);
-    if (stage === "retire") verify(live.loadBalancers.length === 0);
+    if (stage === "retire") {
+      checking("binding");
+      verify(live.loadBalancers.length === 0);
+    }
     return;
   }
   verify(stage === "prepare" || stage === "off");
   const prefix = `arn:aws:elasticloadbalancing:${REGION}:${account}:`;
-  const lb = rollbackBalancer(aws, prefix, alb, route.after);
-  healthyBinding(aws, prefix, changes, live, lb, allowOverlap);
+  checking("balancer");
+  const lb = rollbackBalancer(aws, prefix, alb);
+  checking("alias");
+  alias(route.after, lb.DNSName, lb.CanonicalHostedZoneId);
+  checking("binding");
+  const target = boundTarget(prefix, changes, live);
+  checking("listener");
+  verifyListener(aws, changes, lb, target);
+  checking("target-health");
+  verifyTargets(aws, target, live, allowOverlap);
+  checking("probe");
   verify(probe(dns(lb.DNSName)));
 }
 
@@ -295,6 +325,8 @@ function probeHealth(host) {
 }
 
 if (require.main === module) {
+  // Only fixed phase names may reach the log, even if a CLI throws.
+  let phase = "plan";
   try {
     const plan = readJson("terraform", [
       "-chdir=_infra",
@@ -307,11 +339,14 @@ if (require.main === module) {
       process.env.EXPECTED_ACCOUNT_ID,
       readAws,
       probeHealth,
+      (name) => {
+        phase = name;
+      },
     );
   } catch {
     // Even an exception from terraform show may contain secrets.
     console.error(
-      "Production ingress check failed. Verify the saved stage, DNS, deployment and healthy ALB binding before retrying.",
+      `Production ingress check failed (${phase}). Check the saved plan and live route before retrying.`,
     );
     process.exitCode = 1;
   }

@@ -52,6 +52,8 @@ With a healthy attached ALB, move from `serve` back to `prepare` to reverse DNS.
 
 Both production workflows compare the saved plan with the live service, public DNS zone and alias. Moving DNS in either direction or retiring the ALB requires one completed ECS deployment with no pending tasks. Let [protected recordings drain](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-scale-in-protection.html). In a plan that keeps the serving route, ECS binding and service unchanged, an older task may still be running. Plan and Apply cannot lock the live resources. Serialize changes and recheck both paths afterward. Direct Terraform commands bypass these checks.
 
+If the guard rejects a transition, its message names the failed check. For `plan` or `stage`, confirm the saved plan includes the routing input and the expected resource actions. For `alias`, `zone` or `balancer`, compare the planned record and destination with the live public route. For `service` or `binding`, check revisions, desired count and attached target group. For `listener`, `target-health` or `probe`, check HTTPS weights, healthy capacity and the direct HTTPS response. Verify read permissions if a lookup failed. Keep plan JSON and raw command output out of logs. Resolve the discrepancy and run Plan again.
+
 ### Recover a failed first deployment
 
 During `prepare`, the connector waits for loopback startup. The worker requires its first connector success before publishing eligibility and passing the health checks. A bad credential or blocked egress can leave only the previous revision serving through the ALB. Changing the image cannot remove this requirement.
