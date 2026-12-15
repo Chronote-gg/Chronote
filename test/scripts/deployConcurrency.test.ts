@@ -65,7 +65,7 @@ test("reuse and full fallback share the cancellable CI job", () => {
   expect(deployment.jobs.ci.uses).toBe("./.github/workflows/deploy-ci.yml");
   const { jobs } = readWorkflow("deploy-ci.yml");
   expect(jobs["full-ci"].uses).toBe("./.github/workflows/ci-core.yml");
-  expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'true'");
+  expect(jobs["full-ci"].if).toContain("needs.proof.outputs.reuse != 'all'");
   expect(jobs.gate.needs).toEqual(["proof", "full-ci"]);
 });
 

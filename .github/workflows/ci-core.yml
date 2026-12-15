@@ -5,6 +5,11 @@ permissions:
 on:
   workflow_call:
     inputs:
+      reuse_integration:
+        description: Reuse Deployment Integration verified on the same Git tree for a master push
+        required: false
+        type: boolean
+        default: false
       run_desktop:
         description: Run the Windows desktop validation job
         required: false
@@ -170,6 +175,7 @@ jobs:
 
   integration:
     name: Deployment Integration
+    if: github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration
     runs-on: ubuntu-latest
     services:
       dynamodb:

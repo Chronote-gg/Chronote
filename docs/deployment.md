@@ -87,7 +87,13 @@ removing the original route.
 
 ### Reusing pull request CI
 
-A push to master reuses a successful CI run for the merged same-repository pull request when GitHub records a passing Deployment Integration job and the tested merge tree matches the tree being deployed. A mismatch, missing proof, or manual dispatch runs full CI. Both paths run the offline smoke test before pushing a newly built image. An existing image goes through the usual digest pinning and guarded rollout.
+On a push to master, the deployment workflow looks for successful CI on the merged pull request in this repository. GitHub must confirm that the tested merge and the deployed commit have the same Git tree.
+
+- If Deployment Integration and E2E both passed, the deployment reuses that CI run.
+- If Deployment Integration passed and E2E explicitly skipped, the deployment reuses only Deployment Integration. E2E must pass on the deployment run. Every other CI check keeps its usual behavior.
+- A different tree, missing or ambiguous evidence, or a manual dispatch runs full CI.
+
+Every path runs the offline smoke test before pushing a newly built image. An existing image goes through the usual digest pinning and guarded rollout.
 
 ### Deploy environment
 
