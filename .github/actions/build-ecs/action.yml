@@ -71,7 +71,9 @@ runs:
         load: true
         provenance: false
         sbom: false
-        cache-from: type=gha,scope=${{ steps.target.outputs.scope }},timeout=2m
+        cache-from: |
+          type=gha,scope=${{ steps.target.outputs.scope }},timeout=2m
+          ${{ steps.target.outputs.platform == 'linux/amd64' && 'type=gha,scope=chronote-finish-worker,timeout=2m' || '' }}
         cache-to: ${{ steps.target.outputs.platform == 'linux/arm64' && 'type=gha,scope=chronote-application-arm64,mode=max,timeout=2m,ignore-error=true' || '' }}
     - if: steps.target.outputs.needs_build == 'true'
       shell: bash

@@ -64,10 +64,10 @@ Build both images before running the suite, as CI does. MinIO is built from pinn
 ```sh
 docker build -t chronote-deployment-test:local .
 docker build -f test/deployment/fixtures/Minio.Dockerfile -t chronote-minio-test:source .
-DEPLOYMENT_TEST_IMAGE=chronote-deployment-test:local TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 yarn test:integration --runTestsByPath test/deployment/checkpointFinishStorage.integration.test.ts
+DEPLOYMENT_TEST_IMAGE=chronote-deployment-test:local node test/deployment/checkpointFinishStorage.mjs
 ```
 
-This targeted test creates and removes its own internal Docker network and generated-data containers without exposing ports or using host credentials. The complete deployment suite additionally needs DynamoDB Local at the configured loopback endpoint. Sandbox unit-test failures block deployment.
+`Deployment Images` runs this command while `Deployment Integration` runs the other suites. Local `yarn test:integration` still runs the same fixture through Jest. The fixture creates and removes its own internal Docker network and generated-data containers without exposing ports or using host credentials. The complete deployment suite additionally needs DynamoDB Local at the configured loopback endpoint. Sandbox unit-test failures block deployment.
 
 ### Langfuse prompt sync
 

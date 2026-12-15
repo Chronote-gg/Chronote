@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       reuse_integration:
-        description: Reuse Deployment Integration verified on the same Git tree for a master push
+        description: Reuse both deployment integration jobs verified on the same Git tree for a master push
         required: false
         type: boolean
         default: false
@@ -175,7 +175,7 @@ jobs:
 
   integration:
     name: Deployment Integration
-    if: github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration
+    if: &run-integration github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration
     runs-on: ubuntu-latest
     services:
       dynamodb:
@@ -184,8 +184,6 @@ jobs:
           - 8000:8000
     env:
       TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000
-      FINISH_WORKER_TEST_IMAGE: chronote-finish-worker-test:${{ github.run_id }}-${{ github.run_attempt }}
-      DEPLOYMENT_TEST_IMAGE: chronote-deployment-test:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -194,6 +192,28 @@ jobs:
           cache: yarn
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
+      - name: Install FFmpeg for scenario audio
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Run integration tests
+        env:
+          # The serial Jest process exhausted its default heap near 4 GiB.
+          NODE_OPTIONS: --max-old-space-size=6144
+        # Only this fixture needs the locally built application image.
+        run: yarn test:integration --logHeapUsage --testPathIgnorePatterns='/test/deployment/checkpointFinishStorage\.integration\.test\.ts$'
+
+  integration-images:
+    name: Deployment Images
+    if: *run-integration
+    runs-on: ubuntu-latest
+    env:
+      FINISH_WORKER_TEST_IMAGE: chronote-finish-worker-test:${{ github.run_id }}-${{ github.run_attempt }}
+      DEPLOYMENT_TEST_IMAGE: chronote-deployment-test:${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ".nvmrc"
+          package-manager-cache: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build application image for native deployment fixtures
@@ -204,8 +224,12 @@ jobs:
           context: .
           load: true
           tags: ${{ env.DEPLOYMENT_TEST_IMAGE }}
-          cache-from: type=gha,scope=chronote-application,timeout=2m
-          cache-to: type=gha,scope=chronote-application,mode=max,timeout=2m,ignore-error=true
+          # Both amd64 targets share the bot stage. A deploy can refresh
+          # its layers through the worker even when it reuses PR integration.
+          cache-from: &amd64-caches |
+            type=gha,scope=chronote-application,timeout=2m
+            type=gha,scope=chronote-finish-worker,timeout=2m
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=chronote-application,mode=max,timeout=2m,ignore-error=true' || '' }}
       - name: Smoke test application image without network access
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         run: |
@@ -224,9 +248,7 @@ jobs:
           load: true
           provenance: false
           sbom: false
-          cache-from: |
-            type=gha,scope=chronote-application,timeout=2m
-            type=gha,scope=chronote-finish-worker,timeout=2m
+          cache-from: *amd64-caches
           cache-to: type=gha,scope=chronote-finish-worker,mode=max,timeout=2m,ignore-error=true
       - name: Smoke test both finish workers without network access
         run: |
@@ -255,13 +277,9 @@ jobs:
           tags: chronote-minio-test:source
           cache-from: type=gha,scope=chronote-minio-fixture,timeout=2m
           cache-to: type=gha,scope=chronote-minio-fixture,timeout=2m,ignore-error=true
-      - name: Install FFmpeg for scenario audio
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Run integration tests
-        env:
-          # The serial Jest process exhausted its default heap near 4 GiB.
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: yarn test:integration --logHeapUsage
+      - name: Verify checkpoint finish and storage
+        timeout-minutes: 3
+        run: node test/deployment/checkpointFinishStorage.mjs
 
   build:
     name: Build

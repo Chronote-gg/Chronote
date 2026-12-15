@@ -89,9 +89,13 @@ removing the original route.
 
 On a push to master, the deployment workflow looks for successful CI on the merged pull request in this repository. GitHub must confirm that the tested merge and the deployed commit have the same Git tree.
 
-- If Deployment Integration and E2E both passed, the deployment reuses that CI run.
-- If Deployment Integration passed and E2E explicitly skipped, the deployment reuses only Deployment Integration. E2E must pass on the deployment run. Every other CI check keeps its usual behavior.
+Deployment Integration runs the host suites while Deployment Images builds and checks the images, including the checkpoint storage fixture. Both jobs must pass on that tree.
+
+- If E2E also passed, the deployment reuses that CI run.
+- If E2E explicitly skipped, the deployment reuses only those two integration jobs. E2E must pass on the deployment run. Every other CI check keeps its usual behavior.
 - A different tree, missing or ambiguous evidence, or a manual dispatch runs full CI.
+
+On a push, the backend job checks whether master moved while it waited in the queue or for older tasks to drain. If it did, the job fails early to free the deployment lock before building stale images. An unavailable or malformed early lookup lets setup continue. The mandatory check before promotion still blocks deployment if the revision cannot be confirmed.
 
 Every path runs the offline smoke test before pushing a newly built image. An existing image goes through the usual digest pinning and guarded rollout.
 

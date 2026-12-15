@@ -1,5 +1,7 @@
 /** @jest-environment node */
+import { readFileSync } from "node:fs";
 import { expect, test } from "@jest/globals";
+import { parse } from "yaml";
 import {
   deploymentCiReport,
   verifiedPrCi,
@@ -12,6 +14,11 @@ const head = "2".repeat(40);
 const tested = "3".repeat(40);
 const tree = "4".repeat(40);
 const sameRepo = { full_name: repo };
+
+const caller = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+const core = parse(readFileSync(".github/workflows/ci-core.yml", "utf8"));
+const jobName = (id) =>
+  `${caller.jobs["core-ci"].name} / ${core.jobs[id].name}`;
 
 function provider() {
   const pr = {
@@ -38,12 +45,13 @@ function provider() {
     ],
   };
   const integration = {
-    name: "Core CI / Deployment Integration",
+    name: jobName("integration"),
     status: "completed",
     conclusion: "success",
   };
-  const e2e = { ...integration, name: "Core CI / E2E Tests" };
-  const jobs = [integration, e2e];
+  const images = { ...integration, name: jobName("integration-images") };
+  const e2e = { ...integration, name: jobName("e2e") };
+  const jobs = [integration, images, e2e];
   const listing = { jobs, total_count: jobs.length };
   const testedCommit = { sha: tested, tree: { sha: tree } };
   const responses = new Map([
@@ -62,6 +70,7 @@ function provider() {
     pr,
     run,
     integration,
+    images,
     e2e,
     jobs,
     listing,
@@ -78,7 +87,7 @@ test.each([
   [
     "skipped",
     "integration",
-    "Reusing Deployment Integration from matching PR run 123",
+    "Reusing Deployment Integration and Deployment Images from matching PR run 123",
   ],
   ["failure", "none", "Running full CI"],
 ])(
@@ -98,7 +107,7 @@ test("reports the missing job count while keeping every deployment check", () =>
   fixture.listing.total_count = 101;
   expect(deploymentCiReport(fixture.get, repo, deploy)).toEqual({
     output: "reuse=none\n",
-    summary: expect.stringContaining("GitHub returned only 2 of 101 PR jobs"),
+    summary: expect.stringContaining("GitHub returned only 3 of 101 PR jobs"),
   });
 });
 
@@ -153,6 +162,38 @@ test.each([
     "skipped integration",
     ({ integration }) => {
       integration.conclusion = "skipped";
+    },
+  ],
+  [
+    "missing image checks",
+    ({ jobs, listing, images }) => {
+      jobs.splice(jobs.indexOf(images), 1);
+      listing.total_count = jobs.length;
+    },
+  ],
+  [
+    "ambiguous image checks",
+    ({ jobs, listing, images }) => {
+      jobs.push({ ...images });
+      listing.total_count = jobs.length;
+    },
+  ],
+  [
+    "skipped image checks",
+    ({ images }) => {
+      images.conclusion = "skipped";
+    },
+  ],
+  [
+    "failed image checks",
+    ({ images }) => {
+      images.conclusion = "failure";
+    },
+  ],
+  [
+    "unfinished image checks",
+    ({ images }) => {
+      images.status = "in_progress";
     },
   ],
   [

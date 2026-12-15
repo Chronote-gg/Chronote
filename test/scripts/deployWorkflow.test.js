@@ -195,6 +195,37 @@ test("both workflows invoke the same deploy script", () => {
   );
 });
 
+test("superseded pushes stop before setup or image builds and promotion still checks master", () => {
+  const backend = parse(read("deploy.yml")).jobs.deploybackend;
+  const { steps } = backend;
+  const guards = steps.flatMap((step, index) =>
+    step.run?.includes("/git/ref/heads/master") ? [index] : [],
+  );
+  expect(guards).toHaveLength(3);
+  const [setup, afterDrain, promotion] = guards;
+  expect(setup).toBeLessThan(
+    steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
+  );
+  expect(afterDrain).toBeGreaterThan(indexOfCommand(backend, "wait-drain"));
+  expect(afterDrain).toBeLessThan(
+    steps.findIndex((step) => step.id === "build-image"),
+  );
+  expect(steps[setup].run).toBe(steps[afterDrain].run);
+  for (const index of [setup, afterDrain]) {
+    expect(steps[index].if).toBe("github.event_name == 'push'");
+    expect(steps[index].run).toContain("|| exit 0");
+  }
+  expect(promotion).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+  expect(promotion).toBeLessThan(
+    steps.findIndex(
+      (step) => step.name === "Deploy and verify finish Lambda images",
+    ),
+  );
+  expect(steps[promotion].if).toBeUndefined();
+  expect(steps[promotion].run).not.toContain("|| exit 0");
+  expect(steps[promotion].run).toContain("exit 1");
+});
+
 test("partial deployment proof changes only integration and keeps the final gate", () => {
   const { jobs } = parse(read("deploy-ci.yml"));
   expect(jobs.proof.outputs.reuse).toBe("${{ steps.verify.outputs.reuse }}");
@@ -213,6 +244,7 @@ test("partial deployment proof changes only integration and keeps the final gate
   expect(core.jobs.integration.if).toBe(
     "github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration",
   );
+  expect(core.jobs["integration-images"].if).toBe(core.jobs.integration.if);
   expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
   expect(core.jobs.e2e.if).toBe("inputs.run_e2e");
   expect(jobs.gate.steps[0].run).toContain(
@@ -220,9 +252,60 @@ test("partial deployment proof changes only integration and keeps the final gate
   );
 });
 
+test("only the checkpoint storage fixture moves to the parallel image job", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  const host = jobs.integration;
+  const images = jobs["integration-images"];
+  expect(host.needs).toBeUndefined();
+  expect(images.needs).toBeUndefined();
+  expect(host.env.DEPLOYMENT_TEST_IMAGE).toBeUndefined();
+  expect(host.steps.some((step) => step.uses?.startsWith("docker/"))).toBe(
+    false,
+  );
+  expect(
+    images.steps.some(
+      (step) => step.uses === "./.github/actions/install-dependencies",
+    ),
+  ).toBe(false);
+  const command = runs(host).find((run) =>
+    run.includes("yarn test:integration"),
+  );
+  const [, pattern] = command.match(/--testPathIgnorePatterns='([^']+)'/);
+  expect(pattern).toBe(
+    String.raw`/test/deployment/checkpointFinishStorage\.integration\.test\.ts$`,
+  );
+  expect(runs(images)).toContain(
+    "node test/deployment/checkpointFinishStorage.mjs",
+  );
+});
+
+test("both amd64 builds read shared layers without importing them for ARM", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  const builds = jobs["integration-images"].steps.filter(
+    (step) => step.with?.load && !step.with.file,
+  );
+  expect(builds).toHaveLength(2);
+  for (const { with: settings } of builds) {
+    expect(settings["cache-from"]).toContain("scope=chronote-application,");
+    expect(settings["cache-from"]).toContain("scope=chronote-finish-worker,");
+  }
+  expect(builds[0].with["cache-to"]).toContain(
+    "github.event_name != 'pull_request'",
+  );
+  const ecs = parse(
+    readFileSync(".github/actions/build-ecs/action.yml", "utf8"),
+  );
+  const application = ecs.runs.steps.find(
+    (step) => step.with?.target === "application",
+  );
+  expect(application.with["cache-from"]).toContain(
+    "steps.target.outputs.platform == 'linux/amd64' && 'type=gha,scope=chronote-finish-worker,",
+  );
+});
+
 test("the integration suite builds and smoke-tests the Lambda image offline", () => {
   const ci = parse(read("ci-core.yml"));
-  const steps = ci.jobs.integration.steps;
+  const steps = ci.jobs["integration-images"].steps;
   const build = steps.findIndex(
     (step) => step.with?.target === "finish-worker",
   );
