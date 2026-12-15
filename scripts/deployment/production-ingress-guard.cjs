@@ -46,9 +46,8 @@ function verifyZone(aws, record) {
   alias(record, live.AliasTarget.DNSName, live.AliasTarget.HostedZoneId);
 }
 
-// A rollout can leave a protected recording on the previous deployment for
-// hours. Only tolerate overlap if the saved plan keeps the serving route and
-// service untouched. Removing an unused parallel edge is the recovery path.
+// Route stability and service stability are different. A count update requires
+// one completed deployment. Only an untouched service may overlap during drain.
 function keepsServingRoute(changes, stage) {
   const route = changes["aws_route53_record.api_alias[0]"];
   const edge = changes["aws_cloudfront_distribution.production_tunnel_api[0]"];
@@ -61,9 +60,8 @@ function keepsServingRoute(changes, stage) {
   alias(route.after, previous.name, previous.zone_id);
   return Object.entries(changes).every(
     ([address, change]) =>
-      !/^(aws_lb(?:_listener|_target_group)?\.api_|aws_ecs_service\.app_service$)/.test(
-        address,
-      ) || one(change.actions) === "no-op",
+      !/^aws_lb(?:_listener|_target_group)?\.api_/.test(address) ||
+      one(change.actions) === "no-op",
   );
 }
 
@@ -79,7 +77,17 @@ function checkBinding(planned, live) {
   );
 }
 
-function verifyService(aws, account, service, allowOverlap) {
+function verifyCount(live, { before, after, actions }, allowScale) {
+  verify(live.desiredCount === before.desired_count);
+  if (after.desired_count === live.desiredCount) return;
+  verify(allowScale && one(actions) === "update");
+  verify(Number.isSafeInteger(after.desired_count) && after.desired_count > 0);
+}
+
+function verifyService(aws, account, service, { stableRoute, stage }) {
+  const allowOverlap = stableRoute && one(service.actions) === "no-op";
+  // The off recovery path removes a parallel edge. Never scale during it.
+  const allowScale = stableRoute && stage !== "off";
   const cluster = BOT + "-cluster";
   const name = BOT + "-service";
   const result = aws("ecs", "describe-services", { cluster, services: [name] });
@@ -94,8 +102,8 @@ function verifyService(aws, account, service, allowOverlap) {
   verify(live.status === "ACTIVE" && live.desiredCount > 0);
   verify(live.runningCount >= live.desiredCount);
   verify(primary.taskDefinition === live.taskDefinition);
+  verifyCount(live, service, allowScale);
   for (const planned of [service.before, service.after]) {
-    verify(live.desiredCount === planned.desired_count);
     verify(live.taskDefinition === planned.task_definition);
     checkBinding(planned.load_balancer, live.loadBalancers);
   }
@@ -103,7 +111,7 @@ function verifyService(aws, account, service, allowOverlap) {
     verify(live.runningCount === live.desiredCount && live.pendingCount === 0);
     verify(one(live.deployments).rolloutState === "COMPLETED");
   }
-  return live;
+  return { live, allowOverlap };
 }
 
 function unchanged(change, arn) {
@@ -234,13 +242,13 @@ function verifyProductionIngress(
   checking("zone");
   verifyZone(aws, route.before);
   checking("plan");
-  const allowOverlap = keepsServingRoute(changes, stage);
+  const stableRoute = keepsServingRoute(changes, stage);
   checking("service");
-  const live = verifyService(
+  const { live, allowOverlap } = verifyService(
     aws,
     account,
     changes["aws_ecs_service.app_service"],
-    allowOverlap,
+    { stableRoute, stage },
   );
   if (stage === "serve" || stage === "retire") {
     checking("alias");

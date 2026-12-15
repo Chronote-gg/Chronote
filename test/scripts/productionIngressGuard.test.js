@@ -277,6 +277,73 @@ test.each(["serve", "retire"])(
   },
 );
 
+function scalePlan(stage = "serve", from = 1, to = 2) {
+  const f = example(stage);
+  if (stage === "prepare" || stage === "off") keepAlb(f);
+  if (stage === "retire") {
+    f.service.loadBalancers = [];
+    delete f.changes[albAddr];
+  }
+  const before = { ...f.changes[serviceAddr].before, desired_count: from };
+  f.changes[serviceAddr] = resource(before, { ...before, desired_count: to });
+  f.service.desiredCount = f.service.runningCount = from;
+  return f;
+}
+
+test.each(["prepare", "serve", "retire"])(
+  "stable %s checks the current capacity before scaling",
+  (stage) => {
+    const f = scalePlan(stage);
+    f.check();
+    f.service.desiredCount = f.service.runningCount = 2;
+    expect(f.check).toThrow();
+  },
+);
+
+test("a separate reduction checks the current service before applying", () => {
+  const f = scalePlan("retire", 2, 1);
+  f.check();
+  f.service.runningCount = 1;
+  expect(f.check).toThrow();
+});
+
+test.each([0, -1, 1.5, null, "2", undefined])(
+  "rejects an invalid or unknown target count %p",
+  (count) => {
+    const f = scalePlan();
+    f.changes[serviceAddr].after.desired_count = count;
+    expect(f.check).toThrow();
+  },
+);
+
+test.each([
+  ["overlapping tasks", overlap],
+  ["pending tasks", (f) => f.service.pendingCount++],
+  ["a DNS update", (f) => (f.changes[recordAddr].actions = ["update"])],
+  ["an edge update", (f) => (f.changes[edgeAddr].actions = ["update"])],
+  ["ALB retirement", (f) => (f.changes[albAddr].actions = ["delete"])],
+  [
+    "service replacement",
+    (f) => (f.changes[serviceAddr].actions = ["delete", "create"]),
+  ],
+  [
+    "a changed revision",
+    (f) => (f.changes[serviceAddr].after.task_definition = "new"),
+  ],
+  [
+    "a changed binding",
+    (f) => (f.changes[serviceAddr].after.load_balancer = []),
+  ],
+])("cannot combine a count change with %s", (_, change) => {
+  const f = scalePlan();
+  change(f);
+  expect(f.check).toThrow();
+});
+
+test("parallel edge removal cannot scale even when DNS stays on the ALB", () => {
+  expect(scalePlan("off").check).toThrow();
+});
+
 test("moving DNS back to the ALB still requires a stable deployment", () => {
   const f = example("prepare");
   overlap(f);

@@ -19,7 +19,13 @@ const parameterReaders = new Set([
   "STRIPE_WEBHOOK_SECRET",
 ]);
 
-function applicationSecrets(definition, prefix, accountRegion, revision) {
+function applicationSecrets(
+  definition,
+  prefix,
+  accountRegion,
+  revision,
+  checking,
+) {
   const family = `${prefix}-bot-task`;
   const base = `arn:aws:ecs:${accountRegion}:task-definition/${family}:`;
   if (
@@ -30,6 +36,7 @@ function applicationSecrets(definition, prefix, accountRegion, revision) {
     definition.taskDefinitionArn !== `${base}${definition.revision}`
   )
     throw new Error("Unexpected task definition identity");
+  checking("container");
   const apps = definition.containerDefinitions.filter((container) =>
     container.environment?.some((entry) => entry.name === "DDB_TABLE_PREFIX"),
   );
@@ -44,12 +51,13 @@ function applicationSecrets(definition, prefix, accountRegion, revision) {
   return apps[0].secrets;
 }
 
-async function checkSource(aws, name, arn, scope, prefix) {
+async function checkSource(aws, name, arn, scope, prefix, checking) {
   const path = `${prefix}/${name.toLowerCase().replaceAll("_", "-")}`;
   if (
     parameterReaders.has(name) &&
     arn === `arn:aws:ssm:${scope}:parameter/${path}`
   ) {
+    checking(`${name} parameter tags`);
     const { TagList } = await aws("ssm", "list-tags-for-resource", {
       ResourceType: "Parameter",
       ResourceId: `/${path}`,
@@ -64,6 +72,7 @@ async function checkSource(aws, name, arn, scope, prefix) {
   const base = `arn:aws:secretsmanager:${scope}:secret:${path}-`;
   if (!arn.startsWith(base) || !/^[A-Za-z0-9]{6}$/.test(arn.slice(base.length)))
     return false;
+  checking(`${name} current version`);
   const { Versions } = await aws("secretsmanager", "list-secret-version-ids", {
     SecretId: arn,
   });
@@ -72,7 +81,8 @@ async function checkSource(aws, name, arn, scope, prefix) {
   );
 }
 
-async function preflight(aws, env) {
+async function preflight(aws, env, checking = () => {}) {
+  checking("scope");
   const {
     ECS_TASK_FAMILY: family,
     SECRETS_PREFIX: prefix,
@@ -88,16 +98,20 @@ async function preflight(aws, env) {
     throw new Error("Missing or inconsistent deployment scope");
   // Rollout starts from the family's latest ACTIVE revision. Reject a new
   // template that appeared during the build, before Lambda promotion.
+  checking("task read");
   const { taskDefinition } = await aws("ecs", "describe-task-definition", {
     taskDefinition: family,
   });
   const scope = `${region}:${account}`;
+  checking("revision");
   const secrets = applicationSecrets(
     taskDefinition,
     prefix,
     scope,
     env.BASE_REVISION,
+    checking,
   );
+  checking("reader");
   if (
     secrets.some(
       (ref) =>
@@ -107,20 +121,32 @@ async function preflight(aws, env) {
   )
     throw new Error("Unsupported Parameter Store reader");
   for (const name of requiredSecrets) {
+    // Only names from the fixed list are safe to log.
+    checking(`${name} reference`);
     const refs = secrets.filter((secret) => secret.name === name);
     if (
       refs.length !== 1 ||
-      !(await checkSource(aws, name, refs[0].valueFrom, scope, prefix))
+      !(await checkSource(
+        aws,
+        name,
+        refs[0].valueFrom,
+        scope,
+        prefix,
+        checking,
+      ))
     )
       throw new Error(`Credential metadata check failed for ${name}`);
   }
 }
 
 if (require.main === module) {
-  preflight(awsCli, process.env).catch(() => {
+  let phase = "scope";
+  preflight(awsCli, process.env, (label) => {
+    phase = label;
+  }).catch(() => {
     // Never print task definitions, tag payloads, or AWS errors.
     console.error(
-      "Credential preflight failed. Check task references, current versions, parameter tags and deploy-role permissions.",
+      `Credential preflight failed (${phase}). Check the saved revision, references and deploy-role permissions.`,
     );
     process.exitCode = 1;
   });

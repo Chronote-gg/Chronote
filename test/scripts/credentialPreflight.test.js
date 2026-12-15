@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
 import { expect, jest, test } from "@jest/globals";
 import { parse } from "yaml";
 import { preflight } from "../../scripts/deployment/preflight-credentials.cjs";
@@ -198,6 +200,64 @@ test.each([
   const state = fixture();
   change(state);
   await expect(preflight(state.aws, state.env)).rejects.toThrow();
+});
+
+async function runCommand({ aws, env }) {
+  const script = readFileSync(
+    "scripts/deployment/preflight-credentials.cjs",
+    "utf8",
+  );
+  const module = {};
+  const require = Object.assign(() => ({ awsCli: aws }), { main: module });
+  const error = jest.fn();
+  const process = { env };
+  runInNewContext(script, { module, require, process, console: { error } });
+  // The stubbed CLI only schedules promise jobs.
+  await setImmediate();
+  return { error, process };
+}
+
+test("successful credential checks leave the command silent", async () => {
+  const { error, process } = await runCommand(fixture());
+  expect(process.exitCode).toBeUndefined();
+  expect(error).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["scope", ({ env }) => (env.ECS_TASK_FAMILY = "private")],
+  ["task read", ({ aws }) => aws.mockRejectedValueOnce(new Error("private"))],
+  ["revision", ({ env }) => (env.BASE_REVISION = "private")],
+  [
+    "container",
+    ({ taskDefinition }) => (taskDefinition.containerDefinitions = []),
+  ],
+  [
+    "reader",
+    ({ secrets, parameters }) =>
+      secrets.push({ name: "private", valueFrom: parameters("private") }),
+  ],
+  ["STRIPE_WEBHOOK_SECRET reference", ({ secrets }) => secrets.pop()],
+  [
+    "DISCORD_BOT_TOKEN current version",
+    ({ versions }) => (versions.length = 0),
+  ],
+  [
+    "DISCORD_CLIENT_SECRET parameter tags",
+    ({ secrets, parameters, tags }) => {
+      secrets[1].valueFrom = parameters("discord-client-secret");
+      tags[0].Value = "private";
+    },
+  ],
+])("reports only the fixed %s label", async (label, change) => {
+  const state = fixture();
+  change(state);
+  const { error, process } = await runCommand(state);
+  expect(process.exitCode).toBe(1);
+  expect(error.mock.calls).toEqual([
+    [
+      `Credential preflight failed (${label}). Check the saved revision, references and deploy-role permissions.`,
+    ],
+  ]);
 });
 
 test.each(["deploy", "deploy-staging"])(
