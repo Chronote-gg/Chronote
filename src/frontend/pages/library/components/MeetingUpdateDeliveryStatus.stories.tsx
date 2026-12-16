@@ -14,6 +14,7 @@ export default {
   render: (args: Props) => (
     <div style={{ maxWidth: 640, padding: 16 }}>
       <MeetingUpdateDeliveryStatus {...args} />
+      <h2 style={{ marginTop: 0 }}>Planning meeting</h2>
     </div>
   ),
 };
@@ -72,6 +73,19 @@ export const Unpublished = {
       ...base,
       status: "unpublished",
       reason: null,
+      pollable: false,
+      lastSuccess: null,
+    },
+  } satisfies Props,
+};
+
+export const OriginalPostNoEdits = {
+  args: {
+    delivery: {
+      ...base,
+      desiredRevision: 0,
+      status: "held",
+      reason: "legacy_publication_unknown",
       pollable: false,
       lastSuccess: null,
     },

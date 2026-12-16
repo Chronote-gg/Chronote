@@ -1,33 +1,25 @@
-import { Stack, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
 import type {
   MeetingUpdatePublicDelivery,
   MeetingUpdatePublicReason,
 } from "../../../../services/meetingUpdateStatus";
 
 const explanations: Record<MeetingUpdatePublicReason, string> = {
-  access_changed:
-    "These edits stay in Chronote because meeting access changed.",
-  explicit_hold: "New edits stay saved while publication is on hold.",
-  inaccessible_destination:
-    "The Discord destination is unavailable. An authorized person needs to check access.",
+  access_changed: "Sharing changed, so these edits won’t post to Discord.",
+  explicit_hold: "Discord updates are paused.",
+  inaccessible_destination: "Check Chronote’s access to the Discord channel.",
   initial_publication_unsettled:
-    "Initial publication still needs to be confirmed.",
-  legacy_publication_unknown:
-    "Earlier publication needs to be verified before updates can continue.",
-  missing_target:
-    "A recorded Discord post is missing. Chronote will not recreate it automatically.",
-  not_submitted: "Discord has not accepted this update yet.",
-  provider_outcome_unknown:
-    "The previous Discord result cannot be confirmed. New edits remain saved while it is checked.",
+    "The first Discord post hasn’t been confirmed.",
+  legacy_publication_unknown: "The original Discord post couldn’t be verified.",
+  missing_target: "The original Discord post is missing.",
+  not_submitted: "Discord hasn’t accepted this update yet.",
+  provider_outcome_unknown: "The Discord update couldn’t be confirmed.",
   provider_rejected: "Discord rejected the update.",
-  rate_limited:
-    "Discord asked Chronote to wait. The update will be checked again.",
-  repair_publication_unsettled: "A publication repair still needs to finish.",
-  retry_exhausted:
-    "Automatic retries have stopped after repeated known failures. Your edits remain saved.",
-  stored_only: "This meeting was saved without permission to publish updates.",
-  unsupported_layout:
-    "The recorded Discord layout needs review before it can be updated.",
+  rate_limited: "Discord asked Chronote to wait.",
+  repair_publication_unsettled: "Discord updates are paused during a repair.",
+  retry_exhausted: "Discord didn’t update after several tries.",
+  stored_only: "These edits won’t post to Discord.",
+  unsupported_layout: "This type of Discord post can’t be updated.",
 };
 export function meetingUpdateSaveCopy(
   delivery: MeetingUpdatePublicDelivery,
@@ -38,65 +30,42 @@ export function meetingUpdateSaveCopy(
     case "synced":
       return "Saved. Discord is up to date.";
     case "held":
-      return "Saved. Publication is on hold.";
     case "blocked":
     case "uncertain":
-      return "Saved. Discord update needs attention.";
+      return "Saved in Chronote. " + explanations[delivery.reason];
     case "unpublished":
       return "Saved.";
   }
 }
+
 export function MeetingUpdateDeliveryStatus({
   delivery,
 }: {
   delivery: MeetingUpdatePublicDelivery;
 }) {
+  // A hold at revision zero describes the original publication policy.
+  // There is no saved edit waiting to be sent. Initial capture and posting
+  // issues have their own notices.
+  if (
+    delivery.status === "unpublished" ||
+    (delivery.status === "held" && delivery.desiredRevision === 0)
+  )
+    return null;
+
   return (
-    <Stack
-      gap={2}
+    <Text
       role="status"
       aria-live="polite"
       data-testid="meeting-update-delivery"
+      size="sm"
       py="xs"
+      c={
+        delivery.status === "blocked" || delivery.status === "uncertain"
+          ? "yellow"
+          : "dimmed"
+      }
     >
-      <Text
-        size="sm"
-        fw={600}
-        c={
-          delivery.status === "blocked" || delivery.status === "uncertain"
-            ? "yellow"
-            : undefined
-        }
-      >
-        {meetingUpdateSaveCopy(delivery)}
-      </Text>
-      {delivery.reason ? (
-        <Text size="xs" c="dimmed">
-          {explanations[delivery.reason]}
-        </Text>
-      ) : null}
-      {delivery.status === "unpublished" ? (
-        <Text size="xs" c="dimmed">
-          No Discord publication is configured for this meeting.
-        </Text>
-      ) : null}
-
-      <details>
-        <summary style={{ cursor: "pointer" }}>
-          <Text component="span" size="xs" c="dimmed">
-            Revision {delivery.desiredRevision}
-            {delivery.syncedRevision !== null
-              ? ` · Discord revision ${delivery.syncedRevision}`
-              : ""}{" "}
-            · Delivery details
-          </Text>
-        </summary>
-        <Text size="xs" c="dimmed">
-          {delivery.lastSuccess
-            ? `Last verified captured update: revision ${delivery.lastSuccess.contentRevision}, ${new Date(delivery.lastSuccess.at * 1000).toLocaleString()}`
-            : "No verified captured Discord update is recorded."}
-        </Text>
-      </details>
-    </Stack>
+      {meetingUpdateSaveCopy(delivery)}
+    </Text>
   );
 }

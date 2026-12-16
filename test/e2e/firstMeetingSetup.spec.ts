@@ -268,3 +268,37 @@ test("on a phone the open language list is visible, scrolls independently and fi
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
+
+test("Discord shows immediate pointer feedback and a keyboard focus ring", async ({
+  page,
+}) => {
+  await mockFirstMeetingRequests(page, {
+    "meetings.firstMeeting": () => ({ kind: "guide" }),
+  });
+  await page.goto("/join?serverId=" + mockGuilds.chronote.id);
+  const link = page.getByRole("link", { name: "Open Discord", exact: true });
+  await expect(link).toBeVisible();
+  await page.mouse.move(1, 1);
+  const idle = await link.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await link.hover();
+  await expect(link).toHaveCSS("cursor", "pointer");
+  await expect(link).not.toHaveCSS("background-color", idle);
+  await expect(link).not.toHaveCSS("box-shadow", "none");
+  const durations = await link.evaluate((el) =>
+    getComputedStyle(el)
+      .transitionDuration.split(",")
+      .map((t) => parseFloat(t)),
+  );
+  expect(Math.max(...durations)).toBeLessThanOrEqual(0.16);
+  await page.mouse.move(1, 1);
+  await link.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS("outline-style", "solid");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await link.hover();
+  await expect(link).toHaveCSS("transition-duration", "0s");
+});

@@ -287,16 +287,15 @@ Saving an edit, importing notes, approving a correction, or renaming a published
 
 - **Saved. Updating Discord.** Your changes are saved and Discord delivery is pending.
 - **Saved. Discord is up to date.** Discord has acknowledged and verified the current update.
-- **Saved. Discord update needs attention.** Your changes remain saved, but delivery needs review.
-- **Saved. Publication is on hold.** Your changes remain saved behind an existing publication hold.
+- **Saved in Chronote.** A short explanation tells you why Discord hasn’t updated or why Chronote can’t confirm the change.
 
-A personal meeting without a Discord destination shows **Saved.** It does not claim a Discord update.
+A personal meeting without a Discord destination shows **Saved.** after you edit it. When you reopen a meeting, Chronote only shows updates still in progress or edits that need attention.
 
 Use the existing meeting editing permissions. A conflict means another edit won; refresh the meeting and review the current notes before saving again. An acknowledged correction does not need to be generated or approved again while Discord is pending.
 
 Chronote waits when Discord requests a delay and retries known failures within a bounded limit. An uncertain delivery or a missing recorded post needs review; Chronote does not automatically recreate missing posts. Ask a server manager to check destination access when needed. Editing a held meeting does not release its publication hold.
 
-The revision shown is the saved meeting revision. A last verified captured update can describe older work while newer changes are pending. Notion export and its controls have their own status.
+Notion export and its controls have their own status.
 
 ## Play a passage from the transcript
 

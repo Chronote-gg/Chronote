@@ -6,7 +6,6 @@ import {
 } from "../../../../utils/meetingCaptureNotice";
 import {
   ActionIcon,
-  Box,
   Divider,
   Group,
   Menu,
@@ -29,7 +28,7 @@ import {
 } from "@tabler/icons-react";
 import MarkdownBody from "../../../components/MarkdownBody";
 import Surface from "../../../components/Surface";
-import { uiSpacing } from "../../../uiTokens";
+import { actionFeedback, uiSpacing } from "../../../uiTokens";
 import type { MeetingProcessingOutcome } from "../../../../types/meetingProcessing";
 import { getMeetingProcessingNotice } from "../../../../utils/meetingProcessing";
 
@@ -169,31 +168,22 @@ export function MeetingSummaryPanel({
         <ProcessingNotice processing={processing} notes={notes} />
       ) : null}
       <MarkdownBody content={summary} compact dimmed />
-      <Box style={{ position: "relative" }}>
-        <Divider my="sm" />
-        <Group
-          justify="flex-end"
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "50%",
-            transform: "translateY(-50%)",
-          }}
-        >
-          <Tooltip label="Copy summary">
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              onClick={onCopySummary}
-              disabled={disabled.copy}
-              aria-label="Copy summary as Markdown"
-              size="sm"
-            >
-              <IconCopy size={14} />
-            </ActionIcon>
-          </Tooltip>
-        </Group>
-      </Box>
+      <Group gap="xs" wrap="nowrap" my={-6}>
+        <Divider flex={1} />
+        <Tooltip label="Copy summary">
+          <ActionIcon
+            style={actionFeedback}
+            variant="subtle"
+            color="gray"
+            onClick={onCopySummary}
+            disabled={disabled.copy}
+            aria-label="Copy summary as Markdown"
+            size={44}
+          >
+            <IconCopy size={18} aria-hidden />
+          </ActionIcon>
+        </Tooltip>
+      </Group>
       <MarkdownBody content={notes} />
     </>
   );

@@ -32,11 +32,20 @@ export function useMeetingUpdateFeedback(params: {
     setSaved({ key, delivery });
     return true;
   };
-  const resolveDelivery = (read: MeetingUpdatePublicDelivery | undefined) =>
-    acknowledgedDelivery &&
-    (!read || read.desiredRevision < acknowledgedDelivery.desiredRevision)
-      ? acknowledgedDelivery
-      : read;
+  const resolveDelivery = (read: MeetingUpdatePublicDelivery | undefined) => {
+    if (
+      acknowledgedDelivery &&
+      (!read || read.desiredRevision < acknowledgedDelivery.desiredRevision)
+    )
+      return acknowledgedDelivery;
+    // Confirm a save made in this drawer, not a historical sync on every open.
+    if (
+      read?.status === "synced" &&
+      read.desiredRevision !== acknowledgedDelivery?.desiredRevision
+    )
+      return undefined;
+    return read;
+  };
   const refreshSavedMeeting = () =>
     Promise.allSettled([
       trpcUtils.meetings.detail.invalidate(),

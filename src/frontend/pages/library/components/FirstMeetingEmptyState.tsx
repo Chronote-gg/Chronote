@@ -6,6 +6,7 @@ import {
   useOnboardingView,
   type OnboardingSource,
 } from "../../../services/onboardingAnalytics";
+import { actionFeedback } from "../../../uiTokens";
 import { FirstMeetingSetup } from "./FirstMeetingSetup";
 import classes from "./FirstMeetingEmptyState.module.css";
 
@@ -38,6 +39,7 @@ export function FirstMeetingEmptyState({
   return (
     <section
       className={classes.root}
+      style={actionFeedback}
       data-testid={join ? "join-hero" : "first-meeting-empty-state"}
     >
       <div className={classes.content}>
@@ -86,6 +88,8 @@ export function FirstMeetingEmptyState({
             <Button
               component="a"
               href={discordUrl}
+              className={classes.discordAction}
+              color="brand.6"
               size="md"
               data-testid={join ? "join-open-discord" : undefined}
               leftSection={<IconBrandDiscord size={20} aria-hidden />}

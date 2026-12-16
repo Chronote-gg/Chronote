@@ -168,7 +168,7 @@ for (const visual of ["0", "1"]) {
     await libraryPage.waitForLoaded();
     await libraryPage.openFirstMeeting();
     await expect(page.getByTestId("meeting-update-delivery")).toContainText(
-      "Saved. Publication is on hold",
+      "Saved in Chronote. The first Discord post hasn’t been confirmed.",
     );
     await expect
       .poll(() => page.locator("html").getAttribute("data-visual-mode"))

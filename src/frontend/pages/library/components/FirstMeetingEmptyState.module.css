@@ -17,6 +17,20 @@
   min-width: 0;
 }
 
+.root :is(a, button):focus-visible {
+  outline: 2px solid
+    light-dark(var(--mantine-color-brand-7), var(--mantine-color-brand-3));
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .root .discordAction:hover {
+    background-color: var(--mantine-color-brand-7);
+    box-shadow: 0 0 0 4px
+      color-mix(in srgb, var(--mantine-color-brand-5) 30%, transparent);
+  }
+}
+
 .title {
   font-size: clamp(1.7rem, 4cqw, 2.5rem);
   letter-spacing: -0.032em;
@@ -118,7 +132,6 @@
 :is(a, button).choice {
   border-radius: var(--mantine-radius-md);
   cursor: pointer;
-  transition: background-color 120ms;
 }
 
 :is(a, button).choice:is(:hover, :focus-visible) {

@@ -81,8 +81,9 @@ for (const width of [1280, 390]) {
                 ? pending
                 : {
                     ...pending,
-                    status: "unpublished",
-                    reason: null,
+                    desiredRevision: 0,
+                    status: "held",
+                    reason: "legacy_publication_unknown",
                     pollable: false,
                   },
           },
@@ -92,6 +93,10 @@ for (const width of [1280, 390]) {
     await page.goto(`/portal/server/${mockGuilds.ddm.id}/library`);
     await libraryPage.waitForLoaded();
     await libraryPage.openFirstMeeting();
+    await expect(
+      page.getByRole("button", { name: "Copy summary as Markdown" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("meeting-update-delivery")).toHaveCount(0);
     await page.getByRole("button", { name: "Notes actions" }).click();
     await page.getByRole("menuitem", { name: "Import notes" }).click();
     const importer = page.getByRole("dialog", { name: "Import notes" });
@@ -153,6 +158,29 @@ for (const width of [1280, 390]) {
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toBeHidden();
     expect(saves).toBe(1);
+    const copy = page.getByRole("button", { name: "Copy summary as Markdown" });
+    await copy.scrollIntoViewIfNeeded();
+    const hit = await copy.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const line = node.parentElement
+        ?.querySelector('[role="separator"]')
+        ?.getBoundingClientRect();
+      return {
+        width: box.width,
+        height: box.height,
+        gap: line ? box.left - line.right : 0,
+        left: node.contains(
+          document.elementFromPoint(box.left + 5, box.top + box.height / 2),
+        ),
+        right: node.contains(
+          document.elementFromPoint(box.right - 5, box.top + box.height / 2),
+        ),
+      };
+    });
+    expect(hit.width).toBeGreaterThanOrEqual(44);
+    expect(hit.height).toBeGreaterThanOrEqual(44);
+    expect(hit.gap).toBeGreaterThanOrEqual(6);
+    expect(hit.left && hit.right).toBe(true);
     await page.screenshot({
       path: testInfo.outputPath(`drawer-${width}.png`),
     });

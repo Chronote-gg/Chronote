@@ -44,8 +44,7 @@ function TopicList({ serverId, epoch }: { serverId: string; epoch: string }) {
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
-        From the last 12 meetings on this server. You’ll only see topics from
-        meetings you can open.
+        You’ll only see topics from recent meetings you can open.
       </Text>
       {review.data.length ? (
         review.data.map(({ topic, timestamp }) => (
@@ -137,9 +136,8 @@ function MemoryChoices({
     <>
       <Text size="sm">{memoryStatus(policy)}</Text>
       <Text size="sm">
-        Meeting memory helps Chronote follow recurring projects. It can use up
-        to five short topics from the last 30 days, only when the voice channel
-        and notes channel both match.
+        Chronote can use recent topics to recognize recurring projects in your
+        notes. It keeps topics within the same voice and notes channels.
       </Text>
       <Text size="sm" c="dimmed">
         Only new meetings contribute. Private meetings are excluded. You can
@@ -189,7 +187,7 @@ function memoryStatus(policy: Policy) {
   if (!policy.available) return "Meeting memory is currently unavailable.";
   if (policy.enabled) return "Meeting memory is on.";
   if (policy.epoch === null)
-    return "Chronote currently uses excerpts from recent meetings in the same voice channel. Turn on meeting memory to replace those excerpts with short topics.";
+    return "Meeting memory replaces excerpts from recent meetings with short topics.";
   return "Meeting history is off. Chronote uses only the current meeting and the context you provide.";
 }
 

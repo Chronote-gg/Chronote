@@ -16,27 +16,62 @@ describe("MeetingDetailDrawer delivery", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
   beforeEach(() => resetDrawerFixtures(writeTextMock));
   it.each([
+    { status: "synced", reason: null, desiredRevision: 3, syncedRevision: 3 },
+    {
+      status: "held",
+      reason: "legacy_publication_unknown",
+      desiredRevision: 0,
+      syncedRevision: null,
+    },
+    {
+      status: "unpublished",
+      reason: null,
+      desiredRevision: 0,
+      syncedRevision: null,
+    },
+  ] as const)(
+    "omits historical delivery metadata when opening a $status meeting",
+    (state) => {
+      const updateDelivery = {
+        ...state,
+        pollable: false as const,
+        lastSuccess: null,
+      };
+      useMeetingDetailMock.mockReturnValue(
+        buildUseMeetingDetailResult({
+          detail: buildDetail({ updateDelivery }),
+          meeting: buildMeeting({ updateDelivery }),
+        }),
+      );
+      renderDrawer();
+      expect(screen.getByLabelText("Copy summary as Markdown")).toBeVisible();
+      expect(
+        screen.queryByTestId("meeting-update-delivery"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/Delivery details|Publication is on hold/),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
     [
       { status: "pending", reason: null, pollable: true },
       "Saved. Updating Discord.",
     ],
     [
-      { status: "synced", reason: null, pollable: false },
-      "Saved. Discord is up to date.",
-    ],
-    [
       { status: "blocked", reason: "retry_exhausted", pollable: false },
-      "Saved. Discord update needs attention.",
+      "Saved in Chronote. Discord didn’t update after several tries.",
     ],
     [
       { status: "held", reason: "explicit_hold", pollable: false },
-      "Saved. Publication is on hold.",
+      "Saved in Chronote. Discord updates are paused.",
     ],
   ] as const)("renders actual safe delivery state %s", (state, copy) => {
     const updateDelivery = {
       ...state,
       desiredRevision: 3,
-      syncedRevision: state.status === "synced" ? 3 : null,
+      syncedRevision: null,
       lastSuccess: { at: 1767225600, contentRevision: 2 },
     };
     useMeetingDetailMock.mockReturnValue(
@@ -47,11 +82,10 @@ describe("MeetingDetailDrawer delivery", () => {
     );
     renderDrawer();
     expect(screen.getByText(copy)).toBeVisible();
-    expect(screen.getByText(/Revision 3/)).toBeVisible();
-    if (state.status !== "synced")
-      expect(
-        screen.queryByText("Saved. Discord is up to date."),
-      ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Revision 3/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Saved. Discord is up to date."),
+    ).not.toBeInTheDocument();
   });
 
   it.each(["edit", "import"] as const)(

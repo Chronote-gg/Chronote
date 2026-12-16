@@ -40,7 +40,21 @@ export default meta;
 
 type Story = StoryObj<typeof MeetingSummaryPanel>;
 
-export const Default: Story = {};
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const copy = canvas.getByRole("button", {
+      name: "Copy summary as Markdown",
+    });
+    const box = copy.getBoundingClientRect();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    const rule = canvas.getByRole("separator").getBoundingClientRect();
+    expect(rule.right).toBeLessThan(box.left);
+    expect(rule.width).toBeGreaterThan(0);
+  },
+};
+export const CopyMobile: Story = { ...Default };
 export const InterruptedRecording: Story = {
   args: {
     capture: {

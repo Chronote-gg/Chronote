@@ -1,4 +1,14 @@
+import { scales } from "@bitrate-labs/design-system/tokens";
+import type { CSSProperties } from "react";
 import type { MantineTheme } from "@mantine/core";
+
+// Keep button feedback faster than the page-wide color scheme transition.
+// Existing reduced-motion rules remove the transition altogether.
+export const actionFeedback = {
+  "--mantine-cursor-type": "pointer",
+  "--color-scheme-transition-duration": scales["--duration-fast"],
+  "--color-scheme-transition-easing": scales["--ease-standard"],
+} as CSSProperties;
 
 export const uiRadii = {
   base: "md",
