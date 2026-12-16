@@ -45,6 +45,7 @@ import { v4 as uuidv4 } from "uuid";
 import { ChatEntry } from "./types/chat";
 import { formatUserMention, fromMember, fromUser } from "./utils/participants";
 import { config } from "./services/configService";
+import { watchVoiceOpening } from "./utils/voiceOpening";
 import { resolveMeetingRuntimeConfig } from "./services/meetingConfigService";
 import {
   getSnapshotBoolean,
@@ -133,6 +134,7 @@ export interface MeetingInitOptions {
   meetingContext?: string;
   initialInteraction?: ButtonInteraction;
   isAutoRecording?: boolean;
+  calibrationServer?: boolean;
   guidedDemo?: boolean;
   startReason?: MeetingStartReason;
   startTriggeredByUserId?: string;
@@ -641,6 +643,7 @@ export async function buildMeetingSession(
   prepareMeetingOutputs(meeting, liveAudioPlayer);
   if (meeting.captureAudio) {
     await subscribeInitialMembers(meeting, voiceChannel);
+    watchVoiceOpening(meeting, options.calibrationServer, config);
     listenForSpeaking(meeting, receiver);
   }
   hooks.onReceiving?.();

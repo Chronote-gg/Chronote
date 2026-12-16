@@ -50,6 +50,7 @@ import type { AudioFileData, AudioSnippet, SpeakerState } from "./types/audio";
 import { MeetingData } from "./types/meeting-data";
 import { EndBehaviorType, VoiceConnectionStatus } from "@discordjs/voice";
 import { OpusDiagnosticDecoder } from "./utils/opusDiagnosticDecoder";
+import { recordOpeningDecode } from "./utils/voiceOpening";
 import {
   logDaveReceiveSummary,
   recordDaveDrop,
@@ -590,6 +591,7 @@ export async function subscribeToUserVoice(
         if (!isCaptureActive(meeting) || meeting.ownershipSignal?.aborted)
           return;
         lossTiming.decoded(rtp, samples * (48_000 / RECORD_SAMPLE_RATE));
+        recordOpeningDecode(meeting, userId, rtp);
         if (authenticatedReadyStreakBreak)
           recordDaveAuthenticatedReadyStreakBreak(meeting);
       },
