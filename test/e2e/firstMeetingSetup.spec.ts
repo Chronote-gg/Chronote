@@ -211,3 +211,60 @@ test("the memory control opens on demand, persists in server settings, and makes
     3,
   );
 });
+
+test("on a phone the open language list is visible, scrolls independently and finds native names", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockFirstMeetingRequests(page, {
+    "meetings.firstMeeting": () => ({ kind: "guide" }),
+  });
+  await page.goto("/join?serverId=" + mockGuilds.chronote.id);
+  await page.getByRole("button", { name: /Spoken language/ }).click();
+  const field = page.getByRole("combobox", {
+    name: /Language for new recordings/,
+  });
+  await expect(field).toHaveValue("Auto");
+  await field.click();
+  const options = page.getByRole("option");
+  // A clipped dropdown can report all its choices as visible. Hit-test the
+  // fourth row before any automatic scrolling has a chance to reveal it.
+  await expect
+    .poll(() =>
+      options.nth(3).evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        return row.contains(
+          document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          ),
+        );
+      }),
+    )
+    .toBe(true);
+  const list = page.getByRole("listbox");
+  await expect(list).toHaveCount(1);
+  const first = options.first();
+  const before = await first.evaluate((row) => row.getBoundingClientRect().top);
+  const header = page.getByRole("dialog").getByRole("heading");
+  const initial = await header.evaluate(
+    (node) => node.getBoundingClientRect().top,
+  );
+  await options.nth(2).hover();
+  await page.mouse.wheel(0, 3000);
+  await expect
+    .poll(() => first.evaluate((row) => row.getBoundingClientRect().top))
+    .toBeLessThan(before - 100);
+  await expect
+    .poll(() => header.evaluate((node) => node.getBoundingClientRect().top))
+    .toBe(initial);
+  await expect(options.last()).toBeInViewport();
+  await field.fill("Cymraeg");
+  await page.getByRole("option", { name: /Welsh/ }).click();
+  await expect(field).toHaveValue(/Cymraeg/);
+  await field.fill("العربية");
+  await page.getByRole("option", { name: /Arabic/ }).click();
+  await expect(field).toHaveValue(/العربية/);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});

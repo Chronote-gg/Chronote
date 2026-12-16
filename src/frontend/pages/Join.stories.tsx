@@ -227,3 +227,21 @@ export const OptionalSetupLight: Story = {
 };
 export const FirstRecordingMobile: Story = { ...FirstRecording };
 export const FirstRecordingTablet: Story = { ...FirstRecording };
+
+export const BrowseLanguages: Story = {
+  args: OptionalSetup.args,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", {
+        name: /Spoken language/,
+      }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const picker = await body.findByRole("combobox", {
+      name: /Language for new recordings/,
+    });
+    await userEvent.click(picker);
+    const option = await body.findByRole("option", { name: /Cymraeg/ });
+    await expect(option.closest(".ph-no-capture.ph-mask")).not.toBeNull();
+  },
+};

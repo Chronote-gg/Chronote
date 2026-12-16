@@ -10,7 +10,7 @@ import {
   Textarea,
 } from "@mantine/core";
 import { CONFIG_KEYS } from "../../../../config/keys";
-import { TRANSCRIPTION_LANGUAGES } from "../../../../config/transcriptionLanguage";
+import { spokenLanguageOptions } from "./spokenLanguageOptions";
 import { useAuthNavigationBlocker } from "../../../hooks/useAuthNavigationBlocker";
 import {
   trackOnboarding,
@@ -28,19 +28,6 @@ type EditorProps = {
   onSaved: (message: string) => void;
 };
 
-const names = new Intl.DisplayNames(["en"], { type: "language" });
-const languages = TRANSCRIPTION_LANGUAGES.map((value) => {
-  if (value === "auto") return { value, label: "Auto" };
-  const name = names.of(value) ?? value;
-  const native = new Intl.DisplayNames([value], { type: "language" }).of(value);
-  return {
-    value,
-    label:
-      !native || name.toLowerCase() === native.toLowerCase()
-        ? name
-        : name + " (" + native + ")",
-  };
-});
 const titles = { language: "Spoken language", context: "Server context" };
 
 function FieldInput({
@@ -59,11 +46,11 @@ function FieldInput({
       <Select
         label="Language for new recordings"
         description="Leave this on Auto if you switch languages. If everyone speaks the same language, choose it to help Chronote catch short phrases."
-        data={languages}
+        data={spokenLanguageOptions}
         searchable
         allowDeselect={false}
         nothingFoundMessage="No matching languages"
-        comboboxProps={{ withinPortal: false }}
+        classNames={{ dropdown: "ph-no-capture ph-mask" }}
         value={value}
         disabled={disabled}
         onChange={(next) => {
