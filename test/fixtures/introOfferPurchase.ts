@@ -28,6 +28,9 @@ export function introOfferStripe() {
       : null,
     applies_to: { products: ["prod_basic"] },
   };
+  type IntroCoupon = Omit<typeof coupon, "duration_in_months"> & {
+    duration_in_months: number | null;
+  };
   const portal = {
     id: "bpc_intro",
     active: true,
@@ -42,7 +45,9 @@ export function introOfferStripe() {
     accounts: { retrieve: jest.fn(async () => ({ id: "acct-owned" })) },
     balance: { retrieve: jest.fn(async () => ({ livemode: false })) },
     prices: { retrieve: jest.fn(async () => price) },
-    coupons: { retrieve: jest.fn(async () => coupon) },
+    coupons: {
+      retrieve: jest.fn<Promise<IntroCoupon>, [id: string]>(async () => coupon),
+    },
     billingPortal: {
       configurations: { retrieve: jest.fn(async () => portal) },
     },
@@ -82,6 +87,10 @@ export function introPurchaseFixture() {
         return session(id);
       }),
     },
+  };
+  type IntroCustomerPage = {
+    data: { id: string; metadata: { discord_id: string } }[];
+    has_more: boolean;
   };
   const stripe = {
     ...offer.stripe,
@@ -132,7 +141,10 @@ export function introPurchaseFixture() {
       list: jest.fn(async () => ({ data: [{ id: "promo_other" }] })),
     },
     customers: {
-      list: jest.fn(async () => ({ data: [], has_more: false })),
+      list: jest.fn<Promise<IntroCustomerPage>, []>(async () => ({
+        data: [],
+        has_more: false,
+      })),
       create: jest.fn(async () => ({ id: "cus_intro" })),
     },
     checkout,

@@ -44,6 +44,10 @@ jest.mock("../metrics", () => ({
 }));
 
 import type { Message } from "discord.js";
+import {
+  blockedChatTtsReservation,
+  acceptedChatTtsReservation,
+} from "../testSupport/chatTtsUsage";
 import { maybeSpeakChatMessage } from "../chatTts";
 import type { ChatEntry } from "../types/chat";
 import type { MeetingData } from "../types/meeting-data";
@@ -93,15 +97,9 @@ describe("maybeSpeakChatMessage", () => {
   });
 
   it("blocks automatic chat TTS when the monthly cap is reached", async () => {
-    mockReserveChatTtsMessageUsage.mockResolvedValueOnce({
-      allowed: false,
-      reserved: false,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 1000,
-      remaining: 0,
-    });
+    mockReserveChatTtsMessageUsage.mockResolvedValueOnce(
+      blockedChatTtsReservation(),
+    );
     const enqueue = jest.fn(() => true);
     const meeting = buildMeeting(enqueue);
 
@@ -114,15 +112,9 @@ describe("maybeSpeakChatMessage", () => {
   });
 
   it("releases a reserved usage count when the queue is full", async () => {
-    mockReserveChatTtsMessageUsage.mockResolvedValueOnce({
-      allowed: true,
-      reserved: true,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 42,
-      remaining: 958,
-    });
+    mockReserveChatTtsMessageUsage.mockResolvedValueOnce(
+      acceptedChatTtsReservation(),
+    );
     const enqueue = jest.fn(() => false);
     const meeting = buildMeeting(enqueue);
 
@@ -135,15 +127,9 @@ describe("maybeSpeakChatMessage", () => {
   });
 
   it("marks chat as TTS after reserving and enqueueing usage", async () => {
-    mockReserveChatTtsMessageUsage.mockResolvedValueOnce({
-      allowed: true,
-      reserved: true,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 42,
-      remaining: 958,
-    });
+    mockReserveChatTtsMessageUsage.mockResolvedValueOnce(
+      acceptedChatTtsReservation(),
+    );
     const nextEntry = { ...entry };
     const meeting = buildMeeting();
 

@@ -40,6 +40,28 @@ type GlobalDefaultsCardProps = {
   onSave: () => void;
 };
 
+function VoiceToggle({
+  label,
+  enabled,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  enabled: boolean;
+  onChange: (enabled: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Button
+      variant={enabled ? "filled" : "default"}
+      onClick={() => onChange(!enabled)}
+      disabled={disabled}
+    >
+      {label} {enabled ? "on" : "off"}
+    </Button>
+  );
+}
+
 export function GlobalDefaultsCard({
   busy,
   canSave,
@@ -135,26 +157,18 @@ export function GlobalDefaultsCard({
         <Stack gap="sm">
           <Text fw={600}>Live voice defaults</Text>
           <Group>
-            <Button
-              variant={globalLiveVoiceEnabled ? "filled" : "default"}
-              onClick={() =>
-                onGlobalLiveVoiceEnabledChange(!globalLiveVoiceEnabled)
-              }
+            <VoiceToggle
+              label="Live voice"
+              enabled={globalLiveVoiceEnabled}
+              onChange={onGlobalLiveVoiceEnabledChange}
               disabled={busy}
-            >
-              {globalLiveVoiceEnabled ? "Live voice on" : "Live voice off"}
-            </Button>
-            <Button
-              variant={globalLiveVoiceCommandsEnabled ? "filled" : "default"}
-              onClick={() =>
-                onGlobalLiveVoiceCommandsEnabledChange(
-                  !globalLiveVoiceCommandsEnabled,
-                )
-              }
+            />
+            <VoiceToggle
+              label="Commands"
+              enabled={globalLiveVoiceCommandsEnabled}
+              onChange={onGlobalLiveVoiceCommandsEnabledChange}
               disabled={busy}
-            >
-              Commands {globalLiveVoiceCommandsEnabled ? "on" : "off"}
-            </Button>
+            />
           </Group>
           <FormSelect
             label="Live voice TTS voice"
@@ -166,15 +180,12 @@ export function GlobalDefaultsCard({
             disabled={busy}
           />
           <Group>
-            <Button
-              variant={globalChatTtsEnabled ? "filled" : "default"}
-              onClick={() =>
-                onGlobalChatTtsEnabledChange(!globalChatTtsEnabled)
-              }
+            <VoiceToggle
+              label="Chat TTS"
+              enabled={globalChatTtsEnabled}
+              onChange={onGlobalChatTtsEnabledChange}
               disabled={busy}
-            >
-              Chat TTS {globalChatTtsEnabled ? "on" : "off"}
-            </Button>
+            />
             <FormSelect
               data={TTS_VOICE_OPTIONS}
               value={globalChatTtsVoice}

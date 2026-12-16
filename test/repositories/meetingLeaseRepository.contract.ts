@@ -120,6 +120,10 @@ export function meetingLeaseRepositoryContract(
     channelId_timestamp: history.channelId_timestamp,
   };
 
+  const seedChannelSuppression = (
+    state: Pick<SuppressionSeed, "version" | "suppressed">,
+  ) => h.seedSuppression({ guildId: GUILD, channelId: CHANNEL, ...state });
+
   describe("startSession", () => {
     /** Starts a meeting in the synthetic channel, observing its suppression at a version or at none. */
     const startObservingSuppression = (expectedVersion?: number) =>
@@ -188,9 +192,7 @@ export function meetingLeaseRepositoryContract(
     });
 
     it("suppressed channel refuses", async () => {
-      await h.seedSuppression({
-        guildId: GUILD,
-        channelId: CHANNEL,
+      await seedChannelSuppression({
         version: 2,
         suppressed: true,
       });
@@ -201,9 +203,7 @@ export function meetingLeaseRepositoryContract(
     });
 
     it("a lifted suppression admits at its observed version only", async () => {
-      await h.seedSuppression({
-        guildId: GUILD,
-        channelId: CHANNEL,
+      await seedChannelSuppression({
         version: 3,
         suppressed: false,
       });
@@ -221,9 +221,7 @@ export function meetingLeaseRepositoryContract(
       await expect(
         h.repository.readSuppression(GUILD, CHANNEL),
       ).resolves.toBeUndefined();
-      await h.seedSuppression({
-        guildId: GUILD,
-        channelId: CHANNEL,
+      await seedChannelSuppression({
         version: 4,
         suppressed: true,
       });

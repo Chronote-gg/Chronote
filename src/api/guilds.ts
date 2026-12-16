@@ -195,58 +195,36 @@ export function registerGuildRoutes(app: express.Express) {
       }
       const scope = { scope: "server", guildId } as const;
       const tasks: Promise<void>[] = [];
+      const updateOverride = (
+        key: (typeof SERVER_CONTEXT_KEY_LIST)[number],
+        value: string | null,
+      ) => {
+        tasks.push(
+          value === null
+            ? clearConfigOverrideForScope(scope, key)
+            : setConfigOverrideForScope(scope, key, value, user.id),
+        );
+      };
+
       if (context !== undefined) {
         const trimmed = context.trim();
-        if (trimmed.length > 0) {
-          tasks.push(
-            setConfigOverrideForScope(
-              scope,
-              SERVER_CONTEXT_KEYS.context,
-              trimmed,
-              user.id,
-            ),
-          );
-        } else {
-          tasks.push(
-            clearConfigOverrideForScope(scope, SERVER_CONTEXT_KEYS.context),
-          );
-        }
+        updateOverride(
+          SERVER_CONTEXT_KEYS.context,
+          trimmed.length > 0 ? trimmed : null,
+        );
       }
       if (defaultNotesChannelId !== undefined) {
-        if (defaultNotesChannelId) {
-          tasks.push(
-            setConfigOverrideForScope(
-              scope,
-              SERVER_CONTEXT_KEYS.defaultNotesChannelId,
-              defaultNotesChannelId,
-              user.id,
-            ),
-          );
-        } else {
-          tasks.push(
-            clearConfigOverrideForScope(
-              scope,
-              SERVER_CONTEXT_KEYS.defaultNotesChannelId,
-            ),
-          );
-        }
+        updateOverride(
+          SERVER_CONTEXT_KEYS.defaultNotesChannelId,
+          defaultNotesChannelId || null,
+        );
       }
       if (defaultTags !== undefined) {
         const normalized = normalizeTags(defaultTags);
-        if (normalized) {
-          tasks.push(
-            setConfigOverrideForScope(
-              scope,
-              SERVER_CONTEXT_KEYS.defaultTags,
-              normalized.join(", "),
-              user.id,
-            ),
-          );
-        } else {
-          tasks.push(
-            clearConfigOverrideForScope(scope, SERVER_CONTEXT_KEYS.defaultTags),
-          );
-        }
+        updateOverride(
+          SERVER_CONTEXT_KEYS.defaultTags,
+          normalized ? normalized.join(", ") : null,
+        );
       }
       await Promise.all(tasks);
       res.json({ ok: true });

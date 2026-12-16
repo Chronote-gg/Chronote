@@ -76,6 +76,22 @@ const createNotionOAuthRateLimiter = () =>
     limit: NOTION_OAUTH_RATE_LIMIT_MAX,
   });
 
+const readNotionCallback = (
+  req: Request,
+  stored: NotionOAuthSession["notionOAuth"],
+): { code: string } | { error: string } => {
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const expired = !stored || Date.now() - stored.createdAt > STATE_TTL_MS;
+  if (expired || !state || state !== stored?.state) {
+    return { error: "invalid_state" };
+  }
+  if (typeof req.query.error === "string") return { error: req.query.error };
+  if (!code) return { error: "missing_code" };
+  if (!isAuthenticated(req)) return { error: "auth_required" };
+  return { code };
+};
+
 export function registerNotionOAuthRoutes(
   app: Express,
   rateLimiter: RequestHandler = createNotionOAuthRateLimiter(),
@@ -133,73 +149,39 @@ export function registerNotionOAuthRoutes(
     const session = getSession(req);
     const stored = session?.notionOAuth;
     const returnTo = stored?.returnTo ?? getFallbackRedirect();
-
-    if (!config.notion.enabled) {
-      delete session?.notionOAuth;
+    const redirectWithError = (error: string) =>
       redirectAfterSessionSave(
         session,
         res,
         next,
-        appendQueryParam(returnTo, "notion_error", "not_configured"),
+        appendQueryParam(returnTo, "notion_error", error),
       );
+
+    if (!config.notion.enabled) {
+      delete session?.notionOAuth;
+      redirectWithError("not_configured");
       return;
     }
 
     if (!isDiscordOAuthAvailable()) {
       delete session?.notionOAuth;
-      redirectAfterSessionSave(
-        session,
-        res,
-        next,
-        appendQueryParam(returnTo, "notion_error", "oauth_disabled"),
-      );
+      redirectWithError("oauth_disabled");
       return;
     }
 
     try {
       delete session?.notionOAuth;
-      const state = typeof req.query.state === "string" ? req.query.state : "";
-      const code = typeof req.query.code === "string" ? req.query.code : "";
-      const expired = !stored || Date.now() - stored.createdAt > STATE_TTL_MS;
-      if (expired || !state || state !== stored?.state) {
-        redirectAfterSessionSave(
-          session,
-          res,
-          next,
-          appendQueryParam(returnTo, "notion_error", "invalid_state"),
-        );
-        return;
-      }
-      if (typeof req.query.error === "string") {
-        redirectAfterSessionSave(
-          session,
-          res,
-          next,
-          appendQueryParam(returnTo, "notion_error", req.query.error),
-        );
-        return;
-      }
-      if (!code) {
-        redirectAfterSessionSave(
-          session,
-          res,
-          next,
-          appendQueryParam(returnTo, "notion_error", "missing_code"),
-        );
-        return;
-      }
-      if (!isAuthenticated(req)) {
-        redirectAfterSessionSave(
-          session,
-          res,
-          next,
-          appendQueryParam(returnTo, "notion_error", "auth_required"),
-        );
+      const callback = readNotionCallback(req, stored);
+      if ("error" in callback) {
+        redirectWithError(callback.error);
         return;
       }
 
       const profile = req.user as Profile;
-      await saveNotionConnectionFromCode({ userId: profile.id, code });
+      await saveNotionConnectionFromCode({
+        userId: profile.id,
+        code: callback.code,
+      });
       redirectAfterSessionSave(
         session,
         res,

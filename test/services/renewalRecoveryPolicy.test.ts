@@ -4,33 +4,34 @@ import {
   renewalRecoverySchema,
   assertRenewalRecoveryTransition,
 } from "../../src/types/renewalRecovery";
+import { renewalWatchInput } from "../fixtures/renewalRecoveryWatch";
 
-const base = {
-  guildId: "999999999999999990",
-  subscriptionId: "sub_owned",
-  customerId: "cus_owned",
-  payerId: "211750261922725888",
-  mode: "test",
-  revision: "r1",
-  paid: {
-    invoiceId: "in_paid",
-    priceId: "price_pro",
-    tier: "pro",
-    interval: "year",
-    periodStart: 1,
-    periodEnd: 1000000,
-  },
-  scheduledOperationId: null,
-  enforcementAccepted: false,
-  state: "watching",
-  nextCheckAt: 1000000,
-};
+function renewalGraceInvoice() {
+  return {
+    id: "in_renew",
+    lineId: "il_plan",
+    finalizedAt: 1000000,
+    periodStart: 1000000,
+    periodEnd: 2000000,
+  };
+}
+
+function acceptedRenewalGrace() {
+  return renewalRecoverySchema.parse({
+    ...renewalWatchInput(),
+    state: "grace",
+    enforcementAccepted: true,
+    invoice: renewalGraceInvoice(),
+    endsAt: 1172800,
+  });
+}
 
 test("anchors the fixed two-day grace to provider finalization", () => {
   expect(renewalGraceDeadline(1000000)).toBe(1172800);
 });
 
 test("rejects invalid paid periods and incomplete grace evidence", () => {
+  const base = renewalWatchInput();
   expect(
     renewalRecoverySchema.safeParse({
       ...base,
@@ -43,6 +44,7 @@ test("rejects invalid paid periods and incomplete grace evidence", () => {
 });
 
 test("cannot change the paid source or restart an adopted deadline", () => {
+  const base = renewalWatchInput();
   const previous = renewalRecoverySchema.parse(base);
   const changed = renewalRecoverySchema.parse({
     ...base,
@@ -50,19 +52,7 @@ test("cannot change the paid source or restart an adopted deadline", () => {
     paid: { ...base.paid, tier: "basic" },
   });
   expect(() => assertRenewalRecoveryTransition(changed, previous)).toThrow();
-  const grace = renewalRecoverySchema.parse({
-    ...base,
-    state: "grace",
-    enforcementAccepted: true,
-    invoice: {
-      id: "in_renew",
-      lineId: "il_plan",
-      finalizedAt: 1000000,
-      periodStart: 1000000,
-      periodEnd: 2000000,
-    },
-    endsAt: 1172800,
-  });
+  const grace = acceptedRenewalGrace();
   expect(() =>
     assertRenewalRecoveryTransition(
       renewalRecoverySchema.parse({
@@ -76,19 +66,7 @@ test("cannot change the paid source or restart an adopted deadline", () => {
 });
 
 test("allows accepted recovery to retain its deadline during cancellation", () => {
-  const grace = renewalRecoverySchema.parse({
-    ...base,
-    state: "grace",
-    enforcementAccepted: true,
-    invoice: {
-      id: "in_renew",
-      lineId: "il_plan",
-      finalizedAt: 1000000,
-      periodStart: 1000000,
-      periodEnd: 2000000,
-    },
-    endsAt: 1172800,
-  });
+  const grace = acceptedRenewalGrace();
   const next = renewalRecoverySchema.parse({
     ...grace,
     state: "canceling",
@@ -100,20 +78,14 @@ test("allows accepted recovery to retain its deadline during cancellation", () =
 });
 
 test("rejects terminal cancellation until native collection restoration is proved", () => {
-  const { nextCheckAt, ...fields } = base;
+  const { nextCheckAt, ...fields } = renewalWatchInput();
   void nextCheckAt;
   expect(
     renewalRecoverySchema.safeParse({
       ...fields,
       state: "canceled",
       reason: "payer",
-      invoice: {
-        id: "in_renew",
-        lineId: "il_plan",
-        finalizedAt: 1000000,
-        periodStart: 1000000,
-        periodEnd: 2000000,
-      },
+      invoice: renewalGraceInvoice(),
       endsAt: 1172800,
       receipts: {
         creditNoteId: "cn_owned",

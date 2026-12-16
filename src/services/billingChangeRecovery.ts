@@ -261,19 +261,31 @@ async function verifyServiceCompensation(
         throw changeUnavailable();
     }
   }
-  if (amounts.serviceCredit > 0) {
-    const creditId = stripeId(note.customer_balance_transaction);
-    if (!creditId) throw changeUnavailable();
-    const credit = await stripe.customers.retrieveBalanceTransaction(
-      operation.source.customerId,
-      creditId,
+  if (amounts.serviceCredit > 0)
+    await verifyServiceCredit(
+      stripe,
+      operation,
+      invoice,
+      note,
+      amounts.serviceCredit,
     );
-    if (
-      credit.amount !== -amounts.serviceCredit ||
-      credit.currency !== invoice.currency
-    )
-      throw changeUnavailable();
-  }
+}
+
+async function verifyServiceCredit(
+  stripe: StripeClient,
+  operation: Canceling,
+  invoice: StripeInvoice,
+  note: Stripe.CreditNote,
+  serviceCredit: number,
+) {
+  const creditId = stripeId(note.customer_balance_transaction);
+  if (!creditId) throw changeUnavailable();
+  const credit = await stripe.customers.retrieveBalanceTransaction(
+    operation.source.customerId,
+    creditId,
+  );
+  if (credit.amount !== -serviceCredit || credit.currency !== invoice.currency)
+    throw changeUnavailable();
 }
 async function reverseDebtCash(
   input: RecoveryInput,

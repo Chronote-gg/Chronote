@@ -4,6 +4,8 @@ jest.mock("../../src/services/runtimeApiOperationService", () => ({
   runRuntimeApiOperation: jest.requireActual("../fixtures/runtimeApiOperation")
     .runTestApiOperation,
 }));
+import { offerSubscriptionPointer } from "../fixtures/offerLedger";
+import type { StripeClient } from "../../src/types/stripe";
 import * as renewalCoverage from "../../src/services/renewalRecoveryService";
 import { getMockStore } from "../../src/repositories/mockStore";
 
@@ -20,6 +22,27 @@ import {
   paidProvider,
   initialPurchaseStripe as fixture,
 } from "../fixtures/initialPurchaseStripe";
+
+function purchaseRequest(stripe: StripeClient) {
+  return { stripe, user: { id: "payer" }, guildId, priceId: "price_basic" };
+}
+
+function loseCheckoutResponse(stripe: ReturnType<typeof fixture>["stripe"]) {
+  stripe.checkout.sessions.create.mockRejectedValueOnce(
+    new Error("lost response"),
+  );
+}
+
+function openCheckoutSession() {
+  return {
+    ...sessionFields(),
+    id: "cs_first",
+    status: "open",
+    url: "https://checkout.stripe.com/first",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+  };
+}
+
 beforeEach(() => {
   resetMockStore();
   jest.clearAllMocks();
@@ -40,12 +63,7 @@ test.each([2, 3])(
         compareAndWrite: compare,
       });
     try {
-      const result = createCheckoutSession({
-        stripe: client,
-        user: { id: "payer" },
-        guildId,
-        priceId: "price_basic",
-      });
+      const result = createCheckoutSession(purchaseRequest(client));
       if (conflicts === 2) {
         await expect(result).resolves.toContain("checkout.stripe.com");
         expect(stripe.customers.create).toHaveBeenCalledTimes(1);
@@ -66,10 +84,8 @@ test("two different payers cannot obtain simultaneous first-purchase sessions", 
   const results = await Promise.allSettled(
     ["payer", "other"].map((id) =>
       createCheckoutSession({
-        stripe: client,
+        ...purchaseRequest(client),
         user: { id },
-        guildId,
-        priceId: "price_basic",
       }),
     ),
   );
@@ -84,15 +100,8 @@ test("two different payers cannot obtain simultaneous first-purchase sessions", 
 
 test("lost Checkout response replays exactly the original request and idempotency key", async () => {
   const { stripe, client } = fixture();
-  stripe.checkout.sessions.create.mockRejectedValueOnce(
-    new Error("lost response"),
-  );
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  loseCheckoutResponse(stripe);
+  const request = purchaseRequest(client);
   await expect(createCheckoutSession(request)).rejects.toThrow("lost response");
   await expect(createCheckoutSession(request)).resolves.toContain(
     "checkout.stripe.com",
@@ -109,10 +118,8 @@ test("frozen customer create survives a lost response without relisting", async 
     new Error("customer response lost"),
   );
   const request = {
-    stripe: client,
+    ...purchaseRequest(client),
     user: { id: "payer", email: "payer@example.test" },
-    guildId,
-    priceId: "price_basic",
   };
   await expect(createCheckoutSession(request)).rejects.toThrow(
     "customer response lost",
@@ -126,12 +133,7 @@ test("frozen customer create survives a lost response without relisting", async 
 
 test("an open provider session is not released at the local deadline", async () => {
   const { stripe, client } = fixture();
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await createCheckoutSession(request);
   const { getMockStore } = await import("../../src/repositories/mockStore");
   const attempt = getMockStore().purchaseAttempts.get(guildId)!;
@@ -145,12 +147,7 @@ test("an open provider session is not released at the local deadline", async () 
 
 test("complete session with delayed webhook reconciles before directing to billing", async () => {
   const { stripe, client } = fixture();
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await createCheckoutSession(request);
   const { getMockStore } = await import("../../src/repositories/mockStore");
   const attempt = getMockStore().purchaseAttempts.get(guildId)!;
@@ -177,12 +174,7 @@ test("complete session with delayed webhook reconciles before directing to billi
 test("unknown create outcome becomes review-required after safe replay window", async () => {
   const { stripe, client } = fixture();
   stripe.checkout.sessions.create.mockRejectedValueOnce(new Error("unknown"));
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await expect(createCheckoutSession(request)).rejects.toThrow();
   const { getMockStore } = await import("../../src/repositories/mockStore");
   getMockStore().purchaseAttempts.get(guildId)!.createdAt =
@@ -198,12 +190,7 @@ test("unknown create outcome becomes review-required after safe replay window", 
 
 test("another payer can replace a provider-confirmed abandoned session", async () => {
   const { stripe, client } = fixture();
-  await createCheckoutSession({
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  });
+  await createCheckoutSession(purchaseRequest(client));
   stripe.checkout.sessions.retrieve.mockResolvedValueOnce({
     ...sessionFields(),
     id: "cs_first",
@@ -216,9 +203,8 @@ test("another payer can replace a provider-confirmed abandoned session", async (
   } as never);
   await expect(
     createCheckoutSession({
-      stripe: client,
+      ...purchaseRequest(client),
       user: { id: "other" },
-      guildId,
       priceId: "price_pro",
     }),
   ).resolves.toContain("checkout.stripe.com");
@@ -242,21 +228,10 @@ test("a same-pointer revision change during provider creation prevents returning
       ...pointer,
       stripeSyncRevision: "after",
     });
-    return {
-      ...sessionFields(),
-      id: "cs_first",
-      status: "open",
-      url: "https://checkout.stripe.com/first",
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-    };
+    return openCheckoutSession();
   });
   await expect(
-    createCheckoutSession({
-      stripe: client,
-      user: { id: "payer" },
-      guildId,
-      priceId: "price_basic",
-    }),
+    createCheckoutSession(purchaseRequest(client)),
   ).rejects.toBeInstanceOf(UnresolvedBillingMutation);
 });
 
@@ -268,22 +243,11 @@ test("webhook acceptance before Checkout response returns billing instead of a s
   Object.assign(stripe, paidProvider("sub_fast"));
   stripe.checkout.sessions.create.mockImplementationOnce(async () => {
     await reconcileSubscription(client, guildId, "sub_fast");
-    return {
-      ...sessionFields(),
-      id: "cs_first",
-      status: "open",
-      url: "https://checkout.stripe.com/first",
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
-    };
+    return openCheckoutSession();
   });
-  await expect(
-    createCheckoutSession({
-      stripe: client,
-      user: { id: "payer" },
-      guildId,
-      priceId: "price_basic",
-    }),
-  ).resolves.toBe(`/portal/server/${guildId}/billing`);
+  await expect(createCheckoutSession(purchaseRequest(client))).resolves.toBe(
+    `/portal/server/${guildId}/billing`,
+  );
   expect(stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
   expect(getMockStore().renewalRecoveryRecords.size).toBe(1);
   expect(getMockStore().purchaseAttempts.get(guildId)?.state).toBe("completed");
@@ -292,23 +256,17 @@ test("webhook acceptance before Checkout response returns billing instead of a s
 test("provider-confirmed expiry cannot release an attempt when its pointer changed during the read", async () => {
   const { stripe, client } = fixture();
   const { getMockStore } = await import("../../src/repositories/mockStore");
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await createCheckoutSession(request);
   stripe.checkout.sessions.retrieve.mockImplementationOnce(async () => {
-    getMockStore().subscriptions.set(guildId, {
+    getMockStore().subscriptions.set(
       guildId,
-      tier: "basic",
-      status: "active",
-      subscriptionType: "stripe",
-      startDate: "2026-01-01",
-      stripeSubscriptionId: "sub_raced",
-      stripeSyncRevision: "new",
-    });
+      offerSubscriptionPointer(guildId, {
+        startDate: "2026-01-01",
+        stripeSubscriptionId: "sub_raced",
+        stripeSyncRevision: "new",
+      }),
+    );
     return {
       ...sessionFields(),
       id: "cs_first",
@@ -336,12 +294,7 @@ test("a completed attempt permits repurchase only after the linked provider subs
   const original = config.stripe.subscriptionTransitionsEnabled;
   config.stripe.subscriptionTransitionsEnabled = true;
   try {
-    const request = {
-      stripe: client,
-      user: { id: "payer" },
-      guildId,
-      priceId: "price_basic",
-    };
+    const request = purchaseRequest(client);
     await createCheckoutSession(request);
     const old = structuredClone(getMockStore().purchaseAttempts.get(guildId)!);
     const subscription = {
@@ -393,12 +346,7 @@ test("matching purchase metadata with the wrong customer cannot mutate the subsc
   const { getMockStore } = await import("../../src/repositories/mockStore");
   const { reconcileSubscription } =
     await import("../../src/services/subscriptionReconciliation");
-  await createCheckoutSession({
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  });
+  await createCheckoutSession(purchaseRequest(client));
   const attempt = getMockStore().purchaseAttempts.get(guildId)!;
   Object.assign(stripe, {
     subscriptions: {
@@ -437,12 +385,7 @@ test("a returned Checkout from another guild cannot be exposed as this purchase"
     metadata: { guild_id: "222222222222222222" },
   } as never);
   await expect(
-    createCheckoutSession({
-      stripe: client,
-      user: { id: "payer" },
-      guildId,
-      priceId: "price_basic",
-    }),
+    createCheckoutSession(purchaseRequest(client)),
   ).rejects.toMatchObject({
     cause: { code: "BAD_REQUEST", reason: "purchase_needs_review" },
   });
@@ -474,12 +417,7 @@ test.each([false, true])(
       }));
     try {
       await expect(
-        createCheckoutSession({
-          stripe: client,
-          user: { id: "payer" },
-          guildId,
-          priceId: "price_basic",
-        }),
+        createCheckoutSession(purchaseRequest(client)),
       ).rejects.toMatchObject({
         cause: { code: "BAD_REQUEST", reason: "purchase_needs_review" },
       });
@@ -548,15 +486,8 @@ test.each([28, 29, 35, 59])(
     try {
       jest.setSystemTime(new Date("2026-10-08T00:00:00Z"));
       const { stripe, client } = fixture();
-      stripe.checkout.sessions.create.mockRejectedValueOnce(
-        new Error("lost response"),
-      );
-      const request = {
-        stripe: client,
-        user: { id: "payer" },
-        guildId,
-        priceId: "price_basic",
-      };
+      loseCheckoutResponse(stripe);
+      const request = purchaseRequest(client);
       await expect(createCheckoutSession(request)).rejects.toThrow(
         "lost response",
       );
@@ -600,12 +531,7 @@ test("customer lookup cannot carry a frozen Checkout past its replay deadline", 
       return { id: "cus_first" };
     });
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user: { id: "payer" },
-        guildId,
-        priceId: "price_basic",
-      }),
+      createCheckoutSession(purchaseRequest(client)),
     ).rejects.toThrow("needs review");
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
     expect(getMockStore().purchaseAttempts.get(guildId)?.state).toBe(
@@ -621,16 +547,12 @@ test.each(["open", "lost_response"])(
   async (state) => {
     const { stripe, client } = fixture();
     const request = {
-      stripe: client,
+      ...purchaseRequest(client),
       user: { id: "payer", username: "original" },
-      guildId,
-      priceId: "price_basic",
       source: "discord_notes" as const,
     };
     if (state === "lost_response") {
-      stripe.checkout.sessions.create.mockRejectedValueOnce(
-        new Error("lost response"),
-      );
+      loseCheckoutResponse(stripe);
       await expect(createCheckoutSession(request)).rejects.toThrow(
         "lost response",
       );
@@ -673,14 +595,9 @@ test.each([true, false])(
   "changing analyticsAllowed from %s does not block recovery or clear an opt-out",
   async (originalAllowed) => {
     const { stripe, client } = fixture();
-    stripe.checkout.sessions.create.mockRejectedValueOnce(
-      new Error("lost response"),
-    );
+    loseCheckoutResponse(stripe);
     const request = {
-      stripe: client,
-      user: { id: "payer" },
-      guildId,
-      priceId: "price_basic",
+      ...purchaseRequest(client),
       analyticsAllowed: originalAllowed,
     };
     await expect(createCheckoutSession(request)).rejects.toThrow(
@@ -711,14 +628,9 @@ test.each([true, false])(
 
 test("recording-limit context survives checkout and remains frozen across retries", async () => {
   const { stripe, client } = fixture();
-  stripe.checkout.sessions.create.mockRejectedValueOnce(
-    new Error("lost response"),
-  );
+  loseCheckoutResponse(stripe);
   const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
+    ...purchaseRequest(client),
     source: "discord_limit" as const,
     limitType: "weekly_recording" as const,
     limitSurface: "manual_start" as const,
@@ -754,12 +666,7 @@ test("recording-limit context survives checkout and remains frozen across retrie
 
 test("completed purchase acknowledgment waits for renewal coverage and retries registration", async () => {
   const { stripe, client } = fixture();
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await createCheckoutSession(request);
   Object.assign(stripe, paidProvider("sub_new"));
   stripe.checkout.sessions.retrieve.mockResolvedValue({
@@ -794,12 +701,7 @@ test("completed purchase acknowledgment waits for renewal coverage and retries r
 
 test("only the original payer can resume a paid purchase awaiting coverage", async () => {
   const { stripe, client } = fixture();
-  const request = {
-    stripe: client,
-    user: { id: "payer" },
-    guildId,
-    priceId: "price_basic",
-  };
+  const request = purchaseRequest(client);
   await createCheckoutSession(request);
   Object.assign(stripe, paidProvider("sub_new"));
   getMockStore().subscriptions.set(guildId, {

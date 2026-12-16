@@ -120,6 +120,30 @@ const buildReport = (summary) => {
   return lines.join("\n");
 };
 
+const analyzeTrace = (trace, syllable) => {
+  if (!trace || trace.name !== "transcription") return null;
+  const text = pickOutputText(trace.output).trim();
+  if (!text) return null;
+  const audioSeconds = Number(trace.metadata?.audioSeconds ?? 0);
+  if (!audioSeconds || audioSeconds <= 0) return null;
+  const wordCount = countWords(text);
+  const syllableCount = syllable(text);
+  const sps = syllableCount / audioSeconds;
+  const wps = wordCount / audioSeconds;
+  return {
+    id: trace.id,
+    meetingId: trace.metadata?.meetingId ?? "unknown",
+    audioSeconds,
+    wordCount,
+    syllableCount,
+    wps,
+    sps,
+    quietAudio: Boolean(trace.metadata?.quietAudio),
+    suppressed: Boolean(trace.metadata?.suppressed),
+    text,
+  };
+};
+
 const main = async () => {
   const { files, outputPath } = parseArgs(process.argv.slice(2));
   if (files.length === 0) {
@@ -137,29 +161,9 @@ const main = async () => {
       : Array.isArray(payload?.data)
         ? payload.data
         : [];
-    if (traces.length === 0) continue;
     for (const trace of traces) {
-      if (!trace || trace.name !== "transcription") continue;
-      const text = pickOutputText(trace.output).trim();
-      if (!text) continue;
-      const audioSeconds = Number(trace.metadata?.audioSeconds ?? 0);
-      if (!audioSeconds || audioSeconds <= 0) continue;
-      const wordCount = countWords(text);
-      const syllableCount = syllable(text);
-      const sps = syllableCount / audioSeconds;
-      const wps = wordCount / audioSeconds;
-      entries.push({
-        id: trace.id,
-        meetingId: trace.metadata?.meetingId ?? "unknown",
-        audioSeconds,
-        wordCount,
-        syllableCount,
-        wps,
-        sps,
-        quietAudio: Boolean(trace.metadata?.quietAudio),
-        suppressed: Boolean(trace.metadata?.suppressed),
-        text,
-      });
+      const entry = analyzeTrace(trace, syllable);
+      if (entry) entries.push(entry);
     }
   }
 

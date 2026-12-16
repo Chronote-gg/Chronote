@@ -1,5 +1,14 @@
 import { buildInstallUrl } from "../discordInvite";
 
+function joinInstallUrlFrom(referrer: string) {
+  return buildInstallUrl({
+    ctaLocation: "join",
+    currentUrl: "https://chronote.gg/join",
+    referrer,
+    doNotTrack: false,
+  });
+}
+
 describe("buildInstallUrl", () => {
   it("routes installs through the API with direct attribution", () => {
     const url = buildInstallUrl({
@@ -31,12 +40,7 @@ describe("buildInstallUrl", () => {
   });
 
   it("uses the referrer as the source when no campaign source exists", () => {
-    const url = buildInstallUrl({
-      ctaLocation: "join",
-      currentUrl: "https://chronote.gg/join",
-      referrer: "https://chatgpt.com/c/secret-conversation",
-      doNotTrack: false,
-    });
+    const url = joinInstallUrlFrom("https://chatgpt.com/c/secret-conversation");
 
     expect(url).toContain("source=chatgpt.com");
     expect(url).toContain("medium=referral");
@@ -69,12 +73,9 @@ describe("buildInstallUrl", () => {
   });
 
   it("does not count Chronote navigation as an acquisition source", () => {
-    const url = buildInstallUrl({
-      ctaLocation: "join",
-      currentUrl: "https://chronote.gg/join",
-      referrer: "https://api.chronote.gg/auth/discord/callback?code=secret",
-      doNotTrack: false,
-    });
+    const url = joinInstallUrlFrom(
+      "https://api.chronote.gg/auth/discord/callback?code=secret",
+    );
 
     expect(url).toContain("source=direct");
     expect(url).not.toContain("api.chronote.gg");

@@ -1,15 +1,11 @@
 /** @jest-environment node */
-import "../fixtures/admittedApi";
-import { testWriterImageDigest } from "../fixtures/historyWriterBoundary";
-jest.mock("../../src/services/ledgerWriterRuntime", () => ({
-  readLedgerWriterRuntime: jest.fn(async () => ({
-    taskArn: "arn:aws:ecs:us-east-1:123456789012:task/test/task-one",
-    imageDigest: testWriterImageDigest,
-  })),
-}));
-jest.mock("../../src/services/analyticsService", () => ({
-  captureEvent: jest.fn(),
-}));
+import {
+  mockLostIntroCheckoutResponse,
+  monthlyProRequest,
+  otherPromotionRequest,
+  setUpIntroCampaign,
+  tearDownIntroCheckout,
+} from "../fixtures/basicIntroOfferHarness";
 import { getOfferUsageRepository } from "../../src/repositories/offerUsageRepository";
 import { config } from "../../src/services/configService";
 import {
@@ -19,27 +15,14 @@ import {
 import { expirePurchaseAttempt } from "../../src/services/purchaseReconciliation";
 import { getGuildBasicIntroOffer } from "../../src/services/basicIntroOfferService";
 import { BillingActionError } from "../../src/services/billingActionError";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
-import { clearGuildSubscriptionCache } from "../../src/services/subscriptionService";
-import {
-  introNow,
-  introSettings,
-  introPurchaseFixture,
-} from "../fixtures/introOfferPurchase";
+import { getMockStore } from "../../src/repositories/mockStore";
+import { introNow, introPurchaseFixture } from "../fixtures/introOfferPurchase";
 
 beforeEach(() => {
   config.stripe.introOfferLedgerEnabled = true;
-  resetMockStore();
-  clearGuildSubscriptionCache();
-  jest.clearAllMocks();
-  jest.useFakeTimers({ now: introNow });
-  Object.assign(config.stripe.basicIntroOffer, introSettings);
+  setUpIntroCampaign({ clearMocks: true });
 });
-afterEach(() => {
-  jest.useRealTimers();
-  config.subscription.forceTier = "";
-  clearGuildSubscriptionCache();
-});
+afterEach(tearDownIntroCheckout);
 
 const introUsage = (guildId: string) =>
   getOfferUsageRepository().get(guildId, "basic_intro_v1", "test");
@@ -109,13 +92,7 @@ test("the same payer switching from the intro offer to a promotion supersedes it
   const { request } = introPurchaseFixture();
   await createCheckoutSession({ ...request, expectedOffer: "basic_intro_v1" });
   await expect(
-    createCheckoutSession({
-      ...request,
-      promotionCodeId: "promo_other",
-      promotionCode: "OTHER",
-      offerChoice: "promotion",
-      expectedOffer: "none",
-    }),
+    createCheckoutSession(otherPromotionRequest(request)),
   ).resolves.toContain("checkout.stripe.com");
   expect(
     getMockStore().purchaseAttempts.get(request.guildId)?.checkout.metadata,
@@ -156,12 +133,7 @@ test("an expiry webhook landing during an introductory supersede still yields on
 
 test("an open Pro checkout does not make the Basic offer unavailable", async () => {
   const { request } = introPurchaseFixture();
-  await createCheckoutSession({
-    ...request,
-    priceId: "price_pro",
-    tier: "pro",
-    interval: "month",
-  });
+  await createCheckoutSession(monthlyProRequest(request));
   expect(
     await getGuildBasicIntroOffer({
       stripe: request.stripe,
@@ -193,9 +165,7 @@ test("another payer is quoted the reserved offer and the superseding checkout ac
 test("a preparing attempt still makes the offer unavailable to another payer", async () => {
   const { request, stripe } = introPurchaseFixture();
   // A lost create response leaves the attempt `preparing`.
-  stripe.checkout.sessions.create.mockRejectedValueOnce(
-    new Error("lost response"),
-  );
+  mockLostIntroCheckoutResponse(stripe);
   await expect(
     createCheckoutSession({ ...request, expectedOffer: "basic_intro_v1" }),
   ).rejects.toThrow("lost response");
@@ -265,12 +235,8 @@ test("another payer with a competing promotion against a preparing attempt gets 
   Object.assign(stored, { state: "preparing", sessionId: undefined });
   await expect(
     createCheckoutSession({
-      ...request,
+      ...otherPromotionRequest(request),
       user: { id: "other" },
-      promotionCodeId: "promo_other",
-      promotionCode: "OTHER",
-      offerChoice: "promotion",
-      expectedOffer: "none",
     }),
   ).rejects.toMatchObject({ reason: "purchase_pending" });
 });

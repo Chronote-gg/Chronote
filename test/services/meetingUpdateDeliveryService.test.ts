@@ -59,11 +59,7 @@ test.each(["marker", "complete"])(
     loseAcknowledgement(f.repository, "transition", (input) =>
       boundary === "complete"
         ? input.change.kind === "complete"
-        : input.change.kind === "progress" &&
-          "operations" in input.change.progress &&
-          input.change.progress.operations.some(
-            (op) => op.submission.kind === "submitted",
-          ),
+        : hasSubmission(input, "submitted"),
     );
     expect((await run(f).promise).kind).toBe("settled");
     expect(f.requests).toHaveLength(1);
@@ -217,14 +213,7 @@ test("a submitted operation abandoned by a prior process cannot become not_submi
   const f = deliveryFixture();
   const plan = planMeetingUpdate(f.input);
   if (plan.kind !== "ready") throw new Error("Expected plan");
-  await f.repository.claim({
-    key,
-    expectedContentRevision: 1,
-    expectedDeliveryRevision: f.input.history.updateDelivery.revision,
-    attempt: plan.attempt,
-    ownerInstanceId: "old",
-    now,
-  });
+  await f.claimAsPreviousOwner(plan.attempt);
   const row = await f.read();
   const progress = row.updateDelivery.progress;
   if (!("attempt" in progress)) throw new Error("Expected claim");
@@ -264,13 +253,7 @@ test("POST crash before durable returned ID remains held without duplicate creat
   const f = deliveryFixture("old", "new ".repeat(4000));
   const original = f.repository.transition.bind(f.repository);
   jest.spyOn(f.repository, "transition").mockImplementation(async (input) => {
-    if (
-      input.change.kind === "progress" &&
-      "operations" in input.change.progress &&
-      input.change.progress.operations.some(
-        (op) => op.submission.kind === "returned",
-      )
-    )
+    if (hasSubmission(input, "returned"))
       throw new Error("Crash before ID write");
     return original(input);
   });
@@ -316,25 +299,15 @@ test("eight known failures exhaust once and retain desired content", async () =>
 });
 test("read-only preflight failure is uncertain and calls Discord not at all", async () => {
   const f = deliveryFixture();
-  jest
-    .spyOn(f.repository, "getStrong")
-    .mockRejectedValue(new Error("Read unavailable"));
+  failStrongReads(f.repository);
   const result = await run(f).promise;
   expect(result.kind).toBe("uncertain");
   expect(f.calls).toEqual([]);
 });
 test("renewal serializes with provider progress, retains newer desired and refreshes exact runtime checkpoint", async () => {
   const f = deliveryFixture();
-  const entered = deferred<void>();
-  const tail = deferred<Response>();
+  const { entered, tail } = holdPatch(f);
   const renewed = deferred<void>();
-  f.intercept(async (method) => {
-    if (method === "PATCH") {
-      entered.resolve();
-      return tail.promise;
-    }
-    return undefined;
-  });
   const original = f.repository.transition.bind(f.repository);
   jest.spyOn(f.repository, "transition").mockImplementation(async (input) => {
     const result = await original(input);
@@ -441,13 +414,7 @@ test("changed destination ownership before pagination POST prevents creation", a
   const original = f.repository.transition.bind(f.repository);
   jest.spyOn(f.repository, "transition").mockImplementation(async (input) => {
     const result = await original(input);
-    if (
-      input.change.kind === "progress" &&
-      "operations" in input.change.progress &&
-      input.change.progress.operations.some(
-        (op) => op.submission.kind === "verified",
-      )
-    )
+    if (hasSubmission(input, "verified"))
       f.input.channels[0].guild_id = "999999999999999900";
     return result;
   });

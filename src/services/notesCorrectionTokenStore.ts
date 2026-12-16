@@ -85,6 +85,24 @@ type DynamoNotesCorrectionItem = {
   expiresAt: number; // seconds, Dynamo TTL
 };
 
+function hasRequiredCorrectionFields(
+  record: Partial<NotesCorrectionTokenRecord>,
+): record is NotesCorrectionTokenRecord {
+  return (
+    typeof record.expiresAtMs === "number" &&
+    typeof record.guildId === "string" &&
+    typeof record.meetingId === "string" &&
+    typeof record.requesterId === "string" &&
+    typeof record.notesVersion === "number" &&
+    typeof record.newNotes === "string" &&
+    record.suggestion !== null &&
+    typeof record.suggestion === "object" &&
+    typeof record.suggestion.userId === "string" &&
+    typeof record.suggestion.text === "string" &&
+    typeof record.suggestion.createdAt === "string"
+  );
+}
+
 class DynamoNotesCorrectionTokenStore implements NotesCorrectionTokenStore {
   private client: DynamoDBClient;
 
@@ -141,21 +159,8 @@ class DynamoNotesCorrectionTokenStore implements NotesCorrectionTokenStore {
       return null;
     }
 
-    const record = parsed as NotesCorrectionTokenRecord;
-
-    if (
-      typeof record.expiresAtMs !== "number" ||
-      typeof record.guildId !== "string" ||
-      typeof record.meetingId !== "string" ||
-      typeof record.requesterId !== "string" ||
-      typeof record.notesVersion !== "number" ||
-      typeof record.newNotes !== "string" ||
-      record.suggestion === null ||
-      typeof record.suggestion !== "object" ||
-      typeof record.suggestion.userId !== "string" ||
-      typeof record.suggestion.text !== "string" ||
-      typeof record.suggestion.createdAt !== "string"
-    ) {
+    const record: Partial<NotesCorrectionTokenRecord> = parsed;
+    if (!hasRequiredCorrectionFields(record)) {
       console.warn("Invalid notes correction token record, deleting", {
         guildId: record.guildId,
         meetingId: record.meetingId,

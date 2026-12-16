@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import Stripe from "stripe";
-import { ECSClient } from "@aws-sdk/client-ecs";
+import {
+  writerDeploymentFixture,
+  writerInvoice,
+} from "../fixtures/offerWriter";
 import {
   registerHistoryWriterBoundary,
   invalidateHistoryWriterBoundary,
@@ -43,79 +46,11 @@ function fixture() {
     customer: "cus",
     livemode: false,
   } as never);
-  const invoice = {
-    id: "in",
-    customer: "cus",
-    livemode: false,
-    status: "paid",
-    amount_remaining: 0,
-    billing_reason: "subscription_create",
-    parent: {
-      subscription_details: {
-        subscription: "sub",
-        metadata: {
-          guild_id: sample.guildId,
-          purchase_attempt_id: sample.attemptId,
-          discord_id: "payer",
-        },
-      },
-    },
-    lines: {
-      has_more: false,
-      data: [
-        {
-          quantity: 1,
-          pricing: { price_details: { price: "price" } },
-          parent: {
-            subscription_item_details: {
-              subscription: "sub",
-              proration: false,
-            },
-          },
-        },
-      ],
-    },
-  };
+  const invoice = writerInvoice(sample);
   const retrieve = jest
     .spyOn(stripe.invoices, "retrieve")
     .mockResolvedValue(invoice as never);
-  const ecs = new ECSClient({ region: "us-east-1" });
-  const service = {
-    serviceArn: d.serviceArn,
-    serviceName: "api",
-    clusterArn: d.clusterArn,
-    status: "ACTIVE",
-    taskDefinition: d.taskDefinitionArn,
-    desiredCount: 1,
-    runningCount: 1,
-    pendingCount: 0,
-    deployments: [
-      {
-        status: "PRIMARY",
-        taskDefinition: d.taskDefinitionArn,
-        rolloutState: "COMPLETED",
-      },
-    ],
-  };
-  const send = jest
-    .spyOn(ecs, "send")
-    .mockResolvedValueOnce({ services: [service] } as never)
-    .mockResolvedValueOnce({ taskArns: d.taskArns } as never)
-    .mockResolvedValueOnce({
-      tasks: [
-        {
-          taskArn: d.taskArns[0],
-          clusterArn: d.clusterArn,
-          lastStatus: "RUNNING",
-          desiredStatus: "RUNNING",
-          taskDefinitionArn: d.taskDefinitionArn,
-          containers: [
-            { name: "api", imageDigest: d.imageDigest, lastStatus: "RUNNING" },
-          ],
-        },
-      ],
-    } as never)
-    .mockResolvedValueOnce({ services: [service] } as never);
+  const { ecs, send } = writerDeploymentFixture(d);
   const { clusterArn, serviceArn, containerName, imageDigest } = d;
   return {
     stripe,

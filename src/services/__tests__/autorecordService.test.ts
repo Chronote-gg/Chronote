@@ -152,13 +152,17 @@ test("reset_only_clears_notes_override and preserves context, tags, live voice a
   ).toMatchObject({ enabled: true, tags: ["recap"] });
 });
 
-test("notes shortcut creates one rule and retains the matching destination and tags", async () => {
-  const setup = {
+function notesShortcut(textChannelId: string, userId: string) {
+  return {
     guildId: params.guildId,
     channelId: params.channelId,
-    textChannelId: "notes",
-    userId: "other-admin",
+    textChannelId,
+    userId,
   };
+}
+
+test("notes shortcut creates one rule and retains the matching destination and tags", async () => {
+  const setup = notesShortcut("notes", "other-admin");
   await setConfigOverrideForScope(
     scope,
     CONFIG_KEYS.notes.tags,
@@ -194,12 +198,7 @@ test("notes shortcut creates one rule and retains the matching destination and t
 });
 
 test("notes shortcut refuses a competing destination and an enabled server rule", async () => {
-  const setup = {
-    guildId: params.guildId,
-    channelId: params.channelId,
-    textChannelId: "elsewhere",
-    userId: "admin",
-  };
+  const setup = notesShortcut("elsewhere", "admin");
   expect(await getAutoRecordSetupAvailability(setup)).toBe("conflict");
   expect(await createChannelAutoRecord(setup)).toBe(false);
   await saveAutoRecordSetting({ ...params, channelId: "ALL", recordAll: true });
@@ -213,12 +212,7 @@ test("notes shortcut refuses a competing destination and an enabled server rule"
 });
 
 test("notes shortcut preserves a different inherited destination unless a matching channel override already wins", async () => {
-  const setup = {
-    guildId: params.guildId,
-    channelId: params.channelId,
-    textChannelId: "notes",
-    userId: "admin",
-  };
+  const setup = notesShortcut("notes", "admin");
   await clearChannelContextSettings(setup.guildId, setup.channelId);
   await setConfigOverrideForScope(
     { scope: "server", guildId: setup.guildId },

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { expandConfigGroup } from "./expandGroup";
 import { testIds } from "./testIds";
 
 export class SettingsPage {
@@ -49,14 +50,8 @@ export class SettingsPage {
     }
   }
 
-  async expandGroup(label: string): Promise<void> {
-    const control = this.root().getByRole("button", { name: label }).first();
-    if (await control.count()) {
-      const expanded = await control.getAttribute("aria-expanded");
-      if (expanded !== "true") {
-        await control.click();
-      }
-    }
+  expandGroup(label: string): Promise<void> {
+    return expandConfigGroup(this.root(), label);
   }
 
   groupByName(label: string): Locator {

@@ -1,3 +1,8 @@
+import {
+  interruptedCapture,
+  mockMeetingOutcome,
+  trpcPaths,
+} from "./recordingOutcomeFixtures";
 import { mockActiveMeetingDetail } from "./mockActiveMeetingDetail";
 import { expect, test } from "./fixtures";
 import { mockGuilds, mockLibrary } from "./mockData";
@@ -5,12 +10,7 @@ import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
 test.beforeEach(async ({ page }) => {
   await applyVisualDefaults(page);
 });
-const capture = {
-  kind: "interrupted",
-  startedAt: "2026-01-01T00:00:00Z",
-  detectedAt: "2026-01-01T01:00:00Z",
-  endedAt: null,
-};
+const capture = interruptedCapture("2026-01-01T01:00:00Z");
 const captureNotice =
   "Partial notes: recording was interrupted. These notes cover only the saved recording. Saved recording coverage is unknown. The exact recording end time is unknown.";
 const recoveryNotice = "Saved recording recovery finished.";
@@ -25,39 +25,18 @@ test("interrupted library detail keeps warning and scrolls saved notes", async (
   nav,
   libraryPage,
 }) => {
-  await page.route("**/trpc/*", async (route) => {
-    const paths =
-      new URL(route.request().url()).pathname.split("/").at(-1)?.split(",") ??
-      [];
-    if (
-      !paths.some(
-        (path) =>
-          path === "meetings.list" ||
-          path === "meetings.myList" ||
-          path === "meetings.detail",
-      )
-    ) {
-      await route.continue();
-      return;
-    }
-    const response = await route.fetch();
-    const payload = await response.json();
-    for (const entry of payload) {
-      const data = entry.result?.data;
-      const meetings = data?.meetings ?? (data?.meeting ? [data.meeting] : []);
-      for (const meeting of meetings)
-        Object.assign(meeting, {
-          status: "interrupted",
-          capture,
-          captureNotice,
-          recoveryNotice,
-          notes,
-          summarySentence: "Generated saved conversation.",
-          transcriptAccessEnabled: false,
-          audioAccessEnabled: false,
-        });
-    }
-    await route.fulfill({ response, json: payload });
+  await mockMeetingOutcome(page, {
+    procedures: ["meetings.list", "meetings.myList", "meetings.detail"],
+    fields: {
+      status: "interrupted",
+      capture,
+      captureNotice,
+      recoveryNotice,
+      notes,
+      summarySentence: "Generated saved conversation.",
+      transcriptAccessEnabled: false,
+      audioAccessEnabled: false,
+    },
   });
   await serverSelectPage.goto();
   await serverSelectPage.openServerByName(mockGuilds.ddm.name);
@@ -98,9 +77,7 @@ test("direct public share shows deterministic warning above generated notes", as
   page,
 }) => {
   await page.route("**/trpc/*", async (route) => {
-    const paths =
-      new URL(route.request().url()).pathname.split("/").at(-1)?.split(",") ??
-      [];
+    const paths = trpcPaths(route);
     if (!paths.some((path) => path.startsWith("meetingShares."))) {
       await route.continue();
       return;

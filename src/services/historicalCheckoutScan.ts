@@ -29,35 +29,39 @@ export async function scanHistoricalCheckouts(
       throw new Error("Historical Checkout pagination has no continuation");
     for (const session of page.data) {
       assertSessionScope(session, batch, seen);
-      if (isExpiredWithoutPayment(session)) continue;
-      const owner = session.metadata?.guild_id;
+      const candidate = uncoveredCheckout(session, batch);
       if (
-        historicalOfferScopeSchema.shape.guildId.safeParse(owner).success &&
-        owner !== batch.scope.guildId
+        !candidate ||
+        (candidate.offerId !== null &&
+          (await isCoveredByWriter(session, batch, candidate.offerId)))
       )
         continue;
-      const offer = introOfferIdSchema.safeParse(
-        session.metadata?.intro_offer_id,
-      );
-      if (
-        owner === batch.scope.guildId &&
-        (isCoveredByInvoice(session, batch) ||
-          (offer.success &&
-            (await isCoveredByWriter(session, batch, offer.data))))
-      )
-        continue;
-      evidence.push({
-        kind: "unresolved",
-        sessionId: session.id,
-        offerId:
-          owner === batch.scope.guildId && offer.success ? offer.data : null,
-      });
+      evidence.push(candidate);
     }
     if (!page.has_more) return { complete: true, evidence };
     cursor = page.data[page.data.length - 1].id;
   }
   return { complete: false, evidence };
 }
+
+function uncoveredCheckout(
+  session: StripeCheckoutSession,
+  batch: HistoricalOfferBatch,
+): HistoricalCheckoutEvidence | undefined {
+  if (isExpiredWithoutPayment(session)) return undefined;
+  const owner = session.metadata?.guild_id;
+  if (
+    historicalOfferScopeSchema.shape.guildId.safeParse(owner).success &&
+    owner !== batch.scope.guildId
+  )
+    return undefined;
+  const offer = introOfferIdSchema.safeParse(session.metadata?.intro_offer_id);
+  const owned = owner === batch.scope.guildId;
+  if (owned && isCoveredByInvoice(session, batch)) return undefined;
+  const offerId = owned && offer.success ? offer.data : null;
+  return { kind: "unresolved", sessionId: session.id, offerId };
+}
+
 function assertSessionScope(
   session: StripeCheckoutSession,
   batch: HistoricalOfferBatch,

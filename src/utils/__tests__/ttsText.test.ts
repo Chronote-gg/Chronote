@@ -6,11 +6,12 @@ import {
 } from "../ttsText";
 
 describe("ttsText", () => {
+  const spokenMessage = { message: "hello", speakerName: "Alex" };
+
   it("prefixes automatic chat when using the default chat-only mode", () => {
     expect(
       buildTtsSpeechText({
-        message: "hello",
-        speakerName: "Alex",
+        ...spokenMessage,
         prefixMode: "chat_only",
         context: "chat",
       }),
@@ -20,8 +21,7 @@ describe("ttsText", () => {
   it("does not prefix /say in chat-only mode", () => {
     expect(
       buildTtsSpeechText({
-        message: "hello",
-        speakerName: "Alex",
+        ...spokenMessage,
         prefixMode: "chat_only",
         context: "say",
       }),
@@ -31,16 +31,14 @@ describe("ttsText", () => {
   it("supports explicit always and never modes", () => {
     expect(
       buildTtsSpeechText({
-        message: "hello",
-        speakerName: "Alex",
+        ...spokenMessage,
         prefixMode: "always",
         context: "say",
       }),
     ).toBe("Alex said hello");
     expect(
       buildTtsSpeechText({
-        message: "hello",
-        speakerName: "Alex",
+        ...spokenMessage,
         prefixMode: "never",
         context: "chat",
       }),

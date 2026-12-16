@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import { renewalGraceFixture } from "./renewalGraceFixtures";
+import {
+  canceledScheduledRenewalFixture,
+  renewalGraceFixture,
+} from "./renewalGraceFixtures";
 import { previewChangeReview } from "./billingChangeFixtures";
 import { monthlySubscriber, annualSubscriber } from "./basicIntroFixtures";
 import { UpgradePreview } from "../storybook/UpgradePreview";
@@ -12,6 +15,15 @@ const meta = {
 } satisfies Meta<typeof UpgradePreview>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+async function waitForBasicCheckout(canvas: ReturnType<typeof within>) {
+  await waitFor(() =>
+    expect(
+      canvas.getByRole("button", { name: "Continue with Basic" }),
+    ).toBeEnabled(),
+  );
+}
+
 export const PromoPrivacy: Story = {
   args: { path: "/promo/SAVE20" },
   play: async ({ canvasElement }) => {
@@ -22,11 +34,7 @@ export const PromoPrivacy: Story = {
 export const NewBuyer: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Continue with Basic" }),
-      ).toBeEnabled(),
-    );
+    await waitForBasicCheckout(canvas);
     await expect(canvas.queryByText(/Best value/i)).toBeNull();
     await expect(canvas.getByRole("radio", { name: "Monthly" })).toBeChecked();
     await expect(canvas.queryByText(/months free/)).toBeNull();
@@ -215,7 +223,7 @@ export const BillingCanceledOfferUnavailable: Story = {
       canvas.getByTestId("billing-current-plan"),
     ).not.toHaveTextContent("Canceled");
     await userEvent.click(
-      canvas.getByRole("button", { name: "Payment history", exact: true }),
+      canvas.getByRole("button", { name: "Payment history" }),
     );
     await expect(
       canvas.getByTestId("billing-payment-history"),
@@ -368,11 +376,7 @@ export const IntroFrozenRetry: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Continue with Basic" }),
-      ).toBeEnabled(),
-    );
+    await waitForBasicCheckout(canvas);
     await userEvent.click(
       canvas.getByRole("button", { name: "Continue with Basic" }),
     );
@@ -652,11 +656,7 @@ export const DirectCanceledHistory: Story = {
   args: { terminalStatus: "canceled", introStatus: "inactive" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Continue with Basic" }),
-      ).toBeEnabled(),
-    );
+    await waitForBasicCheckout(canvas);
     await expect(
       canvas.getByRole("button", { name: "Continue with Pro" }),
     ).toBeEnabled();
@@ -688,7 +688,7 @@ export const BillingCompedTerminalHistory: Story = {
       "Basic",
     );
     await userEvent.click(
-      canvas.getByRole("button", { name: "Payment history", exact: true }),
+      canvas.getByRole("button", { name: "Payment history" }),
     );
     await expect(
       canvas.getByTestId("billing-payment-history"),
@@ -705,11 +705,7 @@ export const DirectCompedTerminalHistory: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await waitFor(() =>
-      expect(
-        canvas.getByRole("button", { name: "Continue with Basic" }),
-      ).toBeEnabled(),
-    );
+    await waitForBasicCheckout(canvas);
     await expect(
       canvas.getByText("Current plan: Basic (complimentary)"),
     ).toBeVisible();
@@ -871,9 +867,7 @@ export const BillingTerminalChangeRecovery: Story = {
     await expect(canvas.getByTestId("billing-current-plan")).toHaveTextContent(
       "Free",
     );
-    await userEvent.click(
-      within(review).getByRole("button", { name: "Back", exact: true }),
-    );
+    await userEvent.click(within(review).getByRole("button", { name: "Back" }));
     await waitFor(() =>
       expect(
         canvas.queryByTestId("billing-change-review"),
@@ -924,12 +918,7 @@ export const RenewalGraceCanceled: Story = {
   args: {
     path: "/portal/server/example/billing",
     tier: "pro",
-    recovery: renewalGraceFixture({
-      status: "canceled",
-      priorTier: "pro",
-      scheduledChange: true,
-      paymentUrl: null,
-    }),
+    recovery: canceledScheduledRenewalFixture(),
   },
   tags: ["renewal-grace"],
 };

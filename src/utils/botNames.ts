@@ -33,12 +33,12 @@ export function getBotNameVariants(
 
   for (const name of DEFAULT_BOT_NAMES) addName(name);
   for (const name of extraNames) addName(name);
-  addName(botMember?.displayName ?? null);
-  addName(botMember?.nickname ?? null);
-  addName(botMember?.user?.displayName ?? null);
-  addName(botMember?.user?.username ?? null);
-  addName(clientUser?.displayName ?? null);
-  addName(clientUser?.username ?? null);
+  addName(botMember?.displayName);
+  addName(botMember?.nickname);
+  addName(botMember?.user?.displayName);
+  addName(botMember?.user?.username);
+  addName(clientUser?.displayName);
+  addName(clientUser?.username);
 
   return names;
 }

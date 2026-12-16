@@ -13,15 +13,28 @@ import { getBillingChangeRepository } from "../repositories/billingChangeReposit
 import { getOfferUsageRepository } from "../repositories/offerUsageRepository";
 import { stripeId } from "./billingChangeProvider";
 
+function changeOperationId(invoice: StripeInvoice) {
+  const metadata = invoice.metadata?.chronote_change_operation
+    ? invoice.metadata
+    : invoice.parent?.subscription_details?.metadata;
+  return metadata?.chronote_change_operation;
+}
+
+function hasUnexpectedPrice(
+  invoice: StripeInvoice,
+  operation: BillingChangeOperation,
+) {
+  return invoice.lines.data.some(
+    (line) => line.pricing?.price_details?.price !== operation.target.priceId,
+  );
+}
+
 // A marker identifies evidence to verify. It never grants historical coverage.
 export async function classifyChangeHistory(
   invoice: StripeInvoice,
   scope: HistoricalOfferScope,
 ): Promise<HistoricalOfferEvidence | undefined> {
-  const metadata = invoice.metadata?.chronote_change_operation
-    ? invoice.metadata
-    : invoice.parent?.subscription_details?.metadata;
-  const operationId = metadata?.chronote_change_operation;
+  const operationId = changeOperationId(invoice);
   if (!operationId) return undefined;
   const operation = await getBillingChangeRepository().getOperation(
     scope.guildId,
@@ -48,23 +61,13 @@ export async function classifyChangeHistory(
       operation.source.subscriptionId
   )
     return unresolved;
-  const offerEvidence = await classifyChangedOffer(
+  return classifySuccessfulChange(
     invoice,
     scope,
     operation,
     funding,
     unresolved,
   );
-  if (offerEvidence) return offerEvidence;
-  if (
-    !funding &&
-    operation.service?.invoiceId !== invoice.id &&
-    invoice.lines.data.some(
-      (line) => line.pricing?.price_details?.price !== operation.target.priceId,
-    )
-  )
-    return unresolved;
-  return { kind: "ordinary" };
 }
 
 async function isCanceledChangeInvoice(
@@ -135,13 +138,13 @@ function historyIdentityMatches(
     !invoice.lines.has_more
   );
 }
-async function classifyChangedOffer(
+async function classifySuccessfulChange(
   invoice: StripeInvoice,
   scope: HistoricalOfferScope,
   operation: Extract<BillingChangeOperation, { state: "succeeded" }>,
   funding: boolean,
   unresolved: HistoricalOfferEvidence,
-): Promise<HistoricalOfferEvidence | undefined> {
+): Promise<HistoricalOfferEvidence> {
   const offer = operation.target.offer;
   if (offer) {
     const usage = await getOfferUsageRepository().get(
@@ -169,13 +172,7 @@ async function classifyChangedOffer(
         terms: offer.terms,
         settlement: { ...usage.settlement, invoiceId: invoice.id },
       };
-    if (
-      invoice.lines.data.some(
-        (line) =>
-          line.pricing?.price_details?.price !== operation.target.priceId,
-      )
-    )
-      return unresolved;
+    if (hasUnexpectedPrice(invoice, operation)) return unresolved;
     return {
       kind: "covered_cycle",
       invoiceId: invoice.id,
@@ -184,5 +181,11 @@ async function classifyChangedOffer(
     };
   }
 
-  return undefined;
+  if (
+    !funding &&
+    operation.service?.invoiceId !== invoice.id &&
+    hasUnexpectedPrice(invoice, operation)
+  )
+    return unresolved;
+  return { kind: "ordinary" };
 }

@@ -1,4 +1,4 @@
-import { getPrompt } from "./langfuseApi";
+import { getPrompt, type LangfusePrompt } from "./langfuseApi";
 import {
   compareChatMessages,
   compareLabelArrays,
@@ -6,15 +6,55 @@ import {
   listPromptFiles,
   normalizePromptText,
   readPromptFileResolved,
-  ChatMessage,
+  type ChatMessage,
+  type PromptFile,
 } from "./shared";
+import { parseFlagValue } from "../langfuse/flags";
 
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
+function comparePrompt(local: PromptFile, remote: LangfusePrompt) {
+  const issues: string[] = [];
+  if (local.type !== remote.type) {
+    issues.push(`type mismatch (local ${local.type}, remote ${remote.type})`);
   }
-  return process.argv[index + 1];
+
+  if (
+    local.labels.length > 0 &&
+    !compareLabelArrays(local.labels, remote.labels)
+  ) {
+    issues.push(
+      `labels mismatch (local ${local.labels.join(", ")}, remote ${remote.labels.join(", ")})`,
+    );
+  }
+
+  if (local.tags.length > 0 && !compareStringArrays(local.tags, remote.tags)) {
+    issues.push(
+      `tags mismatch (local ${local.tags.join(", ")}, remote ${remote.tags.join(", ")})`,
+    );
+  }
+
+  if (
+    JSON.stringify(local.config ?? {}) !== JSON.stringify(remote.config ?? {})
+  ) {
+    issues.push("config mismatch");
+  }
+
+  if (local.type === "chat") {
+    const match = compareChatMessages(
+      local.prompt as ChatMessage[],
+      remote.prompt as ChatMessage[],
+    );
+    if (!match) {
+      issues.push("chat prompt mismatch");
+    }
+  } else {
+    const localText = normalizePromptText(local.prompt as string);
+    const remoteText = normalizePromptText(remote.prompt as string);
+    if (localText !== remoteText) {
+      issues.push("text prompt mismatch");
+    }
+  }
+
+  return issues;
 }
 
 async function main() {
@@ -44,50 +84,7 @@ async function main() {
     const label = resolveLabel(local.labels);
     const remote = await getPrompt({ name: local.name, label });
 
-    const issues: string[] = [];
-    if (local.type !== remote.type) {
-      issues.push(`type mismatch (local ${local.type}, remote ${remote.type})`);
-    }
-
-    if (
-      local.labels.length > 0 &&
-      !compareLabelArrays(local.labels, remote.labels)
-    ) {
-      issues.push(
-        `labels mismatch (local ${local.labels.join(", ")}, remote ${remote.labels.join(", ")})`,
-      );
-    }
-
-    if (
-      local.tags.length > 0 &&
-      !compareStringArrays(local.tags, remote.tags)
-    ) {
-      issues.push(
-        `tags mismatch (local ${local.tags.join(", ")}, remote ${remote.tags.join(", ")})`,
-      );
-    }
-
-    if (
-      JSON.stringify(local.config ?? {}) !== JSON.stringify(remote.config ?? {})
-    ) {
-      issues.push("config mismatch");
-    }
-
-    if (local.type === "chat") {
-      const match = compareChatMessages(
-        local.prompt as ChatMessage[],
-        remote.prompt as ChatMessage[],
-      );
-      if (!match) {
-        issues.push("chat prompt mismatch");
-      }
-    } else {
-      const localText = normalizePromptText(local.prompt as string);
-      const remoteText = normalizePromptText(remote.prompt as string);
-      if (localText !== remoteText) {
-        issues.push("text prompt mismatch");
-      }
-    }
+    const issues = comparePrompt(local, remote);
 
     if (issues.length > 0) {
       hasDiff = true;

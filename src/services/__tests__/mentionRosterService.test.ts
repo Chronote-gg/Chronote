@@ -1,9 +1,12 @@
 import { describe, expect, jest, test } from "@jest/globals";
 import type { MeetingHistory } from "../../types/db";
-
-const GUILD_ID = "100000000000000001";
-const USER_ID = "200000000000000001";
-const ROLE_ID = "300000000000000001";
+import {
+  GUILD_ID,
+  USER_ID,
+  ROLE_ID,
+  mockMentionRoles,
+  type GuildRoleLookup,
+} from "../../testSupport/mentionRoles";
 
 const buildMeeting = (overrides: Partial<MeetingHistory> = {}) =>
   ({
@@ -19,13 +22,10 @@ const buildMeeting = (overrides: Partial<MeetingHistory> = {}) =>
     ...overrides,
   }) as MeetingHistory;
 
-const loadModule = async (
-  listGuildRolesCached: jest.Mock<(guildId: string) => Promise<unknown[]>>,
-) => {
-  jest.resetModules();
-  jest.doMock("../discordCacheService", () => ({ listGuildRolesCached }));
-  return await import("../mentionRosterService");
-};
+function loadModule(listGuildRolesCached: GuildRoleLookup) {
+  mockMentionRoles(listGuildRolesCached);
+  return import("../mentionRosterService");
+}
 
 const rolesOk = () =>
   jest.fn<(guildId: string) => Promise<unknown[]>>().mockResolvedValue([

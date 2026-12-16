@@ -1,70 +1,64 @@
 /** @jest-environment node */
 import { historicalMonthlyInvoiceFixture } from "../fixtures/historicalOfferInvoice";
-import Stripe from "stripe";
-import { ECSClient } from "@aws-sdk/client-ecs";
+import {
+  historicalInvoiceInventory,
+  historicalScanScope,
+} from "../fixtures/offerHistory";
+import { writerDeploymentFixture } from "../fixtures/offerWriter";
 import { importHistoricalOffers } from "../../src/services/historicalOfferImportService";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { historyWriterBoundaryKey } from "../../src/types/historyWriterBoundary";
 import { historyWriterBoundaryFixture } from "../fixtures/historyWriterBoundary";
-const scope = {
-  guildId: "111111111111111111",
-  mode: "test" as const,
-  accountId: "acct-owned",
-  createdBefore: 1000,
-};
+const scope = historicalScanScope();
 function fixture() {
-  const stripe = new Stripe("sk_test_unused");
-  jest
-    .spyOn(stripe.accounts, "retrieve")
-    .mockResolvedValue({ id: scope.accountId } as never);
-  jest
-    .spyOn(stripe.balance, "retrieve")
-    .mockResolvedValue({ livemode: false } as never);
-  jest
-    .spyOn(stripe.invoices, "list")
-    .mockResolvedValue({ data: [], has_more: false } as never);
+  const { stripe } = historicalInvoiceInventory(scope.accountId);
   jest
     .spyOn(stripe.checkout.sessions, "list")
     .mockResolvedValue({ data: [], has_more: false } as never);
-  const ecs = new ECSClient({ region: "us-east-1" });
-  const b = historyWriterBoundaryFixture();
-  const d = b.deployment;
-  const service = {
-    serviceArn: d.serviceArn,
-    serviceName: "api",
-    clusterArn: d.clusterArn,
-    status: "ACTIVE",
-    taskDefinition: d.taskDefinitionArn,
-    desiredCount: 1,
-    runningCount: 1,
-    pendingCount: 0,
-    deployments: [
-      {
-        status: "PRIMARY",
-        taskDefinition: d.taskDefinitionArn,
-        rolloutState: "COMPLETED",
-      },
-    ],
-  };
-  jest
-    .spyOn(ecs, "send")
-    .mockResolvedValueOnce({ services: [service] } as never)
-    .mockResolvedValueOnce({ taskArns: d.taskArns } as never)
-    .mockResolvedValueOnce({
-      tasks: d.taskArns.map((taskArn) => ({
-        taskArn,
-        clusterArn: d.clusterArn,
-        lastStatus: "RUNNING",
-        desiredStatus: "RUNNING",
-        taskDefinitionArn: d.taskDefinitionArn,
-        containers: [
-          { name: "api", imageDigest: d.imageDigest, lastStatus: "RUNNING" },
-        ],
-      })),
-    } as never)
-    .mockResolvedValueOnce({ services: [service] } as never);
-  return { stripe, ecs, b };
+  const boundary = historyWriterBoundaryFixture();
+  const { ecs } = writerDeploymentFixture(boundary.deployment);
+  return { stripe, boundary, input: { stripe, ecs, scope } };
 }
+
+function seedWriterBoundary(
+  boundary: ReturnType<typeof historyWriterBoundaryFixture>,
+) {
+  getMockStore().historyWriterBoundaries.set(
+    historyWriterBoundaryKey(scope.accountId, scope.mode),
+    boundary,
+  );
+}
+
+function originalWithRenewal() {
+  const original = historicalMonthlyInvoiceFixture();
+  const cycle = structuredClone(original.invoice);
+  cycle.id = "in-cycle";
+  cycle.created = 700;
+  cycle.billing_reason = "subscription_cycle";
+  cycle.status_transitions.paid_at = 701;
+  cycle.lines.data[0].invoice = cycle.id;
+  return { original, cycle };
+}
+
+function mockRenewalHistory(
+  f: ReturnType<typeof fixture>,
+  original: ReturnType<typeof historicalMonthlyInvoiceFixture>,
+  cycle: typeof original.invoice,
+) {
+  jest.mocked(f.stripe.invoices.list).mockResolvedValue({
+    data: [cycle, original.invoice],
+    has_more: false,
+  } as never);
+  jest
+    .spyOn(f.stripe.invoices, "retrieve")
+    .mockImplementation(
+      async (id) => (id === cycle.id ? cycle : original.invoice) as never,
+    );
+  jest
+    .spyOn(f.stripe.prices, "retrieve")
+    .mockResolvedValue(original.price as never);
+}
+
 beforeEach(() => {
   resetMockStore();
   getMockStore().subscriptions.delete(scope.guildId);
@@ -72,11 +66,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 test("default dry-run does not write history or usage", async () => {
   const f = fixture();
-  const result = await importHistoricalOffers({
-    stripe: f.stripe,
-    ecs: f.ecs,
-    scope,
-  });
+  const result = await importHistoricalOffers(f.input);
   expect(result.scope).toEqual(scope);
   expect(result.runId).toBeTruthy();
   expect(result.unresolved).toEqual({ invoices: [], checkouts: [] });
@@ -90,16 +80,8 @@ test("default dry-run does not write history or usage", async () => {
 });
 test("verified deployment and complete native inventories close unused coverage without fabricated usage", async () => {
   const f = fixture();
-  getMockStore().historyWriterBoundaries.set(
-    historyWriterBoundaryKey(scope.accountId, scope.mode),
-    f.b,
-  );
-  const result = await importHistoricalOffers({
-    stripe: f.stripe,
-    ecs: f.ecs,
-    scope,
-    apply: true,
-  });
+  seedWriterBoundary(f.boundary);
+  const result = await importHistoricalOffers({ ...f.input, apply: true });
   expect(
     result.outcomes.every((o) => o.state === "unused" && o.write === "applied"),
   ).toBe(true);
@@ -108,10 +90,7 @@ test("verified deployment and complete native inventories close unused coverage 
 });
 test("an older payable Checkout prevents unused closure even with a verified deployment", async () => {
   const f = fixture();
-  getMockStore().historyWriterBoundaries.set(
-    historyWriterBoundaryKey(scope.accountId, scope.mode),
-    f.b,
-  );
+  seedWriterBoundary(f.boundary);
   jest.mocked(f.stripe.checkout.sessions.list).mockResolvedValue({
     data: [
       {
@@ -129,12 +108,7 @@ test("an older payable Checkout prevents unused closure even with a verified dep
     ],
     has_more: false,
   } as never);
-  const result = await importHistoricalOffers({
-    stripe: f.stripe,
-    ecs: f.ecs,
-    scope,
-    apply: true,
-  });
+  const result = await importHistoricalOffers({ ...f.input, apply: true });
   expect(result.outcomes.every((o) => o.state === "unresolved")).toBe(true);
   expect(result.unresolvedCheckouts).toBe(1);
 });
@@ -143,13 +117,7 @@ test.each(["discounted", "regular"])(
   "monthly paid original with a %s renewal preserves annual eligibility",
   async (kind) => {
     const f = fixture();
-    const original = historicalMonthlyInvoiceFixture();
-    const cycle = structuredClone(original.invoice);
-    cycle.id = "in-cycle";
-    cycle.created = 700;
-    cycle.billing_reason = "subscription_cycle";
-    cycle.status_transitions.paid_at = 701;
-    cycle.lines.data[0].invoice = cycle.id;
+    const { original, cycle } = originalWithRenewal();
     cycle.lines.data[0].period = { start: 700, end: 900 };
     if (kind === "regular") {
       cycle.discounts = [];
@@ -157,28 +125,9 @@ test.each(["discounted", "regular"])(
       cycle.lines.data[0].discount_amounts = [];
       cycle.amount_paid = 1000;
     }
-    getMockStore().historyWriterBoundaries.set(
-      historyWriterBoundaryKey(scope.accountId, scope.mode),
-      f.b,
-    );
-    jest.mocked(f.stripe.invoices.list).mockResolvedValue({
-      data: [cycle, original.invoice],
-      has_more: false,
-    } as never);
-    jest
-      .spyOn(f.stripe.invoices, "retrieve")
-      .mockImplementation(
-        async (id) => (id === cycle.id ? cycle : original.invoice) as never,
-      );
-    jest
-      .spyOn(f.stripe.prices, "retrieve")
-      .mockResolvedValue(original.price as never);
-    const result = await importHistoricalOffers({
-      stripe: f.stripe,
-      ecs: f.ecs,
-      scope,
-      apply: true,
-    });
+    seedWriterBoundary(f.boundary);
+    mockRenewalHistory(f, original, cycle);
+    const result = await importHistoricalOffers({ ...f.input, apply: true });
     expect(result.outcomes).toMatchObject([
       { offerId: "basic_intro_v1", state: "used", write: "applied" },
       { offerId: "basic_annual_intro_v1", state: "unused", write: "applied" },
@@ -200,52 +149,28 @@ test.each(["discounted", "regular"])(
       ]),
     );
     expect(result.outcomes[1].coverage).toMatchObject({
-      boundaryRevision: f.b.revision,
+      boundaryRevision: f.boundary.revision,
       proposedRevision: expect.any(String),
     });
   },
 );
 test("a paid cycle after an unpaid void cannot establish unused closure", async () => {
   const f = fixture();
-  const original = historicalMonthlyInvoiceFixture();
-  const cycle = structuredClone(original.invoice);
-  cycle.id = "in-cycle";
-  cycle.created = 700;
-  cycle.billing_reason = "subscription_cycle";
-  cycle.status_transitions.paid_at = 701;
-  cycle.lines.data[0].invoice = cycle.id;
+  const { original, cycle } = originalWithRenewal();
   Object.assign(original.invoice, {
     status: "void",
     amount_paid: 0,
     status_transitions: { paid_at: null, voided_at: 501 },
   });
-  getMockStore().historyWriterBoundaries.set(
-    historyWriterBoundaryKey(scope.accountId, scope.mode),
-    f.b,
-  );
-  jest.mocked(f.stripe.invoices.list).mockResolvedValue({
-    data: [cycle, original.invoice],
-    has_more: false,
-  } as never);
-  jest
-    .spyOn(f.stripe.invoices, "retrieve")
-    .mockImplementation(
-      async (id) => (id === cycle.id ? cycle : original.invoice) as never,
-    );
-  jest
-    .spyOn(f.stripe.prices, "retrieve")
-    .mockResolvedValue(original.price as never);
+  seedWriterBoundary(f.boundary);
+  mockRenewalHistory(f, original, cycle);
   jest.spyOn(f.stripe.subscriptions, "retrieve").mockResolvedValue({
     id: "sub",
     customer: "cus",
     livemode: false,
     status: "incomplete_expired",
   } as never);
-  const result = await importHistoricalOffers({
-    stripe: f.stripe,
-    ecs: f.ecs,
-    scope,
-  });
+  const result = await importHistoricalOffers(f.input);
   expect(
     result.outcomes.every((outcome) => outcome.state === "unresolved"),
   ).toBe(true);

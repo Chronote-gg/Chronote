@@ -22,13 +22,8 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
 });
-test("cancellation uses the selected server and refreshes billing and both old controls", async () => {
-  const onBillingChanged = jest.fn(async () => undefined);
-  billingRenewalCancelMutation.mutateAsync.mockResolvedValue({
-    ...view(),
-    status: "canceled",
-    paymentUrl: null,
-  });
+
+async function cancelSelectedRenewal(onBillingChanged: () => Promise<void>) {
   const { result } = renderHook(() =>
     useBillingRenewalRecovery({
       serverId: "g1",
@@ -40,6 +35,17 @@ test("cancellation uses the selected server and refreshes billing and both old c
   await act(async () => {
     await result.current.cancel();
   });
+  return { result };
+}
+
+test("cancellation uses the selected server and refreshes billing and both old controls", async () => {
+  const onBillingChanged = jest.fn(async () => undefined);
+  billingRenewalCancelMutation.mutateAsync.mockResolvedValue({
+    ...view(),
+    status: "canceled",
+    paymentUrl: null,
+  });
+  await cancelSelectedRenewal(onBillingChanged);
   expect(billingRenewalCancelMutation.mutateAsync).toHaveBeenCalledWith({
     serverId: "g1",
   });
@@ -60,17 +66,7 @@ test("a failed cancellation refreshes status and retains a calm error", async ()
   billingRenewalCancelMutation.mutateAsync.mockRejectedValue(
     new Error("Provider unavailable"),
   );
-  const { result } = renderHook(() =>
-    useBillingRenewalRecovery({
-      serverId: "g1",
-      active: true,
-      view: view(),
-      onBillingChanged,
-    }),
-  );
-  await act(async () => {
-    await result.current.cancel();
-  });
+  const { result } = await cancelSelectedRenewal(onBillingChanged);
   expect(result.current.error).toMatch(/check.*status/i);
   expect(onBillingChanged).toHaveBeenCalled();
 });

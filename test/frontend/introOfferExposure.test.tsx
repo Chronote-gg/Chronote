@@ -76,14 +76,23 @@ test("rebinds responsive terms without counting an offer twice", () => {
 
 function visibility(ratio: number) {
   const target = document.querySelector('[data-testid="basic-intro-terms"]')!;
+  reportIntersection(notify, target, ratio);
+}
+
+function reportIntersection(
+  callback: IntersectionObserverCallback,
+  target: Element,
+  ratio: number,
+  bounds = { width: 300, height: 80 },
+) {
   act(() =>
-    notify(
+    callback(
       [
         {
           target,
           intersectionRatio: ratio,
           isIntersecting: ratio > 0,
-          boundingClientRect: { width: 300, height: 80 },
+          boundingClientRect: bounds,
         } as IntersectionObserverEntry,
       ],
       {} as IntersectionObserver,
@@ -153,19 +162,7 @@ test("does not observe an unavailable offer and releases observers on exit", () 
 test("zero-area terms do not count even when a synthetic observer reports intersection", () => {
   render(<Page />);
   const target = document.querySelector('[data-testid="basic-intro-terms"]')!;
-  act(() =>
-    notify(
-      [
-        {
-          target,
-          intersectionRatio: 1,
-          isIntersecting: true,
-          boundingClientRect: { width: 0, height: 0 },
-        } as IntersectionObserverEntry,
-      ],
-      {} as IntersectionObserver,
-    ),
-  );
+  reportIntersection(notify, target, 1, { width: 0, height: 0 });
   expect(track).not.toHaveBeenCalled();
 });
 
@@ -174,19 +171,7 @@ test("ignores queued visibility from the previous server entry", () => {
   const oldNotify = notify;
   const target = document.querySelector('[data-testid="basic-intro-terms"]')!;
   view.rerender(<Page entry="upgrade:server-b" />);
-  act(() =>
-    oldNotify(
-      [
-        {
-          target,
-          intersectionRatio: 1,
-          isIntersecting: true,
-          boundingClientRect: { width: 300, height: 80 },
-        } as IntersectionObserverEntry,
-      ],
-      {} as IntersectionObserver,
-    ),
-  );
+  reportIntersection(oldNotify, target, 1);
   expect(track).not.toHaveBeenCalled();
   visibility(1);
   expect(track).toHaveBeenCalledTimes(1);
@@ -230,19 +215,7 @@ test("rejects the old observer's queued full record after tab return", () => {
   });
   act(() => document.dispatchEvent(new Event("visibilitychange")));
   expect(track).not.toHaveBeenCalled();
-  act(() =>
-    oldNotify(
-      [
-        {
-          target,
-          intersectionRatio: 1,
-          isIntersecting: true,
-          boundingClientRect: { width: 300, height: 80 },
-        } as IntersectionObserverEntry,
-      ],
-      {} as IntersectionObserver,
-    ),
-  );
+  reportIntersection(oldNotify, target, 1);
   expect(track).not.toHaveBeenCalled();
   visibility(0.5);
   expect(track).not.toHaveBeenCalled();

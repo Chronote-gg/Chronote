@@ -22,6 +22,15 @@ import {
   reserveChatTtsMessageUsage,
 } from "../chatTtsUsageService";
 import { buildUpgradeTextOnly } from "../../utils/upgradePrompt";
+import { chatTtsUsageAtCap } from "../../testSupport/chatTtsUsage";
+
+function monthlyUsageRequest() {
+  return {
+    guildId: "guild-1",
+    limit: 1000,
+    now: new Date("2026-06-11T12:00:00.000Z"),
+  };
+}
 
 describe("chatTtsUsageService", () => {
   beforeEach(() => {
@@ -40,11 +49,7 @@ describe("chatTtsUsageService", () => {
   it("allows usage below the monthly cap", async () => {
     mockRepository.get.mockResolvedValueOnce({ acceptedMessages: 41 });
 
-    const status = await checkChatTtsMessageUsageLimit({
-      guildId: "guild-1",
-      limit: 1000,
-      now: new Date("2026-06-11T12:00:00.000Z"),
-    });
+    const status = await checkChatTtsMessageUsageLimit(monthlyUsageRequest());
 
     expect(status).toMatchObject({
       allowed: true,
@@ -58,11 +63,7 @@ describe("chatTtsUsageService", () => {
   it("blocks usage at the monthly cap", async () => {
     mockRepository.get.mockResolvedValueOnce({ acceptedMessages: 1000 });
 
-    const status = await checkChatTtsMessageUsageLimit({
-      guildId: "guild-1",
-      limit: 1000,
-      now: new Date("2026-06-11T12:00:00.000Z"),
-    });
+    const status = await checkChatTtsMessageUsageLimit(monthlyUsageRequest());
 
     expect(status).toMatchObject({
       allowed: false,
@@ -74,11 +75,7 @@ describe("chatTtsUsageService", () => {
   it("reserves one accepted message atomically", async () => {
     mockRepository.tryReserve.mockResolvedValueOnce({ acceptedMessages: 1000 });
 
-    const reservation = await reserveChatTtsMessageUsage({
-      guildId: "guild-1",
-      limit: 1000,
-      now: new Date("2026-06-11T12:00:00.000Z"),
-    });
+    const reservation = await reserveChatTtsMessageUsage(monthlyUsageRequest());
 
     expect(mockRepository.tryReserve).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -100,11 +97,7 @@ describe("chatTtsUsageService", () => {
     mockRepository.tryReserve.mockResolvedValueOnce(undefined);
     mockRepository.get.mockResolvedValueOnce({ acceptedMessages: 1000 });
 
-    const reservation = await reserveChatTtsMessageUsage({
-      guildId: "guild-1",
-      limit: 1000,
-      now: new Date("2026-06-11T12:00:00.000Z"),
-    });
+    const reservation = await reserveChatTtsMessageUsage(monthlyUsageRequest());
 
     expect(reservation).toMatchObject({
       allowed: false,
@@ -129,14 +122,7 @@ describe("chatTtsUsageService", () => {
   });
 
   it("builds upgrade CTA text for monthly caps", () => {
-    const text = buildChatTtsMonthlyLimitTextOnly({
-      allowed: false,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 1000,
-      remaining: 0,
-    });
+    const text = buildChatTtsMonthlyLimitTextOnly(chatTtsUsageAtCap());
 
     expect(text).toContain(
       "This server has spoken 1,000 chat-to-speech messages out loud with Chronote this month.",
@@ -149,14 +135,7 @@ describe("chatTtsUsageService", () => {
 
   it("formats final accepted message counts as ordinals", () => {
     const text = buildChatTtsMonthlyLimitTextOnly(
-      {
-        allowed: true,
-        guildId: "guild-1",
-        period: "2026-06",
-        limit: 1001,
-        used: 1001,
-        remaining: 0,
-      },
+      chatTtsUsageAtCap({ allowed: true, limit: 1001 }),
       { finalAcceptedMessage: true },
     );
 
@@ -166,17 +145,9 @@ describe("chatTtsUsageService", () => {
   });
 
   it("builds comped Basic monthly cap copy", () => {
-    const text = buildChatTtsMonthlyLimitTextOnly(
-      {
-        allowed: false,
-        guildId: "guild-1",
-        period: "2026-06",
-        limit: 1000,
-        used: 1000,
-        remaining: 0,
-      },
-      { compedTier: "basic" },
-    );
+    const text = buildChatTtsMonthlyLimitTextOnly(chatTtsUsageAtCap(), {
+      compedTier: "basic",
+    });
 
     expect(text).toContain(
       "Basic is currently comped by Chronote; upgrade to Pro or start paying",

@@ -28,19 +28,85 @@ type AskMessageBubbleProps = {
   onCopyResponse?: (text: string) => void;
 };
 
+type AskMessageActionsProps = Pick<
+  AskMessageBubbleProps,
+  | "message"
+  | "feedbackState"
+  | "feedbackPending"
+  | "onFeedbackUp"
+  | "onFeedbackDown"
+  | "onCopyLink"
+  | "onCopyResponse"
+> & { feedbackEnabled: boolean };
+
+function AskMessageActions({
+  message,
+  feedbackEnabled,
+  feedbackState = null,
+  feedbackPending = false,
+  onFeedbackUp,
+  onFeedbackDown,
+  onCopyLink,
+  onCopyResponse,
+}: AskMessageActionsProps) {
+  return (
+    <Group gap="xs">
+      <ActionIcon
+        size="sm"
+        variant="subtle"
+        color="gray"
+        onClick={() => onCopyLink?.(message.id)}
+        aria-label="Copy message link"
+      >
+        <IconLink size={14} />
+      </ActionIcon>
+      {message.role === "chronote" ? (
+        <ActionIcon
+          size="sm"
+          variant="subtle"
+          color="gray"
+          onClick={() => onCopyResponse?.(message.text)}
+          aria-label="Copy response"
+        >
+          <IconCopy size={14} />
+        </ActionIcon>
+      ) : null}
+      {feedbackEnabled ? (
+        <Group gap="xs" className="ask-feedback-actions">
+          <ActionIcon
+            size="sm"
+            variant={feedbackState === "up" ? "light" : "subtle"}
+            color={feedbackState === "up" ? "teal" : "gray"}
+            onClick={() => onFeedbackUp?.(message.id)}
+            disabled={feedbackPending}
+            aria-label="Mark answer helpful"
+          >
+            <IconThumbUp size={14} />
+          </ActionIcon>
+          <ActionIcon
+            size="sm"
+            variant={feedbackState === "down" ? "light" : "subtle"}
+            color={feedbackState === "down" ? "red" : "gray"}
+            onClick={() => onFeedbackDown?.(message.id)}
+            disabled={feedbackPending}
+            aria-label="Mark answer needs work"
+          >
+            <IconThumbDown size={14} />
+          </ActionIcon>
+        </Group>
+      ) : null}
+    </Group>
+  );
+}
+
 export function AskMessageBubble({
   message,
   roleLabels,
   highlighted,
   showActions = false,
   showFeedback = false,
-  feedbackState = null,
-  feedbackPending = false,
-  onFeedbackUp,
-  onFeedbackDown,
   linkHandler,
-  onCopyLink,
-  onCopyResponse,
+  ...actions
 }: AskMessageBubbleProps) {
   const feedbackEnabled =
     showFeedback && message.role === "chronote" && message.id !== "thinking";
@@ -75,52 +141,11 @@ export function AskMessageBubble({
             </Text>
           </Group>
           {showActions ? (
-            <Group gap="xs">
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                color="gray"
-                onClick={() => onCopyLink?.(message.id)}
-                aria-label="Copy message link"
-              >
-                <IconLink size={14} />
-              </ActionIcon>
-              {message.role === "chronote" ? (
-                <ActionIcon
-                  size="sm"
-                  variant="subtle"
-                  color="gray"
-                  onClick={() => onCopyResponse?.(message.text)}
-                  aria-label="Copy response"
-                >
-                  <IconCopy size={14} />
-                </ActionIcon>
-              ) : null}
-              {feedbackEnabled ? (
-                <Group gap="xs" className="ask-feedback-actions">
-                  <ActionIcon
-                    size="sm"
-                    variant={feedbackState === "up" ? "light" : "subtle"}
-                    color={feedbackState === "up" ? "teal" : "gray"}
-                    onClick={() => onFeedbackUp?.(message.id)}
-                    disabled={feedbackPending}
-                    aria-label="Mark answer helpful"
-                  >
-                    <IconThumbUp size={14} />
-                  </ActionIcon>
-                  <ActionIcon
-                    size="sm"
-                    variant={feedbackState === "down" ? "light" : "subtle"}
-                    color={feedbackState === "down" ? "red" : "gray"}
-                    onClick={() => onFeedbackDown?.(message.id)}
-                    disabled={feedbackPending}
-                    aria-label="Mark answer needs work"
-                  >
-                    <IconThumbDown size={14} />
-                  </ActionIcon>
-                </Group>
-              ) : null}
-            </Group>
+            <AskMessageActions
+              {...actions}
+              message={message}
+              feedbackEnabled={feedbackEnabled}
+            />
           ) : null}
         </Group>
         {message.id === "thinking" ? (

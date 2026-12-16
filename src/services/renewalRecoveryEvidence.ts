@@ -3,6 +3,7 @@ import type {
   StripeInvoice,
   StripeSubscription,
 } from "../types/stripe";
+import type { BillingChangeOperation } from "../types/billingChange";
 import type { RenewalRecovery } from "../types/renewalRecovery";
 import {
   stripeId,
@@ -127,6 +128,23 @@ type ScheduledRenewalBoundary = Pick<
   RenewalRecovery,
   "guildId" | "subscriptionId" | "customerId" | "mode"
 > & { paid: Pick<RenewalRecovery["paid"], "periodEnd"> };
+function assertScheduledRenewal(
+  operation: BillingChangeOperation,
+  recovery: ScheduledRenewalBoundary,
+  priceId: string | undefined,
+): void {
+  if (
+    operation.source.subscriptionId !== recovery.subscriptionId ||
+    operation.source.customerId !== recovery.customerId ||
+    operation.mode !== recovery.mode ||
+    operation.target.priceId !== priceId ||
+    !["scheduled", "canceling", "succeeded"].includes(operation.state) ||
+    !("consent" in operation) ||
+    !operation.consent
+  )
+    throw changeUnavailable();
+}
+
 async function scheduledRenewalOperation(
   invoice: StripeInvoice,
   recovery: ScheduledRenewalBoundary,
@@ -145,16 +163,7 @@ async function scheduledRenewalOperation(
     operation.source.periodEnd !== recovery.paid.periodEnd
   )
     return null;
-  if (
-    operation.source.subscriptionId !== recovery.subscriptionId ||
-    operation.source.customerId !== recovery.customerId ||
-    operation.mode !== recovery.mode ||
-    operation.target.priceId !== priceId ||
-    !["scheduled", "canceling", "succeeded"].includes(operation.state) ||
-    !("consent" in operation) ||
-    !operation.consent
-  )
-    throw changeUnavailable();
+  assertScheduledRenewal(operation, recovery, priceId);
   if (invoice.status === "paid" && !isScheduledInvoice(invoice, operation))
     throw changeUnavailable();
   return operationId;

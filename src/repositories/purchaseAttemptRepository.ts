@@ -1,3 +1,4 @@
+import { sameSubscriptionPointer } from "../utils/subscriptionPointer";
 import { billingChangeControlKey } from "../types/billingChange";
 import { matchesMockOfferAuthority } from "./offerUsageRepository";
 import { assertPurchaseInvoiceBinding } from "../types/purchase";
@@ -85,9 +86,7 @@ export const getPurchaseRepository = () => ({
     if (isBlockedNewPurchase(next, expected)) return false;
     if (
       current?.revision !== expected?.revision ||
-      Boolean(subscription) !== Boolean(pointer) ||
-      subscription?.stripeSubscriptionId !== pointer?.stripeSubscriptionId ||
-      subscription?.stripeSyncRevision !== pointer?.stripeSyncRevision
+      !sameSubscriptionPointer(subscription, pointer)
     )
       return false;
     if (usage && !writeMockUsage(usage)) return false;

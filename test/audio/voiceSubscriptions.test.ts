@@ -10,7 +10,8 @@ import path from "node:path";
 import { mockMeetingTempDirectory } from "../fixtures/meetingTemp";
 import * as checkpoints from "../../src/services/recordingCheckpointService";
 import { checkpointRecordingContext } from "../../src/services/recordingContentService";
-import { createMockMeetingHistoryTransitionRepository } from "../../src/repositories/meetingHistoryTransitions";
+import { inMemoryCheckpointStore } from "../fixtures/checkpointStore";
+import { ownership } from "../fixtures/recordingCheckpoint";
 import { history } from "../fixtures/meetingHistory";
 jest.mock("../../src/services/recordingContentService", () => ({
   startRecordingContentCheckpoint: jest.fn(),
@@ -60,6 +61,32 @@ jest.mock("prism-media", () => {
     },
   };
 });
+
+const constructionStages = ["receiver", "decoder", "pipe"] as const;
+
+function failNextSubscription(
+  receiver: ReturnType<typeof createMeeting>["receiver"],
+  stage: (typeof constructionStages)[number],
+  failure: () => Error,
+) {
+  if (stage === "decoder") {
+    mockFailDecoderConstruction = true;
+    return;
+  }
+  const fail = () => {
+    throw failure();
+  };
+  if (stage === "receiver") {
+    receiver.subscribe.mockImplementationOnce(fail);
+    return;
+  }
+  const subscribe = receiver.subscribe.getMockImplementation()!;
+  receiver.subscribe.mockImplementationOnce((userId) => {
+    const stream = subscribe(userId);
+    jest.spyOn(stream, "pipe").mockImplementation(fail);
+    return stream;
+  });
+}
 
 describe("voice subscriptions", () => {
   beforeEach(() => {
@@ -113,27 +140,13 @@ describe("voice subscriptions", () => {
     expect(mockDecoders[0].destroyed).toBe(false);
   });
 
-  test.each(["receiver", "decoder", "pipe"])(
+  test.each(constructionStages)(
     "cleans up a failed awaited %s construction and preserves the rejection",
     async (stage) => {
       const streams: PassThrough[] = [];
       const { meeting, receiver } = createMeeting(streams);
       const failure = new Error("private construction detail");
-      if (stage === "receiver")
-        receiver.subscribe.mockImplementationOnce(() => {
-          throw failure;
-        });
-      if (stage === "decoder") mockFailDecoderConstruction = true;
-      if (stage === "pipe") {
-        const subscribe = receiver.subscribe.getMockImplementation()!;
-        receiver.subscribe.mockImplementationOnce((userId) => {
-          const stream = subscribe(userId);
-          jest.spyOn(stream, "pipe").mockImplementation(() => {
-            throw failure;
-          });
-          return stream;
-        });
-      }
+      failNextSubscription(receiver, stage, () => failure);
 
       await expect(subscribeToUserVoice(meeting, "user-1")).rejects.toThrow();
       await jest.advanceTimersByTimeAsync(0);
@@ -146,7 +159,7 @@ describe("voice subscriptions", () => {
     },
   );
 
-  test.each(["receiver", "decoder", "pipe"])(
+  test.each(constructionStages)(
     "contains a timer %s construction failure once without another retry",
     async (stage) => {
       const streams: PassThrough[] = [];
@@ -154,21 +167,11 @@ describe("voice subscriptions", () => {
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       await subscribeToUserVoice(meeting, "user-1");
       streams[0].emit("error", new Error("trigger"));
-      if (stage === "receiver")
-        receiver.subscribe.mockImplementationOnce(() => {
-          throw new Error("private receiver detail");
-        });
-      if (stage === "decoder") mockFailDecoderConstruction = true;
-      if (stage === "pipe") {
-        const subscribe = receiver.subscribe.getMockImplementation()!;
-        receiver.subscribe.mockImplementationOnce((userId) => {
-          const stream = subscribe(userId);
-          jest.spyOn(stream, "pipe").mockImplementation(() => {
-            throw new Error("private pipe detail");
-          });
-          return stream;
-        });
-      }
+      failNextSubscription(
+        receiver,
+        stage,
+        () => new Error(`private ${stage} detail`),
+      );
       await jest.advanceTimersByTimeAsync(249);
       expect(receiver.subscribe).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(1);
@@ -555,18 +558,13 @@ describe("actual capture preservation cutoff handoff", () => {
       const directory = mkdtempSync(path.join(tmpdir(), "capture-cutoff-"));
       const restoreDirectory = mockMeetingTempDirectory(directory);
       const row = { ...history, status: "in_progress" as const };
-      const repo = createMockMeetingHistoryTransitionRepository(
+      const { repository, objects } = inMemoryCheckpointStore(
         new Map([[history.guildId, [row]]]),
         new Map([
           [
             history.guildId,
             {
-              guildId: history.guildId,
-              meetingId: history.meetingId,
-              ownerInstanceId: "old",
-              executionVersion: 1,
-              voiceOperationAttemptId: "voice",
-              sessionMode: "meeting",
+              ...ownership,
               voiceChannelId: history.channelId,
               textChannelId: "text",
               isAutoRecording: false,
@@ -578,10 +576,9 @@ describe("actual capture preservation cutoff handoff", () => {
           ],
         ]),
       );
-      const objects = new Map<string, Buffer>();
       const service = checkpoints
         .createRecordingCheckpointService({
-          repository: repo,
+          repository,
           objects: {
             upload: async (key, bytes) => {
               objects.set(key, Buffer.from(bytes));
@@ -624,12 +621,7 @@ describe("actual capture preservation cutoff handoff", () => {
           send: jest.fn().mockRejectedValue(new Error("notice unavailable")),
         },
         reservation: {
-          sessionMode: "meeting",
-          guildId: history.guildId,
-          meetingId: history.meetingId,
-          ownerInstanceId: "old",
-          executionVersion: 1,
-          voiceOperationAttemptId: "voice",
+          ...ownership,
           reservedAt: Date.parse(history.timestamp),
           historyKey: {
             guildId: history.guildId,
@@ -751,6 +743,20 @@ test("receiver PCM commit serializes its synchronous context checkpoint", async 
   }
 });
 
+async function expectCaptureWaitsForClose(
+  meeting: ReturnType<typeof createMeeting>["meeting"],
+  release: () => void,
+) {
+  let settled = false;
+  const drain = waitForCaptureStreamSettlement(meeting).then(() => {
+    settled = true;
+  });
+  await new Promise<void>((done) => setImmediate(done));
+  expect(settled).toBe(false);
+  release();
+  await drain;
+}
+
 test("capture teardown waits for actual receiver and decoder close after synchronous detachment", async () => {
   jest.useRealTimers();
   const streams: PassThrough[] = [];
@@ -762,14 +768,7 @@ test("capture teardown waits for actual receiver and decoder close after synchro
   });
   stopRecordingCapture(meeting, "interrupted");
   expect(receiver.subscriptions.size).toBe(0);
-  let settled = false;
-  const drain = waitForCaptureStreamSettlement(meeting).then(() => {
-    settled = true;
-  });
-  await new Promise<void>((done) => setImmediate(done));
-  expect(settled).toBe(false);
-  release();
-  await drain;
+  await expectCaptureWaitsForClose(meeting, () => release());
   expect(streams[0].closed).toBe(true);
   expect(mockDecoders.at(-1)!.closed).toBe(true);
 });
@@ -813,14 +812,7 @@ test("failed decoder construction retains its partial receiver until actual clos
     );
     expect(receiver.subscriptions.size).toBe(0);
     expect(meeting.audioData.captureIncomplete).toBe(true);
-    let settled = false;
-    const drain = waitForCaptureStreamSettlement(meeting).then(() => {
-      settled = true;
-    });
-    await new Promise<void>((done) => setImmediate(done));
-    expect(settled).toBe(false);
-    release();
-    await drain;
+    await expectCaptureWaitsForClose(meeting, () => release());
     expect(streams[0].closed).toBe(true);
     expect(streams[0].listenerCount("error")).toBe(0);
   } finally {

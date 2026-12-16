@@ -27,6 +27,12 @@ jest.mock("../../src/frontend/services/analytics", () => ({
   isDoNotTrackEnabled: () => false,
 }));
 
+function billingEntryEvents() {
+  return jest
+    .mocked(track)
+    .mock.calls.filter(([event]) => event === "billing_entry_arrived");
+}
+
 describe("upgrade pages", () => {
   beforeEach(() => {
     resetFrontendMocks();
@@ -147,11 +153,7 @@ describe("upgrade pages", () => {
         <Billing />
       </MantineProvider>,
     );
-    expect(
-      jest
-        .mocked(track)
-        .mock.calls.filter(([event]) => event === "billing_entry_arrived"),
-    ).toEqual([
+    expect(billingEntryEvents()).toEqual([
       [
         "billing_entry_arrived",
         expect.objectContaining({
@@ -196,11 +198,7 @@ describe("upgrade pages", () => {
         <Billing />
       </MantineProvider>,
     );
-    expect(
-      jest
-        .mocked(track)
-        .mock.calls.filter(([event]) => event === "billing_entry_arrived"),
-    ).toEqual([
+    expect(billingEntryEvents()).toEqual([
       [
         "billing_entry_arrived",
         expect.objectContaining({

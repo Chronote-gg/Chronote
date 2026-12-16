@@ -21,3 +21,12 @@ export function renewalGraceFixture(
     ...overrides,
   };
 }
+
+export function canceledScheduledRenewalFixture(): RenewalGraceDetails {
+  return renewalGraceFixture({
+    status: "canceled",
+    priorTier: "pro",
+    scheduledChange: true,
+    paymentUrl: null,
+  });
+}

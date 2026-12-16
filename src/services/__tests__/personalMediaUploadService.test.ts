@@ -11,6 +11,7 @@ import {
   markPersonalRecordingUploadSegmentsFailed,
   markPersonalRecordingSegmentUploadComplete,
   PersonalMediaUploadError,
+  type PersonalMediaUploadIntent,
   resolvePersonalMediaKind,
   submitPersonalRecordingUpload,
 } from "../personalMediaUploadService";
@@ -68,6 +69,23 @@ const uploadRepository = {
   updateClaimed: jest.fn(async () => false),
   updateProgress: jest.fn(async () => false),
 } satisfies jest.Mocked<PersonalMediaUploadRepository>;
+
+function audioUploadIntent() {
+  return createPersonalMediaUploadIntent({
+    userId: "user-1",
+    contentType: "audio/mpeg",
+    fileSize: 1234,
+  });
+}
+
+function uploadCompletion(intent: PersonalMediaUploadIntent) {
+  return {
+    uploadId: intent.uploadId,
+    userId: "user-1",
+    key: intent.key,
+    uploadToken: intent.uploadToken,
+  };
+}
 
 const getWrittenJob = () => {
   const job = uploadRepository.write.mock.calls[0]?.[0];
@@ -170,17 +188,11 @@ describe("personalMediaUploadService", () => {
   });
 
   it("does not fail segments when fenced during the failure-path list read", async () => {
-    let release!: () => void;
-    let enter!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const started = new Promise<void>((resolve) => {
-      enter = resolve;
-    });
+    const held = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
     segmentRepository.listByUpload.mockImplementationOnce(async () => {
-      enter();
-      await held;
+      started.resolve();
+      await held.promise;
       return [{ status: "processing" } as PersonalRecordingSegmentRecord];
     });
     const controller = new AbortController();
@@ -196,19 +208,15 @@ describe("personalMediaUploadService", () => {
       },
       controller.signal,
     );
-    await started;
+    await started.promise;
     controller.abort(new Error("synthetic fence"));
-    release();
+    held.resolve();
     await expect(failure).rejects.toThrow("synthetic fence");
     expect(uploadRepository.writeSegment).not.toHaveBeenCalled();
   });
 
   it("creates an owner-scoped signed upload intent for audio", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
 
     expect(intent).toMatchObject({
       contentType: "audio/mpeg",
@@ -389,19 +397,12 @@ describe("personalMediaUploadService", () => {
   });
 
   it("uploadIntakeQueuesWithoutInlineProcessing", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
     const job = getWrittenJob();
     uploadRepository.get.mockResolvedValue(job);
 
     const completed = await markPersonalMediaUploadComplete({
-      uploadId: intent.uploadId,
-      userId: "user-1",
-      key: intent.key,
-      uploadToken: intent.uploadToken,
+      ...uploadCompletion(intent),
       originalFileName: "meeting.mp3",
       title: "Planning session",
       tags: ["planning"],
@@ -419,11 +420,7 @@ describe("personalMediaUploadService", () => {
   });
 
   it("returns the current claimed job when a duplicate intake resumes after metadata verification", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
     const pending = getWrittenJob();
     const claimed = {
       ...pending,
@@ -450,12 +447,9 @@ describe("personalMediaUploadService", () => {
       await held;
       return { contentLength: 1234, contentType: "audio/mpeg" };
     });
-    const submission = markPersonalMediaUploadComplete({
-      uploadId: intent.uploadId,
-      userId: "user-1",
-      key: intent.key,
-      uploadToken: intent.uploadToken,
-    });
+    const submission = markPersonalMediaUploadComplete(
+      uploadCompletion(intent),
+    );
     await Promise.resolve();
     uploadRepository.submit.mockResolvedValueOnce(false);
     resume();
@@ -710,19 +704,13 @@ describe("personalMediaUploadService", () => {
   );
 
   it("rejects upload completion with the wrong key", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
     uploadRepository.get.mockResolvedValue(getWrittenJob());
 
     await expect(
       markPersonalMediaUploadComplete({
-        uploadId: intent.uploadId,
-        userId: "user-1",
+        ...uploadCompletion(intent),
         key: "personal-media-uploads/user-1/upload-1/other.mp3",
-        uploadToken: intent.uploadToken,
       }),
     ).rejects.toMatchObject<Partial<PersonalMediaUploadError>>({
       code: "invalid_token",
@@ -731,21 +719,12 @@ describe("personalMediaUploadService", () => {
   });
 
   it("rejects upload completion when the uploaded object is missing", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
     uploadRepository.get.mockResolvedValue(getWrittenJob());
     jest.mocked(getStoredObjectMetadata).mockResolvedValue(undefined);
 
     await expect(
-      markPersonalMediaUploadComplete({
-        uploadId: intent.uploadId,
-        userId: "user-1",
-        key: intent.key,
-        uploadToken: intent.uploadToken,
-      }),
+      markPersonalMediaUploadComplete(uploadCompletion(intent)),
     ).rejects.toMatchObject<Partial<PersonalMediaUploadError>>({
       code: "missing_object",
     });
@@ -753,23 +732,14 @@ describe("personalMediaUploadService", () => {
   });
 
   it("rejects upload completion when uploaded object verification fails", async () => {
-    const intent = await createPersonalMediaUploadIntent({
-      userId: "user-1",
-      contentType: "audio/mpeg",
-      fileSize: 1234,
-    });
+    const intent = await audioUploadIntent();
     uploadRepository.get.mockResolvedValue(getWrittenJob());
     jest
       .mocked(getStoredObjectMetadata)
       .mockRejectedValue(new Error("S3 unavailable"));
 
     await expect(
-      markPersonalMediaUploadComplete({
-        uploadId: intent.uploadId,
-        userId: "user-1",
-        key: intent.key,
-        uploadToken: intent.uploadToken,
-      }),
+      markPersonalMediaUploadComplete(uploadCompletion(intent)),
     ).rejects.toMatchObject<Partial<PersonalMediaUploadError>>({
       code: "storage_unavailable",
       message: "Uploaded media could not be verified. Please retry shortly.",

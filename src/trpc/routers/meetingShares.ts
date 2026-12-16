@@ -1,3 +1,4 @@
+import { buildRequesterTag } from "../requesterTag";
 import type { MeetingShareRecord } from "../../types/db";
 import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
 import { TRPCError } from "@trpc/server";
@@ -82,19 +83,6 @@ const setNoStoreHeaders = (ctx: {
   res: { setHeader: (key: string, value: string) => void };
 }) => {
   ctx.res.setHeader("Cache-Control", "no-store");
-};
-
-const buildRequesterTag = (user: {
-  id?: string | null;
-  username?: string | null;
-  discriminator?: string | null;
-}) => {
-  const username = user.username ?? user.id ?? "unknown";
-  const discriminator = user.discriminator;
-  if (discriminator && discriminator !== "0") {
-    return `${username}#${discriminator}`;
-  }
-  return username;
 };
 
 const ensureUserCanShareMeeting = async (options: {

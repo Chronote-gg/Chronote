@@ -14,13 +14,7 @@ type AuthSnapshot = {
   refresh: () => Promise<void>;
 };
 
-function AuthProbe({
-  onCapture,
-}: {
-  onCapture: (value: AuthSnapshot) => void;
-}) {
-  const value = useAuth();
-  onCapture(value);
+function renderAuthSnapshot(value: AuthSnapshot) {
   return (
     <div
       data-testid="auth-state"
@@ -30,6 +24,34 @@ function AuthProbe({
       data-logout={value.logoutUrl}
     />
   );
+}
+
+function expectCurrentAuthRedirects() {
+  const node = screen.getByTestId("auth-state");
+  const loginUrl = node.getAttribute("data-login");
+  if (!loginUrl) {
+    throw new Error("Missing login url");
+  }
+  const resolved = new URL(loginUrl, window.location.origin);
+  expect(resolved.searchParams.get("redirect")).toBe(window.location.href);
+  const logoutUrl = node.getAttribute("data-logout");
+  if (!logoutUrl) {
+    throw new Error("Missing logout url");
+  }
+  const logoutResolved = new URL(logoutUrl, window.location.origin);
+  expect(logoutResolved.searchParams.get("redirect")).toBe(
+    window.location.href,
+  );
+}
+
+function AuthProbe({
+  onCapture,
+}: {
+  onCapture: (value: AuthSnapshot) => void;
+}) {
+  const value = useAuth();
+  onCapture(value);
+  return renderAuthSnapshot(value);
 }
 
 function AuthProbeWithBump({
@@ -46,15 +68,7 @@ function AuthProbeWithBump({
   }, []);
   onBumpReady(bump);
   onCapture(value);
-  return (
-    <div
-      data-testid="auth-state"
-      data-state={value.state}
-      data-loading={value.loading ? "true" : "false"}
-      data-login={value.loginUrl}
-      data-logout={value.logoutUrl}
-    />
-  );
+  return renderAuthSnapshot(value);
 }
 
 const resetAuthContext = () => {
@@ -149,21 +163,7 @@ describe("AuthContext navigation", () => {
         <AuthProbe onCapture={() => {}} />
       </AuthProvider>,
     );
-    const node = screen.getByTestId("auth-state");
-    const loginUrl = node.getAttribute("data-login");
-    if (!loginUrl) {
-      throw new Error("Missing login url");
-    }
-    const resolved = new URL(loginUrl, window.location.origin);
-    expect(resolved.searchParams.get("redirect")).toBe(window.location.href);
-    const logoutUrl = node.getAttribute("data-logout");
-    if (!logoutUrl) {
-      throw new Error("Missing logout url");
-    }
-    const logoutResolved = new URL(logoutUrl, window.location.origin);
-    expect(logoutResolved.searchParams.get("redirect")).toBe(
-      window.location.href,
-    );
+    expectCurrentAuthRedirects();
   });
 
   test("refreshes login url after navigation without provider rerender", () => {
@@ -190,21 +190,7 @@ describe("AuthContext navigation", () => {
     act(() => {
       bump?.();
     });
-    const node = screen.getByTestId("auth-state");
-    const loginUrl = node.getAttribute("data-login");
-    if (!loginUrl) {
-      throw new Error("Missing login url");
-    }
-    const resolved = new URL(loginUrl, window.location.origin);
-    expect(resolved.searchParams.get("redirect")).toBe(window.location.href);
-    const logoutUrl = node.getAttribute("data-logout");
-    if (!logoutUrl) {
-      throw new Error("Missing logout url");
-    }
-    const logoutResolved = new URL(logoutUrl, window.location.origin);
-    expect(logoutResolved.searchParams.get("redirect")).toBe(
-      window.location.href,
-    );
+    expectCurrentAuthRedirects();
   });
 });
 

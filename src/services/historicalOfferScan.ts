@@ -139,27 +139,25 @@ async function assessOriginalHistory(
   scope: HistoricalOfferScope,
   cycles: Map<string, StripeInvoice>,
 ): Promise<HistoricalOfferBatch["entries"][number]> {
-  const invoice = original;
   const metadata = original.parent?.subscription_details?.metadata;
   const claimedOffer = introOfferIdSchema.safeParse(metadata?.intro_offer_id);
   if (
     original.billing_reason === "subscription_cycle" &&
     (metadata?.intro_offer_id || metadata?.intro_offer_coupon_id)
   ) {
-    cycles.set(invoice.id, original);
+    cycles.set(original.id, original);
     return {
       scope,
-      invoiceId: invoice.id,
+      invoiceId: original.id,
       evidence: {
         kind: "unresolved",
-        invoiceId: invoice.id,
+        invoiceId: original.id,
         offerId: claimedOffer.success ? claimedOffer.data : null,
         reason: "unsupported_identity",
       },
     };
   }
-  const reference = original.lines.data[0]?.pricing?.price_details?.price;
-  const priceId = typeof reference === "string" ? reference : reference?.id;
+  const priceId = originalInvoicePriceId(original);
   const price =
     metadata?.intro_offer_id && priceId
       ? await stripe.prices.retrieve(priceId)
@@ -171,15 +169,20 @@ async function assessOriginalHistory(
   )
     return {
       scope,
-      invoiceId: invoice.id,
+      invoiceId: original.id,
       evidence: {
         kind: "unresolved",
-        invoiceId: invoice.id,
+        invoiceId: original.id,
         offerId: evidence.offerId,
         reason: "unsettled",
       },
     };
-  return { scope, invoiceId: invoice.id, evidence };
+  return { scope, invoiceId: original.id, evidence };
+}
+
+function originalInvoicePriceId(invoice: StripeInvoice) {
+  const reference = invoice.lines.data[0]?.pricing?.price_details?.price;
+  return typeof reference === "string" ? reference : reference?.id;
 }
 
 function coverScannedCycles(

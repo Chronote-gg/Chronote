@@ -128,7 +128,6 @@ export class AutoRecordJoinSuppressionService {
       return { clearedSuppression: false };
     }
 
-    let clearedSuppression = false;
     let clearedSuppressionInfo:
       | {
           reason: AutoRecordJoinSuppressionReason;
@@ -139,35 +138,32 @@ export class AutoRecordJoinSuppressionService {
     if (options.oldChannelId) {
       const oldKey = buildChannelKey(options.guildId, options.oldChannelId);
       const members = this.nonBotMemberIdsByChannel.get(oldKey);
-      if (members) {
-        members.delete(options.userId);
-        const suppressionInfo = this.suppressedChannels.get(oldKey);
-        if (members.size === 0 && suppressionInfo) {
-          if (
-            !(await this.clearIfEmpty({
-              guildId: options.guildId,
-              channelId: options.oldChannelId,
-              nonBotMemberIds: () => [...members],
-            }))
-          )
-            return { clearedSuppression: false };
-          this.suppressedChannels.delete(oldKey);
-          this.nonBotMemberIdsByChannel.delete(oldKey);
-          clearedSuppression = true;
-          clearedSuppressionInfo = suppressionInfo;
-        }
+      members?.delete(options.userId);
+      const suppressionInfo = members && this.suppressedChannels.get(oldKey);
+      if (members?.size === 0 && suppressionInfo) {
+        if (
+          !(await this.clearIfEmpty({
+            guildId: options.guildId,
+            channelId: options.oldChannelId,
+            nonBotMemberIds: () => [...members],
+          }))
+        )
+          return { clearedSuppression: false };
+        this.suppressedChannels.delete(oldKey);
+        this.nonBotMemberIdsByChannel.delete(oldKey);
+        clearedSuppressionInfo = suppressionInfo;
       }
     }
 
     if (options.newChannelId) {
       const newKey = buildChannelKey(options.guildId, options.newChannelId);
-      const members = this.nonBotMemberIdsByChannel.get(newKey);
-      if (members) {
-        members.add(options.userId);
-      }
+      this.nonBotMemberIdsByChannel.get(newKey)?.add(options.userId);
     }
 
-    return { clearedSuppression, clearedSuppressionInfo };
+    return {
+      clearedSuppression: Boolean(clearedSuppressionInfo),
+      clearedSuppressionInfo,
+    };
   }
 
   async clearIfEmpty(options: {

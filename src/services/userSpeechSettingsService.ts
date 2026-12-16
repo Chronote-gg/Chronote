@@ -41,21 +41,7 @@ export function buildUserSpeechSettingsRecord(options: {
     update.chatTtsVolumePercent,
   );
 
-  if (
-    !disabled &&
-    !voice &&
-    !spokenName &&
-    !speakerPrefixMode &&
-    volumePercent === undefined
-  ) {
-    return undefined;
-  }
-
-  return {
-    guildId,
-    userId,
-    updatedAt: nowIso(),
-    updatedBy,
+  const settings = {
     ...(disabled ? { chatTtsDisabled: true } : {}),
     ...(voice ? { chatTtsVoice: voice } : {}),
     ...(spokenName ? { chatTtsSpokenName: spokenName } : {}),
@@ -66,6 +52,9 @@ export function buildUserSpeechSettingsRecord(options: {
       ? { chatTtsVolumePercent: volumePercent }
       : {}),
   };
+  if (Object.keys(settings).length === 0) return undefined;
+
+  return { guildId, userId, updatedAt: nowIso(), updatedBy, ...settings };
 }
 
 export async function fetchUserSpeechSettings(

@@ -14,287 +14,53 @@ import {
 } from "./trpcState";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../src/trpc/router";
-import type { MeetingUpdatePublicDelivery } from "../../../src/services/meetingUpdateStatus";
 import type { RenewalRecoveryView } from "../../../src/types/renewalRecovery";
 import type { BillingChangeView } from "../../../src/types/billingChange";
 import type { RenewalView, RenewalResult } from "../../../src/types/renewal";
 import { jest } from "@jest/globals";
-import type {
-  AskConversation,
-  AskMessage,
-  AskSharedConversation,
-} from "../../../src/types/ask";
+import type { AskConversation } from "../../../src/types/ask";
 import type { DictionaryItem } from "../../../src/utils/dictionary";
-import type {
-  AutoRecordSettings,
-  ChannelContext,
-  FeedbackRecord,
-  MeetingAccessGrant,
-} from "../../../src/types/db";
-import type { MeetingStatus } from "../../../src/types/meetingLifecycle";
-import type { PaidPlan, BasicIntroOffer } from "../../../src/types/pricing";
+import { buildTrpcUtils, resetTrpcUtils } from "./trpcQueryUtils";
+import {
+  type AuthUser,
+  type MeetingResults,
+  savedNotesResult,
+  savedRenameResult,
+  savedCorrectionResult,
+  type PricingPlansData,
+  type BillingDataQuery,
+  type MeetingsDetailData,
+  type ChannelsData,
+  type AskListData,
+  type AskConversationData,
+  type AskSharedListData,
+  type AskSharedConversationData,
+  type AskPublicConversationData,
+  type MeetingShareStateData,
+  serverShareState,
+  rotatedShareState,
+  type PersonalShareStateData,
+  type NotionStatusData,
+  type NotionExportStatusData,
+  type NotionAutomationStatusData,
+  type NotionDestinationPagesData,
+  type NotionMutationResult,
+  type RulesData,
+  type ContextData,
+  type ChannelContextsData,
+  type DictionaryListData,
+  type ConfigServerData,
+  type ConfigGlobalData,
+  type AdminFeedbackData,
+  defaultAskConversation,
+} from "./trpcMockData";
 
-type AuthUser = {
-  id: string;
-  username?: string;
-  avatar?: string | null;
-  isSuperAdmin?: boolean;
-};
-
-type ChannelSummary = {
-  id: string;
-  name: string;
-  botAccess: boolean;
-  missingPermissions?: string[];
-};
-
-export type BillingData = {
-  renewalRecovery?: RenewalRecoveryView;
-  introOffer?: BasicIntroOffer;
-  annualIntroOffer?: BasicIntroOffer;
-  billingEnabled: boolean;
-  tier: "free" | "basic" | "pro";
-  status: string;
-  stripeStatus?: string | null;
-  billingSource?: "free" | "stripe" | "manual_comp" | "forced";
-  stripeTier?: "free" | "basic" | "pro" | null;
-  grantTier?: "basic" | "pro" | null;
-  activeGrant?: {
-    grantId: string;
-    guildId: string;
-    tier: "basic" | "pro";
-    status: "active" | "revoked" | "expired";
-    source: "manual_comp";
-    startsAt: string;
-    expiresAt?: string;
-    publicNote?: string;
-  } | null;
-  nextBillingDate?: string | null;
-  subscriptionId?: string | null;
-  customerId?: string | null;
-  hasStripeBilling?: boolean;
-  canManageBillingPortal?: boolean;
-  upgradeUrl?: string | null;
-  portalUrl?: string | null;
-  usage?: { usedMinutes?: number; limitMinutes?: number } | null;
-};
-
-export type MeetingSummaryRow = {
-  id: string;
-  meetingId: string;
-  channelId: string;
-  channelName: string;
-  timestamp: string;
-  duration: number;
-  tags: string[];
-  notes: string;
-  summarySentence?: string;
-  summaryLabel?: string;
-  notesChannelId?: string;
-  notesMessageId?: string;
-  audioAvailable: boolean;
-  transcriptAvailable: boolean;
-  status?: MeetingStatus;
-};
-
-export type MeetingEvent = {
-  id: string;
-  type: "voice" | "chat" | "tts" | "presence" | "bot";
-  time: string;
-  speaker?: string;
-  text: string;
-  messageId?: string;
-};
-
-export type MeetingDetail = {
-  updateDelivery?: MeetingUpdatePublicDelivery;
-  id: string;
-  meetingId: string;
-  channelId: string;
-  timestamp: string;
-  duration: number;
-  tags?: string[];
-  notes?: string | null;
-  summarySentence?: string | null;
-  summaryLabel?: string | null;
-  audioUrl?: string | null;
-  attendees?: string[];
-  events?: MeetingEvent[];
-  status?: MeetingStatus;
-};
-
-type MeetingResults = inferRouterOutputs<AppRouter>["meetings"];
-const savedNotesResult: MeetingResults["updateNotes"] = {
-  ok: true,
-  kind: "saved",
-  delivery: {
-    status: "unpublished",
-    reason: null,
-    pollable: false,
-    desiredRevision: 1,
-    syncedRevision: null,
-    lastSuccess: null,
-  },
-};
-const savedRenameResult: MeetingResults["rename"] = {
-  meetingName: "Renamed meeting",
-  kind: "saved",
-  delivery: savedNotesResult.delivery,
-};
-const savedCorrectionResult: MeetingResults["applyNotesCorrection"] = {
-  ...savedNotesResult,
-  dictionaryTeachingInstruction: "Synthetic correction",
-};
-type PricingPlansData = {
-  plans: PaidPlan[];
-  introOffer?: BasicIntroOffer;
-  annualIntroOffer?: BasicIntroOffer;
-};
-type BillingDataQuery = BillingData;
-type MeetingsDetailData = { meeting: MeetingDetail | null };
-type ChannelsData = {
-  voiceChannels: ChannelSummary[];
-  textChannels: ChannelSummary[];
-};
-type AskListData = { conversations: AskConversation[] };
-type AskConversationData = {
-  conversation: AskConversation | null;
-  messages: AskMessage[];
-};
-type AskSharedListData = { conversations: AskSharedConversation[] };
-type AskSharedConversationData = {
-  conversation: AskConversation | null;
-  messages: AskMessage[];
-  shared: AskSharedConversation | null;
-};
-type AskPublicConversationData = AskSharedConversationData;
-type MeetingShareStateData = {
-  meetingSharingPolicy: "off" | "server" | "public";
-  state: {
-    visibility: "private" | "server" | "public";
-    shareId: string | null;
-    rotated: boolean;
-    sharedAt?: string;
-    sharedByUserId?: string;
-    sharedByTag?: string;
-  };
-};
-const serverShareState: MeetingShareStateData = {
-  meetingSharingPolicy: "server",
-  state: {
-    visibility: "server",
-    shareId: "share-1",
-    rotated: false,
-  },
-};
-const rotatedShareState: MeetingShareStateData = {
-  meetingSharingPolicy: "server",
-  state: {
-    visibility: "server",
-    shareId: "share-2",
-    rotated: true,
-  },
-};
-type PersonalShareStateData = {
-  accessGrants: MeetingAccessGrant[];
-};
-type NotionStatusData = {
-  configured: boolean;
-  connected: boolean;
-  workspaceName?: string;
-  workspaceId?: string;
-};
-type NotionExportStatusData = {
-  exported: boolean;
-  source?: "manual" | "automation";
-  pageUrl?: string;
-  pageId?: string;
-  exportedNotesVersion?: number;
-  currentNotesVersion: number;
-  outdated: boolean;
-  lastExportedAt?: string;
-  lastError?: string;
-};
-type NotionAutomationStatusData = {
-  configured: boolean;
-  userConnected: boolean;
-  workspaceName?: string;
-  workspaceId?: string;
-  automation?: {
-    enabled: boolean;
-    ownerUserId?: string;
-    ownerConnected: boolean;
-    workspaceName?: string;
-    workspaceId?: string;
-    destinationType?: "page";
-    destinationPageId: string;
-    destinationTitle?: string;
-    destinationUrl?: string;
-    channelIds: string[];
-    tags: string[];
-    lastError?: string;
-    updatedAt?: string;
-  };
-};
-type NotionDestinationPagesData = {
-  pages: { id: string; title: string; url?: string }[];
-};
-type NotionMutationResult = {
-  ok: boolean;
-  pageUrl?: string;
-  exportedNotesVersion?: number;
-};
-type RulesData = { rules: AutoRecordSettings[] };
-type ContextData = {
-  context?: string | null;
-  defaultTags?: string[] | null;
-  defaultNotesChannelId?: string | null;
-  liveVoiceEnabled?: boolean | null;
-  liveVoiceTtsVoice?: string | null;
-  chatTtsEnabled?: boolean | null;
-  chatTtsVoice?: string | null;
-  askMembersEnabled?: boolean | null;
-  askSharingPolicy?: "off" | "server" | "public" | null;
-};
-type ChannelContextsData = { contexts: ChannelContext[] };
-type DictionaryListData = { entries: DictionaryItem[] };
-type ConfigSnapshot = {
-  values: Record<string, { value?: unknown; gated?: boolean; source?: string }>;
-  tier?: "free" | "basic" | "pro";
-  missingRequired: string[];
-};
-type ConfigServerData = {
-  registry: {
-    key: string;
-    label: string;
-    description: string;
-    category: string;
-    valueType: string;
-    defaultValue: unknown;
-    ui: {
-      type: string;
-      options?: string[];
-      min?: number;
-      max?: number;
-      step?: number;
-    };
-  }[];
-  snapshot: ConfigSnapshot;
-  overrides: { scopeId: string; configKey: string; value: unknown }[];
-};
-type ConfigGlobalData = {
-  registry: ConfigServerData["registry"];
-  values: { key: string; value?: unknown; source: string }[];
-  appconfigValues: Record<string, unknown>;
-  overrides: { scopeId: string; configKey: string; value: unknown }[];
-  appconfigEnabled: boolean;
-  validation?: { missingRequired: string[] };
-};
-type AdminFeedbackData = {
-  items: FeedbackRecord[];
-  nextCursor?: string | null;
-  guildsById?: Record<string, string>;
-};
+export type {
+  BillingData,
+  MeetingDetail,
+  MeetingEvent,
+  MeetingSummaryRow,
+} from "./trpcMockData";
 
 export const authQuery = buildQueryState<AuthUser | null>(null);
 export const guildQuery = buildQueryState<{
@@ -424,13 +190,6 @@ export const askMutation = buildMutationState<
   inferRouterOutputs<AppRouter>["ask"]["ask"] | undefined
 >(undefined);
 export const askRenameMutation = buildMutationState<[unknown], void>(undefined);
-const defaultAskConversation: AskConversation = {
-  id: "conv-1",
-  title: "Conversation",
-  summary: "",
-  createdAt: "2024-01-01T00:00:00Z",
-  updatedAt: "2024-01-01T00:00:00Z",
-};
 export const askVisibilityMutation = buildMutationState<
   [unknown],
   { conversation: AskConversation } | null
@@ -637,68 +396,7 @@ const resetContactFeedbackGetUploadUrlMutation = () => {
   contactFeedbackGetUploadUrlMutation.reset.mockReset();
 };
 
-export const trpcUtils = {
-  billing: {
-    me: { setData: jest.fn() },
-    renewal: {
-      invalidate: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    },
-    change: {
-      setData: jest.fn(),
-      invalidate: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    },
-  },
-  ask: {
-    listConversations: {
-      invalidate: jest.fn<(input: unknown) => Promise<void>>(),
-      setData: jest.fn(),
-    },
-    listSharedConversations: {
-      invalidate: jest.fn<(input: unknown) => Promise<void>>(),
-      setData: jest.fn(),
-    },
-    getConversation: {
-      invalidate: jest.fn<(input: unknown) => Promise<void>>(),
-      setData: jest.fn(),
-    },
-    getSharedConversation: {
-      invalidate: jest.fn<(input: unknown) => Promise<void>>(),
-      setData: jest.fn(),
-    },
-  },
-  meetings: {
-    list: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-    detail: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  notion: {
-    exportStatus: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-    automationStatus: {
-      invalidate: jest.fn<(input: unknown) => Promise<void>>(),
-    },
-  },
-  serviceAccounts: {
-    list: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  servers: {
-    channels: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  context: {
-    get: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  autorecord: {
-    list: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  channelContexts: {
-    list: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  dictionary: {
-    list: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-  config: {
-    server: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-    global: { invalidate: jest.fn<(input: unknown) => Promise<void>>() },
-  },
-};
+export const trpcUtils = buildTrpcUtils();
 
 export const resetTrpcMocks = () => {
   resetMutationState(billingRenewalCancelMutation, { status: "none" });
@@ -851,187 +549,47 @@ export const resetTrpcMocks = () => {
   resetMutationState(contactFeedbackSubmitMutation, { ok: true });
   resetContactFeedbackGetUploadUrlMutation();
 
-  trpcUtils.ask.listConversations.invalidate.mockReset();
-  trpcUtils.ask.listConversations.invalidate.mockResolvedValue(undefined);
-  trpcUtils.ask.listConversations.setData.mockReset();
-  trpcUtils.ask.listSharedConversations.invalidate.mockReset();
-  trpcUtils.ask.listSharedConversations.invalidate.mockResolvedValue(undefined);
-  trpcUtils.ask.listSharedConversations.setData.mockReset();
-  trpcUtils.ask.getConversation.invalidate.mockReset();
-  trpcUtils.ask.getConversation.invalidate.mockResolvedValue(undefined);
-  trpcUtils.ask.getConversation.setData.mockReset();
-  trpcUtils.ask.getSharedConversation.invalidate.mockReset();
-  trpcUtils.ask.getSharedConversation.invalidate.mockResolvedValue(undefined);
-  trpcUtils.ask.getSharedConversation.setData.mockReset();
-  trpcUtils.meetings.list.invalidate.mockReset();
-  trpcUtils.meetings.list.invalidate.mockResolvedValue(undefined);
-  trpcUtils.meetings.detail.invalidate.mockReset();
-  trpcUtils.meetings.detail.invalidate.mockResolvedValue(undefined);
-  trpcUtils.notion.exportStatus.invalidate.mockReset();
-  trpcUtils.notion.exportStatus.invalidate.mockResolvedValue(undefined);
-  trpcUtils.notion.automationStatus.invalidate.mockReset();
-  trpcUtils.notion.automationStatus.invalidate.mockResolvedValue(undefined);
-  trpcUtils.servers.channels.invalidate.mockReset();
-  trpcUtils.servers.channels.invalidate.mockResolvedValue(undefined);
-  trpcUtils.context.get.invalidate.mockReset();
-  trpcUtils.context.get.invalidate.mockResolvedValue(undefined);
-  trpcUtils.autorecord.list.invalidate.mockReset();
-  trpcUtils.autorecord.list.invalidate.mockResolvedValue(undefined);
-  trpcUtils.channelContexts.list.invalidate.mockReset();
-  trpcUtils.channelContexts.list.invalidate.mockResolvedValue(undefined);
-  trpcUtils.dictionary.list.invalidate.mockReset();
-  trpcUtils.dictionary.list.invalidate.mockResolvedValue(undefined);
-  trpcUtils.config.server.invalidate.mockReset();
-  trpcUtils.config.server.invalidate.mockResolvedValue(undefined);
-  trpcUtils.config.global.invalidate.mockReset();
-  trpcUtils.config.global.invalidate.mockResolvedValue(undefined);
+  resetTrpcUtils(trpcUtils);
 };
 
-export const setPricingQuery = (
-  next: Partial<QueryState<PricingPlansData>>,
-) => {
-  Object.assign(pricingQuery, next);
-};
+function querySetter<T>(state: QueryState<T>) {
+  return (next: Partial<QueryState<T>>) => {
+    Object.assign(state, next);
+  };
+}
 
-export const setBillingQuery = (
-  next: Partial<QueryState<BillingDataQuery | null>>,
-) => {
-  Object.assign(billingQuery, next);
-};
-
-export const setMeetingsDetailQuery = (
-  next: Partial<QueryState<MeetingsDetailData>>,
-) => {
-  Object.assign(meetingsDetailQuery, next);
-};
-
-export const setServersChannelsQuery = (
-  next: Partial<QueryState<ChannelsData>>,
-) => {
-  Object.assign(serversChannelsQuery, next);
-};
-
-export const setAskListQuery = (next: Partial<QueryState<AskListData>>) => {
-  Object.assign(askListQuery, next);
-};
-
-export const setAskSharedListQuery = (
-  next: Partial<QueryState<AskSharedListData>>,
-) => {
-  Object.assign(askSharedListQuery, next);
-};
-
-export const setAskConversationQuery = (
-  next: Partial<QueryState<AskConversationData>>,
-) => {
-  Object.assign(askConversationQuery, next);
-};
-
-export const setAskSharedConversationQuery = (
-  next: Partial<QueryState<AskSharedConversationData>>,
-) => {
-  Object.assign(askSharedConversationQuery, next);
-};
-
-export const setAskPublicConversationQuery = (
-  next: Partial<QueryState<AskPublicConversationData>>,
-) => {
-  Object.assign(askPublicConversationQuery, next);
-};
-
-export const setMeetingShareStateQuery = (
-  next: Partial<QueryState<MeetingShareStateData>>,
-) => {
-  Object.assign(meetingShareStateQuery, next);
-};
-
-export const setPersonalShareStateQuery = (
-  next: Partial<QueryState<PersonalShareStateData>>,
-) => {
-  Object.assign(personalShareStateQuery, next);
-};
-
-export const setNotionStatusQuery = (
-  next: Partial<QueryState<NotionStatusData>>,
-) => {
-  Object.assign(notionStatusQuery, next);
-};
-
-export const setNotionExportStatusQuery = (
-  next: Partial<QueryState<NotionExportStatusData>>,
-) => {
-  Object.assign(notionExportStatusQuery, next);
-};
-
-export const setNotionAutomationStatusQuery = (
-  next: Partial<QueryState<NotionAutomationStatusData>>,
-) => {
-  Object.assign(notionAutomationStatusQuery, next);
-};
-
-export const setNotionDestinationPagesQuery = (
-  next: Partial<QueryState<NotionDestinationPagesData>>,
-) => {
-  Object.assign(notionDestinationPagesQuery, next);
-};
-
-export const setAutorecordListQuery = (
-  next: Partial<QueryState<RulesData>>,
-) => {
-  Object.assign(autorecordListQuery, next);
-};
-
-export const setContextQuery = (
-  next: Partial<QueryState<ContextData | null>>,
-) => {
-  Object.assign(contextQuery, next);
-};
-
-export const setChannelContextsQuery = (
-  next: Partial<QueryState<ChannelContextsData>>,
-) => {
-  Object.assign(channelContextsQuery, next);
-};
-
-export const setDictionaryListQuery = (
-  next: Partial<QueryState<DictionaryListData>>,
-) => {
-  Object.assign(dictionaryListQuery, next);
-};
-
-export const setConfigServerQuery = (
-  next: Partial<QueryState<ConfigServerData>>,
-) => {
-  Object.assign(configServerQuery, next);
-};
-
-export const setConfigGlobalQuery = (
-  next: Partial<QueryState<ConfigGlobalData>>,
-) => {
-  Object.assign(configGlobalQuery, next);
-};
-
-export const setAdminFeedbackQuery = (
-  next: Partial<QueryState<AdminFeedbackData>>,
-) => {
-  Object.assign(adminFeedbackQuery, next);
-};
-
-export const setAuthQuery = (
-  next: Partial<QueryState<{ id: string } | null>>,
-) => {
-  Object.assign(authQuery, next);
-};
-
-export const setGuildQuery = (
-  next: Partial<
-    QueryState<{
-      guilds: { id: string; name: string; canManage?: boolean }[];
-    } | null>
-  >,
-) => {
-  Object.assign(guildQuery, next);
-};
+export const setPricingQuery = querySetter(pricingQuery);
+export const setBillingQuery = querySetter(billingQuery);
+export const setMeetingsDetailQuery = querySetter(meetingsDetailQuery);
+export const setServersChannelsQuery = querySetter(serversChannelsQuery);
+export const setAskListQuery = querySetter(askListQuery);
+export const setAskSharedListQuery = querySetter(askSharedListQuery);
+export const setAskConversationQuery = querySetter(askConversationQuery);
+export const setAskSharedConversationQuery = querySetter(
+  askSharedConversationQuery,
+);
+export const setAskPublicConversationQuery = querySetter(
+  askPublicConversationQuery,
+);
+export const setMeetingShareStateQuery = querySetter(meetingShareStateQuery);
+export const setPersonalShareStateQuery = querySetter(personalShareStateQuery);
+export const setNotionStatusQuery = querySetter(notionStatusQuery);
+export const setNotionExportStatusQuery = querySetter(notionExportStatusQuery);
+export const setNotionAutomationStatusQuery = querySetter(
+  notionAutomationStatusQuery,
+);
+export const setNotionDestinationPagesQuery = querySetter(
+  notionDestinationPagesQuery,
+);
+export const setAutorecordListQuery = querySetter(autorecordListQuery);
+export const setContextQuery = querySetter(contextQuery);
+export const setChannelContextsQuery = querySetter(channelContextsQuery);
+export const setDictionaryListQuery = querySetter(dictionaryListQuery);
+export const setConfigServerQuery = querySetter(configServerQuery);
+export const setConfigGlobalQuery = querySetter(configGlobalQuery);
+export const setAdminFeedbackQuery = querySetter(adminFeedbackQuery);
+export const setAuthQuery = querySetter<{ id: string } | null>(authQuery);
+export const setGuildQuery = querySetter(guildQuery);
 
 jest.mock("../../../src/frontend/services/trpc", () => ({
   trpc: {

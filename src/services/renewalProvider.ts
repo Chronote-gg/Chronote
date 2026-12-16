@@ -195,14 +195,22 @@ function readPriceTerms(subscription: StripeSubscription) {
   return { tier };
 }
 
+function matchesRenewalItem(
+  line: Stripe.InvoiceLineItem,
+  item: Stripe.SubscriptionItem,
+): boolean {
+  return (
+    line.parent?.type === "subscription_item_details" &&
+    line.parent.subscription_item_details?.subscription_item === item.id &&
+    !line.parent.subscription_item_details.proration &&
+    line.pricing?.price_details?.price === item.price.id
+  );
+}
+
 function readPaidLine(invoice: StripeInvoice, identity: Identity) {
   const item = identity.subscription.items.data[0];
-  const paidLine = invoice.lines.data.find(
-    (line) =>
-      line.parent?.type === "subscription_item_details" &&
-      line.parent.subscription_item_details?.subscription_item === item.id &&
-      !line.parent.subscription_item_details.proration &&
-      line.pricing?.price_details?.price === item.price.id,
+  const paidLine = invoice.lines.data.find((line) =>
+    matchesRenewalItem(line, item),
   );
   if (
     !paidLine ||
@@ -349,10 +357,7 @@ function readPreviewLine(
   const price = item.price;
   if (
     !line ||
-    line.parent?.type !== "subscription_item_details" ||
-    line.parent.subscription_item_details?.subscription_item !== item.id ||
-    line.parent.subscription_item_details.proration ||
-    line.pricing?.price_details?.price !== price.id ||
+    !matchesRenewalItem(line, item) ||
     line.quantity !== 1 ||
     line.period.start !== boundary ||
     line.period.end <= boundary ||

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import {
   expectedAdmission,
+  legacyReceiptAdmission,
   receiptRuntime,
 } from "../fixtures/stripeReceiptAdmission";
 import { config } from "../../src/services/configService";
@@ -139,13 +140,7 @@ test("admission runs without any deployment control record and records the suppl
 test("a stored receipt admitted under the deployment authority still continues", async () => {
   const row = event(),
     repo = getStripeWebhookRepository();
-  const legacy = {
-    attemptId: randomUUID(),
-    leaseToken: "token",
-    runtime,
-    generation: 7,
-    admittedAt: 100,
-  };
+  const legacy = legacyReceiptAdmission(randomUUID());
   await repo.tryCreate({
     ...row,
     leaseToken: "next",

@@ -1,5 +1,9 @@
 /** @jest-environment node */
-import { buildPausedDesktopDraftMarker } from "../../src/testSupport/personalMediaUploadFixtures";
+import {
+  buildPausedDesktopDraftMarker,
+  buildPendingMicSegment,
+  buildQueuedWavUpload,
+} from "../../src/testSupport/personalMediaUploadFixtures";
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 import { getDeploymentControlRepository } from "../../src/db";
 import { getPersonalMediaUploadRepository } from "../../src/repositories/personalMediaUploadRepository";
@@ -12,15 +16,9 @@ import {
 import type { PersonalMediaUploadJobRecord } from "../../src/types/db";
 
 const job: PersonalMediaUploadJobRecord = {
-  uploadId: "synthetic-paused",
-  ownerUserId: "synthetic-owner",
+  ...buildQueuedWavUpload("synthetic-paused"),
   status: "pending_upload",
-  mediaKind: "audio",
   sourceS3Key: "source",
-  contentType: "audio/wav",
-  fileSize: 10,
-  createdAt: "now",
-  updatedAt: "now",
 };
 const marker = buildPausedDesktopDraftMarker(job);
 
@@ -103,23 +101,10 @@ test("mock submission and all claim paths refuse key existence", async () => {
 });
 test("mock late segment prepare and transition refuse key existence", async () => {
   const segment = {
-    uploadId: job.uploadId,
-    ownerUserId: job.ownerUserId,
-    segmentKey: "source#0",
-    sourceId: "source",
-    sequence: 0,
-    kind: "owner_mic" as const,
-    label: "Synthetic",
+    ...buildPendingMicSegment(job),
     sourceS3Key: "source",
-    contentType: "audio/wav",
-    fileSize: 10,
-    checksumSha256: "a".repeat(64),
-    durationMillis: 100,
     startedAt: "now",
     endedAt: "later",
-    status: "pending_upload" as const,
-    createdAt: "now",
-    updatedAt: "now",
   };
   const repository = getPersonalRecordingSegmentRepository();
   getMockStore().personalRecordingSegmentsByUploadId.set(

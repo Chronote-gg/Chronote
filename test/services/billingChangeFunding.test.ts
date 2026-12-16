@@ -9,6 +9,7 @@ import {
 import { response } from "../fixtures/renewalStripeClient";
 import { fundedInvoice, sourceSubscription } from "../fixtures/renewalStripe";
 import { changeOperation } from "../fixtures/billingChange";
+import { changeFundingLines } from "../fixtures/billingChangeStripe";
 import { billingChangeBase } from "../../src/types/billingChange";
 const preparing = {
   ...billingChangeBase(changeOperation),
@@ -41,23 +42,7 @@ function invoice(status: "draft" | "open" | "paid", balance = -200) {
     subtotal: service,
     lines: {
       ...fundedInvoice.lines,
-      data:
-        status === "draft"
-          ? []
-          : [
-              {
-                ...fundedInvoice.lines.data[0],
-                amount: 1200,
-                discount_amounts: [],
-                metadata: { chronote_change_part: "target-service" },
-              },
-              {
-                ...fundedInvoice.lines.data[0],
-                amount: -300,
-                discount_amounts: [],
-                metadata: { chronote_change_part: "unused-service" },
-              },
-            ],
+      data: status === "draft" ? [] : changeFundingLines(),
     },
   };
 }

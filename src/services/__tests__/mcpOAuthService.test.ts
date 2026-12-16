@@ -33,6 +33,51 @@ const expireAccessToken = async (accessToken: string) => {
   await repository.writeToken({ ...record, expiresAt: 1 });
 };
 
+const createTestGrant = async () => {
+  const client = await registerMcpOAuthClient({
+    redirect_uris: [redirectUri],
+  });
+  const code = await issueMcpAuthorizationCode({
+    clientId: client.clientId,
+    userId: "user-1",
+    redirectUri,
+    resource: getMcpResourceUrl(),
+    codeChallenge,
+    codeChallengeMethod: "S256",
+  });
+  return { client, code };
+};
+
+const exchangeTestCode = (
+  clientId: string,
+  code: string,
+  verifier = codeVerifier,
+) =>
+  exchangeMcpAuthorizationCode({
+    clientId,
+    code,
+    redirectUri,
+    codeVerifier: verifier,
+    resource: getMcpResourceUrl(),
+  });
+
+const createTestTokens = async () => {
+  const { client, code } = await createTestGrant();
+  const tokens = await exchangeTestCode(client.clientId, code);
+  return { client, tokens };
+};
+
+const expectOneSuccessfulExchange = (
+  results: PromiseSettledResult<unknown>[],
+) => {
+  expect(
+    results.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  expect(results.filter((result) => result.status === "rejected")).toHaveLength(
+    1,
+  );
+};
+
 describe("mcpOAuthService", () => {
   beforeEach(() => {
     resetMcpOAuthMemoryRepository();
@@ -53,13 +98,7 @@ describe("mcpOAuthService", () => {
       codeChallengeMethod: "S256",
     });
 
-    const tokenResponse = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const tokenResponse = await exchangeTestCode(client.clientId, code);
 
     expect(tokenResponse.token_type).toBe("Bearer");
     expect(tokenResponse.scope).toBe("meetings:read transcripts:read");
@@ -74,94 +113,24 @@ describe("mcpOAuthService", () => {
   });
 
   it("rejects reused authorization codes", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-
-    await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
-
-    await expect(
-      exchangeMcpAuthorizationCode({
-        clientId: client.clientId,
-        code,
-        redirectUri,
-        codeVerifier,
-        resource: getMcpResourceUrl(),
-      }),
-    ).rejects.toMatchObject({ code: "invalid_grant" });
+    const { client, code } = await createTestGrant();
+    await exchangeTestCode(client.clientId, code);
+    await expect(exchangeTestCode(client.clientId, code)).rejects.toMatchObject(
+      { code: "invalid_grant" },
+    );
   });
 
   it("allows only one concurrent authorization code exchange", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-
+    const { client, code } = await createTestGrant();
     const results = await Promise.allSettled([
-      exchangeMcpAuthorizationCode({
-        clientId: client.clientId,
-        code,
-        redirectUri,
-        codeVerifier,
-        resource: getMcpResourceUrl(),
-      }),
-      exchangeMcpAuthorizationCode({
-        clientId: client.clientId,
-        code,
-        redirectUri,
-        codeVerifier,
-        resource: getMcpResourceUrl(),
-      }),
+      exchangeTestCode(client.clientId, code),
+      exchangeTestCode(client.clientId, code),
     ]);
-
-    expect(
-      results.filter((result) => result.status === "fulfilled"),
-    ).toHaveLength(1);
-    expect(
-      results.filter((result) => result.status === "rejected"),
-    ).toHaveLength(1);
+    expectOneSuccessfulExchange(results);
   });
 
   it("rotates refresh tokens and revokes access tokens", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const firstTokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens: firstTokens } = await createTestTokens();
     await expireAccessToken(firstTokens.access_token);
 
     const secondTokens = await refreshMcpAccessToken({
@@ -193,24 +162,7 @@ describe("mcpOAuthService", () => {
   });
 
   it("revokes access tokens paired with submitted refresh tokens", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const tokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { tokens } = await createTestTokens();
 
     await revokeMcpToken(tokens.refresh_token);
 
@@ -220,24 +172,7 @@ describe("mcpOAuthService", () => {
   });
 
   it("allows only one concurrent refresh token rotation", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const firstTokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens: firstTokens } = await createTestTokens();
     await expireAccessToken(firstTokens.access_token);
 
     const results = await Promise.allSettled([
@@ -253,33 +188,11 @@ describe("mcpOAuthService", () => {
       }),
     ]);
 
-    expect(
-      results.filter((result) => result.status === "fulfilled"),
-    ).toHaveLength(1);
-    expect(
-      results.filter((result) => result.status === "rejected"),
-    ).toHaveLength(1);
+    expectOneSuccessfulExchange(results);
   });
 
   it("rotates scope-less refresh while the paired access token is still valid", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const tokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens } = await createTestTokens();
 
     const refreshedTokens = await refreshMcpAccessToken({
       clientId: client.clientId,
@@ -296,24 +209,7 @@ describe("mcpOAuthService", () => {
   });
 
   it("requires reauthorization for scope-less refresh after a live scope challenge", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const tokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens } = await createTestTokens();
 
     await markMcpAccessTokenScopeChallenge(tokens.access_token, [
       "meetings:read",
@@ -333,24 +229,7 @@ describe("mcpOAuthService", () => {
   });
 
   it("refreshes with requested scopes after user consent", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const tokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens } = await createTestTokens();
     await grantMcpOAuthConsent({
       userId: "user-1",
       clientId: client.clientId,
@@ -373,24 +252,7 @@ describe("mcpOAuthService", () => {
   });
 
   it("rejects requested refresh scopes without user consent", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-    const tokens = await exchangeMcpAuthorizationCode({
-      clientId: client.clientId,
-      code,
-      redirectUri,
-      codeVerifier,
-      resource: getMcpResourceUrl(),
-    });
+    const { client, tokens } = await createTestTokens();
 
     await expect(
       refreshMcpAccessToken({
@@ -488,27 +350,10 @@ describe("mcpOAuthService", () => {
   });
 
   it("rejects PKCE verifiers outside the RFC 7636 character set", async () => {
-    const client = await registerMcpOAuthClient({
-      redirect_uris: [redirectUri],
-    });
+    const { client, code } = await createTestGrant();
     const invalidVerifier = `${"a".repeat(63)} `;
-    const code = await issueMcpAuthorizationCode({
-      clientId: client.clientId,
-      userId: "user-1",
-      redirectUri,
-      resource: getMcpResourceUrl(),
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
-
     await expect(
-      exchangeMcpAuthorizationCode({
-        clientId: client.clientId,
-        code,
-        redirectUri,
-        codeVerifier: invalidVerifier,
-        resource: getMcpResourceUrl(),
-      }),
+      exchangeTestCode(client.clientId, code, invalidVerifier),
     ).rejects.toMatchObject({ code: "invalid_grant" });
   });
 });

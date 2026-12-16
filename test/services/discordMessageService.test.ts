@@ -1,24 +1,11 @@
 import { jest } from "@jest/globals";
+import { mockDiscordFetchResponse } from "../fixtures/discordFetch";
 
 jest.unstable_mockModule("../../src/services/configService", () => ({
   config: {
     discord: { botToken: "test-token" },
   },
 }));
-
-const mockFetchResponse = (value: {
-  ok: boolean;
-  status: number;
-  json?: () => Promise<unknown>;
-  text?: () => Promise<string>;
-}) => {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: value.ok,
-    status: value.status,
-    json: value.json ?? (async () => ({})),
-    text: value.text ?? (async () => ""),
-  }) as unknown as typeof fetch;
-};
 
 describe("discordMessageService", () => {
   afterEach(() => {
@@ -27,7 +14,7 @@ describe("discordMessageService", () => {
 
   describe("updateDiscordMessage", () => {
     it("sends PATCH with full payload including embeds and components", async () => {
-      mockFetchResponse({ ok: true, status: 200 });
+      mockDiscordFetchResponse({ ok: true, status: 200 });
       const { updateDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -54,7 +41,7 @@ describe("discordMessageService", () => {
     });
 
     it("returns false when message is not found (404)", async () => {
-      mockFetchResponse({ ok: false, status: 404 });
+      mockDiscordFetchResponse({ ok: false, status: 404 });
       const { updateDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -66,7 +53,7 @@ describe("discordMessageService", () => {
     });
 
     it("throws on non-404 error", async () => {
-      mockFetchResponse({ ok: false, status: 500 });
+      mockDiscordFetchResponse({ ok: false, status: 500 });
       const { updateDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -78,7 +65,7 @@ describe("discordMessageService", () => {
 
   describe("updateDiscordMessageEmbeds", () => {
     it("delegates to updateDiscordMessage with embeds-only payload", async () => {
-      mockFetchResponse({ ok: true, status: 200 });
+      mockDiscordFetchResponse({ ok: true, status: 200 });
       const { updateDiscordMessageEmbeds } =
         await import("../../src/services/discordMessageService");
 
@@ -97,7 +84,7 @@ describe("discordMessageService", () => {
   describe("fetchDiscordMessage", () => {
     it("returns message on success", async () => {
       const messageData = { id: "msg-1", embeds: [{ title: "Test" }] };
-      mockFetchResponse({
+      mockDiscordFetchResponse({
         ok: true,
         status: 200,
         json: async () => messageData,
@@ -111,7 +98,7 @@ describe("discordMessageService", () => {
     });
 
     it("returns null on 404", async () => {
-      mockFetchResponse({ ok: false, status: 404 });
+      mockDiscordFetchResponse({ ok: false, status: 404 });
       const { fetchDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -121,7 +108,7 @@ describe("discordMessageService", () => {
     });
 
     it("throws on non-404 error", async () => {
-      mockFetchResponse({ ok: false, status: 500 });
+      mockDiscordFetchResponse({ ok: false, status: 500 });
       const { fetchDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -134,7 +121,7 @@ describe("discordMessageService", () => {
   describe("createDiscordMessage", () => {
     it("sends POST and returns created message", async () => {
       const created = { id: "new-msg-1" };
-      mockFetchResponse({
+      mockDiscordFetchResponse({
         ok: true,
         status: 200,
         json: async () => created,
@@ -157,7 +144,7 @@ describe("discordMessageService", () => {
     });
 
     it("throws on error", async () => {
-      mockFetchResponse({ ok: false, status: 403 });
+      mockDiscordFetchResponse({ ok: false, status: 403 });
       const { createDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -169,7 +156,7 @@ describe("discordMessageService", () => {
 
   describe("deleteDiscordMessage", () => {
     it("sends DELETE and returns true on success", async () => {
-      mockFetchResponse({ ok: true, status: 204 });
+      mockDiscordFetchResponse({ ok: true, status: 204 });
       const { deleteDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -183,7 +170,7 @@ describe("discordMessageService", () => {
     });
 
     it("returns false on 404", async () => {
-      mockFetchResponse({ ok: false, status: 404 });
+      mockDiscordFetchResponse({ ok: false, status: 404 });
       const { deleteDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
@@ -193,7 +180,7 @@ describe("discordMessageService", () => {
     });
 
     it("throws on non-404 error", async () => {
-      mockFetchResponse({ ok: false, status: 500 });
+      mockDiscordFetchResponse({ ok: false, status: 500 });
       const { deleteDiscordMessage } =
         await import("../../src/services/discordMessageService");
 

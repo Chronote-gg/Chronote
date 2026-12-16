@@ -1,5 +1,4 @@
-import { createServer, type ServerResponse } from "node:http";
-import { once } from "node:events";
+import { startMeetingStream } from "./meetingStream";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { mockGuilds, mockLibrary } from "./mockData";
@@ -77,34 +76,23 @@ for (const entry of ["legacy link", "meeting list"] as const) {
     const before = buildLiveMeetingTimelineEvents(meeting);
     const guess = before.find((event) => event.text === file.transcript)!;
     const kept = before.find((event) => event.text === retained.transcript)!;
-    const clients = new Set<ServerResponse>();
-    const server = createServer((_request, response) => {
-      response.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        "Access-Control-Allow-Origin": "http://127.0.0.1:5173",
-        "Access-Control-Allow-Credentials": "true",
-      });
+    const stream = await startMeetingStream((response) => {
       response.write(
         `event: init\ndata: ${JSON.stringify({ meeting: { guildId: meeting.guildId, meetingId: meeting.meetingId, channelId: meeting.channelId, channelName: "Synthetic meeting", startedAt: meeting.startTime.toISOString(), isAutoRecording: false, status: "in_progress", attendees: [], liveDescription: { sentence: "The team is reviewing the plan.", throughSeconds: 1790 } }, events: before })}\n\n`,
       );
-      clients.add(response);
-      response.on("close", () => clients.delete(response));
     });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address();
-    if (!address || typeof address === "string")
-      throw new Error("Missing synthetic SSE address");
-    await page.addInitScript((url) => {
-      const NativeEventSource = window.EventSource;
-      window.EventSource = class extends NativeEventSource {
-        constructor(source: string | URL, options?: EventSourceInit) {
-          super(String(source).includes("/api/live/") ? url : source, options);
-        }
-      };
-    }, `http://127.0.0.1:${address.port}/stream`);
     try {
+      await page.addInitScript((url) => {
+        const NativeEventSource = window.EventSource;
+        window.EventSource = class extends NativeEventSource {
+          constructor(source: string | URL, options?: EventSourceInit) {
+            super(
+              String(source).includes("/api/live/") ? url : source,
+              options,
+            );
+          }
+        };
+      }, `${stream.origin}/stream`);
       await page.route("**/trpc/meetings.detail*", async (route) => {
         const response = await route.fetch();
         const body = await response.json();
@@ -170,7 +158,7 @@ for (const entry of ["legacy link", "meeting list"] as const) {
         .map((event) => event.id);
       expect(removedEventIds).toEqual([guess.id]);
       const payload = `event: events\ndata: ${JSON.stringify({ events: after, removedEventIds })}\n\n`;
-      for (const client of clients) client.write(payload);
+      stream.broadcast(payload);
       await expect(guessRow).toHaveCount(0);
       await expect(
         page.getByText("Synthetic fast guess to remove", { exact: true }),
@@ -182,10 +170,7 @@ for (const entry of ["legacy link", "meeting list"] as const) {
       expect(file.timestamp).toBe(Date.parse("2025-01-01T00:00:10Z"));
       expect(pcm).toEqual(originalPcm);
     } finally {
-      for (const client of clients) client.end();
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
+      await stream.close();
     }
   });
 }

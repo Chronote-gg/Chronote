@@ -14,6 +14,10 @@ import {
 } from "../../src/services/chatTtsUsageService";
 import { buildUpgradePrompt } from "../../src/utils/upgradePrompt";
 import { config } from "../../src/services/configService";
+import {
+  blockedChatTtsReservation,
+  acceptedChatTtsReservation,
+} from "../../src/testSupport/chatTtsUsage";
 
 jest.mock("../../src/meetings", () => ({
   getMeeting: jest.fn(),
@@ -123,6 +127,21 @@ const makeMeeting = (queueResult = true): MeetingData =>
     finished: false,
   }) as MeetingData;
 
+function mockBasicPlan(limits: { maxChatTtsMessagesMonthly?: number } = {}) {
+  mockedGetGuildLimits.mockResolvedValue({
+    subscription: {
+      tier: "basic",
+      status: "active",
+      source: "stripe",
+      billingSource: "stripe",
+      stripeTier: "basic",
+      grantTier: null,
+      activeGrant: null,
+    },
+    limits: { liveVoiceEnabled: true, imagesEnabled: true, ...limits },
+  });
+}
+
 describe("handleSayCommand", () => {
   beforeEach(() => {
     mockedGetMeeting.mockReset();
@@ -137,15 +156,9 @@ describe("handleSayCommand", () => {
     mockedReleaseChatTtsMessageUsageReservation.mockReset();
     mockedReleaseChatTtsMessageUsageReservation.mockResolvedValue(undefined);
     mockedReserveChatTtsMessageUsage.mockReset();
-    mockedReserveChatTtsMessageUsage.mockResolvedValue({
-      allowed: true,
-      reserved: true,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 42,
-      remaining: 958,
-    });
+    mockedReserveChatTtsMessageUsage.mockResolvedValue(
+      acceptedChatTtsReservation(),
+    );
     mockedBuildUpgradePrompt.mockClear();
   });
 
@@ -185,18 +198,7 @@ describe("handleSayCommand", () => {
     const interaction = makeInteraction(member, "hello");
     const meeting = makeMeeting();
     mockedGetMeeting.mockReturnValue(meeting);
-    mockedGetGuildLimits.mockResolvedValue({
-      subscription: {
-        tier: "basic",
-        status: "active",
-        source: "stripe",
-        billingSource: "stripe",
-        stripeTier: "basic",
-        grantTier: null,
-        activeGrant: null,
-      },
-      limits: { liveVoiceEnabled: true, imagesEnabled: true },
-    });
+    mockBasicPlan();
 
     await handleSayCommand(interaction);
 
@@ -217,18 +219,7 @@ describe("handleSayCommand", () => {
     const interaction = makeInteraction(member, "hello");
     const meeting = makeMeeting();
     mockedGetMeeting.mockReturnValue(meeting);
-    mockedGetGuildLimits.mockResolvedValue({
-      subscription: {
-        tier: "basic",
-        status: "active",
-        source: "stripe",
-        billingSource: "stripe",
-        stripeTier: "basic",
-        grantTier: null,
-        activeGrant: null,
-      },
-      limits: { liveVoiceEnabled: true, imagesEnabled: true },
-    });
+    mockBasicPlan();
     mockedFetchUserSpeechSettings.mockResolvedValue({
       guildId: "guild-1",
       userId: "user-1",
@@ -263,31 +254,10 @@ describe("handleSayCommand", () => {
   it("blocks /say when the monthly chat-to-speech cap is reached", async () => {
     const member = makeMember("voice-1");
     const interaction = makeInteraction(member, "hello");
-    mockedGetGuildLimits.mockResolvedValue({
-      subscription: {
-        tier: "basic",
-        status: "active",
-        source: "stripe",
-        billingSource: "stripe",
-        stripeTier: "basic",
-        grantTier: null,
-        activeGrant: null,
-      },
-      limits: {
-        liveVoiceEnabled: true,
-        imagesEnabled: true,
-        maxChatTtsMessagesMonthly: 1000,
-      },
-    });
-    mockedReserveChatTtsMessageUsage.mockResolvedValueOnce({
-      allowed: false,
-      reserved: false,
-      guildId: "guild-1",
-      period: "2026-06",
-      limit: 1000,
-      used: 1000,
-      remaining: 0,
-    });
+    mockBasicPlan({ maxChatTtsMessagesMonthly: 1000 });
+    mockedReserveChatTtsMessageUsage.mockResolvedValueOnce(
+      blockedChatTtsReservation(),
+    );
 
     await handleSayCommand(interaction);
 
@@ -313,22 +283,7 @@ describe("handleSayCommand", () => {
     const interaction = makeInteraction(member, "hello");
     const meeting = makeMeeting(false);
     mockedGetMeeting.mockReturnValue(meeting);
-    mockedGetGuildLimits.mockResolvedValue({
-      subscription: {
-        tier: "basic",
-        status: "active",
-        source: "stripe",
-        billingSource: "stripe",
-        stripeTier: "basic",
-        grantTier: null,
-        activeGrant: null,
-      },
-      limits: {
-        liveVoiceEnabled: true,
-        imagesEnabled: true,
-        maxChatTtsMessagesMonthly: 1000,
-      },
-    });
+    mockBasicPlan({ maxChatTtsMessagesMonthly: 1000 });
 
     await handleSayCommand(interaction);
 
@@ -353,18 +308,7 @@ describe("handleSayCommand", () => {
     );
     const meeting = makeMeeting();
     mockedGetMeeting.mockReturnValue(meeting);
-    mockedGetGuildLimits.mockResolvedValue({
-      subscription: {
-        tier: "basic",
-        status: "active",
-        source: "stripe",
-        billingSource: "stripe",
-        stripeTier: "basic",
-        grantTier: null,
-        activeGrant: null,
-      },
-      limits: { liveVoiceEnabled: true, imagesEnabled: true },
-    });
+    mockBasicPlan();
 
     await handleSayCommand(interaction);
 

@@ -65,6 +65,16 @@ function buildVisibleSet(
   return visible;
 }
 
+function truncateDiff(result: string, charLimit?: number): string {
+  if (!charLimit || result.length <= charLimit) return result;
+
+  const suffix = "\n... (truncated)";
+  const prefixLength = Math.max(0, charLimit - suffix.length);
+  return prefixLength > 0
+    ? result.substring(0, prefixLength) + suffix
+    : result.substring(0, charLimit);
+}
+
 /**
  * Produce a compact, GitHub-style hunk diff showing only changed lines with a
  * few lines of surrounding context. Non-adjacent hunks are separated by
@@ -114,16 +124,5 @@ export function formatHunkDiff(
     contentLines += 1;
   }
 
-  let result = output.join("\n");
-
-  if (charLimit && result.length > charLimit) {
-    const suffix = "\n... (truncated)";
-    const prefixLength = Math.max(0, charLimit - suffix.length);
-    result =
-      prefixLength > 0
-        ? result.substring(0, prefixLength) + suffix
-        : result.substring(0, charLimit);
-  }
-
-  return result;
+  return truncateDiff(output.join("\n"), charLimit);
 }

@@ -92,19 +92,7 @@ test("mock pricing preserves regular fixtures with no active offer", async () =>
 test.each([true, false])(
   "public pricing advertises only verified provider terms, coupon valid %s",
   async (valid) => {
-    config.mock.enabled = false;
-    jest.useFakeTimers({ now: Date.parse("2026-10-12T12:00:00Z") });
-    Object.assign(config.stripe.basicIntroOffer, {
-      couponId: "coupon_intro",
-      annualCouponId: "coupon_annual",
-      startsAt: "2026-10-01T00:00:00Z",
-      enrollmentEndsAt: "",
-      portalConfigurationId: "bpc_intro",
-    });
-    const { stripe } = publicOfferFixture(valid);
-    jest
-      .mocked(getStripeClient)
-      .mockReturnValue(stripe as unknown as StripeClient);
+    configuredPublicFixture(valid);
     const result = await caller().plans();
     expect(result.introOffer).toMatchObject({
       status: valid ? "available" : "unavailable",
@@ -125,7 +113,7 @@ test.each([true, false])(
   },
 );
 
-function configuredPublicFixture() {
+function configuredPublicFixture(valid = true) {
   config.mock.enabled = false;
   jest.useFakeTimers({ now: Date.parse("2026-10-12T12:00:00Z") });
   Object.assign(config.stripe.basicIntroOffer, {
@@ -135,7 +123,7 @@ function configuredPublicFixture() {
     enrollmentEndsAt: "",
     portalConfigurationId: "bpc_intro",
   });
-  const fixture = publicOfferFixture();
+  const fixture = publicOfferFixture(valid);
   jest.mocked(getStripeClient).mockReturnValue(fixture.client);
   return fixture;
 }
@@ -217,10 +205,7 @@ test("price lookup changes immediately invalidate verified public terms", async 
 });
 test("in-flight config rotation cannot leave a reusable obsolete public result", async () => {
   const fixture = configuredPublicFixture();
-  let release!: () => void;
-  const hold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: hold, resolve: release } = Promise.withResolvers<void>();
   const original = fixture.stripe.coupons.retrieve.getMockImplementation()!;
   fixture.stripe.coupons.retrieve.mockImplementation(async (id) => {
     await hold;
@@ -248,81 +233,62 @@ test("failed price inventory is not retained in the public cache", async () => {
   expect(fixture.stripe.prices.list).toHaveBeenCalledTimes(2);
 });
 
-test("a monthly result completed before cutoff cannot stay available while annual verification finishes after cutoff", async () => {
-  const fixture = configuredPublicFixture();
-  config.stripe.basicIntroOffer.enrollmentEndsAt = new Date(
-    Date.now() + 10000,
+async function priceAcrossBoundary(
+  fixture: ReturnType<typeof configuredPublicFixture>,
+  boundary: "startsAt" | "enrollmentEndsAt",
+) {
+  const advanceMs = 10000;
+  config.stripe.basicIntroOffer[boundary] = new Date(
+    Date.now() + advanceMs,
   ).toISOString();
-  let finishAnnual!: () => void;
-  const annualHold = new Promise<void>((resolve) => {
-    finishAnnual = resolve;
-  });
-  const originalCoupon =
-    fixture.stripe.coupons.retrieve.getMockImplementation()!;
-  fixture.stripe.coupons.retrieve.mockImplementation(async (id) => {
-    if (id === "coupon_annual") await annualHold;
-    return originalCoupon(id);
-  });
-  let monthlyComplete!: () => void;
-  const monthlyDone = new Promise<void>((resolve) => {
-    monthlyComplete = resolve;
-  });
+  const annual = Promise.withResolvers<void>();
+  const monthly = Promise.withResolvers<void>();
+
+  // Pre-launch offers skip the provider. Delay their result instead of a coupon lookup.
+  if (boundary === "enrollmentEndsAt") {
+    const retrieve = fixture.stripe.coupons.retrieve;
+    const originalCoupon = retrieve.getMockImplementation()!;
+    retrieve.mockImplementation(async (id) => {
+      if (id === "coupon_annual") await annual.promise;
+      return originalCoupon(id);
+    });
+  }
+
   const originalOffer = offerService.getBasicIntroOffer;
   const spy = jest
     .spyOn(offerService, "getBasicIntroOffer")
     .mockImplementation(async (params) => {
       const result = await originalOffer(params);
-      if (params.interval !== "year") monthlyComplete();
+      if (params.interval !== "year") monthly.resolve();
+      else if (boundary === "startsAt") await annual.promise;
       return result;
     });
   try {
     const pending = caller().plans();
-    await monthlyDone;
-    jest.advanceTimersByTime(10000);
-    finishAnnual();
-    const result = await pending;
-    expect(result.introOffer.status).toBe("expired");
-    expect(result.annualIntroOffer.status).toBe("expired");
-    expect((await caller().plans()).introOffer.status).toBe("expired");
+    await monthly.promise;
+    jest.advanceTimersByTime(advanceMs);
+    annual.resolve();
+    return await pending;
   } finally {
-    finishAnnual();
+    annual.resolve();
     spy.mockRestore();
   }
+}
+
+test("a monthly result completed before cutoff cannot stay available while annual verification finishes after cutoff", async () => {
+  const result = await priceAcrossBoundary(
+    configuredPublicFixture(),
+    "enrollmentEndsAt",
+  );
+  expect(result.introOffer.status).toBe("expired");
+  expect(result.annualIntroOffer.status).toBe("expired");
+  expect((await caller().plans()).introOffer.status).toBe("expired");
 });
 
 test("launch crossing while cadence results join requires new provider verification", async () => {
   const fixture = configuredPublicFixture();
-  config.stripe.basicIntroOffer.startsAt = new Date(
-    Date.now() + 10000,
-  ).toISOString();
-  let finishAnnual!: () => void;
-  const annualHold = new Promise<void>((resolve) => {
-    finishAnnual = resolve;
-  });
-  let monthlyComplete!: () => void;
-  const monthlyDone = new Promise<void>((resolve) => {
-    monthlyComplete = resolve;
-  });
-  const originalOffer = offerService.getBasicIntroOffer;
-  const spy = jest
-    .spyOn(offerService, "getBasicIntroOffer")
-    .mockImplementation(async (params) => {
-      const result = await originalOffer(params);
-      if (params.interval === "year") await annualHold;
-      else monthlyComplete();
-      return result;
-    });
-  try {
-    const pending = caller().plans();
-    await monthlyDone;
-    jest.advanceTimersByTime(10000);
-    finishAnnual();
-    const result = await pending;
-    expect(result.introOffer.status).toBe("available");
-    expect(result.annualIntroOffer.status).toBe("available");
-    expect(fixture.stripe.coupons.retrieve).toHaveBeenCalledTimes(2);
-  } finally {
-    finishAnnual();
-    spy.mockRestore();
-  }
+  const result = await priceAcrossBoundary(fixture, "startsAt");
+  expect(result.introOffer.status).toBe("available");
+  expect(result.annualIntroOffer.status).toBe("available");
+  expect(fixture.stripe.coupons.retrieve).toHaveBeenCalledTimes(2);
 });

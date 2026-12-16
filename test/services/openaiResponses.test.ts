@@ -1,14 +1,12 @@
 import { expect, jest, test } from "@jest/globals";
+import { completedTextResponse } from "../../src/testSupport/openaiResponse";
 
-const completed = (text: string) => ({
-  status: "completed",
-  output_text: text,
-  output: [],
-});
-
-const truncated = (text: string) => ({
+const incompleteResponse = (
+  text: string,
+  reason: "max_output_tokens" | "content_filter" = "max_output_tokens",
+) => ({
   status: "incomplete",
-  incomplete_details: { reason: "max_output_tokens" },
+  incomplete_details: { reason },
   output_text: text,
   output: [],
 });
@@ -134,32 +132,21 @@ test("Responses refuses to publish a refused generation", async () => {
 });
 
 test("Responses refuses to publish content-filtered partial text", async () => {
-  const fixture = await loadResponse({
-    status: "incomplete",
-    incomplete_details: { reason: "content_filter" },
-    output_text: "Partial notes",
-    output: [],
-  });
+  const fixture = await loadResponse(
+    incompleteResponse("Partial notes", "content_filter"),
+  );
 
   await expect(fixture.run()).rejects.toThrow(/incomplete/i);
 });
 
 test("Responses rejects a completed generation without usable text", async () => {
-  const fixture = await loadResponse({
-    status: "completed",
-    output_text: "   ",
-    output: [],
-  });
+  const fixture = await loadResponse(completedTextResponse("   "));
 
   await expect(fixture.run()).rejects.toThrow(/empty/i);
 });
 
 test("Responses keeps frozen model parameters instead of new live defaults", async () => {
-  const fixture = await loadResponse({
-    status: "completed",
-    output_text: "Recovered notes",
-    output: [],
-  });
+  const fixture = await loadResponse(completedTextResponse("Recovered notes"));
 
   await expect(fixture.runFrozen()).resolves.toBe("Recovered notes");
   expect(fixture.responsesCreate).toHaveBeenCalledWith(
@@ -188,7 +175,7 @@ test.each([
 ])(
   "notes on %s avoids cache writes for unique meeting inputs",
   async (model) => {
-    const fixture = await loadResponse(completed("Notes"), model);
+    const fixture = await loadResponse(completedTextResponse("Notes"), model);
 
     await expect(fixture.run()).resolves.toBe("Notes");
     expect(fixture.responsesCreate.mock.calls[0][0]).toMatchObject({
@@ -206,7 +193,7 @@ test.each([
   "gpt-5-nano",
   "unknown-model",
 ])("notes on %s omits unsupported explicit-cache fields", async (model) => {
-  const fixture = await loadResponse(completed("Notes"), model);
+  const fixture = await loadResponse(completedTextResponse("Notes"), model);
 
   await expect(fixture.run()).resolves.toBe("Notes");
   expect(fixture.responsesCreate.mock.calls[0][0]).not.toHaveProperty(
@@ -215,7 +202,7 @@ test.each([
 });
 
 test("non-notes chat roles keep their existing cache behavior", async () => {
-  const fixture = await loadResponse(completed("Correction"));
+  const fixture = await loadResponse(completedTextResponse("Correction"));
 
   await expect(fixture.runCorrection()).resolves.toBe("Correction");
   expect(fixture.responsesCreate.mock.calls[0][0]).not.toHaveProperty(
@@ -224,7 +211,7 @@ test("non-notes chat roles keep their existing cache behavior", async () => {
 });
 
 test("ordinary text callers keep their existing cache behavior", async () => {
-  const fixture = await loadResponse(completed("Summary"));
+  const fixture = await loadResponse(completedTextResponse("Summary"));
   const { generateOpenAIText } =
     await import("../../src/services/openaiTextService");
 
@@ -263,7 +250,7 @@ test("Responses continuation preserves encrypted reasoning and assistant phase",
         },
       ],
     },
-    { status: "completed", output_text: "second", output: [] },
+    completedTextResponse("second"),
   ]);
 
   await expect(fixture.run()).resolves.toBe("First second");
@@ -289,12 +276,7 @@ test("Responses continuation preserves encrypted reasoning and assistant phase",
 
 test("Responses never publishes a prefix when the request budget is exhausted", async () => {
   const fixture = await loadResponse(
-    ["one", "two", "three"].map((text) => ({
-      status: "incomplete",
-      incomplete_details: { reason: "max_output_tokens" },
-      output_text: text,
-      output: [],
-    })),
+    ["one", "two", "three"].map((text) => incompleteResponse(text)),
   );
 
   await expect(fixture.run()).rejects.toThrow(/request limit/i);
@@ -302,24 +284,14 @@ test("Responses never publishes a prefix when the request budget is exhausted", 
 });
 
 test("Responses rejects reasoning-only truncation without repeating requests", async () => {
-  const fixture = await loadResponse({
-    status: "incomplete",
-    incomplete_details: { reason: "max_output_tokens" },
-    output_text: "",
-    output: [],
-  });
+  const fixture = await loadResponse(incompleteResponse(""));
 
   await expect(fixture.run()).rejects.toThrow(/incomplete/i);
   expect(fixture.responsesCreate).toHaveBeenCalledTimes(1);
 });
 
 test("Responses rejects truncated JSON instead of concatenating partial objects", async () => {
-  await loadResponse({
-    status: "incomplete",
-    incomplete_details: { reason: "max_output_tokens" },
-    output_text: '{"summarySentence":',
-    output: [],
-  });
+  await loadResponse(incompleteResponse('{"summarySentence":'));
   const textService = await import("../../src/services/openaiTextService");
 
   await expect(
@@ -336,8 +308,11 @@ test("Responses rejects truncated JSON instead of concatenating partial objects"
 test.each(["completed", "incomplete"])(
   "Responses rejects repeated text in a %s continuation",
   async (status) => {
-    const repeated = { ...truncated("Repeated"), status };
-    const fixture = await loadResponse([truncated("Repeated"), repeated]);
+    const repeated = { ...incompleteResponse("Repeated"), status };
+    const fixture = await loadResponse([
+      incompleteResponse("Repeated"),
+      repeated,
+    ]);
 
     await expect(fixture.run()).rejects.toThrow(/no progress/i);
     expect(fixture.responsesCreate).toHaveBeenCalledTimes(2);
@@ -345,16 +320,16 @@ test.each(["completed", "incomplete"])(
 );
 
 test("Responses rejects the accumulated prefix after continuation fails", async () => {
-  const fixture = await loadResponse(truncated("First"));
+  const fixture = await loadResponse(incompleteResponse("First"));
   fixture.responsesCreate
-    .mockResolvedValueOnce(truncated("First"))
+    .mockResolvedValueOnce(incompleteResponse("First"))
     .mockRejectedValueOnce(new Error("provider failed"));
 
   await expect(fixture.run()).rejects.toThrow("provider failed");
 });
 
 test("Responses does not dispatch when already cancelled", async () => {
-  const fixture = await loadResponse(completed("Unused"));
+  const fixture = await loadResponse(completedTextResponse("Unused"));
   const controller = new AbortController();
   controller.abort(new Error("cancelled"));
 
@@ -363,13 +338,13 @@ test("Responses does not dispatch when already cancelled", async () => {
 });
 
 test("Responses checks cancellation when a continuation settles", async () => {
-  const fixture = await loadResponse(truncated("First"));
+  const fixture = await loadResponse(incompleteResponse("First"));
   const controller = new AbortController();
   fixture.responsesCreate
-    .mockResolvedValueOnce(truncated("First"))
+    .mockResolvedValueOnce(incompleteResponse("First"))
     .mockImplementationOnce(() => {
       controller.abort(new Error("cancelled"));
-      return Promise.resolve(completed("Second"));
+      return Promise.resolve(completedTextResponse("Second"));
     });
 
   await expect(fixture.run(controller.signal)).rejects.toThrow("cancelled");
@@ -377,11 +352,11 @@ test("Responses checks cancellation when a continuation settles", async () => {
 });
 
 test("Responses stops after cancellation at the first settlement", async () => {
-  const fixture = await loadResponse(truncated("First"));
+  const fixture = await loadResponse(incompleteResponse("First"));
   const controller = new AbortController();
   fixture.responsesCreate.mockImplementationOnce(() => {
     controller.abort(new Error("cancelled"));
-    return Promise.resolve(truncated("First"));
+    return Promise.resolve(incompleteResponse("First"));
   });
 
   await expect(fixture.run(controller.signal)).rejects.toThrow("cancelled");
@@ -389,7 +364,9 @@ test("Responses stops after cancellation at the first settlement", async () => {
 });
 
 test("Responses maps strict structured output to the requested schema", async () => {
-  const fixture = await loadResponse(completed('{"title":"Notes"}'));
+  const fixture = await loadResponse(
+    completedTextResponse('{"title":"Notes"}'),
+  );
   const textService = await import("../../src/services/openaiTextService");
   const schema = {
     type: "object",

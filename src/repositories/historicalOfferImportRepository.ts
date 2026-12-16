@@ -1,3 +1,4 @@
+import { sameSubscriptionPointer } from "../utils/subscriptionPointer";
 import {
   historyWriterBoundaryKey,
   HISTORY_WRITER_VERSION,
@@ -49,12 +50,8 @@ export const getHistoricalOfferImportRepository = () => ({
     if (
       store.historicalOfferImports.get(key)?.revision !== expected?.revision ||
       store.offerUsages.get(usageKey)?.revision !== usageExpected?.revision ||
-      operation?.revision !== input.operation?.revision ||
-      operation?.attemptId !== input.operation?.attemptId ||
-      operation?.mode !== input.operation?.mode ||
-      Boolean(pointer) !== Boolean(input.pointer) ||
-      pointer?.stripeSubscriptionId !== input.pointer?.stripeSubscriptionId ||
-      pointer?.stripeSyncRevision !== input.pointer?.stripeSyncRevision
+      !matchesPurchaseOperation(operation, input.operation) ||
+      !sameSubscriptionPointer(pointer, input.pointer)
     )
       return false;
     if (!matchesStoredBoundary(next)) return false;
@@ -63,6 +60,17 @@ export const getHistoricalOfferImportRepository = () => ({
     return true;
   },
 });
+
+function matchesPurchaseOperation(
+  current: HistoricalOfferImportWrite["operation"],
+  expected: HistoricalOfferImportWrite["operation"],
+): boolean {
+  return (
+    current?.revision === expected?.revision &&
+    current?.attemptId === expected?.attemptId &&
+    current?.mode === expected?.mode
+  );
+}
 
 function matchesStoredBoundary(next: HistoricalOfferImport): boolean {
   if (next.state !== "unused") return true;

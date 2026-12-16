@@ -47,21 +47,38 @@ import { autoCompletionPolicySchema } from "../../src/types/meetingCompletionPol
 import { speechDetectionModeSchema } from "../../src/config/speechDetection";
 import { transcriptCorrespondenceSchema } from "../../src/types/transcriptCorrespondence";
 
+function settledSpeech(transcript: string) {
+  return {
+    userId: "speaker",
+    timestamp: 2000,
+    transcript,
+    processing: false,
+    audioOnlyProcessing: false,
+  };
+}
+
+function firstSpeakerPcm() {
+  return {
+    kind: "pcm" as const,
+    spans: [
+      { sourceId: "user:speaker", sequence: 0, startByte: 0, endByte: 3840 },
+    ],
+  };
+}
+
+function latestTranscription(artifacts: CheckpointArtifactInput[]) {
+  return completedTranscriptionSchema.parse(
+    JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
+  );
+}
+
 test("completedTranscriptionCheckpointSurvivesWithoutFinalization", async () => {
   const { meeting, artifacts } = await fixture();
   startRecordingContentCheckpoint(meeting);
   await meeting.recordingContentTask;
-  meeting.audioData.audioFiles.push({
-    userId: "speaker",
-    timestamp: 2000,
-    transcript: "Usable generated speech",
-    processing: false,
-    audioOnlyProcessing: false,
-  });
+  meeting.audioData.audioFiles.push(settledSpeech("Usable generated speech"));
   checkpointCompletedTranscription(meeting);
-  const payload = completedTranscriptionSchema.parse(
-    JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-  );
+  const payload = latestTranscription(artifacts);
   expect(payload.entries[0].text).toBe("Usable generated speech");
   expect(payload.capture.channelId).toBe("voice");
   expect(meeting.channelId).toBe("separate-notes");
@@ -96,9 +113,7 @@ test.each([undefined, "synthetic-notes"])(
       file.transcript = "Authoritative slow speech";
       file.processing = false;
       checkpointCompletedTranscription(meeting);
-      const payload = completedTranscriptionSchema.parse(
-        JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-      );
+      const payload = latestTranscription(artifacts);
       expect(payload.entries.map(({ text }) => text)).toEqual([
         "Authoritative slow speech",
       ]);
@@ -266,20 +281,12 @@ test("new recordings stay finishable by a pre-simplification worker", async () =
     throw new Error("Original recording settings unavailable");
   preSimplificationSettings.parse(context.settings.value);
   preSimplificationPrompts.parse(context.prompts);
-  meeting.audioData.audioFiles.push({
-    userId: "speaker",
-    timestamp: 2000,
-    transcript: "Usable generated speech",
-    processing: false,
-    audioOnlyProcessing: false,
-  });
+  meeting.audioData.audioFiles.push(settledSpeech("Usable generated speech"));
   checkpointCompletedTranscription(meeting, {
     cleanup: "disabled",
     finalText: "Usable generated speech",
   });
-  const transcript = completedTranscriptionSchema.parse(
-    JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-  );
+  const transcript = latestTranscription(artifacts);
   preSimplificationProcessing.parse(transcript.processing);
 });
 
@@ -432,13 +439,7 @@ test("late usable transcript caller publishes after PCM completion without chang
     expect(await meeting.recordingCapture.finish()).toBe(true);
     expect(audioCommits).toBe(1);
     const audioPointer = meeting.recordingCheckpoint!;
-    meeting.audioData.audioFiles.push({
-      userId: "speaker",
-      timestamp: 2000,
-      transcript: "Late usable speech",
-      processing: false,
-      audioOnlyProcessing: false,
-    });
+    meeting.audioData.audioFiles.push(settledSpeech("Late usable speech"));
     checkpointCompletedTranscription(meeting);
     expect(await meeting.recordingCapture.drainContent()).toBe(true);
     const verified = await producer.read(meeting.recordingCheckpoint!);
@@ -511,16 +512,9 @@ test("selected fast prefix keeps its own byte receipt after full slow failure", 
   const { meeting, artifacts } = await fixture();
   startRecordingContentCheckpoint(meeting);
   await meeting.recordingContentTask;
-  const prefix = {
-    kind: "pcm" as const,
-    spans: [
-      { sourceId: "user:speaker", sequence: 0, startByte: 0, endByte: 3840 },
-    ],
-  };
+  const prefix = firstSpeakerPcm();
   meeting.audioData.audioFiles.push({
-    userId: "speaker",
-    timestamp: 2000,
-    transcript: "retained prefix",
+    ...settledSpeech("retained prefix"),
     transcriptCorrespondence: prefix,
     fastTranscripts: [
       {
@@ -531,13 +525,9 @@ test("selected fast prefix keeps its own byte receipt after full slow failure", 
       },
     ],
     transcriptionFailed: true,
-    processing: false,
-    audioOnlyProcessing: false,
   });
   checkpointCompletedTranscription(meeting);
-  const payload = completedTranscriptionSchema.parse(
-    JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-  );
+  const payload = latestTranscription(artifacts);
   expect(payload.entries).toHaveLength(1);
   expect(payload.entries[0]).toMatchObject({
     text: "retained prefix",
@@ -551,20 +541,11 @@ test.each([false, true])(
     const { meeting, artifacts } = await fixture();
     startRecordingContentCheckpoint(meeting);
     await meeting.recordingContentTask;
-    const omitted = {
-      kind: "pcm" as const,
-      spans: [
-        { sourceId: "user:speaker", sequence: 0, startByte: 0, endByte: 3840 },
-      ],
-    };
+    const omitted = firstSpeakerPcm();
     meeting.audioData.audioFiles.push({
-      userId: "speaker",
-      timestamp: 2000,
+      ...settledSpeech(""),
       slowTranscript: "",
-      transcript: "",
       terminalOmission: omitted,
-      processing: false,
-      audioOnlyProcessing: false,
     });
     if (finalized)
       captureRecordingTranscriptScope(meeting, meeting.audioData.audioFiles);
@@ -572,9 +553,7 @@ test.each([false, true])(
       meeting,
       finalized ? { cleanup: "disabled", finalText: "" } : undefined,
     );
-    const payload = completedTranscriptionSchema.parse(
-      JSON.parse(Buffer.from(artifacts.at(-1)!.bytes).toString()),
-    );
+    const payload = latestTranscription(artifacts);
     expect(payload.entries).toEqual([]);
     expect(payload.omitted).toEqual(omitted);
     if (finalized)
@@ -592,17 +571,8 @@ test("failed finalization keeps immutable pre-pass baseline and sole late text e
   startRecordingContentCheckpoint(meeting);
   await meeting.recordingContentTask;
   const baseline = {
-    userId: "speaker",
-    timestamp: 2000,
-    transcript: "Original pre-pass words",
-    transcriptCorrespondence: {
-      kind: "pcm" as const,
-      spans: [
-        { sourceId: "user:speaker", sequence: 0, startByte: 0, endByte: 3840 },
-      ],
-    },
-    processing: false,
-    audioOnlyProcessing: false,
+    ...settledSpeech("Original pre-pass words"),
+    transcriptCorrespondence: firstSpeakerPcm(),
   };
   meeting.audioData.audioFiles.push(baseline);
   checkpointCompletedTranscription(meeting);
@@ -656,22 +626,8 @@ test.each(["pcm", "text_only"] as const)(
     startRecordingContentCheckpoint(meeting);
     await meeting.recordingContentTask;
     const first = {
-      userId: "speaker",
-      timestamp: 2000,
-      transcript: "Compile input",
-      transcriptCorrespondence: {
-        kind: "pcm" as const,
-        spans: [
-          {
-            sourceId: "user:speaker",
-            sequence: 0,
-            startByte: 0,
-            endByte: 3840,
-          },
-        ],
-      },
-      processing: false,
-      audioOnlyProcessing: false,
+      ...settledSpeech("Compile input"),
+      transcriptCorrespondence: firstSpeakerPcm(),
     };
     meeting.audioData.audioFiles.push(first);
     guardRecordingFinalization(meeting);
@@ -924,12 +880,8 @@ test("actual compile freezes selected membership before asynchronous cleanup", a
   await meeting.recordingContentTask;
   Object.assign(meeting.guild.members, { cache: new Map() });
   const first = {
-    userId: "speaker",
-    timestamp: 2000,
-    transcript: "Original input",
+    ...settledSpeech("Original input"),
     transcriptCorrespondence: { kind: "text_only" as const },
-    processing: false,
-    audioOnlyProcessing: false,
   };
   meeting.audioData.audioFiles.push(first);
   Object.assign(meeting.runtimeConfig!.premiumTranscription, {

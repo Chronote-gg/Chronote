@@ -84,6 +84,21 @@ afterEach(() => {
   config.mock.enabled = original.mock;
   config.stripe.renewalReactivationEnabled = original.gate;
 });
+function restoreInput(
+  f: ReturnType<typeof fixture>,
+  request: RenewalRequest,
+  options: { analyticsOptOut: boolean; now?: number },
+) {
+  return {
+    stripe: f.stripe,
+    guildId,
+    payerId,
+    request,
+    analyticsOptOut: options.analyticsOptOut,
+    now: options.now ?? now,
+  };
+}
+
 async function consent(f: ReturnType<typeof fixture>): Promise<RenewalRequest> {
   const view = await readFixtureState(f);
   if (view.state.kind !== "off" || view.state.action.kind !== "ready")
@@ -105,14 +120,9 @@ it.each(["classic", "flexible"])(
       };
     const request = await consent(f);
     const offers = structuredClone(getMockStore().offerUsages);
-    const result = await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: true,
-      now,
-    });
+    const result = await restoreRenewal(
+      restoreInput(f, request, { analyticsOptOut: true }),
+    );
     expect(result.kind).toBe("confirmed");
     expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.update.mock.calls[0][1]).toEqual(
@@ -147,14 +157,9 @@ it("expired new consent cannot create an operation or payment", async () => {
   const f = fixture();
   const request = await consent(f);
   expect(
-    await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: false,
-      now: now + 300000,
-    }),
+    await restoreRenewal(
+      restoreInput(f, request, { analyticsOptOut: false, now: now + 300000 }),
+    ),
   ).toEqual({ kind: "changed" });
   expect(f.update).not.toHaveBeenCalled();
   expect(getMockStore().renewalOperations.size).toBe(0);
@@ -220,14 +225,7 @@ it("disabled gate blocks new writes while preserving a known end date", async ()
     action: { kind: "review_in_stripe", reason: "direct_unavailable" },
   });
   expect(
-    await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: false,
-      now,
-    }),
+    await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false })),
   ).toEqual({ kind: "changed" });
   expect(f.update).not.toHaveBeenCalled();
 });
@@ -265,14 +263,9 @@ it("an expired submitted quote recovers the same operation after a read outage",
   config.stripe.renewalReactivationEnabled = false;
   expect(
     (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: true,
-        now: now + 400000,
-      })
+      await restoreRenewal(
+        restoreInput(f, request, { analyticsOptOut: true, now: now + 400000 }),
+      )
     ).kind,
   ).toBe("confirmed");
   expect(f.update).toHaveBeenCalledTimes(1);
@@ -282,16 +275,8 @@ it("a completed old request never undoes a later cancellation", async () => {
   const f = fixture();
   const request = await consent(f);
   expect(
-    (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now,
-      })
-    ).kind,
+    (await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false })))
+      .kind,
   ).toBe("confirmed");
   f.provider = {
     ...f.provider,
@@ -300,14 +285,9 @@ it("a completed old request never undoes a later cancellation", async () => {
   };
   expect(
     (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now: now + 5000,
-      })
+      await restoreRenewal(
+        restoreInput(f, request, { analyticsOptOut: false, now: now + 5000 }),
+      )
     ).kind,
   ).toBe("changed");
   expect(f.update).toHaveBeenCalledTimes(1);
@@ -321,16 +301,8 @@ it("post-write price drift becomes review without rollback or recancellation", a
     return response(f.provider);
   });
   expect(
-    (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now,
-      })
-    ).kind,
+    (await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false })))
+      .kind,
   ).toBe("needs_review");
   expect(f.update).toHaveBeenCalledTimes(1);
   expect(getMockStore().renewalControls.size).toBe(1);
@@ -345,14 +317,9 @@ it("reviewed operations can confirm after native terms return to the approved co
     patchFixturePrice(f, { unit_amount: 2400 });
     return response(f.provider);
   });
-  const first = await restoreRenewal({
-    stripe: f.stripe,
-    guildId,
-    payerId,
-    request,
-    analyticsOptOut: false,
-    now,
-  });
+  const first = await restoreRenewal(
+    restoreInput(f, request, { analyticsOptOut: false }),
+  );
   expect(first.kind).toBe("needs_review");
   f.provider = {
     ...originalProvider,
@@ -363,14 +330,9 @@ it("reviewed operations can confirm after native terms return to the approved co
   config.stripe.renewalReactivationEnabled = false;
   expect(
     (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now: now + 400000,
-      })
+      await restoreRenewal(
+        restoreInput(f, request, { analyticsOptOut: false, now: now + 400000 }),
+      )
     ).kind,
   ).toBe("confirmed");
   expect(f.update).toHaveBeenCalledTimes(1);
@@ -382,14 +344,12 @@ it("unapplied operations past the retry window remain held without another updat
   await submitUnknown(f, request, false);
   expect(
     (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now: now + 23 * 60 * 60 * 1000,
-      })
+      await restoreRenewal(
+        restoreInput(f, request, {
+          analyticsOptOut: false,
+          now: now + 23 * 60 * 60 * 1000,
+        }),
+      )
     ).kind,
   ).toBe("needs_review");
   expect(f.update).toHaveBeenCalledTimes(1);
@@ -407,16 +367,8 @@ it("changed terms before consent application create no operation or update", asy
     },
   };
   expect(
-    (
-      await restoreRenewal({
-        stripe: f.stripe,
-        guildId,
-        payerId,
-        request,
-        analyticsOptOut: false,
-        now,
-      })
-    ).kind,
+    (await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false })))
+      .kind,
   ).toBe("changed");
   expect(f.update).not.toHaveBeenCalled();
   expect(getMockStore().renewalOperations.size).toBe(0);
@@ -454,14 +406,7 @@ it("stored analytics opt-out stays attached to the new operation", async () => {
     metadata: { ...f.provider.metadata, analytics_opt_out: "true" },
   };
   const request = await consent(f);
-  await restoreRenewal({
-    stripe: f.stripe,
-    guildId,
-    payerId,
-    request,
-    analyticsOptOut: false,
-    now,
-  });
+  await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false }));
   expect(
     [...getMockStore().renewalOperations.values()][0].analyticsOptOut,
   ).toBe(true);
@@ -491,14 +436,9 @@ it("moves a known provider identity drift to review without retrying the update"
     f.provider = { ...f.provider, customer: "cus_changed" };
     return response(f.provider);
   });
-  const result = await restoreRenewal({
-    stripe: f.stripe,
-    guildId,
-    payerId,
-    request,
-    analyticsOptOut: false,
-    now,
-  });
+  const result = await restoreRenewal(
+    restoreInput(f, request, { analyticsOptOut: false }),
+  );
   expect(result.kind).toBe("needs_review");
   expect([...getMockStore().renewalOperations.values()][0].state).toBe(
     "needs_review",
@@ -521,14 +461,9 @@ it("retains a later browser opt-out on an unresolved renewal operation", async (
   const request = await consent(f);
   f.update.mockRejectedValueOnce(Error("lost response"));
   await submitUnknown(f, request, false);
-  await restoreRenewal({
-    stripe: f.stripe,
-    guildId,
-    payerId,
-    request,
-    analyticsOptOut: true,
-    now: now + 1000,
-  });
+  await restoreRenewal(
+    restoreInput(f, request, { analyticsOptOut: true, now: now + 1000 }),
+  );
   expect(
     [...getMockStore().renewalOperations.values()][0].analyticsOptOut,
   ).toBe(true);
@@ -539,14 +474,9 @@ it("suppresses a pending operation outcome when DNT arrives during recovery", as
     const request = await consent(f);
     f.update.mockRejectedValueOnce(Error("uncertain transport"));
     await submitUnknown(f, request, false);
-    await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: true,
-      now: now + 1000,
-    });
+    await restoreRenewal(
+      restoreInput(f, request, { analyticsOptOut: true, now: now + 1000 }),
+    );
     expect(jest.mocked(captureEvent).mock.calls.map(([name]) => name)).toEqual([
       "billing_renewal_reactivation_requested",
     ]);
@@ -568,14 +498,7 @@ it("publishes only the first persisted review result, even when a later check co
       };
       return response(f.provider);
     });
-    await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: false,
-      now,
-    });
+    await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false }));
     f.provider = {
       ...structuredClone(sourceSubscription),
       cancel_at: null,
@@ -584,14 +507,9 @@ it("publishes only the first persisted review result, even when a later check co
     };
     expect(
       (
-        await restoreRenewal({
-          stripe: f.stripe,
-          guildId,
-          payerId,
-          request,
-          analyticsOptOut: false,
-          now: now + 1000,
-        })
+        await restoreRenewal(
+          restoreInput(f, request, { analyticsOptOut: false, now: now + 1000 }),
+        )
       ).kind,
     ).toBe("confirmed");
     expect(
@@ -653,14 +571,9 @@ it("retains a newly stored subscription opt-out before recording the recovery re
     };
     expect(
       (
-        await restoreRenewal({
-          stripe: f.stripe,
-          guildId,
-          payerId,
-          request,
-          analyticsOptOut: false,
-          now: now + 1000,
-        })
+        await restoreRenewal(
+          restoreInput(f, request, { analyticsOptOut: false, now: now + 1000 }),
+        )
       ).kind,
     ).toBe("confirmed");
     expect(
@@ -678,14 +591,7 @@ async function submitUnknown(
   analyticsOptOut: boolean,
 ) {
   await expect(
-    restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut,
-      now,
-    }),
+    restoreRenewal(restoreInput(f, request, { analyticsOptOut })),
   ).rejects.toThrow();
   expect([...getMockStore().renewalOperations.values()][0].state).toBe(
     "applying",
@@ -765,14 +671,7 @@ async function expectVerifyingRenewal(
   request: RenewalRequest,
 ) {
   expect(
-    await restoreRenewal({
-      stripe: f.stripe,
-      guildId,
-      payerId,
-      request,
-      analyticsOptOut: false,
-      now,
-    }),
+    await restoreRenewal(restoreInput(f, request, { analyticsOptOut: false })),
   ).toMatchObject({ kind: "processing" });
   expect([...getMockStore().renewalOperations.values()][0].state).toBe(
     "verifying",

@@ -176,39 +176,30 @@ describe("parseAlarmMessage", () => {
     expect(alarm.region).toBe("us-east-1");
   });
 
-  it("passes through region codes unchanged", () => {
-    const msg = JSON.stringify({
+  function regionMessage(region: string) {
+    return JSON.stringify({
       AlarmName: "test",
       NewStateValue: "ALARM",
       OldStateValue: "OK",
-      Region: "eu-west-2",
+      Region: region,
     });
-    const alarm = parseAlarmMessage(msg);
-    expect(alarm.region).toBe("eu-west-2");
-  });
+  }
 
-  it("passes through multi-digit region codes unchanged", () => {
-    const msg = JSON.stringify({
-      AlarmName: "test",
-      NewStateValue: "ALARM",
-      OldStateValue: "OK",
-      Region: "ap-southeast-10",
-    });
-    const alarm = parseAlarmMessage(msg);
-    expect(alarm.region).toBe("ap-southeast-10");
+  it.each([
+    { name: "passes through region codes unchanged", region: "eu-west-2" },
+    {
+      name: "passes through multi-digit region codes unchanged",
+      region: "ap-southeast-10",
+    },
+  ])("$name", ({ region }) => {
+    expect(parseAlarmMessage(regionMessage(region)).region).toBe(region);
   });
 
   it("falls back to AWS_REGION for unknown region labels", () => {
     const origRegion = process.env.AWS_REGION;
     process.env.AWS_REGION = "ap-southeast-1";
     try {
-      const msg = JSON.stringify({
-        AlarmName: "test",
-        NewStateValue: "ALARM",
-        OldStateValue: "OK",
-        Region: "Some Unknown Region",
-      });
-      const alarm = parseAlarmMessage(msg);
+      const alarm = parseAlarmMessage(regionMessage("Some Unknown Region"));
       expect(alarm.region).toBe("ap-southeast-1");
     } finally {
       if (origRegion === undefined) delete process.env.AWS_REGION;
@@ -340,6 +331,17 @@ describe("buildEmbed", () => {
 describe("handler", () => {
   const originalEnv = process.env;
 
+  function alarmEvent(...messages: string[]) {
+    return { Records: messages.map((Message) => ({ Sns: { Message } })) };
+  }
+
+  async function handleWithEmptyTokenCache() {
+    jest.resetModules();
+    const freshModule =
+      await import("../../_infra/lambda/discord_alert/handler.mjs");
+    return freshModule.handler(alarmEvent(ALARM_SNS_MESSAGE));
+  }
+
   beforeEach(() => {
     process.env = {
       ...originalEnv,
@@ -360,63 +362,35 @@ describe("handler", () => {
   });
 
   it("processes an SNS event with one record", async () => {
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
-
-    const result = await handler(event);
+    const result = await handler(alarmEvent(ALARM_SNS_MESSAGE));
     expect(result).toEqual({ statusCode: 200 });
   });
 
   it("processes an SNS event with multiple records", async () => {
-    const event = {
-      Records: [
-        { Sns: { Message: ALARM_SNS_MESSAGE } },
-        { Sns: { Message: OK_SNS_MESSAGE } },
-      ],
-    };
-
-    const result = await handler(event);
+    const result = await handler(alarmEvent(ALARM_SNS_MESSAGE, OK_SNS_MESSAGE));
     expect(result).toEqual({ statusCode: 200 });
   });
 
   it("throws when DISCORD_CHANNEL_ID is missing", async () => {
     delete process.env.DISCORD_CHANNEL_ID;
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
 
-    await expect(handler(event)).rejects.toThrow(
+    await expect(handler(alarmEvent(ALARM_SNS_MESSAGE))).rejects.toThrow(
       "DISCORD_CHANNEL_ID is not configured",
     );
   });
 
   it("throws when DISCORD_BOT_TOKEN_SECRET_ARN is missing", async () => {
     delete process.env.DISCORD_BOT_TOKEN_SECRET_ARN;
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
 
-    // Re-import the module to clear the cached token
-    jest.resetModules();
-    const freshModule =
-      await import("../../_infra/lambda/discord_alert/handler.mjs");
-    await expect(freshModule.handler(event)).rejects.toThrow(
+    await expect(handleWithEmptyTokenCache()).rejects.toThrow(
       "DISCORD_BOT_TOKEN_SECRET_ARN is not configured",
     );
   });
 
   it("throws when Secrets Manager returns no SecretString", async () => {
     mockSmSend.mockResolvedValueOnce({ SecretString: undefined });
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
 
-    // Re-import the module to clear the cached token
-    jest.resetModules();
-    const freshModule =
-      await import("../../_infra/lambda/discord_alert/handler.mjs");
-    await expect(freshModule.handler(event)).rejects.toThrow(
+    await expect(handleWithEmptyTokenCache()).rejects.toThrow(
       "Secret does not contain a string value",
     );
   });
@@ -426,20 +400,16 @@ describe("handler", () => {
       statusCode: 403,
       body: JSON.stringify({ message: "Missing Permissions" }),
     };
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
 
-    await expect(handler(event)).rejects.toThrow("Discord API 403");
+    await expect(handler(alarmEvent(ALARM_SNS_MESSAGE))).rejects.toThrow(
+      "Discord API 403",
+    );
   });
 
   it("handles non-JSON Discord API response on success", async () => {
     mockHttpResponse = { statusCode: 200, body: "OK" };
-    const event = {
-      Records: [{ Sns: { Message: ALARM_SNS_MESSAGE } }],
-    };
 
-    const result = await handler(event);
+    const result = await handler(alarmEvent(ALARM_SNS_MESSAGE));
     expect(result).toEqual({ statusCode: 200 });
   });
 });

@@ -4,7 +4,6 @@ import { withMeetingCaptureNotice } from "../../../../utils/meetingCaptureNotice
 import { useSearch } from "@tanstack/react-router";
 import {
   Box,
-  Button,
   Center,
   Drawer,
   Group,
@@ -17,10 +16,9 @@ import {
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useMediaQuery } from "@mantine/hooks";
-import { IconUsers, IconSparkles } from "@tabler/icons-react";
+import { IconUsers } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 import { trpc } from "../../../services/trpc";
-import { buildApiUrl } from "../../../services/apiClient";
 import { uiOverlays } from "../../../uiTokens";
 import {
   endLiveMeeting,
@@ -35,9 +33,20 @@ import { useMeetingDetail } from "../hooks/useMeetingDetail";
 import { useMeetingUpdateFeedback } from "../hooks/useMeetingUpdateFeedback";
 import { useMeetingNotesSaves } from "../hooks/useMeetingNotesSaves";
 import {
+  useMeetingShareDialogs,
+  useMeetingSharing,
+} from "../hooks/useMeetingSharing";
+import { useMeetingNotionActions } from "../hooks/useMeetingNotionActions";
+import {
+  useMeetingNotesCorrection,
+  useNotesCorrectionDraft,
+} from "../hooks/useMeetingNotesCorrection";
+import {
   processingPanelProps,
   resolveDetailErrorMessage,
   resolveRenameDraft,
+  type MeetingDetailInput,
+  type MeetingDetails,
 } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
@@ -46,14 +55,10 @@ import { MeetingSummaryPanel } from "./MeetingSummaryPanel";
 import MeetingNotesEditorModal from "./MeetingNotesEditorModal";
 import MeetingNotesImportModal from "./MeetingNotesImportModal";
 import { downloadMeetingExport } from "./meetingExport";
-import {
-  MeetingShareModal,
-  type MeetingShareVisibility,
-} from "../../../features/meetingShares/MeetingShareModal";
+import { MeetingShareModal } from "../../../features/meetingShares/MeetingShareModal";
 import PersonalMeetingShareModal from "../../../features/meetingShares/PersonalMeetingShareModal";
 import { MeetingDrawerAccess } from "./MeetingDrawerAccess";
 import { MeetingDrawerTitle } from "./MeetingDrawerTitle";
-import { buildMeetingShareUrl } from "../../../utils/meetingShareLinks";
 import { meetingUpdateSaveCopy } from "./MeetingUpdateDeliveryStatus";
 import DictionaryTeachingModal from "../../../features/settings/DictionaryTeachingModal";
 import { MeetingDetailContent } from "./MeetingDetailContent";
@@ -69,33 +74,8 @@ type MeetingDetailDrawerProps = {
   onClose: () => void;
 };
 
-const isTrpcErrorWithCode = (
-  error: unknown,
-): error is { data?: { code?: string } } =>
-  Boolean(error && typeof error === "object" && "data" in error);
-
-function meetingShareDisabled(
-  ownershipScope: "guild" | "personal" | undefined,
-  personalShareManageable: boolean,
-  shareQuery: { isLoading: boolean; error: unknown },
-) {
-  if (ownershipScope === "personal") return !personalShareManageable;
-  if (shareQuery.isLoading) return true;
-  const error = shareQuery.error;
-  return (
-    isTrpcErrorWithCode(error) &&
-    (error.data?.code === "FORBIDDEN" || error.data?.code === "NOT_FOUND")
-  );
-}
-
-function drawerShareUrl(serverId: string | null, shareId: string | null) {
-  const origin = typeof window !== "undefined" ? window.location.origin : null;
-  if (!origin || !serverId || !shareId) return "";
-  return buildMeetingShareUrl({ origin, serverId, shareId });
-}
-
 function liveCaptureProps(
-  meeting: NonNullable<ReturnType<typeof useMeetingDetail>["meeting"]>,
+  meeting: MeetingDetails,
   streamMeeting?: LiveMeetingMeta | null,
 ) {
   if (streamMeeting?.meetingId !== meeting.meetingId || !streamMeeting.capture)
@@ -106,6 +86,49 @@ function liveCaptureProps(
     captureCoverage: streamMeeting.captureCoverage ?? meeting.captureCoverage,
     recoveryNotice: streamMeeting.recoveryNotice ?? meeting.recoveryNotice,
   };
+}
+
+function summaryText(
+  meeting: MeetingDetails,
+  detail: MeetingDetailInput | null,
+  displayStatus: ReturnType<typeof useMeetingDetail>["displayStatus"],
+) {
+  if (displayStatus !== "unavailable") {
+    return { summary: meeting.summary, notes: meeting.notes };
+  }
+  return {
+    summary:
+      !detail?.notes?.trim() && !detail?.summarySentence?.trim()
+        ? ""
+        : meeting.summary,
+    notes: detail?.notes ?? "",
+  };
+}
+
+function summaryClipboard(detail: MeetingDetailInput | null) {
+  const summaryCopyText = detail
+    ? withMeetingCaptureNotice(detail.notes ?? "", detail)
+    : "";
+  const canCopySummary = Boolean(detail?.notes?.trim());
+
+  const handleCopySummary = async () => {
+    if (!canCopySummary) return;
+    try {
+      await navigator.clipboard.writeText(summaryCopyText);
+      notifications.show({
+        color: "green",
+        message: "Summary copied to clipboard.",
+      });
+    } catch (err) {
+      notifications.show({
+        color: "red",
+        message: "Unable to copy the summary. Please try again.",
+      });
+      console.error("Failed to copy summary", err);
+    }
+  };
+
+  return { copyDisabled: !canCopySummary, onCopySummary: handleCopySummary };
 }
 
 function useDrawerLayout(fullScreen: boolean) {
@@ -161,34 +184,11 @@ export default function MeetingDetailDrawer({
   const [notesEditorModalOpen, setNotesEditorModalOpen] = useState(false);
   const [notesImportModalOpen, setNotesImportModalOpen] = useState(false);
 
-  const [notesCorrectionModalOpen, setNotesCorrectionModalOpen] =
-    useState(false);
-  const [notesCorrectionDraft, setNotesCorrectionDraft] = useState("");
-  const [notesCorrectionDiff, setNotesCorrectionDiff] = useState<string | null>(
-    null,
-  );
-
-  const [notesCorrectionToken, setNotesCorrectionToken] = useState<
-    string | null
-  >(null);
-  const [notesCorrectionChanged, setNotesCorrectionChanged] = useState<
-    boolean | null
-  >(null);
-  const [dictionaryTeachingModalOpen, setDictionaryTeachingModalOpen] =
-    useState(false);
-  const [dictionaryTeachingInstruction, setDictionaryTeachingInstruction] =
-    useState("");
-  const [dictionaryTeachingContextToken, setDictionaryTeachingContextToken] =
-    useState<string | undefined>();
+  const correctionDraft = useNotesCorrectionDraft();
   const initializedMeetingIdRef = useRef<string | null>(null);
 
-  const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [accessEditorOpen, setAccessEditorOpen] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-  const [personalShareModalOpen, setPersonalShareModalOpen] = useState(false);
-  const [personalShareError, setPersonalShareError] = useState<string | null>(
-    null,
-  );
+  const dialogs = useMeetingShareDialogs();
+  const { accessEditorOpen, setAccessEditorOpen } = dialogs;
 
   const deliveryFeedback = useMeetingUpdateFeedback({
     opened,
@@ -226,10 +226,13 @@ export default function MeetingDetailDrawer({
   const archiveMutation = trpc.meetings.setArchived.useMutation();
   const renameMutation = trpc.meetings.rename.useMutation();
   const feedbackMutation = trpc.feedback.submitSummary.useMutation();
-  const suggestNotesCorrectionMutation =
-    trpc.meetings.suggestNotesCorrection.useMutation();
-  const applyNotesCorrectionMutation =
-    trpc.meetings.applyNotesCorrection.useMutation();
+  const correctionModalProps = useMeetingNotesCorrection({
+    selectedGuildId,
+    selectedMeetingId,
+    canManageSelectedGuild,
+    draft: correctionDraft,
+    feedback: deliveryFeedback,
+  });
   const {
     updateNotesMutation,
     importNotesMutation,
@@ -244,76 +247,23 @@ export default function MeetingDetailDrawer({
     onImported: () => setNotesImportModalOpen(false),
   });
 
-  const shareStateQuery = trpc.meetingShares.getShareState.useQuery(
-    {
-      serverId: selectedGuildId ?? "",
-      meetingId: selectedMeetingId ?? "",
-    },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        selectedMeetingId &&
-        detail?.ownershipScope !== "personal",
-      ),
-    },
-  );
-  const shareMutation = trpc.meetingShares.setVisibility.useMutation();
-  const rotateShareMutation = trpc.meetingShares.rotate.useMutation();
-  const personalShareManageable = detail?.personalShareManageable === true;
-  const personalShareStateQuery = trpc.meetings.personalShareState.useQuery(
-    {
-      serverId: selectedGuildId ?? "",
-      meetingId: selectedMeetingId ?? "",
-    },
-    {
-      enabled: Boolean(
-        selectedGuildId && selectedMeetingId && personalShareManageable,
-      ),
-    },
-  );
-  const personalShareMutation =
-    trpc.meetings.setPersonalShareGrants.useMutation();
-  const shareDisabled = meetingShareDisabled(
-    detail?.ownershipScope,
-    personalShareManageable,
-    shareStateQuery,
-  );
-  const notionStatusQuery = trpc.notion.status.useQuery();
-  const notionExportStatusQuery = trpc.notion.exportStatus.useQuery(
-    {
-      serverId: selectedGuildId ?? "",
-      meetingId: selectedMeetingId ?? "",
-    },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        selectedMeetingId &&
-        notionStatusQuery.data?.configured,
-      ),
-    },
-  );
-  const notionExportMutation = trpc.notion.exportMeeting.useMutation();
-  const notionSyncMutation = trpc.notion.syncMeeting.useMutation();
-  const notionRetryAutomationMutation =
-    trpc.notion.retryAutomationExport.useMutation();
-
-  const summaryCopyText = detail
-    ? withMeetingCaptureNotice(detail.notes ?? "", detail)
-    : "";
-  const canCopySummary = Boolean(detail?.notes?.trim());
-
-  const meetingSharingPolicy =
-    shareStateQuery.data?.meetingSharingPolicy ?? "server";
-  const sharingEnabled = meetingSharingPolicy !== "off";
-  const publicSharingEnabled = meetingSharingPolicy === "public";
-  const shareVisibility = (shareStateQuery.data?.state.visibility ??
-    "private") as MeetingShareVisibility;
-  const shareId = shareStateQuery.data?.state.shareId ?? null;
-  const shareDisplayVisibility: MeetingShareVisibility =
-    shareVisibility === "public" && !publicSharingEnabled
-      ? "server"
-      : shareVisibility;
-  const shareUrl = drawerShareUrl(selectedGuildId, shareId);
+  const sharing = useMeetingSharing({
+    selectedGuildId,
+    selectedMeetingId,
+    detail,
+    dialogs,
+    trpcUtils,
+    invalidateMeetingLists,
+  });
+  const canManageMeetingMetadata =
+    canManageSelectedGuild || sharing.personalShareManageable;
+  const notion = useMeetingNotionActions({
+    selectedGuildId,
+    selectedMeetingId,
+    canRetry: canManageMeetingMetadata,
+    trpcUtils,
+  });
+  const clipboard = summaryClipboard(detail);
 
   useEffect(() => {
     if (!opened) initializedMeetingIdRef.current = null;
@@ -327,143 +277,10 @@ export default function MeetingDetailDrawer({
     setFeedbackDraft("");
     setFeedbackModalOpen(false);
 
-    setShareModalOpen(false);
-    setShareError(null);
-    setPersonalShareModalOpen(false);
-    setPersonalShareError(null);
-
+    dialogs.reset();
     setNotesEditorModalOpen(false);
-
-    setNotesCorrectionDraft("");
-    setNotesCorrectionDiff(null);
-    setNotesCorrectionToken(null);
-    setNotesCorrectionChanged(null);
-    setNotesCorrectionModalOpen(false);
-    notifications.hide("notes-correction-teaching-offer");
-    setDictionaryTeachingModalOpen(false);
-    setDictionaryTeachingInstruction("");
-    setDictionaryTeachingContextToken(undefined);
+    correctionDraft.resetForMeeting();
   }, [meeting, opened]);
-
-  const openNotesCorrectionModal = () => {
-    setNotesCorrectionModalOpen(true);
-    setNotesCorrectionDraft("");
-    setNotesCorrectionDiff(null);
-    setNotesCorrectionToken(null);
-    setNotesCorrectionChanged(null);
-  };
-
-  const closeNotesCorrectionModal = () => {
-    setNotesCorrectionModalOpen(false);
-    setNotesCorrectionDraft("");
-    setNotesCorrectionDiff(null);
-    setNotesCorrectionToken(null);
-    setNotesCorrectionChanged(null);
-  };
-
-  const handleNotesCorrectionDraftChange = (value: string) => {
-    setNotesCorrectionDraft(value);
-    setNotesCorrectionDiff(null);
-    setNotesCorrectionToken(null);
-    setNotesCorrectionChanged(null);
-  };
-
-  const handleNotesCorrectionGenerate = async () => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    const trimmed = notesCorrectionDraft.trim();
-    if (!trimmed) {
-      notifications.show({
-        color: "red",
-        message: "Add a suggestion before generating a proposal.",
-      });
-      return;
-    }
-
-    try {
-      const result = await suggestNotesCorrectionMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-        suggestion: trimmed,
-      });
-      setNotesCorrectionDiff(result.diff);
-      setNotesCorrectionToken(result.token);
-      setNotesCorrectionChanged(result.changed);
-      if (!result.changed) {
-        notifications.show({
-          message:
-            "No changes suggested. Try adding more detail to your correction.",
-        });
-      }
-    } catch (error) {
-      console.error("Failed to suggest notes correction", error);
-      notifications.show({
-        color: "red",
-        message: "Unable to generate a proposal right now.",
-      });
-    }
-  };
-
-  const handleNotesCorrectionApply = async () => {
-    if (!selectedGuildId || !selectedMeetingId || !notesCorrectionToken) return;
-    const savedSelectionKey = selectionKey;
-    try {
-      const result = await applyNotesCorrectionMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-        token: notesCorrectionToken,
-      });
-      if (!acknowledgeSave(result.delivery, savedSelectionKey)) return;
-      closeNotesCorrectionModal();
-      const contextExpiresAtMs = result.dictionaryTeachingContextExpiresAtMs;
-      if (
-        canManageSelectedGuild &&
-        result.dictionaryTeachingContextToken &&
-        contextExpiresAtMs &&
-        result.dictionaryTeachingInstruction
-      ) {
-        setDictionaryTeachingContextToken(
-          result.dictionaryTeachingContextToken,
-        );
-        setDictionaryTeachingInstruction(result.dictionaryTeachingInstruction);
-        notifications.show({
-          id: "notes-correction-teaching-offer",
-          title: meetingUpdateSaveCopy(result.delivery),
-          autoClose: Math.max(1, contextExpiresAtMs - Date.now()),
-          message: (
-            <Stack gap="xs">
-              <Text size="sm">
-                Want Chronote to recognize this correction in future meetings?
-              </Text>
-              <Button
-                size="compact-sm"
-                variant="light"
-                leftSection={<IconSparkles size={14} />}
-                onClick={() => {
-                  notifications.hide("notes-correction-teaching-offer");
-                  if (Date.now() >= contextExpiresAtMs) {
-                    setDictionaryTeachingContextToken(undefined);
-                  }
-                  setDictionaryTeachingModalOpen(true);
-                }}
-              >
-                Teach Chronote from this correction
-              </Button>
-            </Stack>
-          ),
-        });
-      } else {
-        notifications.show({ message: meetingUpdateSaveCopy(result.delivery) });
-      }
-      await refreshSavedMeeting();
-    } catch (error) {
-      if (!isCurrentSelection(savedSelectionKey)) return;
-      console.error("Failed applying notes correction", error);
-      notifications.show({
-        color: "red",
-        message: "Unable to apply this correction right now.",
-      });
-    }
-  };
 
   useEffect(() => {
     if (!selectedMeetingId) {
@@ -484,15 +301,8 @@ export default function MeetingDetailDrawer({
     setFeedbackDraft("");
     setNotesEditorModalOpen(false);
     setNotesImportModalOpen(false);
-    closeNotesCorrectionModal();
-    notifications.hide("notes-correction-teaching-offer");
-    setDictionaryTeachingModalOpen(false);
-    setDictionaryTeachingInstruction("");
-    setDictionaryTeachingContextToken(undefined);
-    setShareModalOpen(false);
-    setShareError(null);
-    setPersonalShareModalOpen(false);
-    setPersonalShareError(null);
+    correctionDraft.resetForClose();
+    dialogs.reset();
   };
 
   const handleCloseDrawer = () => {
@@ -665,187 +475,9 @@ export default function MeetingDetailDrawer({
     setFeedbackDraft("");
   };
 
-  const handleCopySummary = async () => {
-    if (!canCopySummary) return;
-    try {
-      await navigator.clipboard.writeText(summaryCopyText);
-      notifications.show({
-        color: "green",
-        message: "Summary copied to clipboard.",
-      });
-    } catch (err) {
-      notifications.show({
-        color: "red",
-        message: "Unable to copy the summary. Please try again.",
-      });
-      console.error("Failed to copy summary", err);
-    }
-  };
-
   const handleDownload = () => {
     if (!detail || !meeting) return;
     downloadMeetingExport(detail, meeting);
-  };
-
-  const handleConnectNotion = () => {
-    const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    const url = `${buildApiUrl("/api/notion/connect")}?redirect=${encodeURIComponent(
-      redirect,
-    )}`;
-    window.location.assign(url);
-  };
-
-  const handleExportToNotion = async () => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    try {
-      const result = await notionExportMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-      });
-      notifications.show({ message: "Meeting notes exported to Notion." });
-      await trpcUtils.notion.exportStatus.invalidate();
-      if (result.pageUrl) {
-        window.open(result.pageUrl, "_blank", "noopener,noreferrer");
-      }
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Unable to export to Notion right now.";
-      notifications.show({ color: "red", message });
-    }
-  };
-
-  const handleSyncToNotion = async () => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    try {
-      await notionSyncMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-      });
-      notifications.show({ message: "Notion page synced." });
-      await trpcUtils.notion.exportStatus.invalidate();
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Unable to sync Notion right now.";
-      notifications.show({ color: "red", message });
-    }
-  };
-
-  const handleRetryNotionAutomation = async () => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    try {
-      await notionRetryAutomationMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-      });
-      notifications.show({ message: "Notion automation retried." });
-      await trpcUtils.notion.exportStatus.invalidate();
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Unable to retry Notion automation right now.";
-      notifications.show({ color: "red", message });
-    }
-  };
-
-  const handleOpenNotionPage = () => {
-    const pageUrl = notionExportStatusQuery.data?.pageUrl;
-    if (!pageUrl) return;
-    window.open(pageUrl, "_blank", "noopener,noreferrer");
-  };
-
-  const handleOpenShare = () => {
-    if (shareDisabled) {
-      return;
-    }
-    if (detail?.ownershipScope === "personal") {
-      setPersonalShareModalOpen(true);
-      return;
-    }
-    setShareModalOpen(true);
-  };
-
-  const handleCopyShareLink = async () => {
-    if (!shareUrl) return;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      notifications.show({ color: "green", message: "Share link copied." });
-    } catch (err) {
-      console.error("Failed to copy share link", err);
-      notifications.show({
-        color: "red",
-        message: "Unable to copy the share link right now.",
-      });
-    }
-  };
-
-  const handleSetShareVisibility = async (
-    next: MeetingShareVisibility,
-    options?: { acknowledgePublic?: boolean },
-  ) => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    setShareError(null);
-    try {
-      const result = await shareMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-        visibility: next,
-        acknowledgePublic: options?.acknowledgePublic,
-      });
-      if (result.state.rotated) {
-        notifications.show({ message: "Share link rotated." });
-      }
-      await shareStateQuery.refetch();
-    } catch (err) {
-      console.error("Failed to update meeting share visibility", err);
-      setShareError("Unable to update sharing right now.");
-    }
-  };
-
-  const handleRotateShare = async () => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    setShareError(null);
-    try {
-      await rotateShareMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-      });
-      notifications.show({ message: "Share link rotated." });
-      await shareStateQuery.refetch();
-    } catch (err) {
-      console.error("Failed to rotate meeting share", err);
-      setShareError("Unable to rotate the link right now.");
-    }
-  };
-
-  const handleSetPersonalShareGrants = async (input: {
-    userIds: string[];
-    guildIds: string[];
-  }) => {
-    if (!selectedGuildId || !selectedMeetingId) return;
-    setPersonalShareError(null);
-    try {
-      await personalShareMutation.mutateAsync({
-        serverId: selectedGuildId,
-        meetingId: selectedMeetingId,
-        userIds: input.userIds,
-        guildIds: input.guildIds,
-      });
-      notifications.show({ message: "Personal sharing updated." });
-      await Promise.all([
-        personalShareStateQuery.refetch(),
-        trpcUtils.meetings.detail.invalidate(),
-        invalidateMeetingLists(),
-      ]);
-      setPersonalShareModalOpen(false);
-    } catch (err) {
-      console.error("Failed to update personal meeting sharing", err);
-      setPersonalShareError("Unable to update personal sharing right now.");
-    }
   };
 
   const playback = useMeetingPlayback(
@@ -854,137 +486,146 @@ export default function MeetingDetailDrawer({
     selectedMeetingId,
     meeting,
   );
-  const canManageMeetingMetadata =
-    canManageSelectedGuild || detail?.personalShareManageable === true;
-  const audioSection = meeting ? (
-    <MeetingAudioPanel
-      key={meeting.id}
-      audioUrl={meeting.audioUrl}
-      {...playback.audioPanelProps}
-      accessEnabled={meeting.audioAccessEnabled}
-    />
-  ) : null;
 
-  const notionConfigured = notionStatusQuery.data?.configured ?? false;
-  const notionConnected = notionStatusQuery.data?.connected ?? false;
-  const notionExportStatus = notionExportStatusQuery.data;
-  const notionExportStatusLoading =
-    notionConfigured &&
-    notionConnected &&
-    (notionExportStatusQuery.isLoading || notionExportStatusQuery.isFetching);
-  const notionExportStatusUnavailable =
-    notionConfigured &&
-    notionConnected &&
-    Boolean(notionExportStatusQuery.error);
-  const notionActionPending =
-    notionExportMutation.isPending ||
-    notionSyncMutation.isPending ||
-    notionRetryAutomationMutation.isPending;
-  const notionAutomationStatus = notionExportStatus?.source === "automation";
-  const notionAutomationNeedsRetry =
-    notionAutomationStatus &&
-    (!notionExportStatus.exported ||
-      notionExportStatus.outdated ||
-      Boolean(notionExportStatus.lastError));
-  const canRetryNotionAutomation =
-    canManageSelectedGuild || personalShareManageable;
-  const notionActionLabel = !notionConfigured
-    ? "Notion unavailable"
-    : notionExportStatusLoading
-      ? "Loading Notion status..."
-      : notionExportStatusUnavailable || !notionExportStatus
-        ? "Notion status unavailable"
-        : notionAutomationStatus
-          ? notionAutomationNeedsRetry
-            ? canRetryNotionAutomation
-              ? "Retry Notion automation"
-              : "Notion automation needs attention"
-            : undefined
-          : !notionConnected
-            ? "Connect Notion"
-            : !notionExportStatus.exported
-              ? "Export to Notion"
-              : notionExportStatus.outdated
-                ? "Sync latest to Notion"
-                : "Sync to Notion";
-  const handleNotionAction = !notionConfigured
-    ? undefined
-    : notionExportStatusLoading ||
-        notionExportStatusUnavailable ||
-        !notionExportStatus
-      ? undefined
-      : notionAutomationStatus
-        ? notionAutomationNeedsRetry && canRetryNotionAutomation
-          ? handleRetryNotionAutomation
-          : undefined
-        : !notionConnected
-          ? handleConnectNotion
-          : !notionExportStatus.exported
-            ? handleExportToNotion
-            : handleSyncToNotion;
+  function renderMeetingContent() {
+    const manageAccess = (
+      <MeetingDrawerAccess
+        drawerOpened={opened}
+        serverId={selectedGuildId}
+        meetingId={selectedMeetingId}
+        canManageGuild={canManageSelectedGuild}
+        ownershipScope={detail?.ownershipScope}
+        status={meeting?.status ?? displayStatus}
+        opened={accessEditorOpen}
+        onOpenedChange={setAccessEditorOpen}
+        invalidateMeetingLists={invalidateMeetingLists}
+      />
+    );
 
-  const summarySection = meeting ? (
-    <MeetingSummaryPanel
-      summary={
-        displayStatus === "unavailable" &&
-        !detail?.notes?.trim() &&
-        !detail?.summarySentence?.trim()
-          ? ""
-          : meeting.summary
-      }
-      notes={
-        displayStatus === "unavailable" ? (detail?.notes ?? "") : meeting.notes
-      }
-      {...processingPanelProps(meeting)}
-      {...liveCaptureProps(
-        meeting,
-        liveStreamEnabled ? liveStream.meeting : undefined,
-      )}
-      summaryFeedback={summaryFeedback}
-      feedbackPending={feedbackMutation.isPending}
-      copyDisabled={!canCopySummary}
-      scrollable={layout.compact}
-      onFeedbackUp={handleSummaryFeedbackUp}
-      onFeedbackDown={handleSummaryFeedbackDown}
-      onCopySummary={handleCopySummary}
-      onEditNotes={() => setNotesEditorModalOpen(true)}
-      onImportNotes={() => setNotesImportModalOpen(true)}
-      notionActionLabel={notionActionLabel}
-      notionActionPending={notionActionPending}
-      notionPageUrl={notionExportStatus?.pageUrl}
-      onNotionAction={handleNotionAction}
-      onOpenNotionPage={handleOpenNotionPage}
-      onSuggestCorrection={openNotesCorrectionModal}
-    />
-  ) : null;
+    if (detailError) {
+      return (
+        <Stack align="center" py="xl">
+          <Text c="dimmed">{resolveDetailErrorMessage(detailError)}</Text>
+          {manageAccess}
+        </Stack>
+      );
+    }
+    if (detailLoading) {
+      return (
+        <Center py="xl">
+          <Loader color="brand" />
+        </Center>
+      );
+    }
+    if (!meeting) return null;
 
-  const attendeesSection = meeting ? (
-    <Surface p="md">
-      <Group gap="xs" mb="xs">
-        <ThemeIcon variant="light" color="cyan">
-          <IconUsers size={16} />
-        </ThemeIcon>
-        <Text fw={600}>Attendees</Text>
-      </Group>
-      <Text size="sm" c="dimmed">
-        {displayAttendees.join(", ")}
-      </Text>
-    </Surface>
-  ) : null;
+    const audioSection = (
+      <MeetingAudioPanel
+        key={meeting.id}
+        audioUrl={meeting.audioUrl}
+        {...playback.audioPanelProps}
+        accessEnabled={meeting.audioAccessEnabled}
+      />
+    );
 
-  const manageAccess = (
-    <MeetingDrawerAccess
-      drawerOpened={opened}
-      serverId={selectedGuildId}
-      meetingId={selectedMeetingId}
-      canManageGuild={canManageSelectedGuild}
-      ownershipScope={detail?.ownershipScope}
-      status={meeting?.status ?? displayStatus}
-      opened={accessEditorOpen}
-      onOpenedChange={setAccessEditorOpen}
-      invalidateMeetingLists={invalidateMeetingLists}
-    />
-  );
+    const summarySection = (
+      <MeetingSummaryPanel
+        {...summaryText(meeting, detail, displayStatus)}
+        {...processingPanelProps(meeting)}
+        {...liveCaptureProps(
+          meeting,
+          liveStreamEnabled ? liveStream.meeting : undefined,
+        )}
+        summaryFeedback={summaryFeedback}
+        feedbackPending={feedbackMutation.isPending}
+        {...clipboard}
+        scrollable={layout.compact}
+        onFeedbackUp={handleSummaryFeedbackUp}
+        onFeedbackDown={handleSummaryFeedbackDown}
+        onEditNotes={() => setNotesEditorModalOpen(true)}
+        onImportNotes={() => setNotesImportModalOpen(true)}
+        {...notion}
+        onSuggestCorrection={correctionDraft.openNotesCorrectionModal}
+      />
+    );
+
+    const attendeesSection = (
+      <Surface p="md">
+        <Group gap="xs" mb="xs">
+          <ThemeIcon variant="light" color="cyan">
+            <IconUsers size={16} />
+          </ThemeIcon>
+          <Text fw={600}>Attendees</Text>
+        </Group>
+        <Text size="sm" c="dimmed">
+          {displayAttendees.join(", ")}
+        </Text>
+      </Surface>
+    );
+
+    return (
+      <>
+        <MeetingUpdateDeliveryRow
+          meeting={meeting}
+          resolveDelivery={deliveryFeedback.resolveDelivery}
+        />
+        <Stack gap="md" style={layout.stackStyle}>
+          {liveStreamEnabled ? (
+            <MeetingDetailStreamNotice
+              status={liveStream.status}
+              onRecheck={liveStream.retry}
+            />
+          ) : null}
+          <MeetingDetailHeader
+            meeting={meeting}
+            displayStatus={displayStatus}
+            canManageSelectedGuild={canManageSelectedGuild}
+            canManageMeetingMetadata={canManageMeetingMetadata}
+            endMeetingPreflightLoading={endMeetingPreflightLoading}
+            archivePending={archiveMutation.isPending}
+            sharePending={sharing.sharePending}
+            shareDisabled={sharing.shareDisabled}
+            manageAccess={manageAccess}
+            fullScreen={fullScreen}
+            mobile={layout.mobile}
+            onEndMeeting={preflightEndMeeting}
+            onDownload={handleDownload}
+            onShare={sharing.onShare}
+            onArchiveToggle={() => {
+              setArchiveNextState(!meeting.archivedAt);
+              setArchiveModalOpen(true);
+            }}
+            onToggleFullScreen={handleToggleFullScreen}
+          />
+
+          <MeetingShareModal
+            {...sharing.guildModalProps}
+            meetingTitle={meeting.title}
+          />
+
+          <MeetingDetailContent
+            mobile={layout.mobile}
+            fullScreen={fullScreen}
+            transcriptAccessEnabled={meeting.transcriptAccessEnabled}
+            liveStreamEnabled={liveStreamEnabled}
+            liveStream={liveStream}
+            meetingId={meeting.meetingId}
+            transcript={{
+              events: displayEvents,
+              ...playback.timelineProps,
+              activeFilters,
+              onFiltersChange: setActiveFilters,
+              emptyLabel: timelineEmptyLabel,
+            }}
+            audioSection={audioSection}
+            summarySection={summarySection}
+            attendeesSection={attendeesSection}
+            onOpenFullScreen={handleToggleFullScreen}
+          />
+        </Stack>
+      </>
+    );
+  }
 
   return (
     <Drawer
@@ -1039,16 +680,7 @@ export default function MeetingDetailDrawer({
           }}
         >
           <MeetingDetailModals
-            notesCorrectionModalOpen={notesCorrectionModalOpen}
-            notesCorrectionDraft={notesCorrectionDraft}
-            notesCorrectionDiff={notesCorrectionDiff}
-            notesCorrectionChanged={notesCorrectionChanged}
-            onNotesCorrectionDraftChange={handleNotesCorrectionDraftChange}
-            onNotesCorrectionModalClose={closeNotesCorrectionModal}
-            onNotesCorrectionGenerate={handleNotesCorrectionGenerate}
-            onNotesCorrectionApply={handleNotesCorrectionApply}
-            notesCorrectionGenerating={suggestNotesCorrectionMutation.isPending}
-            notesCorrectionApplying={applyNotesCorrectionMutation.isPending}
+            {...correctionModalProps}
             feedbackModalOpen={feedbackModalOpen}
             feedbackDraft={feedbackDraft}
             onFeedbackDraftChange={setFeedbackDraft}
@@ -1077,15 +709,8 @@ export default function MeetingDetailDrawer({
           />
           {selectedGuildId ? (
             <DictionaryTeachingModal
-              opened={dictionaryTeachingModalOpen}
+              {...correctionDraft.teachingModalProps}
               serverId={selectedGuildId}
-              initialInstruction={dictionaryTeachingInstruction}
-              correctionContextToken={dictionaryTeachingContextToken}
-              onClose={() => {
-                setDictionaryTeachingModalOpen(false);
-                setDictionaryTeachingInstruction("");
-                setDictionaryTeachingContextToken(undefined);
-              }}
               onSaved={() =>
                 trpcUtils.dictionary.list.invalidate({
                   serverId: selectedGuildId,
@@ -1108,100 +733,10 @@ export default function MeetingDetailDrawer({
             onImport={handleNotesImport}
           />
           <PersonalMeetingShareModal
-            opened={personalShareModalOpen}
-            onClose={() => setPersonalShareModalOpen(false)}
+            {...sharing.personalModalProps}
             meetingTitle={meeting?.title}
-            accessGrants={personalShareStateQuery.data?.accessGrants ?? []}
-            saving={personalShareMutation.isPending}
-            error={personalShareError}
-            onSave={handleSetPersonalShareGrants}
           />
-          {detailError ? (
-            <Stack align="center" py="xl">
-              <Text c="dimmed">{resolveDetailErrorMessage(detailError)}</Text>
-              {manageAccess}
-            </Stack>
-          ) : detailLoading ? (
-            <Center py="xl">
-              <Loader color="brand" />
-            </Center>
-          ) : meeting ? (
-            <>
-              <MeetingUpdateDeliveryRow
-                meeting={meeting}
-                resolveDelivery={deliveryFeedback.resolveDelivery}
-              />
-              <Stack gap="md" style={layout.stackStyle}>
-                {liveStreamEnabled ? (
-                  <MeetingDetailStreamNotice
-                    status={liveStream.status}
-                    onRecheck={liveStream.retry}
-                  />
-                ) : null}
-                <MeetingDetailHeader
-                  meeting={meeting}
-                  displayStatus={displayStatus}
-                  canManageSelectedGuild={canManageSelectedGuild}
-                  canManageMeetingMetadata={canManageMeetingMetadata}
-                  endMeetingPreflightLoading={endMeetingPreflightLoading}
-                  archivePending={archiveMutation.isPending}
-                  sharePending={
-                    shareMutation.isPending ||
-                    rotateShareMutation.isPending ||
-                    personalShareMutation.isPending
-                  }
-                  shareDisabled={shareDisabled}
-                  manageAccess={manageAccess}
-                  fullScreen={fullScreen}
-                  mobile={layout.mobile}
-                  onEndMeeting={preflightEndMeeting}
-                  onDownload={handleDownload}
-                  onShare={handleOpenShare}
-                  onArchiveToggle={() => {
-                    setArchiveNextState(!meeting.archivedAt);
-                    setArchiveModalOpen(true);
-                  }}
-                  onToggleFullScreen={handleToggleFullScreen}
-                />
-
-                <MeetingShareModal
-                  opened={shareModalOpen}
-                  onClose={() => setShareModalOpen(false)}
-                  meetingTitle={meeting.title}
-                  sharingEnabled={sharingEnabled}
-                  publicSharingEnabled={publicSharingEnabled}
-                  visibility={shareDisplayVisibility}
-                  shareUrl={shareUrl}
-                  shareError={shareError}
-                  sharePending={shareMutation.isPending}
-                  rotatePending={rotateShareMutation.isPending}
-                  onCopyLink={handleCopyShareLink}
-                  onSetVisibility={handleSetShareVisibility}
-                  onRotate={handleRotateShare}
-                />
-
-                <MeetingDetailContent
-                  mobile={layout.mobile}
-                  fullScreen={fullScreen}
-                  transcriptAccessEnabled={meeting.transcriptAccessEnabled}
-                  liveStreamEnabled={liveStreamEnabled}
-                  liveStream={liveStream}
-                  meetingId={meeting.meetingId}
-                  transcript={{
-                    events: displayEvents,
-                    ...playback.timelineProps,
-                    activeFilters,
-                    onFiltersChange: setActiveFilters,
-                    emptyLabel: timelineEmptyLabel,
-                  }}
-                  audioSection={audioSection}
-                  summarySection={summarySection}
-                  attendeesSection={attendeesSection}
-                  onOpenFullScreen={handleToggleFullScreen}
-                />
-              </Stack>
-            </>
-          ) : null}
+          {renderMeetingContent()}
         </Box>
       ) : null}
     </Drawer>

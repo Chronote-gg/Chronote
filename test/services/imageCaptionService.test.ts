@@ -1,5 +1,5 @@
 import type { MeetingData } from "../../src/types/meeting-data";
-import type { ChatEntry } from "../../src/types/chat";
+import type { ChatAttachment, ChatEntry } from "../../src/types/chat";
 import type { Participant } from "../../src/types/participants";
 
 const buildMeeting = (chatLog: ChatEntry[]): MeetingData =>
@@ -63,6 +63,29 @@ const buildParticipant = (): Participant => ({
   serverNickname: "Test",
 });
 
+function meetingWithDiagram(...extraAttachments: ChatAttachment[]) {
+  return buildMeeting([
+    {
+      type: "message",
+      user: buildParticipant(),
+      channelId: "channel-1",
+      content: "",
+      messageId: "msg-1",
+      timestamp: "2025-01-01T00:00:00.000Z",
+      attachments: [
+        {
+          id: "att-1",
+          name: "diagram.png",
+          size: 1000,
+          url: "https://cdn.discordapp.com/attachments/mock/diagram.png",
+          contentType: "image/png",
+        },
+        ...extraAttachments,
+      ],
+    },
+  ]);
+}
+
 const loadModule = async (responseContent: string) => {
   jest.resetModules();
   const responsesCreate = jest.fn().mockResolvedValue({
@@ -90,34 +113,13 @@ describe("imageCaptionService", () => {
         visibleText: "Build -> Test -> Deploy",
       }),
     );
-    const participant = buildParticipant();
-    const chatLog: ChatEntry[] = [
-      {
-        type: "message",
-        user: participant,
-        channelId: "channel-1",
-        content: "",
-        messageId: "msg-1",
-        timestamp: "2025-01-01T00:00:00.000Z",
-        attachments: [
-          {
-            id: "att-1",
-            name: "diagram.png",
-            size: 1000,
-            url: "https://cdn.discordapp.com/attachments/mock/diagram.png",
-            contentType: "image/png",
-          },
-          {
-            id: "att-2",
-            name: "notes.pdf",
-            size: 1000,
-            url: "https://cdn.discordapp.com/attachments/mock/notes.pdf",
-            contentType: "application/pdf",
-          },
-        ],
-      },
-    ];
-    const meeting = buildMeeting(chatLog);
+    const meeting = meetingWithDiagram({
+      id: "att-2",
+      name: "notes.pdf",
+      size: 1000,
+      url: "https://cdn.discordapp.com/attachments/mock/notes.pdf",
+      contentType: "application/pdf",
+    });
     meeting.runtimeConfig!.modelChoices.imageCaption = "gpt-5.6-luna";
 
     const result = await module.captionMeetingImages(meeting);
@@ -173,27 +175,7 @@ describe("imageCaptionService", () => {
         visibleText: "abcdefghij",
       }),
     );
-    const participant = buildParticipant();
-    const chatLog: ChatEntry[] = [
-      {
-        type: "message",
-        user: participant,
-        channelId: "channel-1",
-        content: "",
-        messageId: "msg-1",
-        timestamp: "2025-01-01T00:00:00.000Z",
-        attachments: [
-          {
-            id: "att-1",
-            name: "diagram.png",
-            size: 1000,
-            url: "https://cdn.discordapp.com/attachments/mock/diagram.png",
-            contentType: "image/png",
-          },
-        ],
-      },
-    ];
-    const meeting = buildMeeting(chatLog);
+    const meeting = meetingWithDiagram();
     meeting.runtimeConfig!.visionCaptions.maxTotalChars = 5;
 
     await module.captionMeetingImages(meeting);
@@ -210,27 +192,7 @@ describe("imageCaptionService", () => {
         visibleText: "",
       }),
     );
-    const participant = buildParticipant();
-    const chatLog: ChatEntry[] = [
-      {
-        type: "message",
-        user: participant,
-        channelId: "channel-1",
-        content: "",
-        messageId: "msg-1",
-        timestamp: "2025-01-01T00:00:00.000Z",
-        attachments: [
-          {
-            id: "att-1",
-            name: "diagram.png",
-            size: 1000,
-            url: "https://cdn.discordapp.com/attachments/mock/diagram.png",
-            contentType: "image/png",
-          },
-        ],
-      },
-    ];
-    const meeting = buildMeeting(chatLog);
+    const meeting = meetingWithDiagram();
 
     const result = await module.captionMeetingImages(meeting);
 

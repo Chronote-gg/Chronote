@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { expectSdkAbort } from "../fixtures/sdkAbort";
+import { expectSdkAbort, heldSdkRequest } from "../fixtures/sdkAbort";
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { fetchChannelContext } from "../../src/services/channelContextService";
@@ -54,45 +54,19 @@ const reads: Array<[string, (signal: AbortSignal) => Promise<unknown>]> = [
 test.each(reads)(
   "%s cancellation settles its actual SDK request",
   async (_name, read) => {
-    let entered!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    let settled = false;
-    let watchdogFired = false;
+    const request = heldSdkRequest();
     const controller = new AbortController();
     const handler = jest
       .spyOn(NodeHttpHandler.prototype, "handle")
       .mockImplementation(async (_request, options) => {
         expect(options?.abortSignal).toBe(controller.signal);
-        try {
-          return await new Promise<never>((_resolve, reject) => {
-            const signal = options!.abortSignal!;
-            const abort = () => {
-              clearTimeout(watchdog);
-              signal.onabort = null;
-              reject(
-                Object.assign(new Error("generated abort"), {
-                  name: "AbortError",
-                }),
-              );
-            };
-            const watchdog = setTimeout(() => {
-              watchdogFired = true;
-              abort();
-            }, 1000);
-            signal.onabort = abort;
-            entered();
-          });
-        } finally {
-          settled = true;
-        }
+        return request.waitForAbort(options!.abortSignal!);
       });
     try {
       const task = read(controller.signal);
-      await expectSdkAbort({ task, started: ready, controller });
-      expect(settled).toBe(true);
-      expect(watchdogFired).toBe(false);
+      await expectSdkAbort({ task, started: request.started, controller });
+      expect(request.state.settled).toBe(true);
+      expect(request.state.watchdogFired).toBe(false);
       expect(handler).toHaveBeenCalledTimes(1);
     } finally {
       handler.mockRestore();

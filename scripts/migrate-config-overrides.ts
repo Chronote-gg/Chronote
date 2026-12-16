@@ -269,40 +269,9 @@ const migrateAutoRecordSetting = async (setting: AutoRecordSettings) => {
   const updatedBy = setting.createdBy;
   const isRecordAll = setting.recordAll || setting.channelId === "ALL";
 
-  if (isRecordAll) {
-    const scopeId = scopeIdForServer(setting.guildId);
-    await writeOverride({
-      scopeId,
-      configKey: AUTO_RECORD_KEYS.enabled,
-      value: setting.enabled,
-      updatedAt,
-      updatedBy,
-    });
-    if (setting.enabled && setting.textChannelId) {
-      await writeOverride({
-        scopeId,
-        configKey: AUTO_RECORD_KEYS.notesChannelId,
-        value: setting.textChannelId,
-        updatedAt,
-        updatedBy,
-      });
-    }
-    if (setting.enabled && setting.tags && setting.tags.length > 0) {
-      const normalized = normalizeTags(setting.tags);
-      if (normalized) {
-        await writeOverride({
-          scopeId,
-          configKey: AUTO_RECORD_KEYS.notesTags,
-          value: normalized.join(", "),
-          updatedAt,
-          updatedBy,
-        });
-      }
-    }
-    return;
-  }
-
-  const scopeId = scopeIdForChannel(setting.guildId, setting.channelId);
+  const scopeId = isRecordAll
+    ? scopeIdForServer(setting.guildId)
+    : scopeIdForChannel(setting.guildId, setting.channelId);
   await writeOverride({
     scopeId,
     configKey: AUTO_RECORD_KEYS.enabled,
@@ -310,7 +279,9 @@ const migrateAutoRecordSetting = async (setting: AutoRecordSettings) => {
     updatedAt,
     updatedBy,
   });
-  if (setting.enabled && setting.textChannelId) {
+  if (!setting.enabled) return;
+
+  if (setting.textChannelId) {
     await writeOverride({
       scopeId,
       configKey: AUTO_RECORD_KEYS.notesChannelId,
@@ -319,7 +290,7 @@ const migrateAutoRecordSetting = async (setting: AutoRecordSettings) => {
       updatedBy,
     });
   }
-  if (setting.enabled && setting.tags && setting.tags.length > 0) {
+  if (setting.tags?.length) {
     const normalized = normalizeTags(setting.tags);
     if (normalized) {
       await writeOverride({

@@ -5,184 +5,17 @@ jest.mock("../../src/services/runtimeApiOperationService", () => ({
 }));
 import { classifyHistoricalOfferInvoice } from "../../src/services/historicalOfferEvidence";
 import { acceptPurchaseSubscription } from "../../src/services/purchaseReconciliation";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
+import { getMockStore } from "../../src/repositories/mockStore";
 import { getPurchaseRepository } from "../../src/repositories/purchaseAttemptRepository";
 import { getOfferUsageRepository } from "../../src/repositories/offerUsageRepository";
-import type { PurchaseAttempt } from "../../src/types/purchase";
-import type {
-  StripeClient,
-  StripeSubscription,
-  StripeInvoice,
-  StripePrice,
-} from "../../src/types/stripe";
+import {
+  settlementGuildId as guildId,
+  settlementCreatedAt as createdAt,
+  offerSettlementFixture as fixture,
+  retiredPurchaseFixture,
+  historicalSettlementFixture as historicalFixture,
+} from "../fixtures/offerSettlement";
 
-const guildId = "111111111111111111";
-const createdAt = Date.parse("2026-10-14T12:00:00Z");
-async function fixture(annual = false) {
-  resetMockStore();
-  const offerId = annual ? "basic_annual_intro_v1" : "basic_intro_v1";
-  const unitAmount = annual ? 10000 : 1000;
-  const paid = annual ? 6000 : 600;
-  const operation: PurchaseAttempt = {
-    guildId,
-    attemptId: "op",
-    revision: "op-r1",
-    payerId: "payer",
-    customerId: "cus",
-    mode: "test",
-    fingerprint: "terms",
-    createdAt,
-    state: "open",
-    sessionId: "cs",
-    checkout: {
-      metadata: { intro_offer_id: offerId, intro_offer_coupon_id: "coupon" },
-      line_items: [{ price: "price", quantity: 1 }],
-      discounts: [{ coupon: "coupon" }],
-    },
-  };
-  const reserved = {
-    guildId,
-    mode: "test",
-    offerId,
-    revision: "offer-r1",
-    state: "reserved",
-    operationId: "op",
-    reservedAt: createdAt,
-    terms: {
-      priceId: "price",
-      couponId: "coupon",
-      currency: "usd",
-      interval: annual ? "year" : "month",
-      regularUnitAmount: unitAmount,
-      discountedUnitAmount: paid,
-      durationMonths: annual ? 12 : 3,
-    },
-  };
-  getMockStore().subscriptions.set(guildId, {
-    guildId,
-    status: "active",
-    tier: "basic",
-    subscriptionType: "stripe",
-    startDate: "now",
-    stripeCustomerId: "cus",
-    stripeSubscriptionId: "sub",
-    stripeSyncRevision: "sub-r1",
-  });
-  await getPurchaseRepository().compareAndWrite(
-    operation,
-    undefined,
-    getMockStore().subscriptions.get(guildId),
-    undefined,
-    { next: reserved, expected: undefined },
-  );
-  const discount = { id: "di", source: { type: "coupon", coupon: "coupon" } };
-  const transitions: Pick<
-    StripeInvoice["status_transitions"],
-    "paid_at" | "voided_at"
-  > = { paid_at: createdAt / 1000 + 1, voided_at: null };
-  const invoice = {
-    id: "in",
-    customer: "cus",
-    status: "paid",
-    livemode: false,
-    currency: "usd",
-    billing_reason: "subscription_create",
-    parent: { subscription_details: { subscription: "sub" } },
-    amount_paid: paid,
-    amount_remaining: 0,
-    subtotal: unitAmount,
-    total_excluding_tax: paid,
-    status_transitions: transitions,
-    discounts: [discount],
-    total_discount_amounts: [{ amount: unitAmount - paid, discount: "di" }],
-    lines: {
-      has_more: false,
-      data: [
-        {
-          id: "il",
-          invoice: "in",
-          currency: "usd",
-          livemode: false,
-          quantity: 1,
-          amount: unitAmount,
-          subtotal: unitAmount,
-          pricing: { price_details: { price: "price" } },
-          parent: {
-            subscription_item_details: {
-              subscription: "sub",
-              subscription_item: "si",
-              proration: false,
-            },
-          },
-          period: {
-            start: createdAt / 1000,
-            end: createdAt / 1000 + (annual ? 365 : 31) * 86400,
-          },
-          discount_amounts: [{ amount: unitAmount - paid, discount: "di" }],
-        },
-      ],
-    },
-  };
-  const subscription = {
-    id: "sub",
-    status: "active",
-    customer: "cus",
-    livemode: false,
-    metadata: {
-      guild_id: guildId,
-      discord_id: "payer",
-      purchase_attempt_id: "op",
-      intro_offer_id: offerId,
-      intro_offer_coupon_id: "coupon",
-    },
-    latest_invoice: "in",
-    discounts: [],
-    items: {
-      data: [
-        {
-          id: "si",
-          quantity: 1,
-          price: {
-            id: "price",
-            currency: "usd",
-            unit_amount: unitAmount,
-            recurring: {
-              interval: annual ? "year" : "month",
-              interval_count: 1,
-            },
-          },
-          current_period_start: createdAt / 1000,
-          current_period_end: invoice.lines.data[0].period.end,
-        },
-      ],
-    },
-  };
-  const stripe = {
-    invoices: { retrieve: jest.fn(async () => invoice) },
-    checkout: {
-      sessions: {
-        retrieve: jest.fn(async () => ({
-          id: "cs",
-          status: "complete",
-          customer: "cus",
-          livemode: false,
-          subscription: "sub",
-          invoice: "in",
-          metadata: { guild_id: guildId, purchase_attempt_id: "op" },
-        })),
-      },
-    },
-  };
-  return {
-    offerId,
-    invoice,
-    subscription,
-    stripe,
-    native: subscription as unknown as StripeSubscription,
-    client: stripe as unknown as StripeClient,
-    reserved,
-  };
-}
 beforeEach(() => {
   jest.useFakeTimers({ now: createdAt + 5000 });
 });
@@ -342,24 +175,10 @@ test("a later renewal recovers the original invoice from its associated complete
   f.stripe.invoices.retrieve.mockImplementation(async (id: string) =>
     id === "in-renewal" ? renewal : f.invoice,
   );
-  Object.assign(f.stripe, {
-    checkout: {
-      sessions: {
-        retrieve: jest.fn(async () => ({
-          id: "cs",
-          status: "complete",
-          customer: "cus",
-          livemode: false,
-          subscription: "sub",
-          invoice: "in",
-          metadata: { guild_id: guildId, purchase_attempt_id: "op" },
-        })),
-      },
-    },
-  });
   await acceptPurchaseSubscription(guildId, f.native, f.client, {
     invoiceId: "in-renewal",
   });
+  expect(f.stripe.checkout.sessions.retrieve).toHaveBeenCalledWith("cs");
   expect(
     await getOfferUsageRepository().get(guildId, f.offerId, "test"),
   ).toMatchObject({
@@ -395,51 +214,6 @@ test("the original invoice binding cannot be changed by a retry of the same purc
   expect((await repo.get(guildId))?.initialInvoiceId).toBe("in");
 });
 
-async function retiredPurchaseFixture(annual = false) {
-  const f = await fixture(annual);
-  f.subscription.status = "canceled";
-  const store = getMockStore();
-  const old = store.purchaseAttempts.get(guildId)!;
-  store.purchaseAttempts.set(guildId, {
-    ...old,
-    state: "completed",
-    subscriptionId: "sub",
-  });
-  const pointer = { ...store.subscriptions.get(guildId)!, status: "canceled" };
-  store.subscriptions.set(guildId, pointer);
-  const create = jest.fn(async () => {
-    const current = store.purchaseAttempts.get(guildId)!;
-    return {
-      id: "cs-new",
-      status: "open",
-      url: "https://checkout.stripe.com/new",
-      customer: "cus-new",
-      livemode: false,
-      metadata: { guild_id: guildId, purchase_attempt_id: current.attemptId },
-    };
-  });
-  Object.assign(f.stripe, {
-    subscriptions: { retrieve: jest.fn(async () => f.subscription) },
-    customers: { create: jest.fn(async () => ({ id: "cus-new" })) },
-  });
-  Object.assign(f.stripe.checkout.sessions, { create });
-  const { createInitialPurchase } =
-    await import("../../src/services/initialPurchaseService");
-  const purchase = () =>
-    createInitialPurchase({
-      stripe: f.client,
-      user: { id: "payer-new" },
-      guildId,
-      mode: "test",
-      expected: pointer,
-      checkout: {
-        line_items: [{ price: "price-regular", quantity: 1 }],
-        metadata: { guild_id: guildId, discord_id: "payer-new" },
-      },
-    });
-  return { ...f, old, create, purchase };
-}
-
 test.each([
   [false, 600],
   [true, 6000],
@@ -464,6 +238,15 @@ test.each([
   },
 );
 
+async function expectRetainedPurchase(
+  f: Awaited<ReturnType<typeof retiredPurchaseFixture>>,
+  reason: "purchase_pending" | "purchase_needs_review",
+) {
+  await expect(f.purchase()).rejects.toMatchObject({ reason });
+  expect(getMockStore().purchaseAttempts.get(guildId)?.attemptId).toBe("op");
+  expect(f.create).not.toHaveBeenCalled();
+}
+
 test("unsettled original payment cannot lose its purchase record during repurchase", async () => {
   const f = await retiredPurchaseFixture();
   f.invoice.status = "open";
@@ -482,33 +265,36 @@ test("unsettled original payment cannot lose its purchase record during repurcha
 test("a missing original invoice retains its control record during repurchase", async () => {
   const f = await retiredPurchaseFixture();
   f.subscription.latest_invoice = "";
-  await expect(f.purchase()).rejects.toMatchObject({
-    reason: "purchase_pending",
-  });
-  expect(getMockStore().purchaseAttempts.get(guildId)?.attemptId).toBe("op");
-  expect(f.create).not.toHaveBeenCalled();
+  await expectRetainedPurchase(f, "purchase_pending");
 });
 
 test("a payer mismatch cannot retire the old offer purchase", async () => {
   const f = await retiredPurchaseFixture();
   f.subscription.metadata.discord_id = "unexpected-payer";
-  await expect(f.purchase()).rejects.toMatchObject({
-    reason: "purchase_needs_review",
-  });
-  expect(getMockStore().purchaseAttempts.get(guildId)?.attemptId).toBe("op");
-  expect(f.create).not.toHaveBeenCalled();
+  await expectRetainedPurchase(f, "purchase_needs_review");
 });
+
+function voidOriginalInvoice(
+  invoice: Pick<
+    Awaited<ReturnType<typeof fixture>>["invoice"],
+    "status" | "amount_paid" | "amount_remaining" | "status_transitions"
+  >,
+  amountRemaining: number,
+  voidedAt: number,
+) {
+  invoice.status = "void";
+  invoice.amount_paid = 0;
+  invoice.amount_remaining = amountRemaining;
+  invoice.status_transitions.paid_at = null;
+  invoice.status_transitions.voided_at = voidedAt;
+}
 
 test.each([false, true])(
   "a concurrent revision prevents original settlement or void release (%s)",
   async (voided) => {
     const f = await retiredPurchaseFixture();
     if (voided) {
-      f.invoice.status = "void";
-      f.invoice.amount_paid = 0;
-      f.invoice.amount_remaining = 600;
-      f.invoice.status_transitions.paid_at = null;
-      f.invoice.status_transitions.voided_at = createdAt / 1000 + 86400;
+      voidOriginalInvoice(f.invoice, 600, createdAt / 1000 + 86400);
     }
     const module =
       await import("../../src/repositories/purchaseAttemptRepository");
@@ -546,11 +332,11 @@ test.each([false, true])(
   async (annual) => {
     const f = await retiredPurchaseFixture(annual);
     f.subscription.status = "incomplete_expired";
-    f.invoice.status = "void";
-    f.invoice.amount_paid = 0;
-    f.invoice.amount_remaining = annual ? 6000 : 600;
-    f.invoice.status_transitions.paid_at = null;
-    f.invoice.status_transitions.voided_at = createdAt / 1000 + 86400;
+    voidOriginalInvoice(
+      f.invoice,
+      annual ? 6000 : 600,
+      createdAt / 1000 + 86400,
+    );
     await expect(f.purchase()).resolves.toContain("checkout.stripe.com/new");
     expect(
       await getOfferUsageRepository().get(guildId, f.offerId, "test"),
@@ -570,20 +356,12 @@ test("uncollectible original invoices retain their owner because payment is stil
   f.invoice.status = "uncollectible";
   f.invoice.amount_paid = 0;
   f.invoice.amount_remaining = 600;
-  await expect(f.purchase()).rejects.toMatchObject({
-    reason: "purchase_pending",
-  });
-  expect(getMockStore().purchaseAttempts.get(guildId)?.attemptId).toBe("op");
-  expect(f.create).not.toHaveBeenCalled();
+  await expectRetainedPurchase(f, "purchase_pending");
 });
 
 test("terminal reconciliation cannot reclaim an already released original reservation", async () => {
   const f = await retiredPurchaseFixture();
-  f.invoice.status = "void";
-  f.invoice.amount_paid = 0;
-  f.invoice.amount_remaining = 600;
-  f.invoice.status_transitions.paid_at = null;
-  f.invoice.status_transitions.voided_at = createdAt / 1000 + 86400;
+  voidOriginalInvoice(f.invoice, 600, createdAt / 1000 + 86400);
   await f.purchase();
   const released = await getOfferUsageRepository().get(
     guildId,
@@ -620,11 +398,7 @@ test.each([false, true])(
   async (annual) => {
     const f = await fixture(annual);
     f.subscription.status = "incomplete_expired";
-    f.invoice.status = "void";
-    f.invoice.amount_paid = 0;
-    f.invoice.amount_remaining = annual ? 6000 : 600;
-    f.invoice.status_transitions.paid_at = null;
-    f.invoice.status_transitions.voided_at = createdAt / 1000 + 5;
+    voidOriginalInvoice(f.invoice, annual ? 6000 : 600, createdAt / 1000 + 5);
     await acceptPurchaseSubscription(guildId, f.native, f.client);
     const released = await getOfferUsageRepository().get(
       guildId,
@@ -647,56 +421,6 @@ test.each([false, true])(
     ).toEqual(released);
   },
 );
-
-async function historicalFixture(annual = false) {
-  const f = await fixture(annual);
-  const metadata = { ...f.subscription.metadata };
-  const coupon = {
-    id: "coupon",
-    livemode: false,
-    percent_off: 40,
-    amount_off: null,
-    currency: null,
-    duration: annual ? "once" : "repeating",
-    duration_in_months: annual ? null : 3,
-    valid: false,
-    applies_to: { products: ["prod-historical-basic"] },
-  };
-  const invoice = {
-    ...f.invoice,
-    created: createdAt / 1000,
-    discounts: [
-      { ...f.invoice.discounts[0], source: { type: "coupon", coupon } },
-    ],
-    parent: { subscription_details: { subscription: "sub", metadata } },
-  };
-  const scope = {
-    guildId,
-    mode: "test" as const,
-    createdBefore: createdAt / 1000 + 10,
-    accountId: "acct-owned",
-  };
-  return {
-    ...f,
-    invoice,
-    metadata,
-    coupon,
-    scope,
-    nativeInvoice: invoice as unknown as StripeInvoice,
-    nativePrice: {
-      ...f.subscription.items.data[0].price,
-      product: "prod-historical-basic",
-      livemode: false,
-      type: "recurring",
-      billing_scheme: "per_unit",
-      transform_quantity: null,
-      recurring: {
-        ...f.subscription.items.data[0].price.recurring,
-        usage_type: "licensed",
-      },
-    } as unknown as StripePrice,
-  };
-}
 
 test.each([false, true])(
   "historical %s offer uses immutable invoice metadata after current plan changes",
@@ -775,11 +499,7 @@ test.each(["open", "uncollectible"])(
 
 test("historical terminal void proves only an unpaid attempt, not server-wide unused history", async () => {
   const f = await historicalFixture();
-  f.invoice.status = "void";
-  f.invoice.amount_paid = 0;
-  f.invoice.amount_remaining = 600;
-  f.invoice.status_transitions.paid_at = null;
-  f.invoice.status_transitions.voided_at = createdAt / 1000 + 5;
+  voidOriginalInvoice(f.invoice, 600, createdAt / 1000 + 5);
   expect(
     classifyHistoricalOfferInvoice(f.nativeInvoice, f.nativePrice, f.scope),
   ).toMatchObject({ kind: "unpaid_void", offerId: f.offerId, invoiceId: "in" });
