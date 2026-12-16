@@ -44,6 +44,7 @@ test("missing local checkout gives setup instructions and operational exit", () 
     const result = run(launcher, home);
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, /QUALITY_RATCHET_HOME/);
+    assert.match(result.stderr, /Git 2\.32 or newer/);
     assert.match(result.stderr, /394db0993b260c864603507c87fad991512d2d63/);
   }
 });
@@ -78,7 +79,7 @@ test("a clean pinned tool receives literal arguments and the current Node, with 
     mkdirSync(join(home, "bin"), { recursive: true });
     writeFileSync(
       join(home, "bin/quality-ratchet.mjs"),
-      'console.log(JSON.stringify({execPath:process.execPath,args:process.argv.slice(2),env:Object.fromEntries(Object.entries(process.env).filter(([key])=>key.startsWith("GIT_")))})); process.exitCode=Number(process.argv.at(-1));',
+      'console.log(JSON.stringify({execPath:process.execPath,args:process.argv.slice(2),env:Object.fromEntries(Object.entries(process.env).filter(([key])=>key.startsWith("GIT_")))})); process.exitCode=Number(process.env.FIXTURE_EXIT ?? 0);',
     );
     git(home, "init", "-q");
     git(home, "add", ".");
@@ -103,22 +104,30 @@ test("a clean pinned tool receives literal arguments and the current Node, with 
       ),
     );
     for (const code of [0, 1, 2]) {
-      const result = run(fixtureLauncher, home, [
-        "--base",
-        "literal;$(echo should-not-run)",
-        String(code),
-      ]);
+      const result = run(
+        fixtureLauncher,
+        home,
+        ["--base", "literal;$(echo should-not-run)"],
+        { FIXTURE_EXIT: String(code) },
+      );
       assert.equal(result.status, code, result.stderr);
       const output = JSON.parse(result.stdout);
       assert.equal(output.execPath, process.execPath);
       assert.deepEqual(output.args, [
-        "--repo",
-        dir,
         "--base",
         "literal;$(echo should-not-run)",
-        String(code),
+        "--repo",
+        dir,
       ]);
     }
+    const report = run(fixtureLauncher, home, ["report-refactors", "--json"]);
+    assert.equal(report.status, 0, report.stderr);
+    assert.deepEqual(JSON.parse(report.stdout).args, [
+      "report-refactors",
+      "--json",
+      "--repo",
+      dir,
+    ]);
     const consumer = join(dir, "consumer checkout");
     mkdirSync(consumer);
     git(consumer, "init", "-q");
@@ -162,18 +171,17 @@ test("a clean pinned tool receives literal arguments and the current Node, with 
       const fromHook = run(
         fixtureLauncher,
         home,
-        ["--base", "literal;$(echo should-not-run)", String(code)],
-        hookEnvironment,
+        ["--base", "literal;$(echo should-not-run)"],
+        { ...hookEnvironment, FIXTURE_EXIT: String(code) },
       );
       assert.equal(fromHook.status, code, fromHook.stderr);
       const output = JSON.parse(fromHook.stdout);
       assert.equal(output.execPath, process.execPath);
       assert.deepEqual(output.args, [
-        "--repo",
-        dir,
         "--base",
         "literal;$(echo should-not-run)",
-        String(code),
+        "--repo",
+        dir,
       ]);
       for (const [key, value] of Object.entries(hookEnvironment)) {
         assert.equal(output.env[key], value, key);

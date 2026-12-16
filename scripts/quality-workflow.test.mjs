@@ -122,6 +122,13 @@ test("local and broad checks use the shared launcher and consumer contracts", ()
     assert.match(pkg.scripts[name], /test:quality/);
   }
   assert.match(read("scripts/run-shared-quality.mjs"), new RegExp(release));
+  const guide = read("docs/engineering/code-quality.md");
+  assert.ok(guide.includes(`checkout --detach ${release}`));
+  assert.ok(
+    guide.includes(
+      `https://github.com/BASIC-BIT/quality-ratchet/blob/${release}/.agents/skills/quality-refactor/SKILL.md`,
+    ),
+  );
   assert.equal(pkg.devDependencies.jscpd, undefined);
   assert.equal(pkg.devDependencies["@jscpd/tokenizer"], undefined);
   assert.equal(pkg.devDependencies["eslint-plugin-sonarjs"], undefined);

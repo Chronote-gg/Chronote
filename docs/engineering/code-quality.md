@@ -90,7 +90,7 @@ yarn check:quality --base origin/master
 
 `QUALITY_RATCHET_HOME` only locates the tool. The launcher verifies its HEAD matches the workflow pin and refuses tracked changes or untracked source files. It starts the CLI with the current Node executable, literal arguments, and no shell. Missing setup exits with code 2 and setup instructions. Keep the checkout clean; install dependencies without lifecycle scripts.
 
-For optional refactor planning, run `node "$env:QUALITY_RATCHET_HOME/bin/quality-ratchet.mjs" report-refactors --repo .` from the repository root in PowerShell. The report reads committed HEAD and follows the repository policy. Check coverage and parse errors before using the [quality-refactor guide](https://github.com/BASIC-BIT/quality-ratchet/blob/394db0993b260c864603507c87fad991512d2d63/.agents/skills/quality-refactor/SKILL.md) to evaluate findings. Continue to run `yarn check:quality` for working changes.
+For optional refactor planning, run `yarn check:quality report-refactors` from the repository root. The launcher verifies the same pinned checkout before running the report. The report reads committed HEAD and follows the repository policy. Check coverage and parse errors before using the [quality-refactor guide](https://github.com/BASIC-BIT/quality-ratchet/blob/394db0993b260c864603507c87fad991512d2d63/.agents/skills/quality-refactor/SKILL.md) to evaluate findings. Continue to run `yarn check:quality` for working changes.
 
 On Linux, set `QUALITY_RATCHET_HOME=/path/to/quality-ratchet` in the command environment after the same checkout and install steps. No threshold, mode, scope, or exception override is available through this setting.
 
