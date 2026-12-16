@@ -44,7 +44,7 @@ test("missing local checkout gives setup instructions and operational exit", () 
     const result = run(launcher, home);
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, /QUALITY_RATCHET_HOME/);
-    assert.match(result.stderr, /65e5b84398679f9bdca016507d063be66438083a/);
+    assert.match(result.stderr, /394db0993b260c864603507c87fad991512d2d63/);
   }
 });
 
@@ -98,7 +98,7 @@ test("a clean pinned tool receives literal arguments and the current Node, with 
     writeFileSync(
       fixtureLauncher,
       readFileSync(launcher, "utf8").replaceAll(
-        "65e5b84398679f9bdca016507d063be66438083a",
+        "394db0993b260c864603507c87fad991512d2d63",
         git(home, "rev-parse", "HEAD"),
       ),
     );
