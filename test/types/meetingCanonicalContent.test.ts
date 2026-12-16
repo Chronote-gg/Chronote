@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import { parseMeetingUpdateHistory } from "../../src/repositories/meetingUpdateDeliveryState";
-import { canonicalFieldsSupersededAfter } from "../../src/types/meetingCanonicalContent";
+import {
+  canonicalFieldsSupersededAfter,
+  withoutSupersededCanonicalFields,
+} from "../../src/types/meetingCanonicalContent";
 import { history } from "../types/meetingUpdateDelivery.fixture";
 test.each([{ notes: 0 }, { notes: 3 }, { arbitrary: 1 }])(
   "persisted canonical field tracking rejects malformed revisions: %j",
@@ -40,10 +43,27 @@ test("newer warning revision retains the prior independent canonical edits", () 
   expect([...canonicalFieldsSupersededAfter(row, 1)!]).toEqual([
     "notes",
     "notesVersion",
+    "memoryTopic",
     "notesDelta",
     "notesHistory",
     "notesLastEditedBy",
     "notesLastEditedAt",
     "suggestionsHistory",
   ]);
+  // Offsets selected in the older draft are meaningless after a notes edit.
+  const patch = {
+    notes: "The old draft",
+    memoryTopic: {
+      epoch: "generation",
+      destination: "notes-channel",
+      contentRevision: 1,
+      start: 4,
+      length: 9,
+    },
+    summaryLabel: "Planning",
+  };
+  expect(withoutSupersededCanonicalFields(row, patch, 1)).toEqual({
+    summaryLabel: "Planning",
+  });
+  expect(withoutSupersededCanonicalFields(row, patch, 3)).toEqual(patch);
 });
