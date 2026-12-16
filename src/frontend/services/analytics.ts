@@ -39,6 +39,15 @@ function isPrivateQueryKey(key: string): boolean {
     return [
       "historyid",
       "serverid",
+      "meetingserverid",
+      "channelid",
+      "meetingid",
+      "eventid",
+      "conversationid",
+      "messageid",
+      "tags",
+      "q",
+      "via",
       "promo",
       "promotioncode",
       "source",
@@ -55,6 +64,7 @@ export function redactShareIds(value: string, depth = 0): string {
   if (depth > 8) return "[redacted]";
   return value
     .replace(SHARE_ID_PATTERN, "/share/$1/:serverId/:shareId")
+    .replace(/\/portal\/server\/[^/?#]+/gi, "/portal/server/:serverId")
     .replace(
       /(https:\/\/discord\.com\/channels)\/[^/?#]+(?:\/[^/?#]+){0,2}/gi,
       "$1/[redacted]",

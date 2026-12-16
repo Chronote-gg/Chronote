@@ -24,21 +24,21 @@ Use the invite link from [chronote.gg](https://chronote.gg) to add the bot. Disc
 - **View Channels**, **Send Messages**, **Read Message History**, and **Embed Links** in text channels where it will post notes.
 - **Connect** and **Speak** in voice channels it will record.
 
-After the bot joins, it sends the installer (or server owner) a DM with the recording steps. **Open portal** opens Meetings with that server selected, and the server-named button opens Discord. If the DM is blocked, the empty server source has the same instructions.
+Chronote tries to send a welcome DM to the installer or server owner. **Open in Discord** takes you to the server you just added. **Open in Chronote** takes you to that server’s meeting library. If the DM can’t reach you, the empty library also shows the recording steps.
 
-After authorization, the first-recording guide offers **Open Discord** and an example of the notes. Use the server where you added Chronote. You do not need to sign into the web portal to start a recording.
+After authorization, choose **Open Discord** in the guide. You can start recording without signing in to the web portal.
 
 ## Step 2: Record your first meeting
 
 1. Join a voice channel.
 2. Run `/startmeeting` in a text channel.
-3. Follow Chronote's private link to your recording, then press **End meeting** when you're done.
+3. When you're done, click **End Meeting** on the **Meeting Started** message. Chronote will post your notes alongside the recording controls.
 
 You can also start from **Apps** -> **Start meeting** on yourself, Chronote, or another person in your voice channel. The slash command accepts optional `context`, `tags` and `notes-channel` values. None is required for your first recording.
 
 Chronote joins the voice channel and waits for a stable Discord voice connection before recording. The full startup attempt can take up to 30 seconds. For both manual and automatic recordings, wait for the recording-start message before speaking. If Discord voice does not become ready in time, Chronote tells you that the recording did not start.
 
-The private **View recording** link opens the published recording message with its **End Meeting** button, including when it is in the same channel where you ran the command.
+If you need help finding the message, **View recording** in the private reply takes you to it. If the message includes **Open meeting**, you can follow the live transcript in the portal.
 
 Controls and notes go to your one-meeting choice, then the voice-channel override, then the server default. If none is configured, they go to the text channel where you ran the command. A deleted or inaccessible destination blocks the start without fallback. Changing a default during recording affects the next meeting.
 
@@ -65,7 +65,7 @@ If signing in would discard unfinished edits or an upload, Chronote warns before
 
 If Chronote cannot check your session, use **Retry**. A sign-in or connection error does not mean your meetings were deleted. Use **Switch account** when you want an interactive account change.
 
-## What to set up next
+## Browse your recordings
 
 Open **Meetings** in the portal to browse recordings you can access across servers and personal recordings. It starts with all sources, all time and active meetings. Choose a server or **Personal recordings** in the source list. On mobile, the sources appear above the list, and **Filters** opens the date, archive, tag and channel controls. Personal recordings includes recordings shared with you.
 
@@ -75,7 +75,23 @@ Use **Clear filters** to reset your search and filters while keeping the selecte
 
 Select a meeting to read its notes and transcript. With a keyboard, press **Tab** to move between meetings, **Enter** to open one and **Escape** to return to its row. Old server Library links and direct meeting links still open the matching destination. Uploads, personal settings, Ask, billing and server settings remain available with their existing permissions.
 
-Optional setup can wait until after your first recording. Expand **Optional setup** on the guide for `/context` and `/autorecord`, or use Server Settings to choose a default notes channel. Existing command and settings permissions still apply. `/onboard` has been retired; old wizard controls link to the portal without changing settings.
+## Optional setup for server admins
+
+Choose your server in the [first meeting guide](https://chronote.gg/join) or open **Server settings** in the portal. You can record before you change anything.
+
+- **Spoken language** helps Chronote recognize short phrases. Keep **Auto** if you ever switch languages. If you always speak one language, select it by its English or local name.
+- **Server context** gives your summaries background. Tell Chronote what your group does and explain shorthand. Only include details that belong in every meeting on the server.
+- **Recording settings** lets you pick a default notes channel or turn on automatic recording for a voice channel.
+
+### Meeting memory
+
+If your group returns to the same projects, open **Meeting memory** and choose **Turn on meeting memory**. This replaces the usual excerpts from previous meetings in the voice channel with up to five short topics from the past 30 days. Only meetings that start after you enable it can contribute. Both the voice channel and the notes channel must match.
+
+Chronote looks for a topic in the transcript and the delivered notes. It uses the topic as a clue when writing future notes. Your server context stays separate. A private meeting, an archived meeting or a meeting you’ve deleted won’t supply a topic. A change to the source notes or their access also retires the topic.
+
+In **Server settings**, open **Meeting memory** to review recent topics from meetings you can open. **Clear memory** starts fresh. **Turn off history** stops using both topics and previous meeting excerpts for new recordings. Neither action changes existing notes, recordings or the server context you wrote.
+
+## Check your first meeting
 
 Use **Open meeting** on the Discord notes or the website guide to open that saved meeting. **Open portal** opens Meetings with that server selected before or after recording. The portal asks you to sign in with Discord if needed and returns to the intended destination.
 

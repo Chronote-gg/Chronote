@@ -20,6 +20,7 @@ export const meetingBrowseSearchSchema = z
   .object({
     scope: z.enum(["all", "personal", "guild"]).catch("all"),
     serverId: optionalString,
+    via: z.literal("welcome").optional().catch(undefined),
     attended: optionalBoolean.transform((value) => value ?? false),
     range: z.preprocess(
       (value) => (typeof value === "number" ? String(value) : value),
@@ -45,7 +46,10 @@ export const meetingBrowseSearchSchema = z
       });
   })
   .transform((search) => {
-    if (search.scope !== "guild") delete search.serverId;
+    if (search.scope !== "guild") {
+      delete search.serverId;
+      delete search.via;
+    }
     if (!search.meetingId || !search.meetingServerId) {
       delete search.meetingId;
       delete search.meetingServerId;

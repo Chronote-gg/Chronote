@@ -83,29 +83,19 @@ export default function Settings({
 }) {
   const { selectedGuildId, guildLoading } = useServerSettingsTarget(serverId);
   const trpcUtils = trpc.useUtils();
-  const rulesQuery = trpc.autorecord.list.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
-  );
-  const channelsQuery = trpc.servers.channels.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
-  );
-  const configQuery = trpc.config.server.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
-  );
+  const server = { serverId: selectedGuildId ?? "" };
+  const ready = { enabled: Boolean(selectedGuildId) && !guildLoading };
+  const rulesQuery = trpc.autorecord.list.useQuery(server, ready);
+  const channelsQuery = trpc.servers.channels.useQuery(server, ready);
+  const configQuery = trpc.config.server.useQuery(server, ready);
   const channelContextsQuery = trpc.channelContexts.list.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
+    server,
+    ready,
   );
-  const dictionaryQuery = trpc.dictionary.list.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
-  );
+  const dictionaryQuery = trpc.dictionary.list.useQuery(server, ready);
   const notionStatusQuery = trpc.notion.automationStatus.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) && !guildLoading },
+    server,
+    ready,
   );
   const [notionDestinationSearch, setNotionDestinationSearch] = useState<
     string | null
@@ -618,6 +608,7 @@ export default function Settings({
       />
 
       <ServerConfigCard
+        serverId={server.serverId}
         busy={configBusy || !selectedGuildId}
         registry={configQuery.data?.registry ?? []}
         snapshot={configQuery.data?.snapshot}

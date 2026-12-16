@@ -107,7 +107,7 @@ test("library page shows meetings and drawer details (mock)", async ({
 });
 
 for (const width of [390, 768, 1280]) {
-  test(`empty server library at ${width}px shows selected example and scrolls`, async ({
+  test(`empty server library at ${width}px shows the selected server guide and scrolls`, async ({
     page,
   }) => {
     await mockFirstMeetingRequests(page, {
@@ -120,17 +120,18 @@ for (const width of [390, 768, 1280]) {
     });
     await page.setViewportSize({ width, height: 600 });
     await page.goto(`/portal/server/${mockGuilds.ddm.id}/library`);
+    await expect(page.getByText("Get your first notes")).toBeVisible();
+    await expect(page.getByTestId("sample-summary")).toHaveCount(0);
     await expect(
-      page.getByText("Your first meeting in DDM goes here."),
+      page.getByRole("button", { name: /Spoken language/ }),
     ).toBeVisible();
-    await expect(page.getByTestId("sample-summary")).toHaveCount(1);
     await expect(
       page.getByRole("link", { name: "Open Discord" }),
     ).toHaveAttribute(
       "href",
       `https://discord.com/channels/${mockGuilds.ddm.id}`,
     );
-    await expect(page.getByTestId("library-search")).toBeVisible();
+    await expect(page.getByTestId("library-search")).toBeHidden();
     expect(await page.locator("details").getAttribute("open")).toBeNull();
     const scroll = await page.locator("main").evaluate((node) => {
       const canScroll = node.scrollHeight > node.clientHeight;
@@ -182,9 +183,8 @@ test("server with only archived meetings keeps its archive navigation", async ({
     },
   });
   await page.goto(`/portal/server/${mockGuilds.ddm.id}/library`);
-  await expect(
-    page.getByText("Your first meeting in DDM goes here."),
-  ).toBeVisible();
+  await expect(page.getByText("Get your first notes")).toBeVisible();
+  await page.getByText("Filters and archives").click();
   await expect(libraryPage.searchInput()).toBeVisible();
   await libraryPage.selectArchiveView("archived");
   await expect(
@@ -197,9 +197,8 @@ test("server with only archived meetings keeps its archive navigation", async ({
     libraryPage.meetingRowByText("Archived planning meeting"),
   ).toBeVisible();
   await libraryPage.selectArchiveView("active");
-  await expect(
-    page.getByText("Your first meeting in DDM goes here."),
-  ).toBeVisible();
+  await expect(page.getByText("Get your first notes")).toBeVisible();
+  await page.getByText("Filters and archives").click();
   await expect(libraryPage.archiveFilter()).toBeVisible();
 });
 
@@ -235,9 +234,7 @@ for (const action of ["Refresh", "a visibility refresh"]) {
       }),
     });
     await page.goto(`/portal/server/${mockGuilds.ddm.id}/library`);
-    await expect(
-      page.getByText("Your first meeting in DDM goes here."),
-    ).toBeVisible();
+    await expect(page.getByText("Get your first notes")).toBeVisible();
     if (action === "Refresh") {
       completed = true;
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -253,8 +250,6 @@ for (const action of ["Refresh", "a visibility refresh"]) {
     await expect(
       libraryPage.meetingRowByText("Just completed meeting"),
     ).toBeVisible();
-    await expect(
-      page.getByText("Your first meeting in DDM goes here."),
-    ).toHaveCount(0);
+    await expect(page.getByText("Get your first notes")).toHaveCount(0);
   });
 }

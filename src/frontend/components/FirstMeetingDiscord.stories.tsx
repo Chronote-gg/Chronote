@@ -7,6 +7,7 @@ import MarkdownBody from "./MarkdownBody";
 
 const serializedMessage = z.object({
   content: z.string(),
+  embeds: z.tuple([z.object({ color: z.number(), description: z.string() })]),
   components: z.array(
     z.object({
       components: z.array(z.object({ label: z.string(), url: z.string() })),
@@ -35,7 +36,7 @@ function InstallerPreview() {
         minHeight: "100vh",
       }}
     >
-      <Stack gap="md">
+      <Stack gap="xs">
         <Group gap="xs">
           <Text fw={700} c="#F2F3F5">
             Chronote
@@ -45,12 +46,25 @@ function InstallerPreview() {
           </Text>
         </Group>
         <MarkdownBody content={payload.content} />
-        <Group>
+        <Box
+          p="md"
+          maw={480}
+          style={{
+            background: "#2b2d31",
+            borderRadius: 6,
+            borderLeft: `4px solid #${payload.embeds[0].color.toString(16).padStart(6, "0")}`,
+          }}
+        >
+          <MarkdownBody content={payload.embeds[0].description} />
+        </Box>
+        <Group gap="xs">
           {payload.components
             .flatMap((row) => row.components)
             .map((button) => (
               <Button
                 key={button.label}
+                size="compact-sm"
+                h={34}
                 component="a"
                 href={button.url}
                 color="gray"
@@ -78,26 +92,33 @@ export const InstallerGuide: Story = {
     await expect(
       canvas.getByText("Engineering HQ", { exact: true }),
     ).toBeVisible();
+    await expect(
+      canvas.getByText("Here's how to get your first notes:"),
+    ).toBeVisible();
     await expect(canvas.getByText("Join a voice channel.")).toBeVisible();
     await expect(
       canvas.getByText("/startmeeting", { exact: true }),
     ).toBeVisible();
     await expect(
-      canvas.getByText("End meeting", { exact: true }),
+      canvas.getByText("End Meeting", { exact: true }),
     ).toBeVisible();
     await expect(
       canvas.getByText(
-        "Your notes will be posted with the recording and saved in your meeting library.",
+        "Chronote will post your notes in the same channel as that message.",
       ),
     ).toBeVisible();
     await expect(
-      canvas.getByRole("link", { name: "Open portal" }),
+      canvas.getByText("Open meeting", { exact: true }),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/View recording/i)).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("link", { name: "Open in Chronote" }),
     ).toHaveAttribute(
       "href",
-      "https://chronote.gg/portal/meetings?scope=guild&serverId=12345678901234567890",
+      "https://chronote.gg/portal/meetings?scope=guild&serverId=12345678901234567890&via=welcome",
     );
     await expect(
-      canvas.getByRole("link", { name: "Open Engineering HQ" }),
+      canvas.getByRole("link", { name: "Open in Discord" }),
     ).toHaveAttribute(
       "href",
       "https://discord.com/channels/12345678901234567890",

@@ -4,6 +4,7 @@ import {
   type Client,
   type UserContextMenuCommandInteraction,
 } from "discord.js";
+import { recordDiscordStartResult } from "../services/meetingStartAnalytics";
 import { fetchGuildMember } from "../utils/guildMembers";
 import { handleRequestStartMeeting } from "./startMeeting";
 
@@ -18,7 +19,11 @@ type TargetVoiceValidation =
   | { ok: true }
   | {
       ok: false;
-      reason: string;
+      reason:
+        | "missing-guild"
+        | "invoker-not-in-voice"
+        | "target-not-in-voice"
+        | "target-in-different-voice";
       message: string;
       invokerVoiceChannelId?: string | null;
       targetVoiceChannelId?: string | null;
@@ -118,6 +123,10 @@ export async function handleStartMeetingContextCommand(
 ) {
   const botUserId = client.user?.id;
   if (!botUserId) {
+    recordDiscordStartResult(interaction, "context_menu", {
+      outcome: "blocked",
+      reason: "bot_unavailable",
+    });
     await interaction.reply({
       content: "The bot is still starting up. Try again in a moment.",
       ephemeral: true,
@@ -125,10 +134,30 @@ export async function handleStartMeetingContextCommand(
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
-
-  const validation = await validateTargetVoiceChannel(interaction, botUserId);
+  let validation: TargetVoiceValidation;
+  try {
+    await interaction.deferReply({ ephemeral: true });
+    validation = await validateTargetVoiceChannel(interaction, botUserId);
+  } catch (error) {
+    recordDiscordStartResult(interaction, "context_menu", {
+      outcome: "failed",
+      reason: interaction.deferred
+        ? "preparation_failed"
+        : "interaction_failed",
+    });
+    throw error;
+  }
   if (!validation.ok) {
+    const reasons = {
+      "missing-guild": "channel_unavailable",
+      "invoker-not-in-voice": "not_in_voice",
+      "target-not-in-voice": "target_not_in_voice",
+      "target-in-different-voice": "different_voice_channel",
+    } as const;
+    recordDiscordStartResult(interaction, "context_menu", {
+      outcome: "blocked",
+      reason: reasons[validation.reason],
+    });
     await replyWithDmError(interaction, validation);
     return;
   }

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "@jest/globals";
+import { reportMetric } from "../../src/frontend/reportWebVitals";
+import { trackOnboarding } from "../../src/frontend/services/onboardingAnalytics";
 import posthog from "posthog-js";
 import {
   initAnalytics,
@@ -231,3 +233,71 @@ test.each([
     expect(payload.elements[0].nested.attr__href).toBe(href);
   },
 );
+
+test("onboarding and speed events name only known actions, settings and document types", () => {
+  setKey("phc_test_key");
+  const source = {
+    entry: "welcome",
+    serverId: "guild",
+    serverName: "private org",
+  } as const;
+  const step = {
+    action: "saved",
+    setting: "context",
+    value: "private content",
+  } as const;
+  trackOnboarding(source, step);
+  const metric = {
+    name: "LCP",
+    value: 209.63,
+    entries: [{ url: "private url" }],
+    id: "private key",
+  } as const;
+  reportMetric("/portal/server/guild/ask", metric);
+  reportMetric("/portal/meetings", { name: "INP", value: 28 });
+  reportMetric("/share/meeting/private/link", metric);
+  reportMetric("/join", { name: "CLS", value: 3 });
+  reportMetric("/join", { name: "LCP", value: NaN });
+  expect(jest.mocked(posthog.capture).mock.calls).toEqual([
+    [
+      "onboarding_setup_action",
+      {
+        environment: "local",
+        surface: "web",
+        entry: "welcome",
+        guild_id: "guild",
+        action: "saved",
+        setting: "context",
+      },
+    ],
+    [
+      "portal_performance",
+      {
+        environment: "local",
+        surface: "web",
+        entry: "ask",
+        metric: "LCP",
+        duration_ms: 210,
+      },
+    ],
+    [
+      "portal_performance",
+      {
+        environment: "local",
+        surface: "web",
+        entry: "meetings",
+        metric: "INP",
+        duration_ms: 28,
+      },
+    ],
+  ]);
+});
+
+test("automatic URL properties redact settings paths, meetings, navigation markers and filter text", () => {
+  const url =
+    "/portal/server/PRIVATE/ask?conversationId=PRIVATE&messageId=PRIVATE&meetingId=PRIVATE&meetingServerId=PRIVATE&channelId=PRIVATE&tags=PRIVATE&eventId=PRIVATE&q=PRIVATE&via=PRIVATE";
+  expect(redactShareIds(url)).not.toContain("PRIVATE");
+  expect(
+    redactShareIds("/auth?redirect=" + encodeURIComponent(url)),
+  ).not.toContain("PRIVATE");
+});

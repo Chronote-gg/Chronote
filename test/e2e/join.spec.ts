@@ -38,13 +38,10 @@ for (const width of [390, 768, 1280]) {
     await expect(
       page.getByRole("link", { name: "Open Discord" }),
     ).toHaveAttribute("href", "https://discord.com/channels/@me");
-    await expect(page.getByTestId("sample-summary")).toBeVisible();
-    await expect(
-      page.getByText(
-        "Chronote replies privately with a link to your recording. Follow it to find the controls and notes.",
-      ),
-    ).toBeVisible();
-    expect(await page.locator("details").getAttribute("open")).toBeNull();
+    await expect(page.getByTestId("sample-summary")).toHaveCount(0);
+    await expect(page.getByText("End Meeting", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Keep Auto/)).toBeVisible();
+    await expect(page.getByText(/Want to follow along live/)).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -212,7 +209,7 @@ test("focus checks before discovery and visible live polling stops at a terminal
     releaseInitial();
   }
   await expect(
-    page.getByText("No accessible recent meeting found yet."),
+    page.getByText("Recent meetings you can open will appear here."),
   ).toBeVisible();
   const beforeFocus = requests;
   await page.clock.fastForward(30_000);
@@ -298,7 +295,10 @@ for (const encoding of ["raw", "quoted"]) {
       "href",
       `/portal/meetings?scope=guild&serverId=${intendedServerId}`,
     );
-    await expect(page.locator("details")).toHaveAttribute("open", "");
+    await expect(page.locator("#optional-setup")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Server context/ }),
+    ).toHaveCount(0);
     expect(progressInputs[0]).toContain(intendedServerId);
   });
 }

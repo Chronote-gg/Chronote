@@ -25,6 +25,9 @@ jest.mock("../../src/services/unifiedConfigService", () => ({
     values: { "context.instructions": { value: "Server rules" } },
   })),
 }));
+jest.mock("../../src/services/meetingMemoryPolicy", () => ({
+  useLegacyHistory: jest.fn(async () => true),
+}));
 jest.mock("../../src/services/channelContextService", () => ({
   fetchChannelContext: jest.fn(async () => ({ context: "Channel rules" })),
 }));

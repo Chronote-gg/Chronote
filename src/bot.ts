@@ -5,7 +5,7 @@ import {
 import { recordMeetingParticipantEvent } from "./services/recordingParticipantService";
 
 import { registerNotionMutationTracker } from "./services/notionOperationLifetime";
-import { waitForGuildInstaller } from "./services/guildInstallerOnboardingService";
+import { sendInstallerWelcome } from "./services/installerWelcome";
 import { endMeetingWithNotice } from "./botMeetingEnd";
 import { getActiveMeetingLease } from "./db";
 import { startMeetingControlCommandWorker } from "./services/meetingControlWorkerService";
@@ -129,7 +129,6 @@ import {
   invalidateDiscordGuildCache,
   invalidateDiscordUserCache,
 } from "./services/discordCacheService";
-import { buildFirstMeetingInstallerMessage } from "./utils/firstMeetingGuide";
 import {
   handleOnboardButtonInteraction,
   handleOnboardChannelSelect,
@@ -493,38 +492,15 @@ export async function setupBot() {
       async () => {
         // Narrowed to recent joins, which drops a create re-emitted for a guild
         // joined longer ago. See isFreshGuildJoin for the limits of that.
-        if (isFreshGuildJoin(guild)) {
+        const freshJoin = isFreshGuildJoin(guild);
+        if (freshJoin) {
           captureEvent("server_installed", {
             guildId: guild.id,
             properties: { guild_count: client.guilds.cache.size },
           });
         }
 
-        if (!config.server.onboardingEnabled) {
-          return;
-        }
-        try {
-          const installer = await waitForGuildInstaller(
-            guild.id,
-            guild.joinedTimestamp,
-          );
-          const dmTarget =
-            installer?.installerId &&
-            (await client.users.fetch(installer.installerId).catch(() => null));
-          const recipient = dmTarget ?? (await guild.fetchOwner());
-          if (recipient) {
-            const targetUser = "user" in recipient ? recipient.user : recipient;
-            await targetUser.send(
-              buildFirstMeetingInstallerMessage({
-                guildId: guild.id,
-                serverName: guild.name,
-                siteUrl: config.frontend.siteUrl,
-              }),
-            );
-          }
-        } catch (err) {
-          console.warn("Could not DM installer/owner on join", err);
-        }
+        await sendInstallerWelcome(client, guild, freshJoin);
       },
     );
   });

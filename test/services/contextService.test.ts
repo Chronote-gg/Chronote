@@ -26,10 +26,14 @@ import {
   collectMeetingContext,
   formatContextForPrompt,
 } from "../../src/services/contextService";
+import { useLegacyHistory } from "../../src/services/meetingMemoryPolicy";
 import { fetchChannelContext } from "../../src/services/channelContextService";
 import { listRecentMeetingsForChannelService } from "../../src/services/meetingHistoryService";
 import { resolveConfigSnapshot } from "../../src/services/unifiedConfigService";
 
+jest.mock("../../src/services/meetingMemoryPolicy", () => ({
+  useLegacyHistory: jest.fn(async () => true),
+}));
 jest.mock("../../src/services/channelContextService", () => ({
   fetchChannelContext: jest.fn(),
 }));
@@ -168,6 +172,7 @@ const buildMeeting = (overrides: Partial<MeetingData> = {}): MeetingData =>
 describe("contextService", () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    jest.mocked(useLegacyHistory).mockResolvedValue(true);
   });
 
   test("buildMeetingContext composes server, channel, memory, and dictionary data", async () => {
@@ -212,6 +217,20 @@ describe("contextService", () => {
       expect.any(Number),
       undefined,
     );
+  });
+
+  test("configured memory never freezes raw prior notes and keeps hand-written context", async () => {
+    mockedResolveConfigSnapshot.mockResolvedValue({
+      values: {},
+      experimentalEnabled: false,
+      missingRequired: [],
+    });
+    mockedFetchChannelContext.mockResolvedValue(undefined);
+    jest.mocked(useLegacyHistory).mockResolvedValue(false);
+    const result = await buildMeetingContext(buildMeeting(), true);
+    expect(result.meetingContext).toBe("Discuss launch");
+    expect(result.recentMeetings).toBeUndefined();
+    expect(mockedListRecentMeetings).not.toHaveBeenCalled();
   });
 
   test("buildMeetingContext returns partial context on errors", async () => {

@@ -17,6 +17,21 @@ useRoutingWorkers();
 
 describe("guild events", () => {
   const ownerSend = jest.fn(async () => undefined);
+  function expectWelcome(recipient: string, outcome: string) {
+    expect(
+      mockWorld.analytics.filter(
+        (event) => event.name === "server_welcome_dm_result",
+      ),
+    ).toEqual([
+      {
+        name: "server_welcome_dm_result",
+        args: {
+          guildId: GUILD,
+          properties: { recipient, outcome, fresh_join: true },
+        },
+      },
+    ]);
+  }
   const guild = () => ({
     id: GUILD,
     name: "Synthetic Server",
@@ -46,6 +61,7 @@ describe("guild events", () => {
       ),
     ).toHaveLength(1);
     expect(ownerSend).toHaveBeenCalledTimes(1);
+    expectWelcome("owner", "accepted");
     expect([...mockWorld.receipts]).toEqual([
       `guild-install:${GUILD}:${joined.joinedTimestamp}`,
     ]);
@@ -100,6 +116,7 @@ describe("guild events", () => {
       [GUILD, joined.joinedTimestamp],
     ]);
     expect(installerSend.mock.calls).toEqual([[installerWelcome(workerA)]]);
+    expectWelcome("installer", "accepted");
     expect(ownerSend).not.toHaveBeenCalled();
   });
 
@@ -117,27 +134,59 @@ describe("guild events", () => {
         fetch.mockRestore();
       }
       expect(ownerSend.mock.calls).toEqual([[installerWelcome(workerA)]]);
+      expectWelcome("owner", "accepted");
     },
   );
 
   test("a blocked install welcome is logged once without a retry or an owner message", async () => {
     mockWorld.installer = { installerId: "synthetic-installer" };
     const installerSend = jest.fn(async () => {
-      throw new Error("synthetic blocked DM");
+      throw Object.assign(new Error("synthetic blocked DM"), { code: 50007 });
     });
     const fetch = installerUser(installerSend);
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await listener(workerA, "guildCreate")(guild());
       expect(warn.mock.calls).toEqual([
-        ["Could not DM installer/owner on join", expect.any(Error)],
+        [
+          "Could not DM installer/owner on join",
+          { recipient: "installer", outcome: "cannot_dm" },
+        ],
       ]);
     } finally {
       warn.mockRestore();
       fetch.mockRestore();
     }
+    expectWelcome("installer", "cannot_dm");
     expect(installerSend).toHaveBeenCalledTimes(1);
     expect(ownerSend).not.toHaveBeenCalled();
+  });
+
+  test("reports recipient and send failures without exporting Discord errors", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const error = new Error("private content");
+      await listener(
+        workerA,
+        "guildCreate",
+      )({
+        ...guild(),
+        fetchOwner: async () => {
+          throw error;
+        },
+      });
+      expectWelcome("none", "recipient_unavailable");
+      mockWorld.analytics = [];
+      ownerSend.mockRejectedValueOnce(error);
+      await listener(
+        workerA,
+        "guildCreate",
+      )({ ...guild(), joinedTimestamp: Date.now() - 1000 });
+      expectWelcome("owner", "send_failed");
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private content/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("the install welcome is not sent while installer DMs are disabled", async () => {
@@ -148,6 +197,7 @@ describe("guild events", () => {
     } finally {
       workerA.config!.server.onboardingEnabled = true;
     }
+    expectWelcome("none", "disabled");
     expect(mockWorld.installerLookups).toEqual([]);
     expect(ownerSend).not.toHaveBeenCalled();
   });

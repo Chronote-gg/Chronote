@@ -11,6 +11,7 @@ import {
   ThemeIcon,
 } from "@mantine/core";
 import { IconAlertTriangle, IconSettings } from "@tabler/icons-react";
+import { ServerMemoryButton } from "./MeetingMemoryControl";
 import Surface from "../../components/Surface";
 import {
   ConfigValueField,
@@ -37,6 +38,7 @@ type ConfigDraftEntry = {
 };
 
 type ServerConfigCardProps = {
+  serverId?: string;
   busy: boolean;
   registry: ConfigEntryInput[];
   snapshot?: ResolvedConfigSnapshotInput;
@@ -130,6 +132,7 @@ const formatInheritedStatus = (source: string, value: unknown) => {
 };
 
 export function ServerConfigCard({
+  serverId,
   busy,
   registry,
   snapshot,
@@ -292,11 +295,12 @@ export function ServerConfigCard({
   const secondaryGroups = orderedGroups.filter(
     (group) => !primaryGroups.includes(group),
   );
+  const pending = busy || saving;
   const saveDisabled =
-    busy || saving || hasMissingRequired || recordAllNeedsNotesChannel;
+    pending || hasMissingRequired || recordAllNeedsNotesChannel;
 
   const handleSave = async () => {
-    if (busy || saving) return;
+    if (pending) return;
     const tasks: Promise<void>[] = [];
     serverEntries.forEach((entry) => {
       const entryDraft = draft[entry.key];
@@ -529,7 +533,7 @@ export function ServerConfigCard({
       : isMissingRequired
         ? "Required"
         : undefined;
-    const valueDisabled = busy || saving || isLocked;
+    const valueDisabled = pending || isLocked;
     const canReset =
       isOverridden && snapshot !== undefined && !isMissingRequired;
     const tone = isOverridden ? "default" : "soft";
@@ -676,7 +680,7 @@ export function ServerConfigCard({
       data-testid="settings-config"
     >
       <LoadingOverlay
-        visible={busy || saving}
+        visible={pending}
         data-testid="settings-loading-config"
         overlayProps={uiOverlays.loading}
         loaderProps={{ size: "md" }}
@@ -688,6 +692,7 @@ export function ServerConfigCard({
               <IconSettings size={18} />
             </ThemeIcon>
             <Text fw={600}>Server configuration</Text>
+            <ServerMemoryButton serverId={serverId} disabled={pending} />
           </Group>
           <Button
             variant="light"
@@ -762,7 +767,7 @@ export function ServerConfigCard({
           <Button
             variant="subtle"
             onClick={handleReset}
-            disabled={busy || saving || !snapshot}
+            disabled={pending || !snapshot}
           >
             Reset to defaults
           </Button>

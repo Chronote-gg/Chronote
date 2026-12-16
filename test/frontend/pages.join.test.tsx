@@ -80,11 +80,24 @@ describe("Join page", () => {
     };
   });
 
+  test("a server retained during an identity change never exposes its setup", () => {
+    verifyServer();
+    authState.protectedQueriesReady = false;
+    setRouteSearch({ serverId: otherServerId });
+    renderWithMantine(<Join />);
+    expect(screen.queryByRole("button", { name: /Server context/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Discord" })).toHaveAttribute(
+      "href",
+      "https://discord.com/channels/@me",
+    );
+    expect(useFirstMeetingQuery).not.toHaveBeenCalled();
+  });
+
   test("successful guide explains which meetings are checked", () => {
     verifyServer();
     renderWithMantine(<Join />);
     expect(
-      screen.getByText("No accessible recent meeting found yet."),
+      screen.getByText("Recent meetings you can open will appear here."),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
     expect(screen.queryByText(meeting.title)).toBeNull();
@@ -248,7 +261,7 @@ describe("Join page", () => {
     result = { ...result, data: undefined, isSuccess: false, isLoading: true };
     renderWithMantine(<Join />);
     expect(screen.getByText("Join a voice channel.")).toBeInTheDocument();
-    expect(screen.getByTestId("sample-summary")).toBeInTheDocument();
+    expect(screen.getByText(/Keep Auto/)).toBeInTheDocument();
   });
 
   test.each([
@@ -290,14 +303,15 @@ describe("Join page", () => {
     },
   );
 
-  test("optional setup stays collapsed and recording reminder is removed", () => {
+  test("public guidance explains optional setup without inventing a meeting or granting access", () => {
     renderWithMantine(<Join />);
+    expect(screen.getByText("Optional setup")).toBeVisible();
+    expect(screen.getByText("Spoken language")).toBeVisible();
+    expect(screen.getByText("Server context")).toBeVisible();
     expect(
-      screen.getByText("Optional setup").closest("details"),
-    ).not.toHaveAttribute("open");
+      screen.queryByRole("button", { name: /Spoken language/ }),
+    ).toBeNull();
+    expect(screen.queryByTestId("sample-summary")).toBeNull();
     expect(screen.queryByText(/Let everyone know/)).toBeNull();
-    expect(
-      screen.getByText("Example notes \u00b7 Fictional meeting"),
-    ).toBeInTheDocument();
   });
 });

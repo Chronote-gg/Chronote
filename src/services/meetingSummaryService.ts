@@ -11,14 +11,17 @@ import { getModelChoice } from "./modelFactory";
 import { resolveChatParamsForRole } from "./openaiModelParams";
 import type { ModelParamConfig } from "../config/types";
 import { listRecentMeetingNamesForPrompt } from "./meetingNameService";
+import { MEMORY_SUMMARY_INSTRUCTION, validTopic } from "./meetingMemoryTopics";
 import { GUIDED_DEMO_CONTEXT } from "./chronoteDemo";
 
 export type MeetingSummaries = {
+  memoryTopic?: string;
   summarySentence?: string;
   summaryLabel?: string;
 };
 
 type MeetingSummaryInput = {
+  selectTopic?: boolean;
   recentMeetingNames?: string;
   savedPrompt?: MeetingNotesInput["savedSummary"];
   frozenModel?: NonNullable<
@@ -67,12 +70,14 @@ function normalizeSummaryLabel(value?: string): string | undefined {
 
 export function parseMeetingSummaryResponse(
   content: string,
+  selectTopic = false,
 ): MeetingSummaries | undefined {
   if (!content || !content.trim()) return undefined;
   try {
     const parsed = JSON.parse(content) as {
       summarySentence?: string;
       summaryLabel?: string;
+      memoryTopic?: unknown;
     };
     const summarySentence = normalizeSummarySentence(parsed.summarySentence);
     const summaryLabel = normalizeSummaryLabel(parsed.summaryLabel);
@@ -82,6 +87,9 @@ export function parseMeetingSummaryResponse(
     return {
       summarySentence,
       summaryLabel,
+      ...(selectTopic && validTopic(parsed.memoryTopic)
+        ? { memoryTopic: parsed.memoryTopic }
+        : {}),
     };
   } catch (error) {
     console.error("Failed to parse meeting summaries:", error);
@@ -89,10 +97,6 @@ export function parseMeetingSummaryResponse(
   }
 }
 
-/**
- * Generates AI-based summaries for a meeting from notes and context.
- * Returns an empty object when the model response is missing or invalid.
- */
 function guidedDemoSummaryMessages(context: string | undefined) {
   return context === GUIDED_DEMO_CONTEXT
     ? [
@@ -103,6 +107,13 @@ function guidedDemoSummaryMessages(context: string | undefined) {
         },
       ]
     : [];
+}
+
+function extraSummaryInstructions(input: MeetingSummaryInput) {
+  const messages = guidedDemoSummaryMessages(input.meetingContext);
+  if (input.selectTopic)
+    messages.push({ role: "system", content: MEMORY_SUMMARY_INSTRUCTION });
+  return messages;
 }
 
 async function prepareSummaryPrompt(input: MeetingSummaryInput) {
@@ -141,7 +152,7 @@ async function prepareSummaryPrompt(input: MeetingSummaryInput) {
       });
   if (input.captureNotice)
     messages.push({ role: "system", content: input.captureNotice });
-  messages.push(...guidedDemoSummaryMessages(input.meetingContext));
+  messages.push(...extraSummaryInstructions(input));
 
   return { messages, langfusePrompt };
 }
@@ -194,7 +205,8 @@ export async function generateMeetingSummaries(
       },
     });
     input.signal?.throwIfAborted();
-    const summaries = parseMeetingSummaryResponse(content) ?? {};
+    const summaries =
+      parseMeetingSummaryResponse(content, input.selectTopic) ?? {};
     try {
       if (
         isLangfuseTracingEnabled() &&
@@ -202,7 +214,13 @@ export async function generateMeetingSummaries(
       )
         startObservation(
           "meeting-summary-final-artifact",
-          { input: messages, output: summaries },
+          {
+            input: messages,
+            output: {
+              summarySentence: summaries.summarySentence,
+              summaryLabel: summaries.summaryLabel,
+            },
+          },
           { asType: "span", parentSpanContext: input.parentSpanContext },
         ).end();
     } catch {

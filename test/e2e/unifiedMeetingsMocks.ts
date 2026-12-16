@@ -41,6 +41,9 @@ export async function mockUnifiedMeetings(
     }),
     "meetings.myList": (url) => unifiedBrowse(url, options.scenario),
     "meetings.detail": (url) => unifiedDetail(url, options.scenario),
+    "meetingShares.getShareState": () => ({
+      state: { visibility: "private", shareId: null },
+    }),
     "notion.automationStatus": () => ({ configured: false }),
     "notion.status": () => ({ configured: false, connected: false }),
     "notion.exportStatus": () => ({

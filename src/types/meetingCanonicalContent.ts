@@ -25,6 +25,7 @@ const canonicalGroups = {
   notes: [
     "notes",
     "notesVersion",
+    "memoryTopic",
     "notesDelta",
     "notesHistory",
     "notesLastEditedBy",

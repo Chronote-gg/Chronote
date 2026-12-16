@@ -1,5 +1,5 @@
 import Library from "../pages/Library";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import {
   Navigate,
   Outlet,
@@ -10,9 +10,11 @@ import {
 } from "@tanstack/react-router";
 import { useGuildContext } from "../contexts/GuildContext";
 import { usePortalStore } from "../stores/portalStore";
-import { trpc } from "../services/trpc";
 import { useInvalidateMeetingLists } from "../hooks/useInvalidateMeetingLists";
-import MeetingDetailDrawer from "../pages/library/components/MeetingDetailDrawer";
+import MeetingDrawerRoute from "../pages/library/components/MeetingDrawerRoute";
+
+// The authorized detail response already resolves the channel for this meeting.
+const noChannelOverrides = new Map<string, string>();
 
 export default function PortalServerLayout() {
   const { serverId } = useParams({ strict: false }) as { serverId?: string };
@@ -35,19 +37,6 @@ export default function PortalServerLayout() {
     activeServerId != null &&
     guilds.find((guild) => guild.id === activeServerId)?.canManage === true;
 
-  const channelsQuery = trpc.servers.channels.useQuery(
-    { serverId: activeServerId ?? "" },
-    { enabled: Boolean(activeServerId && canManageSelectedGuild) },
-  );
-  const channelNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    const voiceChannels = channelsQuery.data?.voiceChannels ?? [];
-    const textChannels = channelsQuery.data?.textChannels ?? [];
-    [...voiceChannels, ...textChannels].forEach((channel) => {
-      map.set(channel.id, channel.name);
-    });
-    return map;
-  }, [channelsQuery.data]);
   const invalidateMeetingLists = useInvalidateMeetingLists(activeServerId);
 
   useEffect(() => {
@@ -71,12 +60,12 @@ export default function PortalServerLayout() {
   return (
     <>
       <Outlet />
-      <MeetingDetailDrawer
+      <MeetingDrawerRoute
         opened={Boolean(selectedMeetingId && activeServerId)}
         selectedMeetingId={selectedMeetingId}
         selectedGuildId={activeServerId}
         canManageSelectedGuild={canManageSelectedGuild}
-        channelNameMap={channelNameMap}
+        channelNameMap={noChannelOverrides}
         invalidateMeetingLists={invalidateMeetingLists}
         onFullScreenChange={(fullScreen) =>
           (isAskRoute ? navigateAsk : navigateLibrary)({

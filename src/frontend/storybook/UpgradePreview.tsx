@@ -155,6 +155,8 @@ function previewResponses({
   renewal,
 }: UpgradePreviewProps): Record<string, unknown> {
   const data: Record<string, unknown> = {
+    "config.meetingMemory": { enabled: false, epoch: null, available: true },
+    "config.onboarding": { field: "language", value: "auto" },
     "meetings.firstMeeting": firstMeetingState ?? { kind: "guide" },
     "meetings.list": { meetings: [] },
     "meetings.myList": {
@@ -391,6 +393,11 @@ export function UpgradePreview({
               .split("/")
               .at(-1)!
               .split(",");
+            if (
+              paths.includes("config.onboarding") &&
+              decodeURIComponent(String(url)).includes('"field":"context"')
+            )
+              data["config.onboarding"] = { field: "context", value: "" };
             respondToPlanChange(paths, options?.body, data);
             respondToRenewal(paths, data);
             if (errorFor && paths.includes(errorFor))

@@ -11,3 +11,78 @@
 - **The server count is not event-sourced.** `guild_count` is read from Discord and attached as a property, so it self-heals on every event. A cumulative sum of installs minus removals bakes in every dropped event permanently; do not replace the gauge with one.
 - **Prometheus counters in `src/metrics.ts` are a separate concern and must not be merged with this.** They are dimensionless and cannot answer "which server" or "which person". Their call sites are still a useful map of moments worth an event.
 - Verifying analytics is full of false negatives. Query the `events` table with the PostHog MCP's `execute-sql`; **`read-data-schema` lists event definitions, which lag ingestion**, so a newly shipped event is missing from it while its rows already exist.
+
+## Welcome and recording attempts
+
+Use `guild_id` for both signals. The installer, the person who starts the
+meeting and the person who ends it can differ. Keep the existing
+`server_installed`, `meeting_started` and delivered-notes milestones.
+
+### Did Discord accept the welcome?
+
+`server_welcome_dm_result` records one result from the worker that claimed
+the guild-create receipt. Restrict install cohorts to `fresh_join = true`.
+The flag uses the same join time check as `server_installed`, evaluated
+before the installer lookup.
+
+| Outcome                 | Meaning                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `accepted`              | Discord returned success for a DM to the `installer` or `owner`. Reading the message and clicking a link are unobserved. |
+| `cannot_dm`             | Discord returned code 50007. The specific cause is unknown.                                                              |
+| `send_failed`           | Another send error occurred. Delivery can be uncertain after a timeout.                                                  |
+| `recipient_unavailable` | Recipient lookup failed or returned no usable user.                                                                      |
+| `disabled`              | The welcome feature was off.                                                                                             |
+
+`recipient` identifies the route. It is `none` if there was no target.
+The owner is a fallback during lookup only. Sending a second message
+after an error could duplicate the first one.
+
+### Did someone try to record?
+
+`meeting_start_result` measures handled start requests. Its `entry`
+sets the counting boundary.
+
+| Entry                           | First observable point                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `slash_command`, `context_menu` | The worker handles a Discord command. Context-menu validation can block it before the shared handler.                |
+| `auto_record`, `mcp`            | One worker has won the recording reservation. Competing workers, untriggered rules and earlier denials are excluded. |
+
+The event is emitted at resolution. An interaction that never reaches
+a handler or a worker that stops mid-attempt can leave no event.
+
+| Outcome       | How to interpret the reason                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `started`     | Initialization succeeded. Controls, the private acknowledgement and notes delivery happen later.                                                         |
+| `blocked`     | A manual command hit a known prerequisite such as voice membership, an active meeting, the weekly limit, bot permissions or a notes destination problem. |
+| `failed`      | The interaction failed, preparation failed before capture, or Discord voice never became ready.                                                          |
+| `cancelled`   | A stop was requested or the channel emptied before capture.                                                                                              |
+| `unconfirmed` | An error can overlap active capture. Check the existing start signal before drawing a conclusion.                                                        |
+
+Manual commands use the acting Discord user as the distinct ID.
+Automatic and remote reservations use the guild identity. No event includes
+a target user, channel, meeting, message, role, answer, error text or URL.
+The fixed `reason` values live in `src/services/meetingStartAnalytics.ts`.
+
+For the first-week view, count servers once. Look at reasons among servers
+with no observed start, then separately count those that recovered. Do not
+classify a missing result as a failed DM or a server that never tried. Exclude
+installs before the release when comparing coverage.
+
+### Did someone use setup?
+
+`welcome_portal_opened` records a signed-in visit with the welcome marker after
+the server is verified. Someone else can follow a forwarded link. A missing
+visit cannot establish whether the installer read the welcome.
+
+`onboarding_opened` records a rendered guide. `onboarding_setup_action` adds
+a fixed action (open Discord, portal or settings, edit, save or an error)
+and a setting when relevant (`language`, `context` or `memory`). Entry is
+`welcome`, `library` or `join`. Only include a server when membership is known.
+Use `setting_changed` for actual server changes. No selected language, topic,
+prompt, permission list or revision belongs in these events.
+
+`portal_performance` reports whole-document FCP, LCP and INP in rounded
+milliseconds. Group by the initial entry (`home`, `join`, `meetings`, `ask`).
+A long-lived tab may cross several pages. Compare percentiles and event counts
+together, as some visits have no interaction. Omit paths, URLs, DOM elements
+and metric identifiers. Browser analytics respect Do Not Track.

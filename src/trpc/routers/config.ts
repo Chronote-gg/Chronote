@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import {
+  MEETING_MEMORY_KEY,
+  changeMemoryPolicy,
+  memoryChangeSchema,
+  readMemoryPolicy,
+} from "../../services/meetingMemoryPolicy";
+import { reviewMeetingTopics } from "../../services/meetingMemoryReview";
 import { router, authedProcedure, manageGuildProcedure } from "../trpc";
 import { getConfigRegistry } from "../../services/meetingConfigService";
 import {
@@ -9,11 +17,18 @@ import {
 import { getGlobalConfigValues } from "../../services/appConfigService";
 import {
   clearConfigOverrideForScope,
+  getConfigOverrideForScope,
   listConfigOverridesForScope,
   setConfigOverrideForScope,
 } from "../../services/configOverridesService";
 import { isSuperAdmin } from "../../services/adminAccessService";
 import { resolveGuildSubscription } from "../../services/subscriptionService";
+import { CONFIG_KEYS } from "../../config/keys";
+import {
+  DEFAULT_TRANSCRIPTION_LANGUAGE,
+  resolveTranscriptionLanguage,
+} from "../../config/transcriptionLanguage";
+import { ensureBotPresence } from "./ensureBotPresence";
 import { getConfigEntry } from "../../config/registry";
 import { coerceConfigValue, resolveNumberRange } from "../../config/validation";
 import { publishAppConfigValues } from "../../services/appConfigPublishService";
@@ -69,6 +84,66 @@ export const configRouter = router({
       });
       return { ok: true };
     }),
+  // Read only the selected field. Opening the language editor must not
+  // fetch server context, channel metadata or the full admin registry.
+  onboarding: manageGuildProcedure
+    .input(serverSchema.extend({ field: z.enum(["language", "context"]) }))
+    .query(async ({ ctx, input }) => {
+      await ensureBotPresence(ctx, input.serverId);
+      const { serverId, field } = input;
+      const key =
+        field === "language"
+          ? CONFIG_KEYS.transcription.language
+          : CONFIG_KEYS.context.instructions;
+      const record = await getConfigOverrideForScope(
+        { scope: "server", guildId: serverId },
+        key,
+        true,
+      );
+      if (field === "context") {
+        return {
+          field,
+          value: z
+            .string()
+            .parse(record?.value ?? "")
+            .trim(),
+        };
+      }
+      const value = record
+        ? record.value
+        : ((await getGlobalConfigValues({ strict: true }))[key] ??
+          DEFAULT_TRANSCRIPTION_LANGUAGE);
+      return { field, value: resolveTranscriptionLanguage(value) };
+    }),
+  meetingMemory: manageGuildProcedure
+    .input(serverSchema)
+    .query(async ({ ctx, input }) => {
+      await ensureBotPresence(ctx, input.serverId);
+      const policy = await readMemoryPolicy(input.serverId);
+      return {
+        available: config.context.enableMemory,
+        enabled: policy?.enabled ?? false,
+        epoch: policy?.epoch ?? null,
+      };
+    }),
+  reviewMemory: manageGuildProcedure
+    .input(serverSchema.extend({ epoch: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      await ensureBotPresence(ctx, input.serverId);
+      return reviewMeetingTopics(input.serverId, ctx.user!.id, input.epoch);
+    }),
+  changeMemory: manageGuildProcedure
+    .input(serverSchema.merge(memoryChangeSchema))
+    .mutation(async ({ ctx, input }) => {
+      await ensureBotPresence(ctx, input.serverId);
+      if (!(await changeMemoryPolicy(input.serverId, ctx.user!.id, input))) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Meeting memory changed. Reload its settings to continue.",
+        });
+      }
+      return { ok: true };
+    }),
   server: manageGuildProcedure.input(serverSchema).query(async ({ input }) => {
     const subscription = await resolveGuildSubscription(input.serverId);
     const snapshot = await resolveConfigSnapshot({
@@ -82,7 +157,9 @@ export const configRouter = router({
     return {
       registry: getConfigRegistry(),
       snapshot,
-      overrides,
+      overrides: overrides.filter(
+        (record) => record.configKey !== MEETING_MEMORY_KEY,
+      ),
     };
   }),
   setServerOverride: manageGuildProcedure
@@ -136,6 +213,11 @@ export const configRouter = router({
   clearServerOverride: manageGuildProcedure
     .input(serverSchema.merge(keySchema))
     .mutation(async ({ input }) => {
+      if (input.key === MEETING_MEMORY_KEY)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Use meeting memory settings.",
+        });
       await clearConfigOverrideForScope(
         { scope: "server", guildId: input.serverId },
         input.key,

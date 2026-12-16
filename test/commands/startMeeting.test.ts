@@ -1,4 +1,9 @@
 /** @jest-environment node */
+import { captureEvent } from "../../src/services/analyticsService";
+import {
+  RecordingVoiceNotReadyError,
+  RecordingStartStoppedError,
+} from "../../src/services/voiceSession";
 import { createMeetingStartDiscordFixture } from "../fixtures/meetingStart";
 import { createUpgradeRecordingLimitNotice } from "../fixtures/recordingLimitNotice";
 import {
@@ -30,6 +35,31 @@ import { getGuildLimits } from "../../src/services/subscriptionService";
 import { checkBotPermissions } from "../../src/utils/permissions";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { getMeetingHistoryTransitionRepository } from "../../src/repositories/meetingHistoryTransitions";
+
+jest.mock("../../src/services/analyticsService", () => ({
+  captureEvent: jest.fn(),
+}));
+
+function expectStartResult(
+  outcome: string,
+  reason: string,
+  entry = "slash_command",
+) {
+  expect(
+    jest
+      .mocked(captureEvent)
+      .mock.calls.filter(([name]) => name === "meeting_start_result"),
+  ).toEqual([
+    [
+      "meeting_start_result",
+      {
+        guildId: guild.id,
+        userId: creator.id,
+        properties: { surface: "discord", entry, outcome, reason },
+      },
+    ],
+  ]);
+}
 
 const { client, guild, creator, bot, botMember, voice, notes, resetStart } =
   createMeetingStartDiscordFixture();
@@ -180,9 +210,49 @@ test.each([false, true])(
     expect(initializeMeeting).toHaveBeenCalledWith(
       expect.objectContaining({ textChannel: notes }),
     );
+    expectStartResult(
+      "started",
+      "initialized",
+      context ? "context_menu" : "slash_command",
+    );
     expect(request.deferReply).toHaveBeenCalledTimes(context ? 0 : 1);
   },
 );
+
+test.each([
+  [new RecordingVoiceNotReadyError(), "failed", "voice_not_ready"],
+  [new RecordingStartStoppedError(), "cancelled", "stopped"],
+  [new RecordingStartStoppedError(true), "cancelled", "empty_channel"],
+] as const)(
+  "classifies pre-capture outcomes without exporting error content: %s",
+  async (error, outcome, reason) => {
+    jest.mocked(initializeMeeting).mockRejectedValueOnce(error);
+    await handleRequestStartMeeting(interaction());
+    expectStartResult(outcome, reason);
+  },
+);
+
+test("a failed Discord deferral reports one failure without starting", async () => {
+  const request = interaction();
+  const error = new Error("synthetic private response");
+  jest.mocked(request.deferReply).mockRejectedValueOnce(error);
+  await expect(handleRequestStartMeeting(request)).rejects.toBe(error);
+  expect(initializeMeeting).not.toHaveBeenCalled();
+  expectStartResult("failed", "interaction_failed");
+});
+
+test("a missing voice channel remains a single blocked attempt if replying fails", async () => {
+  guild.voiceStates.cache.delete(creator.id);
+  const request = interaction();
+  jest
+    .mocked(request.editReply)
+    .mockRejectedValueOnce(new Error("synthetic failed edit"));
+  await expect(handleRequestStartMeeting(request)).rejects.toThrow(
+    "synthetic failed edit",
+  );
+  expectStartResult("blocked", "not_in_voice");
+  expect(initializeMeeting).not.toHaveBeenCalled();
+});
 
 test("acknowledgment_links_to_published_message", async () => {
   const request = interaction();
@@ -232,6 +302,7 @@ test("publication_failure_preserves_owned_capture", async () => {
   expect(request.editReply).not.toHaveBeenCalledWith(
     expect.objectContaining({ components: expect.anything() }),
   );
+  expectStartResult("started", "initialized");
 });
 
 test("ack_failure_keeps_published_recording", async () => {
@@ -248,6 +319,7 @@ test("ack_failure_keeps_published_recording", async () => {
     "Failed to acknowledge meeting start",
     expect.objectContaining({ meetingId: "meeting-1" }),
   );
+  expectStartResult("started", "initialized");
 });
 
 test("running_destination_is_frozen", async () => {
@@ -329,6 +401,7 @@ test("a live lease rejects admission before publication", async () => {
   expect(request.editReply).toHaveBeenCalledWith(
     expect.stringContaining("already active"),
   );
+  expectStartResult("blocked", "already_active");
 });
 
 test.each([false, true])(
@@ -399,6 +472,7 @@ test("rolling limits use the deferred delivery policy before publication", async
   );
   expect(initializeMeeting).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+  expectStartResult("blocked", "weekly_limit");
 });
 
 test("the invocation channel needs no public posting permission for a routed start", async () => {
@@ -420,6 +494,7 @@ test("a missing configured destination blocks instead of falling back", async ()
   expect(initializeMeeting).not.toHaveBeenCalled();
   expect(invocation.send).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+  expectStartResult("blocked", "notes_destination");
 });
 
 test("initialization rejection does not publish or invent a success link", async () => {
@@ -440,6 +515,7 @@ test("initialization rejection does not publish or invent a success link", async
     expect.objectContaining({ error: expect.any(Error) }),
   );
   expect(closeMeeting).not.toHaveBeenCalled();
+  expectStartResult("unconfirmed", "start_error");
 });
 
 test.each([
@@ -488,6 +564,7 @@ test("accessible destination bot permissions are checked at that destination", a
   );
   expect(initializeMeeting).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+  expectStartResult("blocked", "bot_permissions");
 });
 
 test("routed starts preserve context, tags, controls and open the unified details", async () => {

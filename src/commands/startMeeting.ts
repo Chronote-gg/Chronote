@@ -1,3 +1,8 @@
+import {
+  recordDiscordStartResult,
+  type StartBlock,
+  rejectedStartResult,
+} from "../services/meetingStartAnalytics";
 import { buildPortalMeetingUrl } from "../utils/portalLinks";
 import {
   ActionRowBuilder,
@@ -97,7 +102,12 @@ type StartManualMeetingFromChannelsOptions = {
 
 type StartManualMeetingFromChannelsResult =
   | { ok: true; meeting: MeetingData; liveMeetingUrl: string | null }
-  | { ok: false; error: string; recordingLimitNotice?: RecordingLimitNotice };
+  | {
+      ok: false;
+      error: string;
+      reason: StartBlock;
+      recordingLimitNotice?: RecordingLimitNotice;
+    };
 
 const buildLiveMeetingUrl = (meeting: MeetingData) => {
   const { guildId, reservation } = meeting;
@@ -367,7 +377,7 @@ export async function startManualMeetingFromChannels({
   const guildId = guild.id;
   const meetingConflict = await ensureNoActiveMeeting(guildId);
   if (meetingConflict) {
-    return { ok: false, error: meetingConflict };
+    return { ok: false, error: meetingConflict, reason: "already_active" };
   }
 
   const at = new Date();
@@ -388,6 +398,7 @@ export async function startManualMeetingFromChannels({
     });
     return {
       ok: false,
+      reason: "weekly_limit",
       error: recordingLimitNotice.payload.content,
       recordingLimitNotice,
     };
@@ -395,7 +406,11 @@ export async function startManualMeetingFromChannels({
 
   const botMember = resolveBotMember(guild);
   if (!botMember) {
-    return { ok: false, error: "Bot not found in guild." };
+    return {
+      ok: false,
+      error: "Bot not found in guild.",
+      reason: "bot_unavailable",
+    };
   }
 
   const permissionCheck = checkBotPermissions(
@@ -406,6 +421,7 @@ export async function startManualMeetingFromChannels({
   if (!permissionCheck.success) {
     return {
       ok: false,
+      reason: "bot_permissions",
       error: permissionCheck.errorMessage ?? "Missing bot permissions.",
     };
   }
@@ -574,74 +590,86 @@ export async function recordStartMessage(
   await saveStartMessageId(meeting, messageId);
 }
 
+async function startFromDiscord(
+  interaction: StartMeetingInteraction,
+): Promise<StartManualMeetingFromChannelsResult> {
+  const { meetingContext, tags, explicitChannelId } =
+    getMeetingRequestOptions(interaction);
+  const channelResult = resolveGuildChannels(interaction);
+  if (!channelResult.ok) {
+    return { ...channelResult, reason: "channel_unavailable" };
+  }
+  const { guild, invocationChannelId } = channelResult;
+  const conflict = await ensureNoActiveMeeting(guild.id);
+  if (conflict) {
+    return { ok: false, error: conflict, reason: "already_active" };
+  }
+  const member = await fetchGuildMember(guild, interaction.user.id);
+  if (!member) {
+    return {
+      ok: false,
+      error: "Unable to find your server member profile.",
+      reason: "profile_unavailable",
+    };
+  }
+  const voiceResult = resolveMemberVoiceChannel(member);
+  if (!voiceResult.ok) return { ...voiceResult, reason: "not_in_voice" };
+
+  const { voiceChannel } = voiceResult;
+  let textChannel: TextChannel;
+  try {
+    textChannel = await resolveMeetingNotesChannel({
+      guild,
+      voiceChannelId: voiceChannel.id,
+      explicitChannelId,
+      invocationChannelId,
+    });
+    assertMemberCanAccessNotesChannel(member, textChannel);
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "The notes channel is unavailable.",
+      reason: "notes_destination",
+    };
+  }
+  return startManualMeetingFromChannels({
+    client: interaction.client,
+    guild,
+    voiceChannel,
+    textChannel,
+    creator: interaction.user,
+    meetingContext,
+    tags,
+    startTriggeredByUserId: interaction.user.id,
+  });
+}
+
 export async function handleRequestStartMeeting(
   interaction: StartMeetingInteraction,
   options?: StartMeetingOptions,
 ) {
-  if (!options?.deferredEphemeralReply && !interaction.deferred)
-    await interaction.deferReply({ ephemeral: true });
+  const entry = interaction.isChatInputCommand()
+    ? "slash_command"
+    : "context_menu";
+  if (!options?.deferredEphemeralReply && !interaction.deferred) {
+    try {
+      await interaction.deferReply({ ephemeral: true });
+    } catch (error) {
+      recordDiscordStartResult(interaction, entry, {
+        outcome: "failed",
+        reason: "interaction_failed",
+      });
+      throw error;
+    }
+  }
   let startResult: StartManualMeetingFromChannelsResult;
   try {
-    const guildId = interaction.guildId!;
-    const { meetingContext, tags, explicitChannelId } =
-      getMeetingRequestOptions(interaction);
-    const channelResult = resolveGuildChannels(interaction);
-    if (!channelResult.ok) {
-      await replyStartMeetingError(interaction, channelResult.error);
-      return;
-    }
-
-    const { guild, invocationChannelId } = channelResult;
-    const meetingConflict = await ensureNoActiveMeeting(guildId);
-    if (meetingConflict) {
-      await replyStartMeetingError(interaction, meetingConflict);
-      return;
-    }
-
-    const member = await fetchGuildMember(guild, interaction.user.id);
-    if (!member) {
-      await replyStartMeetingError(
-        interaction,
-        "Unable to find your server member profile.",
-      );
-      return;
-    }
-    const voiceResult = resolveMemberVoiceChannel(member);
-    if (!voiceResult.ok) {
-      await replyStartMeetingError(interaction, voiceResult.error);
-      return;
-    }
-    const { voiceChannel } = voiceResult;
-    let textChannel: TextChannel;
-    try {
-      textChannel = await resolveMeetingNotesChannel({
-        guild,
-        voiceChannelId: voiceChannel.id,
-        explicitChannelId,
-        invocationChannelId,
-      });
-      assertMemberCanAccessNotesChannel(member, textChannel);
-    } catch (error) {
-      await replyStartMeetingError(
-        interaction,
-        error instanceof Error
-          ? error.message
-          : "The notes channel is unavailable.",
-      );
-      return;
-    }
-
-    startResult = await startManualMeetingFromChannels({
-      client: interaction.client,
-      guild,
-      voiceChannel,
-      textChannel,
-      creator: interaction.user,
-      meetingContext,
-      tags,
-      startTriggeredByUserId: interaction.user.id,
-    });
+    startResult = await startFromDiscord(interaction);
   } catch (error) {
+    recordDiscordStartResult(interaction, entry, rejectedStartResult(error));
     console.warn("Failed to prepare or start meeting", {
       guildId: interaction.guildId,
       error,
@@ -653,6 +681,10 @@ export async function handleRequestStartMeeting(
     return;
   }
   if (!startResult.ok) {
+    recordDiscordStartResult(interaction, entry, {
+      outcome: "blocked",
+      reason: startResult.reason,
+    });
     if (startResult.recordingLimitNotice) {
       const notice = startResult.recordingLimitNotice;
       await deliverRecordingLimitNotice(
@@ -671,6 +703,10 @@ export async function handleRequestStartMeeting(
     return;
   }
 
+  recordDiscordStartResult(interaction, entry, {
+    outcome: "started",
+    reason: "initialized",
+  });
   const { meeting, liveMeetingUrl } = startResult;
 
   let message: Message<true>;

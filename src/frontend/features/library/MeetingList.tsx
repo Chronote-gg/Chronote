@@ -28,6 +28,7 @@ type MeetingListProps = {
   items: MeetingListItem[];
   listLoading: boolean;
   listError: boolean;
+  onOpenIntent?: () => void;
   onSelect: (meetingId: string) => void;
   selectedMeetingId: string | null;
   emptyTitle?: string;
@@ -43,6 +44,7 @@ export function MeetingList({
   listLoading,
   listError,
   onSelect,
+  onOpenIntent,
   selectedMeetingId,
   emptyTitle = "No meetings match these filters yet.",
   emptyDescription,
@@ -140,6 +142,8 @@ export function MeetingList({
               data-selected={selectedMeetingId === meetingItem.id}
               data-testid="library-meeting-row"
               data-meeting-id={meetingItem.id}
+              onPointerEnter={onOpenIntent}
+              onFocus={onOpenIntent}
               onMouseDown={(event) => {
                 press.current = { x: event.clientX, y: event.clientY };
               }}

@@ -79,13 +79,7 @@ export function registerGuildRoutes(app: express.Express) {
         ? Date.now() - sessionData.botGuildIdsFetchedAt
         : Number.POSITIVE_INFINITY;
     const cacheFresh = cacheAgeMs < 5 * 60 * 1000;
-    if (cacheFresh && Array.isArray(cachedBotGuilds)) {
-      if (cachedBotGuilds.includes(guildId)) {
-        return true;
-      }
-      res.status(400).json({ error: "Bot is not in that guild" });
-      return false;
-    }
+    if (cacheFresh && cachedBotGuilds?.includes(guildId)) return true;
     const botCheck = await ensureBotInGuild(guildId);
     if (botCheck === null) {
       res.status(429).json({ error: "Discord rate limited. Please retry." });
@@ -95,10 +89,7 @@ export function registerGuildRoutes(app: express.Express) {
       res.status(400).json({ error: "Bot is not in that guild" });
       return false;
     }
-    sessionData.botGuildIds = Array.from(
-      new Set([...(cachedBotGuilds ?? []), guildId]),
-    );
-    sessionData.botGuildIdsFetchedAt = Date.now();
+    // A single membership check must never replace the full server inventory.
     return true;
   };
 

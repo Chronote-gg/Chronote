@@ -25,9 +25,13 @@ import {
 } from "../utils/meetingBrowseSearch";
 import { meetingBrowseScope } from "./hooks/useMeetingBrowse";
 import { LibraryNotionStatus } from "./library/components/LibraryNotionStatus";
-import MeetingDetailDrawer from "./library/components/MeetingDetailDrawer";
+import MeetingDrawerRoute from "./library/components/MeetingDrawerRoute";
 import { UnifiedMeetingControls } from "./UnifiedMeetingControls";
-import { UnifiedMeetingResults } from "./UnifiedMeetingResults";
+import { useWelcomeArrival } from "../services/onboardingAnalytics";
+import {
+  isCompleteEmpty,
+  UnifiedMeetingResults,
+} from "./UnifiedMeetingResults";
 import classes from "./UnifiedMeetingsPage.module.css";
 
 function MeetingSourcePicker({
@@ -102,6 +106,87 @@ function MeetingSourcePicker({
   );
 }
 
+function RefreshMeetings({ refresh }: { refresh: () => unknown }) {
+  return (
+    <Button size="compact-sm" variant="subtle" onClick={() => void refresh()}>
+      Refresh
+    </Button>
+  );
+}
+
+function MeetingFilters({
+  search,
+  browse,
+  update,
+  sourceAvailable,
+}: {
+  search: MeetingBrowseSearch;
+  browse: ReturnType<typeof useMeetingBrowseContext>;
+  update: (patch: Partial<MeetingBrowseSearch>) => unknown;
+  sourceAvailable: boolean;
+}) {
+  const navigate = useNavigate({ from: "/portal/meetings" });
+  const guide =
+    search.scope === "guild" &&
+    isCompleteEmpty({ search, browse, sourceAvailable });
+  const filters = (
+    <>
+      <Checkbox
+        label="Only meetings I attended"
+        checked={search.attended}
+        onChange={(event) => update({ attended: event.currentTarget.checked })}
+      />
+      <UnifiedMeetingControls
+        search={search}
+        update={update}
+        rows={browse.rows}
+      />
+    </>
+  );
+  return guide ? (
+    <Group justify="space-between" wrap="nowrap">
+      <details className={classes.filters}>
+        <summary>Filters and archives</summary>
+        <Flex direction="column" gap="md" mt="sm">
+          {filters}
+        </Flex>
+      </details>
+      <RefreshMeetings refresh={browse.refresh} />
+    </Group>
+  ) : (
+    <>
+      {filters}
+      <Group justify="space-between" gap={4}>
+        <Text size="sm" c="dimmed">
+          {!browse.error && !browse.isLoading
+            ? `${browse.items.length} loaded meetings`
+            : ""}
+          {browse.hasMore ? ", more available" : ""}
+        </Text>
+        <Group gap={4}>
+          {hasBrowseFilters(search) ? (
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              onClick={() =>
+                navigate({
+                  search: meetingBrowseSearchSchema.parse({
+                    scope: search.scope,
+                    serverId: search.serverId,
+                  }),
+                })
+              }
+            >
+              Clear filters
+            </Button>
+          ) : null}
+          <RefreshMeetings refresh={browse.refresh} />
+        </Group>
+      </Group>
+    </>
+  );
+}
+
 export default function UnifiedMeetingsPage() {
   const search = meetingBrowseSearchSchema.parse(
     useSearch({ from: "/portal/meetings" }),
@@ -129,6 +214,9 @@ export default function UnifiedMeetingsPage() {
     browse.rows.map((row) => [row.channelId, row.channelName]),
   );
   const openUpload = () => navigate({ to: "/portal/upload" });
+  useWelcomeArrival(
+    search.via === "welcome" && sourceAvailable ? guild?.id : undefined,
+  );
   return (
     <Flex
       direction="column"
@@ -156,49 +244,12 @@ export default function UnifiedMeetingsPage() {
       {sourceAvailable && guild?.canManage ? (
         <LibraryNotionStatus serverId={guild.id} />
       ) : null}
-      <Checkbox
-        label="Only meetings I attended"
-        checked={search.attended}
-        onChange={(event) => update({ attended: event.currentTarget.checked })}
-      />
-      <UnifiedMeetingControls
+      <MeetingFilters
         search={search}
+        browse={browse}
         update={update}
-        rows={browse.rows}
+        sourceAvailable={sourceAvailable}
       />
-      <Group justify="space-between" gap={4}>
-        <Text size="sm" c="dimmed">
-          {!browse.error && !browse.isLoading
-            ? `${browse.items.length} loaded meetings`
-            : ""}
-          {browse.hasMore ? ", more available" : ""}
-        </Text>
-        <Group gap={4}>
-          {hasBrowseFilters(search) ? (
-            <Button
-              size="compact-sm"
-              variant="subtle"
-              onClick={() =>
-                navigate({
-                  search: meetingBrowseSearchSchema.parse({
-                    scope: search.scope,
-                    serverId: search.serverId,
-                  }),
-                })
-              }
-            >
-              Clear filters
-            </Button>
-          ) : null}
-          <Button
-            size="compact-sm"
-            variant="subtle"
-            onClick={() => void browse.refresh()}
-          >
-            Refresh
-          </Button>
-        </Group>
-      </Group>
       <UnifiedMeetingResults
         search={search}
         browse={browse}
@@ -213,7 +264,7 @@ export default function UnifiedMeetingsPage() {
         </Button>
       ) : null}
       {search.meetingId && search.meetingServerId ? (
-        <MeetingDetailDrawer
+        <MeetingDrawerRoute
           key={`${search.meetingServerId}/${search.meetingId}`}
           opened
           selectedMeetingId={search.meetingId}

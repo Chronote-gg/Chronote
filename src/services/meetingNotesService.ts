@@ -52,18 +52,38 @@ export async function ensureMeetingNotes(
   }
 }
 
+function requestSummaries(meeting: MeetingNotesInput, notes: string) {
+  return generateMeetingSummaries({
+    ...(meeting.meetingMemory ? { selectTopic: true } : {}),
+    guildId: meeting.guildId,
+    notes,
+    serverName: meeting.guild.name,
+    channelName: meeting.voiceChannel.name,
+    tags: meeting.tags,
+    now: meeting.startTime ?? new Date(),
+    meetingId: meeting.meetingId,
+    parentSpanContext: meeting.langfuseParentSpanContext,
+    modelParams: meeting.runtimeConfig?.modelParams?.meetingSummary,
+    modelOverride: meeting.runtimeConfig?.modelChoices?.meetingSummary,
+    signal: meeting.signal,
+    savedPrompt: meeting.savedSummary,
+    recentMeetingNames: meeting.recentMeetingNames,
+    frozenModel: meeting.frozenModels?.meetingSummary,
+    captureNotice: meeting.captureNotice,
+    meetingContext: meeting.meetingContext,
+  });
+}
+
 export async function ensureMeetingSummaries(
   meeting: MeetingNotesInput,
   notes: string | undefined,
 ): Promise<MeetingSummaries> {
   if (!meeting.generateNotes) return {};
-  if (meeting.summarySentence || meeting.summaryLabel) {
-    return {
-      summarySentence: meeting.summarySentence,
-      summaryLabel: meeting.summaryLabel,
-    };
-  }
-  if (meeting.processing?.summary) {
+  if (
+    meeting.summarySentence ||
+    meeting.summaryLabel ||
+    meeting.processing?.summary
+  ) {
     return {
       summarySentence: meeting.summarySentence,
       summaryLabel: meeting.summaryLabel,
@@ -74,24 +94,7 @@ export async function ensureMeetingSummaries(
     return {};
   }
   try {
-    const summaries = await generateMeetingSummaries({
-      guildId: meeting.guildId,
-      notes,
-      serverName: meeting.guild.name,
-      channelName: meeting.voiceChannel.name,
-      tags: meeting.tags,
-      now: meeting.startTime ?? new Date(),
-      meetingId: meeting.meetingId,
-      parentSpanContext: meeting.langfuseParentSpanContext,
-      modelParams: meeting.runtimeConfig?.modelParams?.meetingSummary,
-      modelOverride: meeting.runtimeConfig?.modelChoices?.meetingSummary,
-      signal: meeting.signal,
-      savedPrompt: meeting.savedSummary,
-      recentMeetingNames: meeting.recentMeetingNames,
-      frozenModel: meeting.frozenModels?.meetingSummary,
-      captureNotice: meeting.captureNotice,
-      meetingContext: meeting.meetingContext,
-    });
+    const summaries = await requestSummaries(meeting, notes);
     if (!summaries.summarySentence?.trim() && !summaries.summaryLabel?.trim()) {
       meeting.processing = { ...meeting.processing, summary: "failed" };
       console.error("Meeting summary generation returned an empty result", {
@@ -99,6 +102,8 @@ export async function ensureMeetingSummaries(
       });
       return {};
     }
+    if (meeting.meetingMemory)
+      meeting.meetingMemory.selected = summaries.memoryTopic;
     meeting.summarySentence = summaries.summarySentence;
     meeting.summaryLabel = summaries.summaryLabel;
     meeting.processing = { ...meeting.processing, summary: "generated" };

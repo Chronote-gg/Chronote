@@ -5,6 +5,8 @@ jest.mock("../../src/services/notesService");
 jest.mock("../../src/services/meetingSummaryService");
 jest.mock("../../src/services/meetingNameService");
 
+import { getNotes } from "../../src/services/notesService";
+import { generateMeetingSummaries } from "../../src/services/meetingSummaryService";
 import type { MeetingHistory } from "../../src/types/db";
 import { terminalPatch } from "../../src/services/meetingFinishTerminal";
 import {
@@ -72,6 +74,56 @@ function beforeTerminalWrites(
     return save(claim, patch, ...rest);
   };
 }
+
+test("saves only a topic reference with the acknowledged notes", async () => {
+  const row = recordingRow();
+  const world = setup(row);
+  const topic = "community gardens";
+  const notes = "Growing community gardens";
+  world.deps.memory = jest.fn(async () => ({
+    epoch: "generation",
+    topics: ["public spaces"],
+  }));
+  jest.mocked(getNotes).mockResolvedValueOnce(notes);
+  jest
+    .mocked(generateMeetingSummaries)
+    .mockResolvedValueOnce({ summaryLabel: "Gardens", memoryTopic: topic });
+  const input = finishInput({
+    notesInput: notesInput({ finalTranscript: "We tend community gardens." }),
+  });
+  await world.finish(loads(input));
+  expect(getNotes).toHaveBeenCalledWith(
+    expect.objectContaining({
+      meetingMemory: expect.objectContaining({ topics: ["public spaces"] }),
+    }),
+  );
+  expect(generateMeetingSummaries).toHaveBeenCalledWith(
+    expect.objectContaining({ selectTopic: true }),
+  );
+  const current = world.current();
+  expect(current.memoryTopic).toEqual({
+    epoch: "generation",
+    start: 8,
+    length: topic.length,
+    destination: row.textChannelId,
+    contentRevision: 0,
+  });
+  expect(current.delivery?.notes?.outcome).toBe("complete");
+});
+
+test("respects the original capture's disabled memory on recovery", async () => {
+  const world = setup(recordingRow());
+  world.deps.memory = jest.fn();
+  await world.finish(
+    loads(
+      finishInput({
+        notesInput: notesInput({ memoryDisabledAtCapture: true }),
+      }),
+    ),
+  );
+  expect(world.deps.memory).not.toHaveBeenCalled();
+  expect(world.current().memoryTopic).toBeUndefined();
+});
 
 const posted = (world: FinishWorld) => JSON.stringify(startMessage(world));
 

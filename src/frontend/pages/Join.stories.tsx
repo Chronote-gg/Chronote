@@ -38,16 +38,10 @@ export const FirstRecording: Story = {
     await expect(
       canvas.getByText("/startmeeting", { exact: true }),
     ).toBeVisible();
-    await expect(
-      canvas.getByText("End the recording to get your notes."),
-    ).toBeVisible();
-    await expect(canvas.getByTestId("sample-summary")).toBeVisible();
-    await expect(
-      canvas.getByText("Example notes · Fictional meeting"),
-    ).toBeVisible();
-    await expect(
-      canvas.getByText("Optional setup").closest("details"),
-    ).not.toHaveAttribute("open");
+    await expect(canvas.getByText("End Meeting")).toBeVisible();
+    await expect(canvas.queryByTestId("sample-summary")).toBeNull();
+    await expect(canvas.getByText("Optional setup")).toBeVisible();
+    await expect(canvas.getByText(/Keep Auto/)).toBeVisible();
   },
 };
 export const FirstRecordingLight: Story = {
@@ -155,16 +149,68 @@ export const OptionalSetup: Story = {
   play: async (context) => {
     const canvas = within(context.canvasElement);
     await expect(
-      await canvas.findByText("No accessible recent meeting found yet."),
+      await canvas.findByText("Recent meetings you can open will appear here."),
     ).toBeVisible();
-    await userEvent.click(canvas.getByText("Optional setup"));
+    for (const name of [
+      /Spoken language/,
+      /Server context/,
+      /Meeting memory/,
+    ]) {
+      await expect(canvas.getByRole("button", { name })).toHaveAttribute(
+        "aria-haspopup",
+        "dialog",
+      );
+    }
     await expect(
-      canvas.getByText("Optional setup").closest("details"),
-    ).toHaveAttribute("open");
-    await expect(canvas.getByText("/context", { exact: true })).toBeVisible();
+      canvas.getByRole("link", { name: /Recording settings/ }),
+    ).toHaveAttribute("href", "/portal/server/example/settings");
+  },
+};
+
+export const SpokenLanguage: Story = {
+  args: OptionalSetup.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Spoken language/ }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
     await expect(
-      canvas.getByText("/autorecord", { exact: true }),
+      await body.findByRole("combobox", {
+        name: /Language for new recordings/,
+      }),
+    ).toHaveValue("Auto");
+    await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
+  },
+};
+export const MeetingMemory: Story = {
+  args: OptionalSetup.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Meeting memory/ }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("button", { name: "Turn on meeting memory" }),
     ).toBeVisible();
+    await expect(
+      body.getByRole("button", { name: "Turn off history" }),
+    ).toBeVisible();
+  },
+};
+export const ServerContext: Story = {
+  args: OptionalSetup.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Server context/ }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("textbox", { name: /What does your group do/ }),
+    ).toHaveValue("");
+    await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
   },
 };
 export const ReadyLight: Story = {

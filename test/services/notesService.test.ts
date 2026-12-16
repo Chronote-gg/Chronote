@@ -49,6 +49,27 @@ const loadModule = async (notesOutput = "notes output", realChat = false) => {
 };
 
 describe("notesService", () => {
+  test("adds untrusted past topics separately without mutating a frozen prompt", async () => {
+    const { module, chat, getNotesPrompt } = await loadModule();
+    const meeting: MeetingNotesInput = {
+      ...buildMeeting(),
+      meetingMemory: { epoch: "internal", topics: ["community gardens"] },
+    };
+    await module.getNotes(meeting);
+    const sent = chat.mock.calls[0][1].messages;
+    expect(sent[0]).toEqual({ role: "system", content: "prompt" });
+    expect(sent[1]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("may not reflect"),
+    });
+    expect(sent[2]).toEqual({
+      role: "user",
+      content: JSON.stringify({ pastTopics: ["community gardens"] }),
+    });
+    expect((await getNotesPrompt.mock.results[0].value).messages).toHaveLength(
+      1,
+    );
+  });
   test("getNotes uses the notes prompt and chat helper", async () => {
     const { module, chat, getNotesPrompt } = await loadModule();
     const meeting = buildMeeting();

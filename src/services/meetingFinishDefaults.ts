@@ -2,6 +2,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { getMeetingFinishRepository } from "../repositories/meetingFinishRepository";
 import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
+import { resolveMeetingMemory } from "./meetingMemoryService";
 import { createDiscordMessageTransport } from "./discordMessageEditor";
 import type { MeetingFinishDeps } from "./meetingFinish";
 import { defaultFinishFollowOns } from "./meetingFinishFollowOns";
@@ -35,6 +36,7 @@ export function defaultMeetingFinishDeps(): MeetingFinishDeps {
     repository: getMeetingFinishRepository(),
     transport,
     upload: uploadVerifiedObjectToS3,
+    memory: resolveMeetingMemory,
     notes: ensureMeetingNotes,
     summaries: ensureMeetingSummaries,
     claimUpgrade: claimHistoryUpgrade,

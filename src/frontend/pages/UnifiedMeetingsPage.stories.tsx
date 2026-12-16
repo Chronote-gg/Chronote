@@ -1,6 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, within } from "storybook/test";
 import { UnifiedMeetingsPreview } from "../storybook/UnifiedMeetingsPreview";
+
+async function findMeetingDrawer(canvas: HTMLElement) {
+  // A cold story has to compile and load the viewer before the notes can render.
+  const dialog = await within(canvas.ownerDocument.body).findByTestId(
+    "meeting-drawer",
+    {},
+    { timeout: 5000 },
+  );
+  return within(dialog);
+}
+
 const meta = {
   title: "Meetings/Unified",
   component: UnifiedMeetingsPreview,
@@ -18,7 +29,7 @@ const meta = {
     } else if (args.scenario === "empty") {
       await expect(
         await canvas.findByText(
-          /Upload your first personal recording|Choose a source or upload|Your first meeting in/,
+          /Upload your first personal recording|Choose a source or upload|Get your first notes/,
         ),
       ).toBeVisible();
     } else if (args.path?.includes("q=unmatched")) {
@@ -29,10 +40,10 @@ const meta = {
       await expect(
         (await canvas.findAllByTestId("library-meeting-row"))[0],
       ).toBeVisible();
-      if (args.path?.includes("meetingId="))
-        await expect(
-          await within(canvasElement.ownerDocument.body).findByRole("dialog"),
-        ).toHaveTextContent("Decision 1");
+      if (args.path?.includes("meetingId=")) {
+        const drawer = await findMeetingDrawer(canvasElement);
+        await expect(await drawer.findByText(/Decision 1:/)).toBeVisible();
+      }
     }
   },
 } satisfies Meta<typeof UnifiedMeetingsPreview>;
@@ -80,10 +91,7 @@ export const Drawer: Story = {
 export const DrawerMobile: Story = {
   args: Drawer.args,
   play: async ({ canvasElement, userEvent }) => {
-    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
-      "dialog",
-    );
-    const drawer = within(dialog);
+    const drawer = await findMeetingDrawer(canvasElement);
     await drawer.findByText(/Decision 1:/);
     await expect(
       drawer.queryByTestId("meeting-summary-scroll"),
@@ -102,10 +110,7 @@ export const ChaptersMobile: Story = {
   tags: ["transcript-chapters"],
   args: { ...Drawer.args, scenario: "chapters" },
   play: async ({ canvasElement, userEvent }) => {
-    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
-      "dialog",
-    );
-    const drawer = within(dialog);
+    const drawer = await findMeetingDrawer(canvasElement);
     const audio = await drawer.findByRole("region", { name: "Meeting audio" });
     const chapter = await drawer.findByRole("heading", {
       name: "Review handoff",

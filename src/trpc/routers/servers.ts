@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { ensureBotInGuild } from "../../services/guildAccessService";
+import { ensureBotPresence } from "./ensureBotPresence";
 import { isDiscordApiError } from "../../services/discordService";
 import {
   getGuildMemberCached,
@@ -42,44 +42,8 @@ const createBadGatewayError = (message: string) =>
     message,
   });
 
-const createBadRequestError = (message: string) =>
-  new TRPCError({
-    code: "BAD_REQUEST",
-    message,
-  });
-
 const getSessionCache = (ctx: { req: { session: unknown } }) =>
   ctx.req.session as typeof ctx.req.session & SessionGuildCache;
-
-const ensureBotPresence = async (
-  serverId: string,
-  sessionData: SessionGuildCache,
-) => {
-  const cacheAgeMs =
-    sessionData.botGuildIdsFetchedAt != null
-      ? Date.now() - sessionData.botGuildIdsFetchedAt
-      : Number.POSITIVE_INFINITY;
-  const cacheFresh = cacheAgeMs < 5 * 60 * 1000;
-  if (cacheFresh && sessionData.botGuildIds) {
-    if (!sessionData.botGuildIds.includes(serverId)) {
-      throw createBadRequestError("Bot is not in that guild");
-    }
-    return;
-  }
-
-  const botCheck = await ensureBotInGuild(serverId);
-  if (botCheck === null) {
-    throw createRateLimitError();
-  }
-  if (!botCheck) {
-    throw createBadRequestError("Bot is not in that guild");
-  }
-
-  sessionData.botGuildIds = Array.from(
-    new Set([...(sessionData.botGuildIds ?? []), serverId]),
-  );
-  sessionData.botGuildIdsFetchedAt = Date.now();
-};
 
 const fetchGuildChannels = async (serverId: string) => {
   try {
@@ -172,12 +136,15 @@ const getBotGuildIdsWithCache = async (sessionData: SessionGuildCache) => {
 
 const listEligible = authedProcedure.query(async ({ ctx }) => {
   const sessionData = getSessionCache(ctx);
-  const userGuilds = await getUserGuildsWithCache(
-    ctx.user.accessToken ?? "",
-    sessionData,
-    ctx.user.id,
-  );
-  const botGuildIds = await getBotGuildIdsWithCache(sessionData);
+  // These lookups use independent caches. Neither needs the other result.
+  const [userGuilds, botGuildIds] = await Promise.all([
+    getUserGuildsWithCache(
+      ctx.user.accessToken ?? "",
+      sessionData,
+      ctx.user.id,
+    ),
+    getBotGuildIdsWithCache(sessionData),
+  ]);
 
   const MANAGE_GUILD = 1 << 5;
   const ADMIN = 1 << 3;
@@ -205,15 +172,12 @@ const channels = manageGuildProcedure
   .input(z.object({ serverId: z.string() }))
   .query(async ({ ctx, input }) => {
     const { serverId } = input;
-    const sessionData = getSessionCache(ctx);
-    await ensureBotPresence(serverId, sessionData);
-
-    const channels = await fetchGuildChannels(serverId);
+    await ensureBotPresence(ctx, serverId);
     const botUserId = config.discord.clientId || "mock-bot";
-    const permissionSnapshot = await fetchPermissionSnapshot(
-      serverId,
-      botUserId,
-    );
+    const [channels, permissionSnapshot] = await Promise.all([
+      fetchGuildChannels(serverId),
+      fetchPermissionSnapshot(serverId, botUserId),
+    ]);
     const voiceTypes = new Set([2, 13]);
     const textTypes = new Set([0, 5]);
     const byPosition = (a: { position?: number }, b: { position?: number }) =>

@@ -2,6 +2,7 @@ import { GetItemCommand, PutItemCommand } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { CONFIG_KEYS } from "../../src/config/keys";
 import {
+  writeVersionedOverride,
   confirmAutoRecordWritePermission,
   createChannelAutoRecordOverrides,
 } from "../../src/repositories/configOverridesRepository";
@@ -81,6 +82,24 @@ describeLocalDynamo("auto-record conditional config transaction", () => {
       client,
       table.TableName,
     );
+
+  it("only one admin can change memory from the same starting policy", async () => {
+    const make = (epoch: string) =>
+      record(serverScopeId, "context.meetingMemory", { epoch });
+    const write = (epoch: string, was: string | null) =>
+      writeVersionedOverride(make(epoch), was, client, table.TableName);
+    expect(await write("one", null)).toBe(true);
+    expect(await write("stale", null)).toBe(false);
+    const results = await Promise.all([
+      write("two", "one"),
+      write("three", "one"),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await write("four", "one")).toBe(false);
+    expect(await read(make("four"))).toEqual(
+      make(results[0] ? "two" : "three"),
+    );
+  });
 
   it("probes the conditional permission without creating any setting", async () => {
     await confirmAutoRecordWritePermission(

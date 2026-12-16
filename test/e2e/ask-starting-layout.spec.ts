@@ -134,6 +134,22 @@ async function mockAsk(
   });
 }
 
+test("opening Ask as an admin skips the channel picker request", async ({
+  page,
+}) => {
+  const channelRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("servers.channels")) channelRequests.push(path);
+  });
+  await mockAsk(page);
+  await page.goto("/portal/server/example/ask");
+  await expect(
+    page.getByRole("button", { name: "Add to context" }).first(),
+  ).toBeVisible();
+  expect(channelRequests).toHaveLength(0);
+});
+
 test("selected Ask context does not cross browser conversation navigation", async ({
   page,
 }) => {

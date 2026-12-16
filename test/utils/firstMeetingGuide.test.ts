@@ -24,32 +24,40 @@ test("installer_explains_first_recording with the approved copy and direct serve
     siteUrl: "https://chronote.test/",
   });
   expect(payload.content).toBe(
-    [
-      "Thanks for adding Chronote to **The Workshop**.",
-      "",
-      "Here's how to get your first notes:",
-      "",
-      "1. Join a voice channel.",
-      "2. Run `/startmeeting` in a text channel.",
-      "3. Follow the private link to your recording. Press **End meeting** when you're done.",
-      "",
-      "Your notes will be posted with the recording and saved in your meeting library.",
-    ].join("\n"),
+    "Thanks for adding Chronote to **The Workshop**.",
   );
+  expect(payload.embeds).toEqual([
+    {
+      color: 0x00ae86,
+      description: [
+        "**Here's how to get your first notes:**",
+        "",
+        "1. Join a voice channel.",
+        "2. Run `/startmeeting` in a text channel.",
+        "3. When you're done, click **End Meeting** on the **Meeting Started** message.",
+        "",
+        "Chronote will post your notes in the same channel as that message.",
+        "",
+        "If you see **Open meeting**, you can follow the live transcript on the web.",
+      ].join("\n"),
+    },
+  ]);
   expect(payload.allowedMentions).toEqual({ parse: [] });
   expect(links(payload)).toEqual([
     expect.objectContaining({
-      label: "Open portal",
-      style: 5,
-      url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild-1",
-    }),
-    expect.objectContaining({
-      label: "Open The Workshop",
+      label: "Open in Discord",
       style: 5,
       url: "https://discord.com/channels/guild-1",
     }),
+    expect.objectContaining({
+      label: "Open in Chronote",
+      style: 5,
+      url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild-1&via=welcome",
+    }),
   ]);
-  expect(payload.content).not.toMatch(/onboard|remind|upgrade|Manage Guild/i);
+  expect(JSON.stringify(payload)).not.toMatch(
+    /onboard|remind|upgrade|Manage Guild|View recording/i,
+  );
 });
 
 test("installer_explains_first_recording escapes Markdown-bearing names and disables mentions", () => {
@@ -64,7 +72,7 @@ test("installer_explains_first_recording escapes Markdown-bearing names and disa
   expect(payload.allowedMentions).toEqual({ parse: [] });
   expect(links(payload)).toContainEqual(
     expect.objectContaining({
-      label: "Open **Team** _one_ @everyone <@123>",
+      label: "Open in Discord",
       url: "https://discord.com/channels/guild-1",
     }),
   );
@@ -91,7 +99,7 @@ test.each(["L".repeat(100), "😀".repeat(50)])(
     );
     expect(buttons).toContainEqual(
       expect.objectContaining({
-        url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild%2F1",
+        url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild%2F1&via=welcome",
       }),
     );
   },
@@ -103,6 +111,7 @@ test("installer payload components are plain API objects for the shared browser 
     serverName: "The Workshop",
     siteUrl: "https://chronote.test",
   });
+  expect(Object.getPrototypeOf(payload.embeds?.[0])).toBe(Object.prototype);
   expect(Object.getPrototypeOf(payload.components?.[0])).toBe(Object.prototype);
   expect(payload.components).toEqual([
     {
@@ -111,14 +120,14 @@ test("installer payload components are plain API objects for the shared browser 
         {
           type: 2,
           style: 5,
-          label: "Open portal",
-          url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild-1",
+          label: "Open in Discord",
+          url: "https://discord.com/channels/guild-1",
         },
         {
           type: 2,
           style: 5,
-          label: "Open The Workshop",
-          url: "https://discord.com/channels/guild-1",
+          label: "Open in Chronote",
+          url: "https://chronote.test/portal/meetings?scope=guild&serverId=guild-1&via=welcome",
         },
       ],
     },

@@ -1,97 +1,128 @@
-import { Box, Button, Code, Stack, Text, Title } from "@mantine/core";
+import type { ReactNode } from "react";
+import { Button, Code, Group, Stack, Text, Title } from "@mantine/core";
 import { IconBrandDiscord } from "@tabler/icons-react";
-import SampleSummary from "../../../components/SampleSummary";
-import Surface from "../../../components/Surface";
+import {
+  trackOnboarding,
+  useOnboardingView,
+  type OnboardingSource,
+} from "../../../services/onboardingAnalytics";
+import { FirstMeetingSetup } from "./FirstMeetingSetup";
 import classes from "./FirstMeetingEmptyState.module.css";
 
+type GuideProps = OnboardingSource & {
+  discordUrl: string;
+  serverName?: string;
+  canManage?: boolean;
+  portalUrl?: string;
+  chooseServer?: ReactNode;
+  actorKey?: number;
+  signedIn?: boolean;
+  ready?: boolean;
+};
+
 export function FirstMeetingEmptyState({
+  entry,
+  serverId,
   discordUrl,
   serverName,
-  optionalSetupUrl,
-}: {
-  discordUrl: string;
-  optionalSetupUrl?: string;
-  serverName?: string;
-}): React.JSX.Element {
+  canManage,
+  portalUrl,
+  chooseServer,
+  actorKey,
+  signedIn,
+  ready = true,
+}: GuideProps): React.JSX.Element {
+  const source = { entry, serverId };
+  useOnboardingView(source, ready);
+  const join = entry === "join";
   return (
-    <Surface
-      p="lg"
+    <section
       className={classes.root}
-      data-testid="first-meeting-empty-state"
+      data-testid={join ? "join-hero" : "first-meeting-empty-state"}
     >
-      <Stack gap="xl">
-        <div className={classes.content}>
-          <Stack gap="lg" align="flex-start">
-            <Stack gap="xs">
-              <Title order={2}>
-                {serverName
-                  ? `Your first meeting in ${serverName} goes here.`
-                  : "Your first meeting goes here."}
-              </Title>
-              <Text c="dimmed">
-                Record a conversation in Discord. Your notes will be saved here.
+      <div className={classes.content}>
+        <Stack gap="lg" align="flex-start" className={classes.guide}>
+          <div>
+            {serverName ? (
+              <Text
+                className={[
+                  join ? "" : classes.serverName,
+                  "ph-no-capture ph-mask",
+                ].join(" ")}
+                fw={600}
+                size="sm"
+                c="dimmed"
+                mb={6}
+              >
+                {serverName}
               </Text>
-            </Stack>
-            <ol className={classes.steps}>
-              <li>
-                <Text fw={600}>Join a voice channel.</Text>
-                <Text size="sm" c="dimmed">
-                  Head to your server and join the conversation.
-                </Text>
-              </li>
-              <li>
-                <Text fw={600}>Start recording.</Text>
-                <Text size="sm" c="dimmed">
-                  Run <Code>/startmeeting</Code> in a text channel.
-                </Text>
-              </li>
-              <li>
-                <Text fw={600}>End the recording.</Text>
-                <Text size="sm" c="dimmed">
-                  Use <strong>End meeting</strong> when you're done. Chronote
-                  takes care of the notes.
-                </Text>
-              </li>
-            </ol>
+            ) : null}
+            <Title order={join ? 1 : 2} className={classes.title}>
+              {join ? "Record your first meeting." : "Get your first notes"}
+            </Title>
+            <Text mt="xs" className={classes.intro}>
+              Start in Discord. Come back here to find a decision in your notes
+              or replay the moment it happened.
+            </Text>
+          </div>
+          <ol className={classes.steps}>
+            <li>
+              <span>Join a voice channel.</span>
+            </li>
+            <li>
+              <span>
+                Run <Code>/startmeeting</Code> in a text channel.
+              </span>
+            </li>
+            <li>
+              <span>
+                When you’re done, click <strong>End Meeting</strong> on the{" "}
+                <strong>Meeting Started</strong> message. Your notes will appear
+                in that channel.
+              </span>
+            </li>
+          </ol>
+          <Group gap="sm" className="ph-no-capture">
             <Button
               component="a"
               href={discordUrl}
-              leftSection={<IconBrandDiscord size={18} />}
+              size="md"
+              data-testid={join ? "join-open-discord" : undefined}
+              leftSection={<IconBrandDiscord size={20} aria-hidden />}
+              onClick={() =>
+                trackOnboarding(source, { action: "open_discord" })
+              }
             >
               Open Discord
             </Button>
-            <Text size="sm" c="dimmed">
-              Chronote's private reply links to your recording controls and
-              notes channel.
-            </Text>
-          </Stack>
-          <Stack gap="sm">
-            <Text size="sm" c="dimmed">
-              Example notes · Fictional meeting
-            </Text>
-            <SampleSummary />
-          </Stack>
-        </div>
-        <Box component="details">
-          <Text
-            component="summary"
-            fw={600}
-            size="sm"
-            style={{ cursor: "pointer" }}
-          >
-            Optional setup
+            {portalUrl ? (
+              <Button
+                component="a"
+                href={portalUrl}
+                variant="subtle"
+                size="md"
+                onClick={() =>
+                  trackOnboarding(source, { action: "open_portal" })
+                }
+              >
+                Open portal
+              </Button>
+            ) : null}
+          </Group>
+          <Text size="sm" c="dimmed" maw="48ch">
+            Want to follow along live? Look for <strong>Open meeting</strong> in
+            Discord to see the transcript as you talk.
           </Text>
-          <Text size="sm" c="dimmed" mt="sm">
-            Use <Code>/context</Code> for background and{" "}
-            <Code>/autorecord</Code> for automatic recording.
-          </Text>
-          {optionalSetupUrl ? (
-            <Text component="a" href={optionalSetupUrl} size="sm">
-              Read about optional setup
-            </Text>
-          ) : null}
-        </Box>
-      </Stack>
-    </Surface>
+        </Stack>
+        <FirstMeetingSetup
+          key={String(actorKey) + ":" + serverId}
+          {...source}
+          serverName={serverName}
+          canManage={canManage}
+          chooseServer={chooseServer}
+          signedIn={signedIn}
+        />
+      </div>
+    </section>
   );
 }

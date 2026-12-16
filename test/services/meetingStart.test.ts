@@ -4,6 +4,7 @@ jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 import { getVoiceConnection, type VoiceConnection } from "@discordjs/voice";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { FOUR_HOUR_MEETING_DURATION_MS } from "../../src/constants";
+import * as analytics from "../../src/services/analyticsService";
 import * as lifecycleMetrics from "../../src/lifecycleMetrics";
 import type { MeetingInitOptions } from "../../src/meetings";
 import {
@@ -195,6 +196,57 @@ beforeEach(() => {
   jest.spyOn(console, "info").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
+
+test.each([
+  [{ isAutoRecording: true }, "auto_record", "discord"],
+  [{ startReason: "mcp" }, "mcp", "mcp"],
+] as const)(
+  "only a reserved recording reports a %s outcome",
+  async (input, entry, surface) => {
+    const track = jest
+      .spyOn(analytics, "captureEvent")
+      .mockImplementation(() => {});
+    const started = setup();
+    await started.start(input);
+    const failed = setup();
+    failed.deps.waitForVoiceReceiveReady.mockResolvedValueOnce(false);
+    await expect(failed.start(input)).rejects.toThrow(
+      "voice did not become ready",
+    );
+    const late = setup();
+    late.deps.history.transitionMeetingHistory.mockResolvedValueOnce(
+      "rejected" as never,
+    );
+    await expect(late.start(input)).rejects.toThrow("lost its history row");
+    const emission = (outcome: string, reason: string) => [
+      "meeting_start_result",
+      { guildId: GUILD, properties: { entry, surface, outcome, reason } },
+    ];
+    expect(track.mock.calls).toEqual([
+      emission("started", "initialized"),
+      emission("failed", "voice_not_ready"),
+      emission("unconfirmed", "start_error"),
+    ]);
+  },
+);
+
+test("a losing worker, a voice-only session and the manual command layer do not duplicate start outcomes", async () => {
+  const track = jest
+    .spyOn(analytics, "captureEvent")
+    .mockImplementation(() => {});
+  const world = setup();
+  world.deps.lease.acquireSessionLease.mockResolvedValueOnce({
+    kind: "blocked",
+    reason: "active_session",
+  } as never);
+  await expect(world.start({ isAutoRecording: true })).rejects.toThrow(
+    "admission blocked",
+  );
+  await world.start({ sessionMode: "tts_only", startReason: "mcp" });
+  await world.start({ isAutoRecording: true, captureAudio: false });
+  await world.start();
+  expect(track).not.toHaveBeenCalled();
+});
 
 test("row is written with lifecycleVersion 2 before voice", async () => {
   const world = setup();

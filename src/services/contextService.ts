@@ -5,6 +5,7 @@ import { MeetingHistory, type DictionaryEntry } from "../types/db";
 import { fetchChannelContext } from "./channelContextService";
 import { listRecentMeetingsForChannelService } from "./meetingHistoryService";
 import { config } from "./configService";
+import { useLegacyHistory } from "./meetingMemoryPolicy";
 import { resolveConfigSnapshot } from "./unifiedConfigService";
 import {
   buildDictionaryPromptLines,
@@ -87,18 +88,21 @@ export async function collectMeetingContext(
       contextData.serverContext = serverContextValue;
     }
 
-    // Fetch channel context
-    const channelContext = await fetchChannelContext(
-      meeting.guildId,
-      meeting.voiceChannel.id,
-      options.signal,
-    );
+    const [channelContext, useExcerpts] = await Promise.all([
+      fetchChannelContext(
+        meeting.guildId,
+        meeting.voiceChannel.id,
+        options.signal,
+      ),
+      includeMemory ? useLegacyHistory(meeting.guildId, options.signal) : false,
+    ]);
     if (channelContext?.context) {
       contextData.channelContext = channelContext.context;
     }
 
-    // Fetch recent meetings if memory is enabled
-    if (includeMemory) {
+    // For servers using the new control, resolve topics against current
+    // access at finish instead of freezing previous notes into this capture.
+    if (useExcerpts) {
       const memoryDepth = options.memoryDepth ?? config.context.memoryDepth;
       const recentMeetings = await listRecentMeetingsForChannelService(
         meeting.guildId,

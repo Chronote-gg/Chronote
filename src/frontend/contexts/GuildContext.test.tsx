@@ -70,3 +70,22 @@ it.each(["authenticated", "unauthenticated"])(
     expect(localStorage.getItem("mn-selected-guild")).toBeNull();
   },
 );
+
+it("shows the returned servers on the first ready render", () => {
+  const ready = jest.fn();
+  function ReadServers() {
+    const { loading, guilds } = useGuildContext();
+    useEffect(() => {
+      if (!loading) ready(guilds.map((guild) => guild.id));
+    }, [guilds, loading]);
+    return null;
+  }
+
+  render(
+    <GuildProvider>
+      <ReadServers />
+    </GuildProvider>,
+  );
+
+  expect(ready).toHaveBeenNthCalledWith(1, ["other"]);
+});

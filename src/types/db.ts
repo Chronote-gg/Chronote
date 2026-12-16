@@ -502,6 +502,14 @@ export interface MeetingHistory {
   tags?: string[]; // Freeform tags for filtering / search
   notes?: string; // AI-generated notes (comprehensive, includes everything)
   notesDelta?: unknown; // Optional rich-text source for notes (Quill Delta)
+  /** Internal reference to a short topic in the original notes, never a second copy. */
+  memoryTopic?: {
+    epoch: string;
+    destination: string;
+    contentRevision: number;
+    start: number;
+    length: number;
+  };
   meetingName?: string; // User-facing meeting name (editable)
   summarySentence?: string; // One-sentence summary for UI
   summaryLabel?: string; // Short label (5 words or fewer)

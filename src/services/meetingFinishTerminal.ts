@@ -9,6 +9,7 @@ import {
 import type { MeetingProcessingOutcome } from "../types/meetingProcessing";
 import { TRANSCRIPTION_FAILED } from "../utils/meetingProcessing";
 import { trimNotesForHistory } from "../utils/notesHistory";
+import { topicForSave } from "./meetingMemoryTopics";
 import { LIFECYCLE } from "./lifecycleTiming";
 import { checkpointRecordingKey } from "./recordingJob";
 import type { FinishInput } from "./meetingFinishInput";
@@ -36,6 +37,7 @@ function notesVersionFields(row: MeetingHistory, input: FinishInput) {
   const notesLastEditedAt = row.notesLastEditedAt ?? captureEndIso(row);
   return {
     notesVersion,
+    memoryTopic: topicForSave(row, input.notesInput),
     notesLastEditedBy,
     notesLastEditedAt,
     notesHistory: [

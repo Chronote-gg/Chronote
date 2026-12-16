@@ -16,14 +16,14 @@ export const RefreshAndArchive: Story = {
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByRole("heading", {
-        name: "Your first meeting in Engineering HQ goes here.",
+        name: "Get your first notes",
       }),
     ).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: "Refresh", exact: true }),
     ).toBeVisible();
 
-    await expect(canvas.queryByTestId("library-search")).toBeInTheDocument();
+    await expect(canvas.getByText("Filters and archives")).toBeVisible();
   },
 };
 export const RefreshAndArchiveMobile: Story = { ...RefreshAndArchive };

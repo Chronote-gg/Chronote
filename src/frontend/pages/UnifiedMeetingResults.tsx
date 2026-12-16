@@ -8,6 +8,10 @@ import {
   type MeetingBrowseSearch,
 } from "../utils/meetingBrowseSearch";
 import { meetingBrowseScope } from "./hooks/useMeetingBrowse";
+import {
+  prepareMeetingDrawer,
+  useTouchMeetingDrawer,
+} from "./library/components/MeetingDrawerRoute";
 import { FirstMeetingEmptyState } from "./library/components/FirstMeetingEmptyState";
 
 type ResultsProps = {
@@ -18,7 +22,7 @@ type ResultsProps = {
   update: (patch: Partial<MeetingBrowseSearch>) => unknown;
   openUpload: () => unknown;
 };
-function isCompleteEmpty({
+export function isCompleteEmpty({
   search,
   browse,
   sourceAvailable,
@@ -44,6 +48,7 @@ export function UnifiedMeetingResults({
 }: ResultsProps) {
   const dateRangeState = meetingDateRangeState(search);
   const completeEmpty = isCompleteEmpty({ search, browse, sourceAvailable });
+  useTouchMeetingDrawer(dateRangeState === "ready" && browse.items.length > 0);
   return (
     <>
       {dateRangeState !== "ready" ? (
@@ -62,6 +67,7 @@ export function UnifiedMeetingResults({
       ) : (
         <MeetingList
           items={browse.items}
+          onOpenIntent={prepareMeetingDrawer}
           listLoading={browse.isLoading}
           listError={Boolean(browse.error)}
           selectedMeetingId={search.meetingId ?? null}
@@ -95,11 +101,9 @@ function CompleteEmpty({
         browse.sources.find((source) => source.id === scope.serverId)?.name
       }
       discordUrl={`https://discord.com/channels/${encodeURIComponent(scope.serverId)}`}
-      optionalSetupUrl={
-        guild?.canManage
-          ? `/join?serverId=${encodeURIComponent(scope.serverId)}#optional-setup`
-          : undefined
-      }
+      entry={search.via === "welcome" ? "welcome" : "library"}
+      serverId={guild?.id}
+      canManage={guild?.canManage}
     />
   ) : (
     <Stack>

@@ -11,6 +11,7 @@ import type { MeetingNotesInput } from "../types/meeting-data";
 import { stripUnknownMentions } from "../utils/mentionSanitizer";
 import { chat, resolveMeetingChatModelId } from "./openaiChatService";
 import { IncompleteOpenAITextResponseError } from "./openaiTextService";
+import { memoryMessages } from "./meetingMemoryTopics";
 import { getNotesPrompt } from "./notesPromptService";
 
 const MAX_CHAPTER_CANDIDATES = 120;
@@ -151,8 +152,15 @@ async function tryNotesWithChapters(
 }
 
 export async function getNotes(meeting: MeetingNotesInput): Promise<string> {
-  const { messages, langfusePrompt, promptVisibleRoleIds } =
-    await getNotesPrompt(meeting);
+  const {
+    messages: original,
+    langfusePrompt,
+    promptVisibleRoleIds,
+  } = await getNotesPrompt(meeting);
+  const messages = [
+    ...original,
+    ...memoryMessages(meeting.meetingMemory?.topics),
+  ];
   const options = {
     traceName: "notes",
     generationName: "notes",

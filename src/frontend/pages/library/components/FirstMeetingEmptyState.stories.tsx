@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import { useEffect } from "react";
 import { useMantineColorScheme } from "@mantine/core";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import { FirstMeetingEmptyState } from "./FirstMeetingEmptyState";
 
 function EmptyStatePreview({
@@ -18,7 +18,10 @@ function EmptyStatePreview({
     >
       <FirstMeetingEmptyState
         discordUrl="https://discord.com/channels/12345678901234567890"
-        optionalSetupUrl="/join?serverId=12345678901234567890#optional-setup"
+        entry="welcome"
+        serverId="12345678901234567890"
+        serverName="Engineering HQ"
+        canManage
       />
     </div>
   );
@@ -31,27 +34,23 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const StepsAndExample: Story = {
+export const FirstNotes: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("heading", { name: "Your first meeting goes here." }),
+      canvas.getByRole("heading", { name: "Get your first notes" }),
     ).toBeVisible();
-    await expect(
-      canvas.getByText("Example notes · Fictional meeting"),
-    ).toBeVisible();
+    await expect(canvas.getByText(/Keep Auto/)).toBeVisible();
     const open = canvas.getByRole("link", { name: "Open Discord" });
     await expect(open).toHaveAttribute(
       "href",
       "https://discord.com/channels/12345678901234567890",
     );
-    const details = canvas.getByText("Optional setup").closest("details");
-    await expect(details).not.toHaveAttribute("open");
     const root = canvas.getByTestId("first-meeting-empty-state");
     const wrapper = canvas.getByTestId("empty-state-width");
-    const example = canvas.getByTestId("sample-summary");
+    const setup = canvas.getByRole("complementary", { name: "Optional setup" });
     await expect(
-      root.querySelector("ol")!.compareDocumentPosition(example) &
+      root.querySelector("ol")!.compareDocumentPosition(setup) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const style = getComputedStyle(root);
@@ -67,7 +66,7 @@ export const StepsAndExample: Story = {
         const a = steps.children[0].getBoundingClientRect();
         const b = steps.children[1].getBoundingClientRect();
         const instruction = open.getBoundingClientRect();
-        const sample = example.getBoundingClientRect();
+        const side = setup.getBoundingClientRect();
         expect(
           Math.round(
             root.clientWidth -
@@ -75,42 +74,36 @@ export const StepsAndExample: Story = {
               parseFloat(style.paddingRight),
           ),
         ).toBe(width);
-        if (width < 800) expect(sample.top).toBeGreaterThan(instruction.bottom);
-        else expect(sample.left).toBeGreaterThan(instruction.right);
-        if (width >= 600 && width < 800)
-          expect(Math.abs(a.top - b.top)).toBeLessThan(2);
-        else expect(b.top).toBeGreaterThan(a.top);
+        if (width < 750) expect(side.top).toBeGreaterThan(instruction.bottom);
+        else expect(side.left).toBeGreaterThan(instruction.right);
+        expect(b.top).toBeGreaterThan(a.top);
         expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
       });
     }
     root.style.width = "";
     await expect(wrapper.scrollWidth).toBeLessThanOrEqual(wrapper.clientWidth);
-    await userEvent.click(canvas.getByText("Optional setup"));
-    await expect(canvas.getByText("/context", { exact: true })).toBeVisible();
     await expect(
-      canvas.getByText("/autorecord", { exact: true }),
+      canvas.getByRole("button", { name: /Spoken language/ }),
     ).toBeVisible();
     await expect(
-      canvas.getByRole("link", { name: "Read about optional setup" }),
-    ).toHaveAttribute(
-      "href",
-      "/join?serverId=12345678901234567890#optional-setup",
-    );
-    await userEvent.click(canvas.getByText("Optional setup"));
-    canvas.getByText("Optional setup").blur();
+      canvas.getByRole("button", { name: /Server context/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: /Recording settings/ }),
+    ).toHaveAttribute("href", "/portal/server/12345678901234567890/settings");
   },
 };
-export const StepsAndExampleLight: Story = {
-  ...StepsAndExample,
+export const FirstNotesLight: Story = {
+  ...FirstNotes,
   args: { colorScheme: "light" },
 };
-export const StepsAndExampleMobile: Story = { ...StepsAndExample };
-export const StepsAndExampleTablet: Story = { ...StepsAndExample };
-export const StepsAndExampleLightMobile: Story = {
-  ...StepsAndExample,
+export const FirstNotesMobile: Story = { ...FirstNotes };
+export const FirstNotesTablet: Story = { ...FirstNotes };
+export const FirstNotesLightMobile: Story = {
+  ...FirstNotes,
   args: { colorScheme: "light" },
 };
-export const StepsAndExampleLightTablet: Story = {
-  ...StepsAndExample,
+export const FirstNotesLightTablet: Story = {
+  ...FirstNotes,
   args: { colorScheme: "light" },
 };

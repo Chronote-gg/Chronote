@@ -42,6 +42,7 @@ export const mockWorld = {
   dismissRefusal: undefined as string | undefined,
   lease: async (): Promise<MockLease | undefined> => undefined,
   events: [] as string[],
+  analytics: [] as { name: string; args: unknown }[],
   endRequests: [] as unknown[][],
   subscribeFailure: false,
   autoRecordAll: false,
@@ -199,7 +200,10 @@ jest.mock("../src/services/runtimeInstanceService", () => {
 jest.mock("../src/services/analyticsService", () => {
   const worker = mockLoadingWorker();
   return {
-    captureEvent: (name: string) => mockRecord(worker, `capture-${name}`),
+    captureEvent: (name: string, args: unknown) => {
+      mockWorld.analytics.push({ name, args });
+      mockRecord(worker, `capture-${name}`);
+    },
   };
 });
 jest.mock("../src/services/guildInstallerOnboardingService", () => ({
@@ -454,6 +458,7 @@ export function useRoutingWorkers() {
     mockWorld.receiptFailure = undefined;
     mockWorld.dismissRefusal = undefined;
     mockWorld.events = [];
+    mockWorld.analytics = [];
     mockWorld.endRequests = [];
     mockWorld.subscribeFailure = false;
     mockWorld.autoRecordAll = false;

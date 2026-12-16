@@ -2,6 +2,7 @@ import {
   type DynamoDBClient,
   type TransactWriteItem,
   GetItemCommand,
+  PutItemCommand,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
@@ -144,6 +145,55 @@ async function getConfigOverride(
     return unmarshall(result.Item) as ConfigOverrideRecord;
   }
   return undefined;
+}
+
+// A stale browser must never re-enable a setting after another admin
+// has turned it off or cleared its history.
+export async function writeVersionedOverride(
+  record: ConfigOverrideRecord,
+  expectedEpoch: string | null,
+  client?: DynamoDBClient,
+  name?: string,
+): Promise<boolean> {
+  if (config.mock.enabled && !client) {
+    const records = getMockStore().configOverrides;
+    const id = `${record.scopeId}#${record.configKey}`;
+    const current = records.get(id);
+    if (
+      expectedEpoch === null
+        ? !!current
+        : (current?.value as { epoch?: string } | undefined)?.epoch !==
+          expectedEpoch
+    )
+      return false;
+    records.set(id, record);
+    return true;
+  }
+  const condition =
+    expectedEpoch === null
+      ? { ConditionExpression: "attribute_not_exists(scopeId)" }
+      : {
+          ConditionExpression: "#value.#epoch = :previous",
+          ExpressionAttributeNames: { "#value": "value", "#epoch": "epoch" },
+          ExpressionAttributeValues: marshall({ ":previous": expectedEpoch }),
+        };
+  try {
+    await (client ?? dynamoDbClient).send(
+      new PutItemCommand({
+        TableName: name ?? tableName("ConfigOverridesTable"),
+        Item: marshall(record),
+        ...condition,
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === "ConditionalCheckFailedException"
+    )
+      return false;
+    throw error;
+  }
 }
 
 export type ConfigOverridesRepository = {

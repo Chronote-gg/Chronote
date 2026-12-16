@@ -100,12 +100,7 @@ const applyGuildQueryState = (options: {
     return;
   }
   if (guildsData) {
-    setGuilds(
-      guildsData.map((guild) => ({
-        ...guild,
-        canManage: guild.canManage ?? false,
-      })),
-    );
+    setGuilds(guildsData);
     syncSelectedGuild({
       selectedGuildId,
       guilds: guildsData,
@@ -116,7 +111,7 @@ const applyGuildQueryState = (options: {
 };
 
 export function GuildProvider({ children }: { children: React.ReactNode }) {
-  const [guilds, setGuilds] = useState<Guild[]>([]);
+  const [lastGuilds, setGuilds] = useState<Guild[]>([]);
   const [selectedGuildId, setSelectedGuildId] = useState<string | null>(() =>
     localStorage.getItem(STORAGE_KEY),
   );
@@ -153,6 +148,24 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
     retry: false,
     enabled: authState === "authenticated" && protectedQueriesReady,
   });
+  // Use the query result on the first ready render. A temporary empty list
+  // looks like a membership change and resets the meeting browser.
+  const listedGuilds = useMemo(() => {
+    const data = guildQuery.data?.guilds;
+    if (!Array.isArray(data)) return null;
+    return data.map((guild) => ({
+      ...guild,
+      canManage: guild.canManage ?? false,
+    }));
+  }, [guildQuery.data?.guilds]);
+  const guilds =
+    authState === "authenticated" &&
+    protectedQueriesReady &&
+    !guildQuery.error &&
+    listedGuilds
+      ? listedGuilds
+      : lastGuilds;
+
   const loading =
     authState === "authenticated"
       ? !protectedQueriesReady || !actorMatches || guildQuery.isLoading
@@ -160,12 +173,9 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!protectedQueriesReady || !actorMatches) return;
-    const data = Array.isArray(guildQuery.data?.guilds)
-      ? guildQuery.data?.guilds
-      : null;
     applyGuildQueryState({
       authState,
-      guildsData: data,
+      guildsData: listedGuilds,
       guildError: guildQuery.error,
       selectedGuildId,
       setGuilds,
@@ -174,7 +184,7 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
     });
   }, [
     authState,
-    guildQuery.data,
+    listedGuilds,
     guildQuery.error,
     selectedGuildId,
     protectedQueriesReady,

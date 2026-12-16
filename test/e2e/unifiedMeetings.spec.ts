@@ -603,15 +603,17 @@ for (const member of [true, false])
     await mockUnifiedMeetings(page, { scenario: "empty", member });
     await page.goto("/portal/meetings?scope=guild&serverId=engineering");
     await expect(page.getByTestId("first-meeting-empty-state")).toBeVisible();
-    await expect(page.locator('a[href*="optional-setup"]')).toHaveCount(
-      member ? 0 : 1,
-    );
+    await expect(
+      page.getByRole("button", { name: /Spoken language/ }),
+    ).toHaveCount(member ? 0 : 1);
     await page
       .getByRole("region", { name: "Meeting sources" })
       .filter({ visible: true })
       .getByRole("button", { name: "Community Studio" })
       .click();
-    await expect(page.locator('a[href*="optional-setup"]')).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /Spoken language/ }),
+    ).toHaveCount(0);
   });
 
 test("denied source settles without loading or first-meeting guidance", async ({

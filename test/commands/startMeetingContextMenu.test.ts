@@ -1,3 +1,4 @@
+import { captureEvent } from "../../src/services/analyticsService";
 import type { Client, UserContextMenuCommandInteraction } from "discord.js";
 import { ApplicationCommandType } from "discord.js";
 import { handleRequestStartMeeting } from "../../src/commands/startMeeting";
@@ -7,6 +8,9 @@ import {
   startMeetingContextCommand,
 } from "../../src/commands/startMeetingContextMenu";
 
+jest.mock("../../src/services/analyticsService", () => ({
+  captureEvent: jest.fn(),
+}));
 jest.mock("../../src/commands/startMeeting", () => ({
   handleRequestStartMeeting: jest.fn(),
 }));
@@ -113,6 +117,7 @@ describe("start meeting context menu", () => {
       expectedStartOptions,
     );
     expect(interaction.reply).not.toHaveBeenCalled();
+    expect(captureEvent).not.toHaveBeenCalled();
   });
 
   it("starts a meeting when invoked on yourself", async () => {
@@ -228,6 +233,30 @@ describe("start meeting context menu", () => {
         "I did not start a meeting because the selected user is in a different voice channel. Use Start meeting on yourself, Chronote, or someone in your current voice channel.",
     });
     expect(interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it("excludes the target and all channel identifiers when reporting an invalid selection", async () => {
+    const interaction = makeInteraction("private-target", "user-1", {
+      "user-1": makeMember("private-origin"),
+      "private-target": makeMember("private-destination"),
+    });
+    await handleStartMeetingContextCommand(makeClient(), interaction);
+    expect(jest.mocked(captureEvent).mock.calls).toEqual([
+      [
+        "meeting_start_result",
+        {
+          guildId: "guild-1",
+          userId: "user-1",
+          properties: {
+            surface: "discord",
+            entry: "context_menu",
+            outcome: "blocked",
+            reason: "different_voice_channel",
+          },
+        },
+      ],
+    ]);
+    expect(mockedHandleRequestStartMeeting).not.toHaveBeenCalled();
   });
 
   it("DMs when the invoker is not in a voice channel", async () => {

@@ -1,3 +1,5 @@
+import { track } from "../../services/analytics";
+jest.mock("../../services/analytics", () => ({ track: jest.fn() }));
 jest.mock("../../services/trpc", () => ({
   trpc: {
     notion: {
@@ -336,10 +338,13 @@ test("complete server empty uses server copy without granting manager setup", ()
   ];
   show();
   expect(
-    screen.getByText("Your first meeting in Previous Server goes here."),
+    screen.getByRole("heading", { name: "Get your first notes" }),
   ).toBeInTheDocument();
+  expect(screen.getByTestId("first-meeting-empty-state")).toHaveTextContent(
+    "Previous Server",
+  );
   expect(
-    screen.queryByText("Read about optional setup"),
+    screen.queryByRole("button", { name: /Spoken language/ }),
   ).not.toBeInTheDocument();
 });
 test("permission errors never become successful empty onboarding", () => {
@@ -412,4 +417,49 @@ test("Last 90 days remains a selectable filter", () => {
   expect(mockNavigate).toHaveBeenCalledWith({
     search: expect.objectContaining({ range: "90" }),
   });
+});
+
+test("the welcome marker counts one verified arrival, only counting guidance when the library settles empty", () => {
+  mockSearch = meetingBrowseSearchSchema.parse({
+    scope: "guild",
+    serverId: "managed",
+    via: "welcome",
+  });
+  mockBrowse.sources = [{ id: "managed", name: "Example server" }];
+  mockBrowse.isLoading = true;
+  const view = show();
+  const rerender = () =>
+    view.rerender(
+      <MantineProvider>
+        <UnifiedMeetingsPage />
+      </MantineProvider>,
+    );
+  expect(track).toHaveBeenCalledTimes(1);
+  expect(track).toHaveBeenCalledWith("welcome_portal_opened", {
+    guild_id: "managed",
+  });
+  mockBrowse.isLoading = false;
+  rerender();
+  rerender();
+  expect(track).toHaveBeenCalledTimes(2);
+  expect(track).toHaveBeenLastCalledWith("onboarding_opened", {
+    entry: "welcome",
+    guild_id: "managed",
+  });
+  expect(screen.getByText("Filters and archives")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Spoken language/ })).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: /Recording settings/ }),
+  ).toHaveAttribute("href", "/portal/server/managed/settings");
+});
+
+test("unavailable source IDs cannot produce guild analytics or setup controls", () => {
+  mockSearch = meetingBrowseSearchSchema.parse({
+    scope: "guild",
+    serverId: "untrusted",
+    via: "welcome",
+  });
+  show();
+  expect(track).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Spoken language/ })).toBeNull();
 });

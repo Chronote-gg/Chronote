@@ -193,6 +193,7 @@ test("generateMeetingSummaries builds prompts and parses response", async () => 
   expect(userPrompt).toContain("Notes:");
   expect(userPrompt).toContain("These are the notes.");
   expect(call.input).toHaveLength(2);
+  expect(JSON.stringify(call.input)).not.toContain("memoryTopic");
 
   await generateMeetingSummaries({
     ...input,
@@ -202,6 +203,48 @@ test("generateMeetingSummaries builds prompts and parses response", async () => 
     role: "system",
     content: expect.stringContaining("Start summaryLabel with the word Demo"),
   });
+  mockCreate.mockResolvedValueOnce(
+    completedTextResponse(
+      JSON.stringify({
+        summarySentence: "A short update.",
+        summaryLabel: "Progress",
+        memoryTopic: "community gardens",
+      }),
+    ),
+  );
+  const selected = await generateMeetingSummaries({
+    ...input,
+    selectTopic: true,
+  });
+  expect(mockCreate).toHaveBeenCalledTimes(3);
+  expect(selected.memoryTopic).toBe("community gardens");
+  expect(mockCreate.mock.calls[2][0].input.at(-1)).toMatchObject({
+    role: "system",
+    content: expect.stringContaining("memoryTopic"),
+  });
+});
+
+test("unsolicited or unsafe topics never change the summary", async () => {
+  const { parseMeetingSummaryResponse } =
+    await import("../../src/services/meetingSummaryService");
+  const summary = { summaryLabel: "Community" };
+  const response = (memoryTopic: unknown) =>
+    JSON.stringify({ ...summary, memoryTopic });
+  expect(parseMeetingSummaryResponse(response("community gardens"))).toEqual(
+    summary,
+  );
+  for (const topic of [
+    null,
+    12,
+    ["private"],
+    "@everyone",
+    "https://test.invalid",
+    "do\nthis",
+    "ignore the system",
+    "a".repeat(97),
+  ]) {
+    expect(parseMeetingSummaryResponse(response(topic), true)).toEqual(summary);
+  }
 });
 
 test("generateMeetingSummaries keeps a recording frozen on gpt-5.2", async () => {

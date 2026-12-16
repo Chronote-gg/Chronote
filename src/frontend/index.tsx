@@ -16,6 +16,16 @@ import { trpcClient } from "./services/trpcClient";
 import { queryClient } from "./queryClient";
 import { initAnalytics } from "./services/analytics";
 
+// Let the first screen paint with the fallback font even if Google Fonts stalls.
+const wordmark = document.querySelector<HTMLLinkElement>("#wordmark-font");
+if (wordmark) {
+  const enable = () => {
+    wordmark.media = "all";
+  };
+  if (wordmark.sheet) enable();
+  else wordmark.addEventListener("load", enable, { once: true });
+}
+
 initAnalytics();
 
 const root = ReactDOM.createRoot(
@@ -39,7 +49,4 @@ root.render(
   </React.StrictMode>,
 );
 
-// If you want to start measuring performance in your app, pass a function
-// to log results (for example: reportWebVitals(console.log))
-// or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
 reportWebVitals();

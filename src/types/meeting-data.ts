@@ -190,6 +190,9 @@ export type MeetingNotesInput = Pick<
   | "langfuseParentSpanContext"
   | "meetingContext"
 > & {
+  // Resolved at final generation, outside the saved prompt and capture artifacts.
+  memoryDisabledAtCapture?: boolean;
+  meetingMemory?: { epoch: string; topics: string[]; selected?: string };
   recentMeetingNames?: string;
   creator: Pick<User, "id">;
   guild: Pick<Guild, "id" | "name" | "description">;

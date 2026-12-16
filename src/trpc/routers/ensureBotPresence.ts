@@ -12,20 +12,11 @@ export async function ensureBotPresence(ctx: TrpcContext, serverId: string) {
       ? Date.now() - sessionData.botGuildIdsFetchedAt
       : Number.POSITIVE_INFINITY;
   const cacheFresh = cacheAgeMs < 5 * 60 * 1000;
-  if (cacheFresh && sessionData.botGuildIds) {
-    if (!sessionData.botGuildIds.includes(serverId)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: "Bot is not in that guild",
-      });
-    }
-    return;
-  }
+  if (cacheFresh && sessionData.botGuildIds?.includes(serverId)) return;
+  // Membership of one server is not an inventory. A link can also arrive
+  // immediately after installing on a second server. Use the Discord cache on
+  // a miss and let listEligible alone refresh the full list and its timestamp.
   await requireBotInGuild(serverId);
-  sessionData.botGuildIds = Array.from(
-    new Set([...(sessionData.botGuildIds ?? []), serverId]),
-  );
-  sessionData.botGuildIdsFetchedAt = Date.now();
 }
 
 export async function requireBotInGuild(serverId: string): Promise<void> {

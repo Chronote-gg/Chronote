@@ -54,6 +54,7 @@ test("settings page shows overrides and updates tags (mock)", async ({
 
   await settingsPage.openFirstOverrideEdit();
   await expect(settingsPage.modalTitle()).toBeVisible();
+  const originalTags = await settingsPage.tagInput().inputValue();
   await settingsPage.tagInput().fill("raid, recap");
   await settingsPage.saveChannelButton().click();
   await expect(settingsPage.modal()).toBeHidden();
@@ -68,6 +69,22 @@ test("settings page shows overrides and updates tags (mock)", async ({
   await expect(
     override.getByRole("button", { name: /remove override/i }),
   ).toHaveCount(0);
+
+  // Restore the test rule on this shared mock server so the linked editor
+  // and the settings page can also run consecutively in one browser worker.
+  await override.getByRole("button", { name: /^Edit / }).click();
+  const recording = settingsPage
+    .modal()
+    .getByRole("switch", { name: "Auto-record this channel" });
+  await expect(recording).not.toBeChecked();
+  await recording.press("Space");
+  await expect(recording).toBeChecked();
+  await settingsPage.tagInput().fill(originalTags);
+  await selectNotesChannel(page, settingsPage, "#session-notes");
+  await saveChannelOverride(page, settingsPage);
+  await expect(
+    override.getByRole("button", { name: /remove override/i }),
+  ).toBeVisible();
 
   const refresh = settingsPage.refreshChannelsButton();
   await refresh.click();

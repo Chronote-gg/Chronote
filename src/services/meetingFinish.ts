@@ -1,4 +1,5 @@
 import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
+import { prepareMeetingMemory } from "./meetingMemoryService";
 import { defaultMeetingFinishDeps } from "./meetingFinishDefaults";
 import { emitMetric, LIFECYCLE_METRICS } from "../lifecycleMetrics";
 import { promises as fs } from "node:fs";
@@ -98,6 +99,7 @@ export type MeetingFinishDeps = {
   >;
   transport: FinishTransport;
   upload: typeof uploadVerifiedObjectToS3;
+  memory?: typeof import("./meetingMemoryService").resolveMeetingMemory;
   notes: typeof ensureMeetingNotes;
   summaries: typeof ensureMeetingSummaries;
   claimUpgrade(
@@ -375,6 +377,7 @@ export function createMeetingFinisher(deps: MeetingFinishDeps) {
   /** Resolves true when the summary was dropped after its retry. */
   async function generate(a: Attempt, input: FinishInput): Promise<boolean> {
     if (input.cancel) return false;
+    await prepareMeetingMemory(deps.memory, a, input.notesInput);
     const notes = await deps.notes(input.notesInput);
     a.signal.throwIfAborted();
     await deps.summaries(input.notesInput, notes);

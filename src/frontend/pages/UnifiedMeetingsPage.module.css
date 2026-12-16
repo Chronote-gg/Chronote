@@ -13,3 +13,20 @@
     min-height: 44px;
   }
 }
+
+.filters {
+  flex: 1;
+  min-width: 0;
+}
+
+.filters > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-dimmed);
+  padding-block: 0.5rem;
+}
+
+.filters > summary:hover {
+  color: var(--mantine-color-text);
+}

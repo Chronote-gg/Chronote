@@ -24,6 +24,7 @@ import {
   resolveMeetingStatus,
   type MeetingStatus,
 } from "../types/meetingLifecycle";
+import { recordReservedStartResult } from "./meetingStartAnalytics";
 import { dismissalCancellationReason } from "../utils/meetingLifecycle";
 import { waitForAbortable } from "../utils/waitForAbortable";
 import { persistExplicitMeetingStop } from "./meetingAutoRecordStop";
@@ -529,6 +530,12 @@ export function createMeetingStart(deps: MeetingStartDeps) {
       // Leave first: disposing can take seconds, and the bot should not linger in voice meanwhile.
       if (connection)
         (stillOwned() ? deps.leaveVoice : deps.dropVoiceLocally)(connection);
+      recordReservedStartResult(options, {
+        error,
+        receiving,
+        captureStarted: Boolean(initialization.meeting?.captureStartedAt),
+        stopped: Boolean(pendingEndRequest),
+      });
       const settled = await deps
         .disposeFailedSession(initialization)
         .catch(() => false);
@@ -549,6 +556,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
       await release(reservation, recording);
       throw error;
     }
+    recordReservedStartResult(options);
     indexStartedMeeting(leaseInput, meetingId, meeting);
     if (pendingEndRequest) endRequested(pendingEndRequest);
     return meeting;

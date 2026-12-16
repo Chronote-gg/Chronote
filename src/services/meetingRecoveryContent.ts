@@ -944,6 +944,7 @@ export function recoveryNotesInput(
     },
     signal,
     recovered: true,
+    memoryDisabledAtCapture: !settings.notes.enableMemory,
     captureNotice: recoveryCaptureNotice(content, interrupted),
     notesPrompt: {
       ...compileSavedChatPrompt(context.prompts.notes.value, variables),
