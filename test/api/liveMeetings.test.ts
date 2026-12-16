@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import express from "express";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { listenApiServer, requestJson } from "../../src/testSupport/apiServer";
+import { makeLiveMeeting } from "../fixtures/liveMeeting";
 import {
   registerLiveMeetingRoutes,
   resolveRemoteLeaseStatus,
@@ -63,15 +64,19 @@ jest.mock("../../src/services/meetingClose", () => ({
 jest.mock("../../src/services/meetingArtifactAccessService", () => ({
   resolveServerMeetingArtifactAccess: jest.fn(),
 }));
+type MeetingEndMocks = typeof import("../fixtures/meetingEndModuleMocks");
+
 jest.mock(
   "../../src/embed",
   () =>
-    jest.requireActual("../fixtures/meetingEndModuleMocks")
+    jest.requireActual<MeetingEndMocks>("../fixtures/meetingEndModuleMocks")
       .processingMessageEmbed,
 );
 jest.mock(
   "../../src/services/autoRecordJoinSuppressionService",
-  () => jest.requireActual("../fixtures/meetingEndModuleMocks").joinSuppression,
+  () =>
+    jest.requireActual<MeetingEndMocks>("../fixtures/meetingEndModuleMocks")
+      .joinSuppression,
 );
 
 const mockedGetMeeting = getMeeting as jest.MockedFunction<typeof getMeeting>;
@@ -113,18 +118,6 @@ const mockedResolveServerMeetingArtifactAccess =
     typeof resolveServerMeetingArtifactAccess
   >;
 
-const makeMeeting = (overrides?: Partial<MeetingData>): MeetingData =>
-  ({
-    guildId: "guild-1",
-    meetingId: "meeting-1",
-    voiceChannel: { id: "voice-1", name: "General" },
-    startTime: new Date("2025-01-01T00:00:00.000Z"),
-    attendance: new Set<string>(),
-    finishing: false,
-    finished: false,
-    ...overrides,
-  }) as MeetingData;
-
 const makeMeta = (overrides?: Partial<LiveMeetingMeta>): LiveMeetingMeta => ({
   guildId: "guild-1",
   meetingId: "meeting-1",
@@ -157,44 +150,18 @@ const createServer = (authenticated = true) => {
     next();
   });
   registerLiveMeetingRoutes(app);
-  const server = app.listen(0);
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${port}` };
+  return listenApiServer(app);
 };
 
-const requestJson = async (url: string) =>
-  new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
-    const req = http.request(url, { method: "GET" }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => {
-        body += chunk;
-      });
-      res.on("end", () => {
-        resolve({ statusCode: res.statusCode ?? 0, body });
-      });
-    });
-    req.on("error", reject);
-    req.end();
-  });
+const requestMeetingStatus = (baseUrl: string) =>
+  requestJson(`${baseUrl}/api/live/guild-1/meeting-1/status`);
 
-const requestJsonPost = async (url: string) =>
-  new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
-    const req = http.request(url, { method: "POST" }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => {
-        body += chunk;
-      });
-      res.on("end", () => {
-        resolve({ statusCode: res.statusCode ?? 0, body });
-      });
-    });
-    req.on("error", reject);
-    req.end();
-  });
-
-const requestSseInit = async (url: string) =>
+const readMeetingStream = async (
+  url: string,
+  matches: (buffer: string) => boolean,
+  timeoutMs: number,
+  timeoutMessage: string,
+) =>
   new Promise<{ statusCode: number; buffer: string }>((resolve, reject) => {
     let resolved = false;
     const req = http.request(
@@ -211,11 +178,7 @@ const requestSseInit = async (url: string) =>
         };
         res.on("data", (chunk) => {
           buffer += chunk;
-          if (
-            buffer.includes("event: init") &&
-            buffer.includes("data:") &&
-            buffer.includes("\n\n")
-          ) {
+          if (matches(buffer)) {
             finish();
             res.destroy();
             req.destroy();
@@ -228,8 +191,8 @@ const requestSseInit = async (url: string) =>
       if (resolved) return;
       resolved = true;
       req.destroy();
-      reject(new Error("Timed out waiting for init event"));
-    }, 2000);
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
     req.on("error", (err) => {
       if (resolved) return;
       clearTimeout(timeout);
@@ -238,45 +201,24 @@ const requestSseInit = async (url: string) =>
     req.end();
   });
 
-const requestSseUntil = async (url: string, contains: string) =>
-  new Promise<{ statusCode: number; buffer: string }>((resolve, reject) => {
-    let resolved = false;
-    const req = http.request(
-      url,
-      { method: "GET", headers: { Accept: "text/event-stream" } },
-      (res) => {
-        let buffer = "";
-        res.setEncoding("utf8");
-        const finish = () => {
-          if (resolved) return;
-          resolved = true;
-          clearTimeout(timeout);
-          resolve({ statusCode: res.statusCode ?? 0, buffer });
-        };
-        res.on("data", (chunk) => {
-          buffer += chunk;
-          if (buffer.includes(contains)) {
-            finish();
-            res.destroy();
-            req.destroy();
-          }
-        });
-        res.on("end", finish);
-      },
-    );
-    const timeout = setTimeout(() => {
-      if (resolved) return;
-      resolved = true;
-      req.destroy();
-      reject(new Error("Timed out waiting for stream content"));
-    }, 6000);
-    req.on("error", (err) => {
-      if (resolved) return;
-      clearTimeout(timeout);
-      reject(err);
-    });
-    req.end();
-  });
+const requestSseInit = (url: string) =>
+  readMeetingStream(
+    url,
+    (buffer) =>
+      buffer.includes("event: init") &&
+      buffer.includes("data:") &&
+      buffer.includes("\n\n"),
+    2000,
+    "Timed out waiting for init event",
+  );
+
+const requestSseUntil = (url: string, contains: string) =>
+  readMeetingStream(
+    url,
+    (buffer) => buffer.includes(contains),
+    6000,
+    "Timed out waiting for stream content",
+  );
 
 afterEach(() => {
   jest.resetAllMocks();
@@ -296,7 +238,7 @@ beforeEach(() => {
 });
 
 test("rejects new live transcript streams when transcript access is disabled", async () => {
-  mockedGetMeeting.mockReturnValue(makeMeeting());
+  mockedGetMeeting.mockReturnValue(makeLiveMeeting());
   mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedResolveServerMeetingArtifactAccess.mockResolvedValue({
@@ -410,7 +352,7 @@ test("streams remote status event with endedAt", async () => {
 });
 
 test("does not serve a completed meeting's retained in-memory timeline", async () => {
-  mockedGetMeeting.mockReturnValue({ ...makeMeeting(), finished: true });
+  mockedGetMeeting.mockReturnValue({ ...makeLiveMeeting(), finished: true });
   mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedBuildLiveMeetingMeta.mockReturnValue(
@@ -438,7 +380,7 @@ test("does not serve a completed meeting's retained in-memory timeline", async (
 });
 
 test("streams init payload for live meeting", async () => {
-  const meeting = makeMeeting();
+  const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
   mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
@@ -471,7 +413,7 @@ test("streams init payload for live meeting", async () => {
 });
 
 test("streams revised and removed transcript segments", async () => {
-  mockedGetMeeting.mockReturnValue(makeMeeting());
+  mockedGetMeeting.mockReturnValue(makeLiveMeeting());
   mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedBuildLiveMeetingMeta.mockReturnValue(makeMeta());
@@ -495,15 +437,13 @@ test("streams revised and removed transcript segments", async () => {
 }, 8500);
 
 test("returns 403 when user lacks manage guild for status", async () => {
-  const meeting = makeMeeting();
+  const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
   mockedEnsureManageGuildWithUserToken.mockResolvedValue(false);
 
   const { server, baseUrl } = createServer(true);
   try {
-    const response = await requestJson(
-      `${baseUrl}/api/live/guild-1/meeting-1/status`,
-    );
+    const response = await requestMeetingStatus(baseUrl);
     expect(response.statusCode).toBe(403);
     const payload = JSON.parse(response.body) as { error?: string };
     expect(payload.error).toBe("Manage Server permission required");
@@ -513,7 +453,7 @@ test("returns 403 when user lacks manage guild for status", async () => {
 });
 
 test("returns status payload for live meeting when allowed", async () => {
-  const meeting = makeMeeting({
+  const meeting = makeLiveMeeting({
     endReason: MEETING_END_REASONS.BUTTON as MeetingData["endReason"],
   });
   mockedGetMeeting.mockReturnValue(meeting);
@@ -521,9 +461,7 @@ test("returns status payload for live meeting when allowed", async () => {
 
   const { server, baseUrl } = createServer(true);
   try {
-    const response = await requestJson(
-      `${baseUrl}/api/live/guild-1/meeting-1/status`,
-    );
+    const response = await requestMeetingStatus(baseUrl);
     expect(response.statusCode).toBe(200);
     const payload = JSON.parse(response.body) as { status?: string };
     expect(payload.status).toBe(MEETING_STATUS.IN_PROGRESS);
@@ -559,9 +497,7 @@ test("returns remote lease snapshot status when meeting is not local", async () 
 
   const { server, baseUrl } = createServer(true);
   try {
-    const response = await requestJson(
-      `${baseUrl}/api/live/guild-1/meeting-1/status`,
-    );
+    const response = await requestMeetingStatus(baseUrl);
     expect(response.statusCode).toBe(200);
     const payload = JSON.parse(response.body) as {
       status?: string;
@@ -602,7 +538,7 @@ test("expired or missing remote owner is unavailable, never completed", () => {
 });
 test("known local interruption overrides finished flag and detection end time", async () => {
   mockedGetMeeting.mockReturnValue(
-    makeMeeting({
+    makeLiveMeeting({
       finished: true,
       endTime: new Date("2026-01-01T01:00:00Z"),
       recordingCaptureState: {
@@ -616,9 +552,7 @@ test("known local interruption overrides finished flag and detection end time", 
   mockedEnsureManageGuildWithUserToken.mockResolvedValue(true);
   const { server, baseUrl } = createServer(true);
   try {
-    const response = await requestJson(
-      `${baseUrl}/api/live/guild-1/meeting-1/status`,
-    );
+    const response = await requestMeetingStatus(baseUrl);
     const payload = JSON.parse(response.body);
     expect(payload.status).toBe("interrupted");
     expect(payload.endedAt).toBeUndefined();
@@ -635,7 +569,10 @@ test("known local interruption overrides finished flag and detection end time", 
 const postMeetingEnd = async () => {
   const { server, baseUrl } = createServer(true);
   try {
-    return await requestJsonPost(`${baseUrl}/api/live/guild-1/meeting-1/end`);
+    return await requestJson(
+      `${baseUrl}/api/live/guild-1/meeting-1/end`,
+      "POST",
+    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -648,7 +585,7 @@ const expectClosedFromPortal = (meeting: MeetingData) =>
   });
 
 test("ends meeting via api endpoint", async () => {
-  const meeting = makeMeeting();
+  const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
   mockedEnsureManageGuildWithUserToken.mockResolvedValue(true);
 
@@ -659,7 +596,7 @@ test("ends meeting via api endpoint", async () => {
 
 test("a portal stop shows the processing state and saves the suppression once, before close", async () => {
   const order: string[] = [];
-  const meeting = makeMeeting({
+  const meeting = makeLiveMeeting({
     sessionMode: "meeting",
     isAutoRecording: true,
     voiceChannel: {
@@ -720,7 +657,7 @@ test("queues remote meeting end request via active lease", async () => {
 });
 
 test("returns 403 when user cannot connect to the voice channel", async () => {
-  const meeting = makeMeeting();
+  const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
   mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(false);

@@ -16,6 +16,15 @@ import {
 const freeGuildId = "111111111111111111";
 const paidBasicGuildId = "1249723747896918109";
 
+function mockMissingGrantTable() {
+  const error = Object.assign(new Error("missing table"), {
+    name: "ResourceNotFoundException",
+  });
+  return jest
+    .spyOn(getEntitlementGrantRepository(), "listActiveForGuild")
+    .mockRejectedValue(error);
+}
+
 describe("entitlement grants", () => {
   beforeEach(() => {
     resetMockStore();
@@ -57,12 +66,7 @@ describe("entitlement grants", () => {
   });
 
   it("falls back to free when the entitlement grant table is not deployed", async () => {
-    const error = Object.assign(new Error("missing table"), {
-      name: "ResourceNotFoundException",
-    });
-    const listActive = jest
-      .spyOn(getEntitlementGrantRepository(), "listActiveForGuild")
-      .mockRejectedValue(error);
+    const listActive = mockMissingGrantTable();
 
     try {
       await expect(
@@ -221,12 +225,7 @@ describe("entitlement grants", () => {
   });
 
   it("skips auto-revocation when the entitlement grant table is not deployed", async () => {
-    const error = Object.assign(new Error("missing table"), {
-      name: "ResourceNotFoundException",
-    });
-    const listActive = jest
-      .spyOn(getEntitlementGrantRepository(), "listActiveForGuild")
-      .mockRejectedValue(error);
+    const listActive = mockMissingGrantTable();
 
     try {
       await expect(

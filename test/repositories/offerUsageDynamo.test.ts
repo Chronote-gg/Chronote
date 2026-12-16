@@ -1,6 +1,6 @@
 /** @jest-environment node */
+import { mockOfferDynamo } from "../fixtures/offerDynamo";
 import {
-  DynamoDBClient,
   TransactWriteItemsCommand,
   GetItemCommand,
   TransactionCanceledException,
@@ -11,19 +11,16 @@ import {
   compareAndWritePurchaseAttempt,
   readOfferUsage,
 } from "../../src/db";
-import type { PurchaseAttempt } from "../../src/types/purchase";
+import {
+  offerPurchaseOperation,
+  offerSubscriptionPointer,
+} from "../fixtures/offerLedger";
 const guildId = "111111111111111111";
-const operation: PurchaseAttempt = {
-  guildId,
+const operation = offerPurchaseOperation(guildId, {
   attemptId: "op",
-  revision: "op-r1",
   payerId: "payer",
-  mode: "test",
-  fingerprint: "terms",
-  createdAt: 100,
   state: "open",
-  checkout: {},
-};
+});
 const next = {
   guildId,
   offerId: "basic_intro_v1",
@@ -42,23 +39,13 @@ const next = {
     durationMonths: 3,
   },
 };
-const send = jest.spyOn(DynamoDBClient.prototype, "send");
-beforeEach(() => {
-  send.mockReset();
-  send.mockResolvedValue({} as never);
-});
-afterAll(() => send.mockRestore());
+const { send, rejectNext, transactionItems } = mockOfferDynamo();
 
 test("reserves usage with operation and subscription fences in one transaction", async () => {
-  const pointer = {
-    guildId,
-    tier: "basic",
-    status: "active",
-    subscriptionType: "stripe",
-    startDate: "now",
+  const pointer = offerSubscriptionPointer(guildId, {
     stripeSubscriptionId: "sub",
     stripeSyncRevision: "sub-r1",
-  };
+  });
   expect(
     await compareAndWriteOfferUsage({
       next,
@@ -69,9 +56,7 @@ test("reserves usage with operation and subscription fences in one transaction",
   ).toBe(true);
   const command = send.mock.calls[0][0];
   expect(command).toBeInstanceOf(TransactWriteItemsCommand);
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  const [subscription, op, usage] = command.input.TransactItems!;
+  const [subscription, op, usage] = transactionItems();
   expect(unmarshall(subscription.ConditionCheck!.Key!)).toEqual({ guildId });
   expect(
     unmarshall(subscription.ConditionCheck!.ExpressionAttributeValues!),
@@ -117,10 +102,7 @@ test("releases only the reserved usage revision", async () => {
       operation,
     }),
   ).toBe(true);
-  const command = send.mock.calls[0][0];
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  const usage = command.input.TransactItems![2].Put!;
+  const usage = transactionItems()[2].Put!;
   expect(usage.ConditionExpression).toBe("#revision = :revision");
   expect(unmarshall(usage.ExpressionAttributeValues!)).toEqual({
     ":revision": "offer-r1",
@@ -175,7 +157,7 @@ test.each([
 test.each(["ConditionalCheckFailed", "TransactionConflict"])(
   "returns false for a lost %s fence",
   async (Code) => {
-    send.mockRejectedValueOnce(
+    rejectNext(
       new TransactionCanceledException({
         $metadata: {},
         message: "Lost fence",
@@ -202,7 +184,7 @@ test("propagates operational failures even when another fence also failed", asyn
       { Code: "ValidationError" },
     ],
   });
-  send.mockRejectedValueOnce(error);
+  rejectNext(error);
   await expect(
     compareAndWriteOfferUsage({
       next,
@@ -220,11 +202,9 @@ test("purchase and offer are stored in the same fenced transaction", async () =>
       expected: undefined,
     }),
   ).resolves.toBe(true);
-  const command = send.mock.calls[0][0];
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  expect(command.input.TransactItems).toHaveLength(3);
-  const [pointer, purchase, offer] = command.input.TransactItems!;
+  const items = transactionItems();
+  expect(items).toHaveLength(3);
+  const [pointer, purchase, offer] = items;
   expect(pointer.ConditionCheck!.ConditionExpression).toBe(
     "attribute_not_exists(#guildId)",
   );
@@ -268,10 +248,7 @@ test("purchase reservation atomically checks unused coverage and the verified wr
       },
     },
   );
-  const command = send.mock.calls[0][0];
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  const items = command.input.TransactItems!;
+  const items = transactionItems();
   expect(items).toHaveLength(5);
   expect(unmarshall(items[3].ConditionCheck!.Key!)).toEqual({
     guildId: "OFFER_HISTORY#test#acct-owned#" + guildId + "#basic_intro_v1",

@@ -1,17 +1,16 @@
 import { config } from "./configService";
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { getMeetingHistoryTransitionRepository } from "../repositories/meetingHistoryTransitions";
 import type { MeetingHistoryTransitionRepository } from "../repositories/meetingHistoryTransitions";
 import type {
   HistoryTransition,
   CheckpointPublication,
+  SessionReservation,
 } from "../types/deploymentControl";
 import type { MeetingHistory } from "../types/db";
 import type { MeetingData } from "../types/meeting-data";
 import type { MeetingStatus } from "../types/meetingLifecycle";
 import {
-  checkpointArtifactSchema,
   recordingCaptureProvenanceSchema,
   recordingCaptureStateSchema,
   recordingCheckpointSchema,
@@ -30,6 +29,15 @@ import {
 } from "../types/recordingCheckpoint";
 import { fetchObjectBytesFromS3, uploadObjectToS3 } from "./storageService";
 import { getRecordingArtifactFolder } from "./uploadService";
+import {
+  artifactIdentity,
+  artifactRef,
+  checkpointAttemptFolder,
+  checkpointChecksum,
+  mergeArtifacts,
+  prepareCheckpointManifest,
+  validateCheckpointPcm,
+} from "./recordingCheckpointManifest";
 
 export const CHECKPOINT_VERIFICATION_CONCURRENCY = 16;
 
@@ -60,11 +68,7 @@ export type CheckpointFlushInput = {
   signal?: AbortSignal;
 };
 export type CheckpointFlushResult = CheckpointAppendResult;
-const checksum = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
-const identity = (
-  item: Pick<CheckpointArtifact, "kind" | "sourceId" | "sequence">,
-) => JSON.stringify([item.kind, item.sourceId, item.sequence]);
+
 const unknownCoverage = (
   reason: Extract<CaptureCoverage, { kind: "unknown" }>["reason"],
 ): CaptureCoverage => ({
@@ -74,64 +78,6 @@ const unknownCoverage = (
 });
 const isCaptureStatus = (status: MeetingStatus) =>
   ["starting", "in_progress", "processing"].includes(status);
-function attemptFolder(
-  capture: RecordingCaptureProvenance,
-  artifactFolder: string,
-): string {
-  return `${artifactFolder}checkpoints/v1/${capture.executionVersion}-${encodeURIComponent(capture.ownerInstanceId)}/`;
-}
-function objectRef(key: string, bytes: Uint8Array): CheckpointObject {
-  return { key, checksumSha256: checksum(bytes), byteLength: bytes.byteLength };
-}
-function artifactRef(
-  capture: RecordingCaptureProvenance,
-  input: CheckpointArtifactInput,
-  folder: string,
-): CheckpointArtifact {
-  if (checksum(input.bytes) !== input.checksumSha256)
-    throw new Error("Checkpoint checksum mismatch");
-  const key = `${attemptFolder(capture, folder)}${input.kind}/${encodeURIComponent(input.sourceId)}/${input.sequence}-${input.checksumSha256}`;
-  const artifact = checkpointArtifactSchema.parse({
-    kind: input.kind,
-    sourceId: input.sourceId,
-    sequence: input.sequence,
-    coverage: input.coverage,
-    contentType: input.contentType,
-    ...(input.kind === "audio"
-      ? {
-          format: input.format,
-          ...(input.timing ? { timing: input.timing } : {}),
-        }
-      : {}),
-    object: objectRef(key, input.bytes),
-  });
-  if (artifact.kind === "audio") validatePcm(artifact);
-  return artifact;
-}
-function validatePcm(artifact: Extract<CheckpointArtifact, { kind: "audio" }>) {
-  const frameSize = artifact.format.channels * 2;
-  if (
-    artifact.object.byteLength === 0 ||
-    artifact.object.byteLength % frameSize !== 0
-  )
-    throw new Error("Checkpoint PCM frame size mismatch");
-  if (artifact.coverage.kind === "known") {
-    const duration = artifact.coverage.intervals.reduce(
-      (sum, interval) => sum + interval.durationMs,
-      0,
-    );
-    if (
-      Math.abs(
-        duration -
-          (artifact.object.byteLength /
-            frameSize /
-            artifact.format.sampleRate) *
-            1000,
-      ) > 0.000001
-    )
-      throw new Error("Checkpoint PCM duration mismatch");
-  }
-}
 function audioCoverage(artifacts: CheckpointArtifact[]): RecordingCoverage {
   const audio = artifacts.filter((item) => item.kind === "audio");
   // Reconciled sample positions preserve duration, not exact physical wall time.
@@ -205,21 +151,6 @@ function confirmedCoverage(
     ...stop,
   };
 }
-function mergeArtifacts(
-  previous: RecordingManifest | undefined,
-  additions: CheckpointArtifact[],
-) {
-  const artifacts = [...(previous?.artifacts ?? [])];
-  for (const reference of additions) {
-    const existing = artifacts.find(
-      (item) => identity(item) === identity(reference),
-    );
-    if (existing && !isDeepStrictEqual(existing, reference))
-      throw new Error("Conflicting checkpoint segment identity");
-    if (!existing) artifacts.push(reference);
-  }
-  return artifacts;
-}
 function validateCaptureHistory(
   row: MeetingHistory | undefined,
   capture: RecordingCaptureProvenance,
@@ -277,21 +208,58 @@ function captureState(
     throw new Error("Capture stop precedes capture start");
   return state;
 }
-function checkpointMetadataChanged(
-  state: RecordingCaptureState,
-  previous: RecordingManifest | undefined,
-) {
-  return !isDeepStrictEqual(state, previous?.captureState);
+
+function meetingCaptureProvenance(
+  meeting: RecordingCheckpointMeeting,
+  reservation: Extract<SessionReservation, { sessionMode: "meeting" }>,
+): RecordingCaptureProvenance {
+  return {
+    ...reservation.historyKey,
+    meetingId: reservation.meetingId,
+    channelId: meeting.voiceChannel.id,
+    ownerInstanceId: reservation.ownerInstanceId,
+    executionVersion: reservation.executionVersion,
+    reservedAt: new Date(reservation.reservedAt).toISOString(),
+    captureStartedAt: meeting.captureStartedAt?.toISOString() ?? null,
+    requested: {
+      transcribeMeeting: meeting.transcribeMeeting,
+      generateNotes: meeting.generateNotes,
+    },
+  };
 }
-function producerManifest(
+
+function checkpointTransition(
+  key: HistoryTransition["key"],
+  input: CheckpointFlushInput,
   checkpoint: RecordingCheckpoint,
-  proposed: RecordingManifest,
-  previous: RecordingManifest | undefined,
-): RecordingManifest {
-  // An unchanged revision must retain the exact saved coverage metadata.
-  if (previous?.revision === checkpoint.revision) return previous;
-  return proposed;
+): HistoryTransition {
+  const { capture } = input;
+  const patch =
+    checkpoint === input.previous
+      ? { updatedAt: new Date().toISOString() }
+      : // The finisher reads updatedAt as the time of the last checkpoint.
+        { checkpoint, updatedAt: new Date().toISOString() };
+  return {
+    key,
+    expectedMeetingId: capture.meetingId,
+    expectedOwnerInstanceId: capture.ownerInstanceId,
+    expectedExecutionVersion: capture.executionVersion,
+    expectedStatus: input.expectedStatus,
+    expectedCheckpointRevision: input.previous?.revision ?? 0,
+    patch,
+    signal: input.signal,
+    ...(input.ownership
+      ? {
+          checkpointPublication: {
+            kind: "checkpoint_publication" as const,
+            ownership: input.ownership,
+            now: Math.floor(Date.now() / 1000),
+          },
+        }
+      : {}),
+  };
 }
+
 // Only the final drain can certify a remote capture as complete.
 function checkpointPublicationState(
   state: RecordingCaptureState | undefined,
@@ -333,7 +301,7 @@ export function createRecordingCheckpointService(
     if (
       !bytes ||
       bytes.byteLength !== reference.byteLength ||
-      checksum(bytes) !== reference.checksumSha256
+      checkpointChecksum(bytes) !== reference.checksumSha256
     )
       return undefined;
     return bytes;
@@ -360,7 +328,10 @@ export function createRecordingCheckpointService(
     signal?: AbortSignal,
   ): Promise<RecordingManifest> {
     const pointer = recordingCheckpointSchema.parse(checkpoint);
-    const prefix = attemptFolder(pointer.capture, pointer.artifactFolder);
+    const prefix = checkpointAttemptFolder(
+      pointer.capture,
+      pointer.artifactFolder,
+    );
     if (
       !pointer.artifactFolder.endsWith(
         getRecordingArtifactFolder(pointer.capture, ""),
@@ -383,10 +354,13 @@ export function createRecordingCheckpointService(
     const identities = new Set<string>();
     for (const item of manifest.artifacts) {
       const expected = `${prefix}${item.kind}/${encodeURIComponent(item.sourceId)}/${item.sequence}-${item.object.checksumSha256}`;
-      if (item.object.key !== expected || identities.has(identity(item)))
+      if (
+        item.object.key !== expected ||
+        identities.has(artifactIdentity(item))
+      )
         throw new Error("Checkpoint artifact binding mismatch");
-      if (item.kind === "audio") validatePcm(item);
-      identities.add(identity(item));
+      if (item.kind === "audio") validateCheckpointPcm(item);
+      identities.add(artifactIdentity(item));
     }
     return manifest;
   }
@@ -432,6 +406,24 @@ export function createRecordingCheckpointService(
       ),
     };
   }
+
+  function artifactsForVerification(
+    artifacts: CheckpointArtifact[],
+    previous: RecordingCheckpoint | undefined,
+  ) {
+    const retained =
+      producerSession &&
+      acknowledged &&
+      sameCheckpoint(acknowledged.checkpoint, previous)
+        ? acknowledged.manifest.artifacts
+        : [];
+    const retainedIds = new Set(retained.map(artifactIdentity));
+    const additions = artifacts.filter(
+      (item) => !retainedIds.has(artifactIdentity(item)),
+    );
+    return { retained, additions };
+  }
+
   async function publish(
     input: CheckpointFlushInput,
     artifacts: CheckpointArtifact[],
@@ -448,107 +440,46 @@ export function createRecordingCheckpointService(
     input.signal?.throwIfAborted();
     validateCaptureHistory(row, capture);
     assertCompleteCapturePreserved(state, row?.capture);
-    const retained =
-      producerSession &&
-      acknowledged &&
-      sameCheckpoint(acknowledged.checkpoint, input.previous)
-        ? acknowledged.manifest.artifacts
-        : [];
-    const retainedIds = new Set(retained.map(identity));
-    const additions = artifacts.filter(
-      (item) => !retainedIds.has(identity(item)),
+    const { retained, additions } = artifactsForVerification(
+      artifacts,
+      input.previous,
     );
     const checked = await verifyArtifacts(additions, input.signal);
-    const verified = {
-      verified: [...retained, ...checked.verified],
-      missing: checked.missing,
-    };
-    const coverage = confirmedCoverage(capture, verified.verified, state);
+    const coverage = confirmedCoverage(
+      capture,
+      [...retained, ...checked.verified],
+      state,
+    );
     if (!sameCheckpoint(row?.checkpoint, input.previous))
       return { kind: "stale_owner", coverage };
-    if (verified.missing.length)
+    if (checked.missing.length)
       return { kind: "preservation_failed", coverage };
-    let checkpoint = input.previous;
-    if (
-      !checkpoint ||
-      artifacts.length !== previous?.artifacts.length ||
-      checkpointMetadataChanged(state, previous)
-    ) {
-      const folder =
-        previous?.artifactFolder ?? getRecordingArtifactFolder(capture);
-      const manifest: RecordingManifest = {
-        artifactFolder: folder,
-        schemaVersion: 1,
-        revision: (checkpoint?.revision ?? 0) + 1,
+
+    const { checkpoint, manifest, bytes } = prepareCheckpointManifest(
+      input.previous,
+      previous,
+      {
         capture,
         captureState: state,
         coverage,
         artifacts,
-      };
-      const bytes = Buffer.from(JSON.stringify(manifest));
-      const reference = objectRef(
-        `${attemptFolder(capture, folder)}manifests/${manifest.revision}-${checksum(bytes)}.json`,
-        bytes,
-      );
+      },
+    );
+    if (bytes) {
       await preserve(
-        reference,
+        checkpoint.manifest,
         bytes,
         "application/json",
         input.signal,
         compressManifests,
       );
-      checkpoint = {
-        artifactFolder: folder,
-        schemaVersion: 1,
-        revision: manifest.revision,
-        capture,
-        manifest: reference,
-      };
     }
     input.signal?.throwIfAborted();
-    const patch =
-      checkpoint === input.previous
-        ? { updatedAt: new Date().toISOString() }
-        : // The finisher reads updatedAt as the time of the last checkpoint.
-          { checkpoint, updatedAt: new Date().toISOString() };
-    const transition: HistoryTransition = {
-      key,
-      expectedMeetingId: capture.meetingId,
-      expectedOwnerInstanceId: capture.ownerInstanceId,
-      expectedExecutionVersion: capture.executionVersion,
-      expectedStatus: input.expectedStatus,
-      expectedCheckpointRevision: input.previous?.revision ?? 0,
-      patch,
-      signal: input.signal,
-      ...(input.ownership
-        ? {
-            checkpointPublication: {
-              kind: "checkpoint_publication" as const,
-              ownership: input.ownership,
-              now: Math.floor(Date.now() / 1000),
-            },
-          }
-        : {}),
-    };
+    const transition = checkpointTransition(key, input, checkpoint);
     const result = await repository.transitionMeetingHistory(transition);
     input.signal?.throwIfAborted();
     if (result === "applied" && producerSession) {
-      acknowledged = {
-        checkpoint,
-        manifest: producerManifest(
-          checkpoint,
-          {
-            artifactFolder: checkpoint.artifactFolder,
-            schemaVersion: 1,
-            revision: checkpoint.revision,
-            capture,
-            captureState: state,
-            coverage,
-            artifacts,
-          },
-          previous,
-        ),
-      };
+      acknowledged = { checkpoint, manifest };
     }
     return result === "applied"
       ? { kind: "committed", checkpoint, coverage }
@@ -726,19 +657,7 @@ export function createRecordingCheckpointService(
         voiceOperationAttemptId: reservation.voiceOperationAttemptId,
         sessionMode: reservation.sessionMode,
       },
-      capture: {
-        ...reservation.historyKey,
-        meetingId: reservation.meetingId,
-        channelId: meeting.voiceChannel.id,
-        ownerInstanceId: reservation.ownerInstanceId,
-        executionVersion: reservation.executionVersion,
-        reservedAt: new Date(reservation.reservedAt).toISOString(),
-        captureStartedAt: meeting.captureStartedAt?.toISOString() ?? null,
-        requested: {
-          transcribeMeeting: meeting.transcribeMeeting,
-          generateNotes: meeting.generateNotes,
-        },
-      },
+      capture: meetingCaptureProvenance(meeting, reservation),
       captureState: checkpointPublicationState(
         meeting.recordingCaptureState,
         producerSession,

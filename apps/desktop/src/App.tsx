@@ -1,5 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
-import chronoteIconSrc from "../src-tauri/icons/64x64.png";
+import { DesktopTitleBar } from "./DesktopTitleBar";
+import { RecentUpload, type UploadJob } from "./RecentUpload";
 import { DesktopUpdates } from "./DesktopUpdates";
 import { formatError, invoke } from "./desktopBridge";
 import { RecorderPanel, type SourceSignal } from "./RecorderPanel";
@@ -49,23 +50,6 @@ type LoginResult = {
   persistenceWarning?: string;
 };
 
-type UploadJob = {
-  uploadId: string;
-  status:
-    | "pending_upload"
-    | "queued"
-    | "processing"
-    | "complete"
-    | "failed"
-    | "paused";
-  errorMessage?: string;
-  meetingGuildId?: string;
-  channelIdTimestamp?: string;
-  segmentCount?: number;
-  uploadedSegmentCount?: number;
-  processedSegmentCount?: number;
-};
-
 type UploadResult = {
   job: UploadJob;
 };
@@ -82,8 +66,6 @@ const UPLOAD_STATUS_POLL_MS = 2000;
 const COMPLETE_WITHOUT_LINK_POLL_TIMEOUT_MS = 30_000;
 const RECORDING_SIGNAL_EVENT = "recording-source-signal";
 const RECORDING_LIMIT_EVENT = "recording-limit-reached";
-const INTERACTIVE_SELECTOR = "button, input, select, textarea, a";
-
 const parseTags = (value: string) =>
   value
     .split(",")
@@ -97,29 +79,6 @@ const formatLimitHours = (limitMillis: number) => {
   return `${rounded} hour${rounded === 1 ? "" : "s"}`;
 };
 
-const isProcessingJob = (job?: UploadJob | null) =>
-  job?.status === "pending_upload" ||
-  job?.status === "queued" ||
-  job?.status === "processing";
-
-const uploadStatusCopy = (
-  job: UploadJob,
-  meetingUrl?: string,
-  completeMissingLinkTimedOut = false,
-) => {
-  if (job.status === "complete" && meetingUrl) return "Your meeting is ready.";
-  if (job.status === "complete" && completeMissingLinkTimedOut) {
-    return "Your meeting is ready, but Chronote could not get a direct link.";
-  }
-  if (job.status === "complete") {
-    return "Your meeting is ready, but Chronote is still syncing the link.";
-  }
-  if (job.status === "paused") return "Draft paused.";
-  if (job.status === "failed") return "Processing failed.";
-  if (meetingUrl) return "Your meeting is processing. You can open it now.";
-  return "Processing your meeting. This will update when notes are ready.";
-};
-
 function openMeetingUrl(portalBaseUrl: string, job: UploadJob) {
   if (job.status === "paused") return undefined;
   if (!job.meetingGuildId || !job.channelIdTimestamp) return undefined;
@@ -127,10 +86,6 @@ function openMeetingUrl(portalBaseUrl: string, job: UploadJob) {
   return `${base}/portal/meetings/${encodeURIComponent(
     job.meetingGuildId,
   )}/${encodeURIComponent(job.channelIdTimestamp)}`;
-}
-
-function openPortalUrl(portalBaseUrl: string) {
-  return `${portalBaseUrl.replace(/\/$/, "")}/portal/meetings`;
 }
 
 function getDeviceLabel(
@@ -142,6 +97,22 @@ function getDeviceLabel(
   return devices.find((device) => device.id === selectedId)?.name ?? fallback;
 }
 
+function sourceStatus(
+  devicesLoaded: boolean,
+  hasDevice: boolean,
+  isRecording: boolean,
+  signal?: RecordingSourceSignal,
+): SourceSignal["status"] {
+  if (!devicesLoaded) return "checking";
+  if (!hasDevice) return "unavailable";
+  if (!isRecording) return "ready";
+  if (!signal || !(signal.sampleCount > 0)) return "checking";
+  const stale = Date.now() - signal.updatedAtEpochMs > SIGNAL_STALE_MS;
+  return stale || (signal.rmsLevel ?? 0) < SILENCE_RMS_THRESHOLD
+    ? "silent"
+    : "recording";
+}
+
 function buildSourceSignal(
   source: Pick<SourceSignal, "id" | "label">,
   detail: string,
@@ -151,22 +122,7 @@ function buildSourceSignal(
   signal?: RecordingSourceSignal,
 ): SourceSignal {
   const level = signal ? Math.max(0, Math.min(1, signal.peakLevel)) : null;
-  const stale = signal
-    ? Date.now() - signal.updatedAtEpochMs > SIGNAL_STALE_MS
-    : false;
-  const hasSamples = Boolean(signal && signal.sampleCount > 0);
-  const status = !devicesLoaded
-    ? "checking"
-    : !hasDevice
-      ? "unavailable"
-      : isRecording && !hasSamples
-        ? "checking"
-        : isRecording &&
-            (stale || (signal?.rmsLevel ?? 0) < SILENCE_RMS_THRESHOLD)
-          ? "silent"
-          : isRecording
-            ? "recording"
-            : "ready";
+  const status = sourceStatus(devicesLoaded, hasDevice, isRecording, signal);
 
   return {
     ...source,
@@ -208,6 +164,7 @@ export default function App() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const settingsDisabled = busy || recording.isRecording;
   const inputDevices = devices.filter((device) => device.direction === "input");
   const outputDevices = devices.filter(
     (device) => device.direction === "output",
@@ -220,11 +177,6 @@ export default function App() {
     Date.now() - completeMissingLinkStartedAt >=
       COMPLETE_WITHOUT_LINK_POLL_TIMEOUT_MS,
   );
-  const statusLabel = recording.isRecording
-    ? "Recording"
-    : user
-      ? "Ready"
-      : "Signed out";
   const sourceSignals = [
     buildSourceSignal(
       { id: "mic", label: "Mic" },
@@ -566,15 +518,6 @@ export default function App() {
     }
   }
 
-  function startWindowDrag(event: MouseEvent<HTMLElement>) {
-    if (event.button !== 0) return;
-    const target = event.target;
-    if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR)) {
-      return;
-    }
-    void invoke("start_window_drag").catch(() => undefined);
-  }
-
   function runWindowCommand(command: string) {
     void invoke(command).catch((err: unknown) => {
       setError(formatError(err, "Window action failed."));
@@ -583,73 +526,15 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <header className="desktop-titlebar" onMouseDown={startWindowDrag}>
-        <div className="titlebar-brand">
-          <img
-            src={chronoteIconSrc}
-            alt=""
-            className="titlebar-icon"
-            draggable={false}
-          />
-          <div className="titlebar-copy">
-            <strong>Chronote Desktop</strong>
-            <span>{statusLabel}</span>
-          </div>
-        </div>
-        <div className="top-actions" aria-label="Application actions">
-          {user ? (
-            <span className="account-label">Signed in as {user.username}</span>
-          ) : null}
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setShowSettings((value) => !value)}
-            disabled={busy || recording.isRecording}
-          >
-            {showSettings ? "Hide settings" : "Settings"}
-          </button>
-          {user ? (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={logout}
-              disabled={busy || recording.isRecording}
-            >
-              Sign out
-            </button>
-          ) : null}
-        </div>
-        <div className="window-controls" aria-label="Window controls">
-          <button
-            type="button"
-            className="window-control"
-            aria-label="Minimize window"
-            title="Minimize"
-            onClick={() => runWindowCommand("minimize_window")}
-          >
-            <span aria-hidden="true">-</span>
-          </button>
-          <button
-            type="button"
-            className="window-control"
-            aria-label="Maximize or restore window"
-            title="Maximize or restore"
-            onClick={() => runWindowCommand("toggle_maximize_window")}
-          >
-            <span aria-hidden="true">[]</span>
-          </button>
-          <button
-            type="button"
-            className="window-control window-control-close"
-            aria-label="Close window"
-            title="Close"
-            onClick={() => runWindowCommand("close_window")}
-          >
-            <span aria-hidden="true">x</span>
-          </button>
-        </div>
-      </header>
-
+      <DesktopTitleBar
+        user={user}
+        busy={busy}
+        isRecording={recording.isRecording}
+        showSettings={showSettings}
+        onToggleSettings={() => setShowSettings((value) => !value)}
+        logout={logout}
+        runWindowCommand={runWindowCommand}
+      />
       <DesktopUpdates
         recordingBusy={busy}
         isRecording={recording.isRecording}
@@ -689,75 +574,13 @@ export default function App() {
 
             <aside className="panel side-panel">
               <h2>Recent</h2>
-              {job ? (
-                <>
-                  <p>
-                    {uploadStatusCopy(
-                      job,
-                      meetingUrl,
-                      completeMissingLinkTimedOut,
-                    )}
-                  </p>
-                  {job.errorMessage ? (
-                    <p className="error">{job.errorMessage}</p>
-                  ) : null}
-                  {meetingUrl ? (
-                    <a
-                      className="meeting-link"
-                      href={meetingUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) => openExternalUrl(event, meetingUrl)}
-                    >
-                      Open created meeting
-                    </a>
-                  ) : null}
-                  {isProcessingJob(job) && !meetingUrl ? (
-                    <p className="message">Checking processing status...</p>
-                  ) : null}
-                  {isProcessingJob(job) && job.segmentCount ? (
-                    <p className="message">
-                      Processed {job.processedSegmentCount ?? 0}/
-                      {job.segmentCount} recording segments.
-                    </p>
-                  ) : null}
-                  {job.status === "complete" &&
-                  !meetingUrl &&
-                  !completeMissingLinkTimedOut ? (
-                    <p className="message">Checking status again...</p>
-                  ) : null}
-                  {job.status === "complete" &&
-                  !meetingUrl &&
-                  completeMissingLinkTimedOut ? (
-                    <a
-                      className="meeting-link"
-                      href={openPortalUrl(portalBaseUrl)}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(event) =>
-                        openExternalUrl(event, openPortalUrl(portalBaseUrl))
-                      }
-                    >
-                      Open Chronote meetings
-                    </a>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <p>No desktop uploads in this session yet.</p>
-                  <a
-                    className="meeting-link"
-                    href={openPortalUrl(portalBaseUrl)}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(event) =>
-                      openExternalUrl(event, openPortalUrl(portalBaseUrl))
-                    }
-                  >
-                    Open Chronote meetings
-                  </a>
-                </>
-              )}
+              <RecentUpload
+                job={job}
+                meetingUrl={meetingUrl}
+                portalBaseUrl={portalBaseUrl}
+                completeMissingLinkTimedOut={completeMissingLinkTimedOut}
+                openExternalUrl={openExternalUrl}
+              />
               {retainedRecordings.length > 0 ? (
                 <div className="retained-recordings">
                   <h3>Saved recordings</h3>
@@ -799,7 +622,7 @@ export default function App() {
               <select
                 value={micDeviceId}
                 onChange={(event) => setMicDeviceId(event.currentTarget.value)}
-                disabled={busy || recording.isRecording}
+                disabled={settingsDisabled}
               >
                 <option value="">Default communications microphone</option>
                 {inputDevices.map((device) => (
@@ -817,7 +640,7 @@ export default function App() {
                 onChange={(event) =>
                   setOutputDeviceId(event.currentTarget.value)
                 }
-                disabled={busy || recording.isRecording}
+                disabled={settingsDisabled}
               >
                 <option value="">Default communications output</option>
                 {outputDevices.map((device) => (
@@ -833,7 +656,7 @@ export default function App() {
               <input
                 value={apiBaseUrl}
                 onChange={(event) => setApiBaseUrl(event.currentTarget.value)}
-                disabled={busy || recording.isRecording}
+                disabled={settingsDisabled}
               />
             </label>
             <label>

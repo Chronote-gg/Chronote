@@ -21,6 +21,14 @@ const user = {
   avatar: null,
 };
 
+const issueDefaultDesktopCode = () =>
+  issueDesktopAuthorizationCode({
+    user,
+    redirectUri,
+    codeChallenge,
+    codeChallengeMethod: "S256",
+  });
+
 describe("desktopAuthService", () => {
   beforeEach(() => {
     resetDesktopAuthMemoryRepository();
@@ -53,12 +61,7 @@ describe("desktopAuthService", () => {
   });
 
   it("rejects reused authorization codes", async () => {
-    const code = await issueDesktopAuthorizationCode({
-      user,
-      redirectUri,
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
+    const code = await issueDefaultDesktopCode();
 
     await exchangeDesktopAuthorizationCode({ code, redirectUri, codeVerifier });
 
@@ -68,12 +71,7 @@ describe("desktopAuthService", () => {
   });
 
   it("rotates refresh tokens and revokes the paired access token", async () => {
-    const code = await issueDesktopAuthorizationCode({
-      user,
-      redirectUri,
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
+    const code = await issueDefaultDesktopCode();
     const firstTokens = await exchangeDesktopAuthorizationCode({
       code,
       redirectUri,
@@ -94,12 +92,7 @@ describe("desktopAuthService", () => {
   });
 
   it("revokes access tokens with their paired refresh tokens", async () => {
-    const code = await issueDesktopAuthorizationCode({
-      user,
-      redirectUri,
-      codeChallenge,
-      codeChallengeMethod: "S256",
-    });
+    const code = await issueDefaultDesktopCode();
     const tokens = await exchangeDesktopAuthorizationCode({
       code,
       redirectUri,

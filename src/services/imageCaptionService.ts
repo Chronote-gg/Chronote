@@ -143,6 +143,7 @@ const isAttachmentSizeAllowed = (size: unknown): boolean => {
 };
 
 const canCaptionAttachment = (attachment: ChatAttachment): boolean => {
+  if (!attachment?.id) return false;
   if (!attachment.url) return false;
   if (attachment.ephemeral) return false;
   if (!isAttachmentSizeAllowed(attachment.size)) return false;
@@ -161,14 +162,11 @@ const collectCaptionCandidates = (
     if (candidates.length >= options.maxImages) break;
     const entry = options.chatLog[i];
     if (entry.type !== "message") continue;
-    const attachments = entry.attachments;
-    if (!attachments || attachments.length === 0) continue;
 
-    for (const attachment of attachments) {
+    for (const attachment of entry.attachments ?? []) {
       if (candidates.length >= options.maxImages) break;
-      if (!attachment || !attachment.id) continue;
-      if (!canCaptionAttachment(attachment)) continue;
-      if (seen.has(attachment.id)) continue;
+      if (!canCaptionAttachment(attachment) || seen.has(attachment.id))
+        continue;
       seen.add(attachment.id);
 
       candidates.push({ entry, attachment });

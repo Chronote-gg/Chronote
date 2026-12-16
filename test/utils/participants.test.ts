@@ -25,8 +25,8 @@ describe("extractDiscordUserId", () => {
   });
 });
 
-describe("resolveAttendeeDisplayName", () => {
-  const participants = new Map<string, Participant>([
+const buildParticipants = () =>
+  new Map<string, Participant>([
     [
       "123",
       {
@@ -47,40 +47,23 @@ describe("resolveAttendeeDisplayName", () => {
     ],
   ]);
 
+describe("resolveAttendeeDisplayName", () => {
   test("resolves mentions to display names", () => {
+    const participants = buildParticipants();
     expect(resolveAttendeeDisplayName("<@123>", participants)).toBe("A");
     expect(resolveAttendeeDisplayName("<@!456>", participants)).toBe("beta");
   });
 
   test("falls back to the original value when unresolved", () => {
+    const participants = buildParticipants();
     expect(resolveAttendeeDisplayName("<@999>", participants)).toBe("<@999>");
     expect(resolveAttendeeDisplayName("Guest", participants)).toBe("Guest");
   });
 });
 
 describe("replaceDiscordMentionsWithDisplayNames", () => {
-  const participants = new Map<string, Participant>([
-    [
-      "123",
-      {
-        id: "123",
-        username: "alpha",
-        displayName: "Alpha",
-        serverNickname: "A",
-        tag: "alpha#0001",
-      },
-    ],
-    [
-      "456",
-      {
-        id: "456",
-        username: "beta",
-        tag: "beta#0002",
-      },
-    ],
-  ]);
-
   test("replaces mentions with display names", () => {
+    const participants = buildParticipants();
     expect(
       replaceDiscordMentionsWithDisplayNames("Thanks <@123>!", participants),
     ).toBe("Thanks @A!");
@@ -90,6 +73,7 @@ describe("replaceDiscordMentionsWithDisplayNames", () => {
   });
 
   test("keeps unmatched mentions", () => {
+    const participants = buildParticipants();
     expect(
       replaceDiscordMentionsWithDisplayNames("Ping <@999>", participants),
     ).toBe("Ping <@999>");

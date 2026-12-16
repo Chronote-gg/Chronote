@@ -34,14 +34,7 @@ test.each([false, true])(
     const plan = planMeetingUpdate(f.input);
     if (plan.kind !== "ready") throw new Error("Expected real plan");
     if (retained) {
-      await f.repository.claim({
-        key,
-        expectedContentRevision: 1,
-        expectedDeliveryRevision: f.input.history.updateDelivery.revision,
-        attempt: plan.attempt,
-        ownerInstanceId: "old",
-        now,
-      });
+      await f.claimAsPreviousOwner(plan.attempt);
       jest.spyOn(Date, "now").mockReturnValue((now + 61) * 1000);
     }
     const { claim: originalClaim, wasAcquired } = trackAcquisition(f);

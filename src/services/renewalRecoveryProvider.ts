@@ -415,6 +415,17 @@ export async function cancelUnpaidRenewal(
   return "canceled";
 }
 
+async function renewalPaymentStatus(
+  stripe: StripeClient,
+  invoice: StripeInvoice,
+  record: Canceling,
+): Promise<"paid" | "pending" | undefined> {
+  if (invoice.status === "paid" && invoice.amount_remaining === 0)
+    return "paid";
+  if (await hasProcessingRenewalPayment(stripe, invoice, record))
+    return "pending";
+}
+
 async function settleRenewalDebt(
   stripe: StripeClient,
   record: Canceling,
@@ -425,10 +436,10 @@ async function settleRenewalDebt(
   let invoice = await stripe.invoices.retrieve(record.invoice.id);
   assertInvoice(invoice, record);
   let note = await ownedCreditNote(stripe, invoice, record);
-  if (!note && invoice.status === "paid" && invoice.amount_remaining === 0)
-    return "paid";
-  if (!note && (await hasProcessingRenewalPayment(stripe, invoice, record)))
-    return "pending";
+  if (!note) {
+    const status = await renewalPaymentStatus(stripe, invoice, record);
+    if (status) return status;
+  }
   if (!alreadyCanceled)
     record = await snapshotCollection(stripe, invoice, record, save);
   if (!note && invoice.status !== "void") {
@@ -445,10 +456,8 @@ async function settleRenewalDebt(
       );
     invoice = await stripe.invoices.retrieve(invoice.id);
     assertInvoice(invoice, record);
-    if (invoice.status === "paid" && invoice.amount_remaining === 0)
-      return "paid";
-    if (await hasProcessingRenewalPayment(stripe, invoice, record))
-      return "pending";
+    const status = await renewalPaymentStatus(stripe, invoice, record);
+    if (status) return status;
     note = await createPlanCreditNote(stripe, invoice, record, write);
   }
   if (note) {

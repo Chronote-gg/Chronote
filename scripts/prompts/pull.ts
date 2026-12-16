@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getPrompt, listPrompts } from "./langfuseApi";
+import { getPrompt, listPrompts, type LangfusePrompt } from "./langfuseApi";
 import {
   buildPromptPath,
   formatPromptFile,
@@ -9,18 +9,7 @@ import {
   normalizeLabels,
   readPromptFile,
 } from "./shared";
-
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
-  }
-  return process.argv[index + 1];
-}
-
-function hasFlag(flag: string): boolean {
-  return process.argv.includes(flag);
-}
+import { hasFlag, parseFlagValue } from "../langfuse/flags";
 
 async function collectExistingFrontMatter(dir: string) {
   const existing = new Map<
@@ -37,14 +26,50 @@ async function collectExistingFrontMatter(dir: string) {
           extra: prompt.extraFrontMatter,
           hasExtends,
         });
-      } catch (error) {
+      } catch {
         console.warn(`Skipping ${filePath}, unable to parse.`);
       }
     }
-  } catch (error) {
+  } catch {
     return existing;
   }
   return existing;
+}
+
+async function listPromptNames(label: string, limit: number) {
+  let page = 1;
+  let totalPages = 1;
+  const promptNames: string[] = [];
+
+  while (page <= totalPages) {
+    const response = await listPrompts({ label, page, limit });
+    response.data.forEach((item) => promptNames.push(item.name));
+    totalPages = response.meta.totalPages;
+    page += 1;
+  }
+
+  return promptNames;
+}
+
+function promptFrontMatter(
+  prompt: LangfusePrompt,
+  extra: Record<string, unknown>,
+) {
+  const baseFrontMatter: Record<string, unknown> = {
+    name: prompt.name,
+    type: prompt.type,
+    version: prompt.version,
+    labels: normalizeLabels(prompt.labels),
+    tags: prompt.tags,
+    config: prompt.config ?? {},
+    commitMessage: prompt.commitMessage ?? undefined,
+  };
+
+  if (prompt.type === "chat") {
+    baseFrontMatter.messages = prompt.prompt;
+  }
+
+  return mergeFrontMatter(extra, baseFrontMatter);
 }
 
 async function main() {
@@ -60,16 +85,7 @@ async function main() {
   await fs.mkdir(dir, { recursive: true });
   const existingExtras = await collectExistingFrontMatter(dir);
 
-  let page = 1;
-  let totalPages = 1;
-  const promptNames: string[] = [];
-
-  while (page <= totalPages) {
-    const response = await listPrompts({ label, page, limit });
-    response.data.forEach((item) => promptNames.push(item.name));
-    totalPages = response.meta.totalPages;
-    page += 1;
-  }
+  const promptNames = await listPromptNames(label, limit);
 
   if (promptNames.length === 0) {
     console.log("No prompts returned from Langfuse.");
@@ -84,21 +100,7 @@ async function main() {
       continue;
     }
     const extra = existing?.extra ?? {};
-    const baseFrontMatter: Record<string, unknown> = {
-      name: prompt.name,
-      type: prompt.type,
-      version: prompt.version,
-      labels: normalizeLabels(prompt.labels),
-      tags: prompt.tags,
-      config: prompt.config ?? {},
-      commitMessage: prompt.commitMessage ?? undefined,
-    };
-
-    if (prompt.type === "chat") {
-      baseFrontMatter.messages = prompt.prompt;
-    }
-
-    const frontMatter = mergeFrontMatter(extra, baseFrontMatter);
+    const frontMatter = promptFrontMatter(prompt, extra);
     const content = prompt.type === "text" ? String(prompt.prompt) : "";
 
     const filePath = buildPromptPath(dir, name);

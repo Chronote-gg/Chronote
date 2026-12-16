@@ -44,15 +44,16 @@ export function assertFirstOfferInvoice(
     expectedDiscount,
   );
 }
+type InvoiceLine = StripeInvoice["lines"]["data"][number];
+
 function assertInvoiceLine(
   invoice: StripeInvoice,
-  line: StripeInvoice["lines"]["data"][number],
+  line: InvoiceLine,
   subscriptionId: string,
   terms: Extract<OfferUsage, { state: "reserved" }>["terms"],
   discountId: string,
   expectedDiscount: number,
 ) {
-  const parent = line.parent?.subscription_item_details;
   if (
     line.invoice !== invoice.id ||
     line.livemode !== invoice.livemode ||
@@ -62,6 +63,12 @@ function assertInvoiceLine(
     referenceId(line.pricing?.price_details?.price) !== terms.priceId
   )
     throw invalid();
+  assertSubscriptionPeriod(line, subscriptionId);
+  assertLineDiscount(line, discountId, expectedDiscount);
+}
+
+function assertSubscriptionPeriod(line: InvoiceLine, subscriptionId: string) {
+  const parent = line.parent?.subscription_item_details;
   if (
     !parent ||
     parent.subscription !== subscriptionId ||
@@ -72,11 +79,10 @@ function assertInvoiceLine(
     line.period.end <= line.period.start
   )
     throw invalid();
-  assertLineDiscount(line, discountId, expectedDiscount);
 }
 
 function assertLineDiscount(
-  line: StripeInvoice["lines"]["data"][number],
+  line: InvoiceLine,
   discountId: string,
   expectedDiscount: number,
 ) {
@@ -90,7 +96,7 @@ function assertLineDiscount(
 
 function assertRecurringInvoiceItems(
   invoice: StripeInvoice,
-  service: StripeInvoice["lines"]["data"][number],
+  service: InvoiceLine,
   currency: string,
 ) {
   for (const line of invoice.lines.data) {

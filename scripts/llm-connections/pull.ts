@@ -6,18 +6,7 @@ import {
   collectExistingConnectionExtras,
   formatConnectionFile,
 } from "./shared";
-
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
-  }
-  return process.argv[index + 1];
-}
-
-function hasFlag(flag: string): boolean {
-  return process.argv.includes(flag);
-}
+import { hasFlag, parseFlagValue } from "../langfuse/flags";
 
 async function main() {
   const dir = parseFlagValue("--dir") ?? "langfuse/llm-connections";

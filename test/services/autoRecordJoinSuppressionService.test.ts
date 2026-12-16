@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import { AutoRecordJoinSuppressionService } from "../../src/services/autoRecordJoinSuppressionService";
+import {
+  AutoRecordJoinSuppressionService,
+  type AutoRecordJoinSuppressionReason,
+} from "../../src/services/autoRecordJoinSuppressionService";
 import { getMockStore } from "../../src/repositories/mockStore";
 import { getDeploymentControlRepository } from "../../src/db";
 import type { SuppressionRecord } from "../../src/types/deploymentControl";
@@ -20,6 +23,30 @@ test("lateExplicitStopSuppressesNewRuntimeAutoJoin", async () => {
     await newOwner.shouldSuppressAutoJoin("handoff-guild", "handoff-channel"),
   ).toBe(true);
 });
+
+function suppressionRequest(
+  channelId: string,
+  nonBotMemberIds: string[],
+  reason: AutoRecordJoinSuppressionReason = "explicit_end",
+) {
+  return {
+    guildId: "g1",
+    channelId,
+    nonBotMemberIds,
+    reason,
+    meetingId: "synthetic-meeting",
+  };
+}
+
+function memberLeft(userId: string, oldChannelId: string) {
+  return {
+    guildId: "g1",
+    userId,
+    isBot: false,
+    oldChannelId,
+    newChannelId: null,
+  };
+}
 
 describe("AutoRecordJoinSuppressionService", () => {
   beforeEach(() => {
@@ -108,66 +135,35 @@ describe("AutoRecordJoinSuppressionService", () => {
   test("suppresses auto-join until channel empties", async () => {
     const svc = new AutoRecordJoinSuppressionService();
     expect(
-      await svc.suppressUntilEmpty({
-        guildId: "g1",
-        channelId: "c1",
-        nonBotMemberIds: ["u1", "u2"],
-        reason: "explicit_end",
-        meetingId: "synthetic-meeting",
-      }),
+      await svc.suppressUntilEmpty(suppressionRequest("c1", ["u1", "u2"])),
     ).toBe(true);
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(true);
 
-    await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u1",
-      isBot: false,
-      oldChannelId: "c1",
-      newChannelId: null,
-    });
+    await svc.handleVoiceStateChange(memberLeft("u1", "c1"));
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(true);
 
-    const result = await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u2",
-      isBot: false,
-      oldChannelId: "c1",
-      newChannelId: null,
-    });
+    const result = await svc.handleVoiceStateChange(memberLeft("u2", "c1"));
     expect(result.clearedSuppression).toBe(true);
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(false);
   });
 
   test("does not suppress when no non-bot members are present", async () => {
     const svc = new AutoRecordJoinSuppressionService();
-    expect(
-      await svc.suppressUntilEmpty({
-        guildId: "g1",
-        channelId: "c1",
-        nonBotMemberIds: [],
-        reason: "explicit_end",
-        meetingId: "synthetic-meeting",
-      }),
-    ).toBe(false);
+    expect(await svc.suppressUntilEmpty(suppressionRequest("c1", []))).toBe(
+      false,
+    );
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(false);
   });
 
   test("ignores bot voice state changes", async () => {
     const svc = new AutoRecordJoinSuppressionService();
-    await svc.suppressUntilEmpty({
-      guildId: "g1",
-      channelId: "c1",
-      nonBotMemberIds: ["u1"],
-      reason: "forced_disconnect",
-      meetingId: "synthetic-meeting",
-    });
+    await svc.suppressUntilEmpty(
+      suppressionRequest("c1", ["u1"], "forced_disconnect"),
+    );
 
     await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "bot-1",
+      ...memberLeft("bot-1", "c1"),
       isBot: true,
-      oldChannelId: "c1",
-      newChannelId: null,
     });
 
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(true);
@@ -175,20 +171,8 @@ describe("AutoRecordJoinSuppressionService", () => {
 
   test("tracks member moves between channels for suppressed channels", async () => {
     const svc = new AutoRecordJoinSuppressionService();
-    await svc.suppressUntilEmpty({
-      guildId: "g1",
-      channelId: "c1",
-      nonBotMemberIds: ["u1"],
-      reason: "explicit_end",
-      meetingId: "synthetic-meeting",
-    });
-    await svc.suppressUntilEmpty({
-      guildId: "g1",
-      channelId: "c2",
-      nonBotMemberIds: ["u2"],
-      reason: "explicit_end",
-      meetingId: "synthetic-meeting",
-    });
+    await svc.suppressUntilEmpty(suppressionRequest("c1", ["u1"]));
+    await svc.suppressUntilEmpty(suppressionRequest("c2", ["u2"]));
 
     await svc.handleVoiceStateChange({
       guildId: "g1",
@@ -201,34 +185,16 @@ describe("AutoRecordJoinSuppressionService", () => {
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(false);
     expect(await svc.shouldSuppressAutoJoin("g1", "c2")).toBe(true);
 
-    await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u2",
-      isBot: false,
-      oldChannelId: "c2",
-      newChannelId: null,
-    });
+    await svc.handleVoiceStateChange(memberLeft("u2", "c2"));
     expect(await svc.shouldSuppressAutoJoin("g1", "c2")).toBe(true);
 
-    await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u1",
-      isBot: false,
-      oldChannelId: "c2",
-      newChannelId: null,
-    });
+    await svc.handleVoiceStateChange(memberLeft("u1", "c2"));
     expect(await svc.shouldSuppressAutoJoin("g1", "c2")).toBe(false);
   });
 
   test("tracks members who join after suppression begins", async () => {
     const svc = new AutoRecordJoinSuppressionService();
-    await svc.suppressUntilEmpty({
-      guildId: "g1",
-      channelId: "c1",
-      nonBotMemberIds: ["u1"],
-      reason: "explicit_end",
-      meetingId: "synthetic-meeting",
-    });
+    await svc.suppressUntilEmpty(suppressionRequest("c1", ["u1"]));
 
     await svc.handleVoiceStateChange({
       guildId: "g1",
@@ -238,22 +204,10 @@ describe("AutoRecordJoinSuppressionService", () => {
       newChannelId: "c1",
     });
 
-    await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u1",
-      isBot: false,
-      oldChannelId: "c1",
-      newChannelId: null,
-    });
+    await svc.handleVoiceStateChange(memberLeft("u1", "c1"));
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(true);
 
-    await svc.handleVoiceStateChange({
-      guildId: "g1",
-      userId: "u2",
-      isBot: false,
-      oldChannelId: "c1",
-      newChannelId: null,
-    });
+    await svc.handleVoiceStateChange(memberLeft("u2", "c1"));
     expect(await svc.shouldSuppressAutoJoin("g1", "c1")).toBe(false);
   });
 
@@ -269,13 +223,7 @@ describe("AutoRecordJoinSuppressionService", () => {
       await gate;
       return read(...args);
     });
-    const write = svc.suppressUntilEmpty({
-      guildId: "g1",
-      channelId: "c1",
-      nonBotMemberIds: ["u1"],
-      reason: "explicit_end",
-      meetingId: "synthetic-meeting",
-    });
+    const write = svc.suppressUntilEmpty(suppressionRequest("c1", ["u1"]));
     return { write, settle };
   }
 

@@ -1,24 +1,15 @@
 /** @jest-environment node */
-import Stripe from "stripe";
+import {
+  historicalInvoiceInventory,
+  historicalScanScope,
+} from "../fixtures/offerHistory";
 import { scanHistoricalOffers } from "../../src/services/historicalOfferScan";
 import { assessHistoricalOfferHistory } from "../../src/services/historicalOfferHistory";
-const scope = {
-  guildId: "111111111111111111",
-  mode: "test" as const,
-  accountId: "acct-owned",
-  createdBefore: 1000,
-};
+const scope = historicalScanScope();
 function fixture() {
-  const stripe = new Stripe("sk_test_unused");
-  const account = jest
-    .spyOn(stripe.accounts, "retrieve")
-    .mockResolvedValue({ id: "acct-owned" } as never);
-  const balance = jest
-    .spyOn(stripe.balance, "retrieve")
-    .mockResolvedValue({ livemode: false } as never);
-  const list = jest
-    .spyOn(stripe.invoices, "list")
-    .mockResolvedValue({ data: [], has_more: false } as never);
+  const { stripe, account, balance, list } = historicalInvoiceInventory(
+    scope.accountId,
+  );
   const retrieve = jest.spyOn(stripe.invoices, "retrieve");
   const checkouts = jest
     .spyOn(stripe.checkout.sessions, "list")

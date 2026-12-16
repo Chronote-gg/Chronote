@@ -110,6 +110,19 @@ describe("buildMeetingNotionMarkdown", () => {
   });
 });
 
+const connectForPageExport = async () => {
+  const notionFetch = jest.fn();
+  notionFetch
+    .mockResolvedValueOnce(jsonResponse(tokenResponse))
+    .mockResolvedValueOnce(
+      jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
+    );
+  setNotionFetchForTests(notionFetch);
+
+  await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+  return notionFetch;
+};
+
 describe("notionService", () => {
   beforeEach(() => {
     mockGetStrong.mockReset().mockResolvedValue(meeting);
@@ -121,15 +134,7 @@ describe("notionService", () => {
   });
 
   it("exports Chronote notes to a new Notion markdown page", async () => {
-    const notionFetch = jest.fn();
-    notionFetch
-      .mockResolvedValueOnce(jsonResponse(tokenResponse))
-      .mockResolvedValueOnce(
-        jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
-      );
-    setNotionFetchForTests(notionFetch);
-
-    await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+    const notionFetch = await connectForPageExport();
     const exported = await exportMeetingToNotion({ userId, meeting });
 
     expect(exported).toMatchObject({
@@ -176,15 +181,7 @@ describe("notionService", () => {
   });
 
   it("escapes Markdown brackets in Notion page text", async () => {
-    const notionFetch = jest.fn();
-    notionFetch
-      .mockResolvedValueOnce(jsonResponse(tokenResponse))
-      .mockResolvedValueOnce(
-        jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
-      );
-    setNotionFetchForTests(notionFetch);
-
-    await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+    const notionFetch = await connectForPageExport();
     await exportMeetingToNotion({
       userId,
       meeting: {
@@ -210,15 +207,7 @@ describe("notionService", () => {
   });
 
   it("rejects duplicate exports so existing Notion pages are not orphaned", async () => {
-    const notionFetch = jest.fn();
-    notionFetch
-      .mockResolvedValueOnce(jsonResponse(tokenResponse))
-      .mockResolvedValueOnce(
-        jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
-      );
-    setNotionFetchForTests(notionFetch);
-
-    await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+    const notionFetch = await connectForPageExport();
     await exportMeetingToNotion({ userId, meeting });
 
     await expect(
@@ -231,15 +220,7 @@ describe("notionService", () => {
   });
 
   it("rejects concurrent duplicate exports before creating a second Notion page", async () => {
-    const notionFetch = jest.fn();
-    notionFetch
-      .mockResolvedValueOnce(jsonResponse(tokenResponse))
-      .mockResolvedValueOnce(
-        jsonResponse({ id: "page-1", url: "https://notion.so/page-1" }),
-      );
-    setNotionFetchForTests(notionFetch);
-
-    await saveNotionConnectionFromCode({ userId, code: "oauth-code" });
+    const notionFetch = await connectForPageExport();
     const results = await Promise.allSettled([
       exportMeetingToNotion({ userId, meeting }),
       exportMeetingToNotion({ userId, meeting }),

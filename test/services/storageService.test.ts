@@ -244,14 +244,7 @@ describe("storageService upload POST signing", () => {
   });
 
   test("returns a local upload POST in mock mode without S3", async () => {
-    Object.defineProperty(config.mock, "enabled", {
-      get: () => true,
-      configurable: true,
-    });
-    Object.defineProperty(config.storage, "transcriptBucket", {
-      get: () => "local-transcripts",
-      configurable: true,
-    });
+    useLocalStorage();
 
     const result = await getSignedUploadPost(
       "personal-media-uploads/user-1/upload-1/source.wav",
@@ -272,14 +265,7 @@ describe("storageService upload POST signing", () => {
   });
 
   test("stores and downloads binary objects in mock mode without S3", async () => {
-    Object.defineProperty(config.mock, "enabled", {
-      get: () => true,
-      configurable: true,
-    });
-    Object.defineProperty(config.storage, "transcriptBucket", {
-      get: () => "local-transcripts",
-      configurable: true,
-    });
+    useLocalStorage();
     const key = "personal-media-uploads/user-1/upload-1/source.wav";
     const body = Buffer.from([0, 1, 2, 255, 16, 32]);
 
@@ -602,6 +588,17 @@ function storedBody(bytes: Buffer, gzip = true) {
     ContentLength: bytes.length,
     Body: { transformToByteArray: async () => bytes },
   };
+}
+
+function useLocalStorage() {
+  Object.defineProperty(config.mock, "enabled", {
+    get: () => true,
+    configurable: true,
+  });
+  Object.defineProperty(config.storage, "transcriptBucket", {
+    get: () => "local-transcripts",
+    configurable: true,
+  });
 }
 
 function useRemoteStorage() {

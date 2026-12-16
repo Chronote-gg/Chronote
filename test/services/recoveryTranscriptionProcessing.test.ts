@@ -28,9 +28,10 @@ jest.mock("../../src/services/openaiClient", () => ({
   })),
 }));
 import { createHash } from "node:crypto";
-import { recoveryFixture } from "./meetingRecoveryFixtures";
+import { pcmMetadata, recoveryFixture } from "./meetingRecoveryFixtures";
 import {
   readRecoveryContent,
+  type RecoveryContent,
   recoverTranscript,
   recoveryNotesInput,
   recoveryPcmBudget,
@@ -47,6 +48,28 @@ import path from "node:path";
 import { renderMixedPcmTracks } from "../../src/services/mixedPcmService";
 import { generationContextSchema } from "../../src/types/recordingContent";
 import { createOpenAIClient } from "../../src/services/openaiClient";
+
+function addVerifiedPcm(
+  {
+    objects,
+    content,
+  }: { objects: Map<string, Buffer>; content: RecoveryContent },
+  key: string,
+  bytes: Buffer,
+  intervals: { startOffsetMs: number; durationMs: number }[],
+) {
+  const object = {
+    key,
+    byteLength: bytes.length,
+    checksumSha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  objects.set(key, bytes);
+  const audio = { ...pcmMetadata("user:123", 0, intervals), object };
+  content.verified.push(audio);
+  content.manifest.artifacts.push(audio);
+  return audio;
+}
+
 async function fixture(complete = false) {
   const f = await recoveryFixture();
   const controller = new AbortController();
@@ -87,33 +110,12 @@ async function fixture(complete = false) {
       startedAt: f.claim.history.timestamp,
       endedAt: "2026-01-01T00:00:01Z",
     };
-    const bytes = Buffer.alloc(192000);
-    const object = {
-      key: "generated-audio",
-      byteLength: bytes.length,
-      checksumSha256: createHash("sha256").update(bytes).digest("hex"),
-    };
-    f.objects.set(object.key, bytes);
-    const audio = {
-      kind: "audio" as const,
-      sourceId: "user:123",
-      sequence: 0,
-      contentType: "audio/pcm",
-      object,
-      format: {
-        encoding: "pcm_s16le" as const,
-        channels: 2,
-        sampleRate: 48000,
-      },
-      coverage: {
-        kind: "known" as const,
-        intervals: [
-          { sourceId: "user:123", startOffsetMs: 0, durationMs: 1000 },
-        ],
-      },
-    };
-    content.verified.push(audio);
-    content.manifest.artifacts.push(audio);
+    addVerifiedPcm(
+      { objects: f.objects, content },
+      "generated-audio",
+      Buffer.alloc(192000),
+      [{ startOffsetMs: 0, durationMs: 1000 }],
+    );
     for (const entry of content.entries ?? [])
       entry.correspondence = {
         kind: "pcm",
@@ -288,30 +290,7 @@ function addIntervalAudio(
       Buffer.alloc(Math.round(interval.durationMs * 192), (index % 250) + 1),
     ),
   );
-  const object = {
-    key: "generated-intervals",
-    byteLength: bytes.length,
-    checksumSha256: createHash("sha256").update(bytes).digest("hex"),
-  };
-  f.objects.set(object.key, bytes);
-  const audio = {
-    kind: "audio" as const,
-    sourceId: "user:123",
-    sequence: 0,
-    contentType: "audio/pcm",
-    object,
-    format: { encoding: "pcm_s16le" as const, sampleRate: 48000, channels: 2 },
-    coverage: {
-      kind: "known" as const,
-      intervals: intervals.map((interval) => ({
-        sourceId: "user:123",
-        ...interval,
-      })),
-    },
-  };
-  f.content.verified.push(audio);
-  f.content.manifest.artifacts.push(audio);
-  return audio;
+  return addVerifiedPcm(f, "generated-intervals", bytes, intervals);
 }
 
 test("recording render accepts closing audio beyond four hours and rejects audio past the grace period", async () => {

@@ -87,20 +87,8 @@ export function classifyHistoricalOfferInvoice(
       offerId: null,
       reason: "missing_snapshot",
     };
-  if (!metadata.intro_offer_id && !metadata.intro_offer_coupon_id) {
-    if (
-      invoice.status === "draft" ||
-      invoice.lines.has_more ||
-      hasUnidentifiedDiscounts(invoice)
-    )
-      return {
-        kind: "unresolved",
-        invoiceId: invoice.id,
-        offerId: null,
-        reason: "unsupported_identity",
-      };
-    return { kind: "ordinary" };
-  }
+  if (!metadata.intro_offer_id && !metadata.intro_offer_coupon_id)
+    return classifyUnmarkedInvoice(invoice);
   const original = originalSchema.safeParse(metadata);
   if (!original.success)
     return {
@@ -152,6 +140,24 @@ export function classifyHistoricalOfferInvoice(
   };
   return historicalPayment(invoice, origin);
 }
+
+function classifyUnmarkedInvoice(
+  invoice: StripeInvoice,
+): HistoricalOfferEvidence {
+  if (
+    invoice.status === "draft" ||
+    invoice.lines.has_more ||
+    hasUnidentifiedDiscounts(invoice)
+  )
+    return {
+      kind: "unresolved",
+      invoiceId: invoice.id,
+      offerId: null,
+      reason: "unsupported_identity",
+    };
+  return { kind: "ordinary" };
+}
+
 function assertHistoryScope(
   invoice: StripeInvoice,
   metadata: StripeInvoice["metadata"] | null | undefined,
@@ -189,35 +195,7 @@ function historicalPayment(
   invoice: StripeInvoice,
   origin: Origin,
 ): HistoricalOfferEvidence {
-  if (invoice.status === "paid") {
-    const paidAt = invoice.status_transitions.paid_at;
-    if (
-      paidAt === null ||
-      !Number.isInteger(paidAt) ||
-      paidAt < invoice.created ||
-      !Number.isInteger(invoice.amount_paid) ||
-      invoice.amount_paid < 0 ||
-      invoice.amount_remaining !== 0
-    )
-      throw invalid();
-    const parent = invoice.lines.data[0].parent?.subscription_item_details;
-    if (!parent?.subscription_item) throw invalid();
-    return {
-      ...origin,
-      kind: "settled",
-      settlement: {
-        customerId: origin.customerId,
-        subscriptionId: origin.subscriptionId,
-        subscriptionItemId: parent.subscription_item,
-        invoiceId: invoice.id,
-        priceId: origin.terms.priceId,
-        status: "paid",
-        amountPaid: invoice.amount_paid,
-        amountRemaining: 0,
-        settledAt: paidAt * 1000,
-      },
-    };
-  }
+  if (invoice.status === "paid") return historicalSettlement(invoice, origin);
   if (invoice.status === "void") {
     const voidedAt = invoice.status_transitions.voided_at;
     if (
@@ -235,6 +213,39 @@ function historicalPayment(
     invoiceId: invoice.id,
     offerId: origin.offerId,
     reason: "unsettled",
+  };
+}
+
+function historicalSettlement(
+  invoice: StripeInvoice,
+  origin: Origin,
+): SettledOrigin {
+  const paidAt = invoice.status_transitions.paid_at;
+  if (
+    paidAt === null ||
+    !Number.isInteger(paidAt) ||
+    paidAt < invoice.created ||
+    !Number.isInteger(invoice.amount_paid) ||
+    invoice.amount_paid < 0 ||
+    invoice.amount_remaining !== 0
+  )
+    throw invalid();
+  const parent = invoice.lines.data[0].parent?.subscription_item_details;
+  if (!parent?.subscription_item) throw invalid();
+  return {
+    ...origin,
+    kind: "settled",
+    settlement: {
+      customerId: origin.customerId,
+      subscriptionId: origin.subscriptionId,
+      subscriptionItemId: parent.subscription_item,
+      invoiceId: invoice.id,
+      priceId: origin.terms.priceId,
+      status: "paid",
+      amountPaid: invoice.amount_paid,
+      amountRemaining: 0,
+      settledAt: paidAt * 1000,
+    },
   };
 }
 

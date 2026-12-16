@@ -9,6 +9,7 @@ import {
 } from "../../src/types/billingChange";
 import { offerUsageKey, offerUsageSchema } from "../../src/types/offerUsage";
 import { changeOperation } from "../fixtures/billingChange";
+import { subscriptionWithChangedItem } from "../fixtures/billingChangeStripe";
 import { fundedInvoice, sourceSubscription } from "../fixtures/renewalStripe";
 import { stripeTransport } from "../fixtures/stripeTransport";
 import { config } from "../../src/services/configService";
@@ -167,16 +168,7 @@ it("shows actual annual switch payment and coverage, then stops showing it after
     current_period_start: operation.service.periodStart,
     current_period_end: operation.service.periodEnd,
   };
-  const native = {
-    ...sourceSubscription,
-    id: operation.source.subscriptionId,
-    customer: operation.source.customerId,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-    },
-    items: { ...sourceSubscription.items, data: [item] },
-  };
+  const native = subscriptionWithChangedItem(operation, item);
   const f = stripeTransport(() => invoice);
   expect(await readChangedAnnualPayment(f.stripe, native)).toMatchObject({
     status: "available",
@@ -216,16 +208,7 @@ it.each(["subscription_cycle", "subscription_update"] as const)(
       current_period_start: operation.service.periodStart,
       current_period_end: operation.service.periodEnd,
     };
-    const native = {
-      ...sourceSubscription,
-      id: operation.source.subscriptionId,
-      customer: operation.source.customerId,
-      metadata: {
-        guild_id: operation.guildId,
-        chronote_change_operation: operation.operationId,
-      },
-      items: { ...sourceSubscription.items, data: [item] },
-    };
+    const native = subscriptionWithChangedItem(operation, item);
     const invoiceId = operation.service.invoiceId;
     const service = {
       ...fundedInvoice.lines.data[0],

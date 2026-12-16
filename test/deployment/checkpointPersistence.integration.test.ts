@@ -1,7 +1,10 @@
-import { capture as captureFixture } from "../fixtures/recordingCheckpoint";
+import { createLocalStringKeyTable } from "./fixtures/localStringKeyTable";
+import {
+  capture as captureFixture,
+  ownership,
+} from "../fixtures/recordingCheckpoint";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  CreateTableCommand,
   DeleteTableCommand,
   DeleteItemCommand,
   DynamoDBClient,
@@ -63,38 +66,11 @@ const created: string[] = [];
 const HELD_READ_WATCHDOG_MS = 1500;
 const HELD_READ_DEADLINE_MS = 500;
 beforeAll(async () => {
-  await client.send(
-    new CreateTableCommand({
-      TableName: tables.meetingHistory,
-      BillingMode: "PAY_PER_REQUEST",
-      KeySchema: [
-        { AttributeName: "guildId", KeyType: "HASH" },
-        { AttributeName: "channelId_timestamp", KeyType: "RANGE" },
-      ],
-      AttributeDefinitions: [
-        { AttributeName: "guildId", AttributeType: "S" },
-        { AttributeName: "channelId_timestamp", AttributeType: "S" },
-      ],
-    }),
-  );
-  created.push(tables.meetingHistory);
   for (const [TableName, keys] of [
+    [tables.meetingHistory, ["guildId", "channelId_timestamp"]],
     [tables.activeMeeting, ["guildId"]],
   ] as const) {
-    await client.send(
-      new CreateTableCommand({
-        TableName,
-        BillingMode: "PAY_PER_REQUEST",
-        KeySchema: keys.map((AttributeName, index) => ({
-          AttributeName,
-          KeyType: index === 0 ? "HASH" : "RANGE",
-        })),
-        AttributeDefinitions: keys.map((AttributeName) => ({
-          AttributeName,
-          AttributeType: "S",
-        })),
-      }),
-    );
+    await createLocalStringKeyTable(client, TableName, keys);
     created.push(TableName);
   }
 });
@@ -255,14 +231,6 @@ test("failed processing preserves complete capture and leaves legacy rows untouc
   });
 });
 
-const ownership = {
-  guildId: history.guildId,
-  meetingId: history.meetingId,
-  ownerInstanceId: "old",
-  executionVersion: 1,
-  voiceOperationAttemptId: "voice",
-  sessionMode: "meeting" as const,
-};
 /** A committed checkpoint and the next ordinary flush that adds the final context to it. */
 async function nextFlushFixture(): Promise<CheckpointFlushInput> {
   const first = await service.flush(input);

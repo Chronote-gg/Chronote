@@ -165,15 +165,19 @@ const buildMeeting = (overrides: Partial<MeetingData> = {}): MeetingData =>
     ...overrides,
   }) as MeetingData;
 
-const buildSparseMeeting = (): MeetingData =>
+const buildSparseMeeting = (
+  transcript = "hello",
+  chatLog: ChatEntry[] = [],
+): MeetingData =>
   buildMeeting({
+    chatLog,
     audioData: {
       currentSnippets: new Map(),
       audioFiles: [
         {
           userId: "user-1",
           timestamp: Date.parse("2025-01-01T00:00:05.000Z"),
-          transcript: "hello",
+          transcript,
           processing: false,
           audioOnlyProcessing: false,
         },
@@ -251,21 +255,9 @@ describe("autoRecordCancellationService", () => {
     } = await loadModule({
       responseContent: JSON.stringify({ cancel: true }),
     });
-    const meeting = buildMeeting({
-      chatLog: [buildChatEntry("Hello")],
-      audioData: {
-        currentSnippets: new Map(),
-        audioFiles: [
-          {
-            userId: "user-1",
-            timestamp: Date.parse("2025-01-01T00:00:05.000Z"),
-            transcript: "hello world",
-            processing: false,
-            audioOnlyProcessing: false,
-          },
-        ],
-      },
-    });
+    const meeting = buildSparseMeeting("hello world", [
+      buildChatEntry("Hello"),
+    ]);
 
     const result = await evaluateAutoRecordCancellation(meeting);
 
@@ -310,20 +302,7 @@ describe("autoRecordCancellationService", () => {
           reason: "Has content.",
         }),
       });
-    const meeting = buildMeeting({
-      audioData: {
-        currentSnippets: new Map(),
-        audioFiles: [
-          {
-            userId: "user-1",
-            timestamp: Date.parse("2025-01-01T00:00:05.000Z"),
-            transcript: "hello world",
-            processing: false,
-            audioOnlyProcessing: false,
-          },
-        ],
-      },
-    });
+    const meeting = buildSparseMeeting("hello world");
 
     const result = await evaluateAutoRecordCancellation(meeting);
 

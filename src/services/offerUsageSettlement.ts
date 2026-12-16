@@ -65,15 +65,7 @@ export async function prepareInitialOfferSettlement(
   if (!hasSettledPaymentStatus(invoice, subscription))
     return { kind: "pending", invoiceId: invoice.id };
   assertFirstOfferInvoice(invoice, subscription.id, expected.terms);
-  const paidAt = invoice.status_transitions.paid_at;
-  if (
-    paidAt === null ||
-    !Number.isInteger(paidAt) ||
-    !Number.isInteger(invoice.amount_paid) ||
-    invoice.amount_paid < 0 ||
-    invoice.amount_remaining !== 0
-  )
-    throw invalid();
+  const paidAt = verifiedPaymentTime(invoice);
   const writerRuntime = await readLedgerWriterRuntime(
     process.env.ECS_CONTAINER_METADATA_URI_V4,
   );
@@ -106,6 +98,20 @@ export async function prepareInitialOfferSettlement(
     },
   };
 }
+
+function verifiedPaymentTime(invoice: StripeInvoice): number {
+  const paidAt = invoice.status_transitions.paid_at;
+  if (
+    paidAt === null ||
+    !Number.isInteger(paidAt) ||
+    !Number.isInteger(invoice.amount_paid) ||
+    invoice.amount_paid < 0 ||
+    invoice.amount_remaining !== 0
+  )
+    throw invalid();
+  return paidAt;
+}
+
 async function readInitialOfferInvoice(
   stripe: StripeClient,
   attempt: PurchaseAttempt,

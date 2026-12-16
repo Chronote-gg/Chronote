@@ -905,6 +905,8 @@ export function recoveryNotesInput(
     longStoryTargetChars: settings.notes.longStoryTargetChars,
     transcript,
   };
+  const notesGenerated = history.processing?.notes === "generated";
+  const summaryGenerated = history.processing?.summary === "generated";
   return {
     meetingId: history.meetingId,
     guildId: history.guildId,
@@ -923,24 +925,13 @@ export function recoveryNotesInput(
     tags: context.tags,
     meetingContext: history.context,
     finalTranscript: transcript,
-    notesText:
-      history.processing?.notes === "generated" ? history.notes : undefined,
-    summarySentence:
-      history.processing?.summary === "generated"
-        ? history.summarySentence
-        : undefined,
-    summaryLabel:
-      history.processing?.summary === "generated"
-        ? history.summaryLabel
-        : undefined,
+    notesText: notesGenerated ? history.notes : undefined,
+    summarySentence: summaryGenerated ? history.summarySentence : undefined,
+    summaryLabel: summaryGenerated ? history.summaryLabel : undefined,
     processing: {
       transcription: recoveredTranscriptionOutcome(content, interrupted),
-      ...(history.processing?.notes === "generated"
-        ? { notes: "generated" as const }
-        : {}),
-      ...(history.processing?.summary === "generated"
-        ? { summary: "generated" as const }
-        : {}),
+      ...(notesGenerated ? { notes: "generated" as const } : {}),
+      ...(summaryGenerated ? { summary: "generated" as const } : {}),
     },
     signal,
     recovered: true,

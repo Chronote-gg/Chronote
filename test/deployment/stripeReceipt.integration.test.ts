@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { TransactWriteItemsCommand } from "@aws-sdk/client-dynamodb";
 import {
   expectedAdmission,
+  legacyReceiptAdmission,
   receiptRuntime,
 } from "../fixtures/stripeReceiptAdmission";
 import {
@@ -204,13 +205,7 @@ test.each([
 );
 test("a stored receipt admitted under the deployment authority still continues", async () => {
   const row = fresh();
-  const legacy = {
-    attemptId: randomUUID(),
-    leaseToken: "token",
-    runtime,
-    generation: 7,
-    admittedAt: 100,
-  };
+  const legacy = legacyReceiptAdmission(randomUUID());
   await put(receiptTable, {
     ...row,
     leaseToken: "next",

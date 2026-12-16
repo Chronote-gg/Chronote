@@ -117,6 +117,14 @@ async function payableView(
     paymentUrl: view.canManage ? (invoice.hosted_invoice_url ?? null) : null,
   };
 }
+function isRecoveryComplete(record: RenewalRecovery): boolean {
+  return (
+    record.state === "ended" ||
+    ((record.state === "paid" || record.state === "superseded") &&
+      record.projection.state === "complete")
+  );
+}
+
 export async function getRenewalRecoveryView(
   input: Input,
 ): Promise<RenewalRecoveryView> {
@@ -140,12 +148,7 @@ export async function getRenewalRecoveryView(
       error,
     });
   }
-  if (
-    record.state === "ended" ||
-    ((record.state === "paid" || record.state === "superseded") &&
-      record.projection.state === "complete")
-  )
-    return { status: "none" };
+  if (isRecoveryComplete(record)) return { status: "none" };
   const view = await baseView(record, input);
   if (record.state !== "grace" || view.status !== "grace") return view;
   try {

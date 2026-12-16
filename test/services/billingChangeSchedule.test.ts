@@ -10,6 +10,7 @@ import {
   remainingDiscount,
 } from "../fixtures/renewalStripe";
 import { changeOperation } from "../fixtures/billingChange";
+import { subscriptionWithChangedItem } from "../fixtures/billingChangeStripe";
 import { billingChangeBase } from "../../src/types/billingChange";
 const operation = {
   ...billingChangeBase(changeOperation),
@@ -26,6 +27,30 @@ const operation = {
     },
   },
 };
+function monthlyScheduleOffer(couponId: string) {
+  return {
+    id: "basic_intro_v1" as const,
+    terms: {
+      priceId: "price_basic_month",
+      couponId,
+      currency: "usd" as const,
+      interval: "month" as const,
+      regularUnitAmount: 1000 as const,
+      discountedUnitAmount: 600 as const,
+      durationMonths: 3 as const,
+    },
+    authority: {
+      guildId: operation.guildId,
+      mode: "test" as const,
+      offerId: "basic_intro_v1" as const,
+      accountId: "acct-owned",
+      coverageRevision: "coverage",
+      boundaryRevision: "boundary",
+      writerImageDigest: "sha256:" + "a".repeat(64),
+    },
+  };
+}
+
 it("keeps the paid phase and original discount identity until renewal", () => {
   const phases = buildChangeSchedulePhases(
     { ...sourceSubscription, discounts: [remainingDiscount] },
@@ -46,32 +71,11 @@ it("keeps the paid phase and original discount identity until renewal", () => {
   });
 });
 it("reserves the unused monthly offer for three months without restarting the current coupon", () => {
-  const terms = {
-    priceId: "price_basic_month",
-    couponId: "co_new_month",
-    currency: "usd" as const,
-    interval: "month" as const,
-    regularUnitAmount: 1000 as const,
-    discountedUnitAmount: 600 as const,
-    durationMonths: 3 as const,
-  };
   const next = {
     ...operation,
     target: {
       ...operation.target,
-      offer: {
-        id: "basic_intro_v1" as const,
-        terms,
-        authority: {
-          guildId: operation.guildId,
-          mode: "test" as const,
-          offerId: "basic_intro_v1" as const,
-          accountId: "acct-owned",
-          coverageRevision: "coverage",
-          boundaryRevision: "boundary",
-          writerImageDigest: "sha256:" + "a".repeat(64),
-        },
-      },
+      offer: monthlyScheduleOffer("co_new_month"),
     },
   };
   const phases = buildChangeSchedulePhases(sourceSubscription, next);
@@ -87,13 +91,12 @@ import {
   changeServiceFingerprint,
   changeSourceFingerprint,
 } from "../../src/services/billingChangeProvider";
-it("does not return an offer reservation when a released schedule has already changed the plan", async () => {
-  const scheduled = {
-    ...operation,
-    state: "scheduled" as const,
-    scheduleId: "sub_sched_owned",
-  };
-  const native = {
+function subscriptionForSchedule(
+  priceId: string,
+  period?: { current_period_start: number; current_period_end: number },
+) {
+  const item = sourceSubscription.items.data[0];
+  return {
     ...sourceSubscription,
     id: operation.source.subscriptionId,
     customer: operation.source.customerId,
@@ -102,16 +105,43 @@ it("does not return an offer reservation when a released schedule has already ch
       ...sourceSubscription.items,
       data: [
         {
-          ...sourceSubscription.items.data[0],
+          ...item,
           id: operation.source.itemId,
-          price: {
-            ...sourceSubscription.items.data[0].price,
-            id: operation.target.priceId ?? "",
-          },
+          price: { ...item.price, id: priceId },
+          ...period,
         },
       ],
     },
   };
+}
+
+function subscriptionAtSourcePeriod() {
+  return subscriptionForSchedule(operation.source.priceId, {
+    current_period_start: operation.source.periodStart,
+    current_period_end: operation.source.periodEnd,
+  });
+}
+
+function configuredScheduleTerms() {
+  return {
+    metadata: { chronote_change_operation: operation.operationId },
+    phases: [
+      {},
+      {
+        start_date: operation.source.periodEnd,
+        items: [{ price: operation.target.priceId }],
+      },
+    ],
+  };
+}
+
+it("does not return an offer reservation when a released schedule has already changed the plan", async () => {
+  const scheduled = {
+    ...operation,
+    state: "scheduled" as const,
+    scheduleId: "sub_sched_owned",
+  };
+  const native = subscriptionForSchedule(operation.target.priceId ?? "");
   const schedule = {
     id: "sub_sched_owned",
     status: "active",
@@ -137,27 +167,9 @@ it("does not return an offer reservation when a released schedule has already ch
 });
 it("validates schedule ownership before clearing an existing cancellation", async () => {
   const native = {
-    ...sourceSubscription,
+    ...subscriptionAtSourcePeriod(),
     schedule: "sub_sched_foreign",
     cancel_at: operation.source.periodEnd,
-    items: {
-      ...sourceSubscription.items,
-      data: [
-        {
-          ...sourceSubscription.items.data[0],
-          id: operation.source.itemId,
-          price: {
-            ...sourceSubscription.items.data[0].price,
-            id: operation.source.priceId,
-          },
-          current_period_start: operation.source.periodStart,
-          current_period_end: operation.source.periodEnd,
-        },
-      ],
-    },
-    id: operation.source.subscriptionId,
-    customer: operation.source.customerId,
-    metadata: { guild_id: operation.guildId },
   };
   const selected = {
     ...operation,
@@ -186,28 +198,10 @@ it("validates schedule ownership before clearing an existing cancellation", asyn
 
 it("creates from a subscription without unsupported metadata, then marks the owned schedule", async () => {
   const native = {
-    ...sourceSubscription,
-    id: operation.source.subscriptionId,
-    customer: operation.source.customerId,
-    metadata: { guild_id: operation.guildId },
+    ...subscriptionAtSourcePeriod(),
     schedule: null,
     cancel_at: operation.source.periodEnd,
     cancel_at_period_end: true,
-    items: {
-      ...sourceSubscription.items,
-      data: [
-        {
-          ...sourceSubscription.items.data[0],
-          id: operation.source.itemId,
-          price: {
-            ...sourceSubscription.items.data[0].price,
-            id: operation.source.priceId,
-          },
-          current_period_start: operation.source.periodStart,
-          current_period_end: operation.source.periodEnd,
-        },
-      ],
-    },
   };
   const selected = {
     ...operation,
@@ -235,17 +229,7 @@ it("creates from a subscription without unsupported metadata, then marks the own
       path === "/v1/subscription_schedules/sub_sched_new" &&
       method === "POST"
     )
-      return {
-        ...schedule,
-        metadata: { chronote_change_operation: operation.operationId },
-        phases: [
-          {},
-          {
-            start_date: operation.source.periodEnd,
-            items: [{ price: operation.target.priceId }],
-          },
-        ],
-      };
+      return { ...schedule, ...configuredScheduleTerms() };
     throw new Error(`Unexpected ${method} ${path}`);
   });
   expect(await scheduleBillingChange(f.stripe, selected)).toBe(schedule.id);
@@ -283,14 +267,7 @@ it.each([
       current_period_end: operation.source.periodEnd + 30 * 86400,
     };
     const native = {
-      ...sourceSubscription,
-      id: operation.source.subscriptionId,
-      customer: operation.source.customerId,
-      metadata: {
-        guild_id: operation.guildId,
-        chronote_change_operation: operation.operationId,
-      },
-      items: { ...sourceSubscription.items, data: [item] },
+      ...subscriptionWithChangedItem(operation, item),
       latest_invoice: "in_scheduled",
     };
     const original = (await import("../fixtures/renewalStripe")).fundedInvoice;
@@ -430,15 +407,8 @@ it.each([
 ] as const)(
   "settles a paid scheduled offer with a separate pending invoice item: valid discount %s, reason %s",
   async (valid, reason, credit) => {
-    const terms = {
-      interval: "month" as const,
-      currency: "usd" as const,
-      priceId: "price_basic_month",
-      couponId: "co_scheduled",
-      regularUnitAmount: 1000 as const,
-      discountedUnitAmount: 600 as const,
-      durationMonths: 3 as const,
-    };
+    const offer = monthlyScheduleOffer("co_scheduled");
+    const { terms } = offer;
     const selected = {
       ...operation,
       state: "scheduled" as const,
@@ -452,19 +422,7 @@ it.each([
           interval: "month" as const,
           expectedOffer: "basic_intro_v1" as const,
         },
-        offer: {
-          id: "basic_intro_v1" as const,
-          terms,
-          authority: {
-            guildId: operation.guildId,
-            mode: "test" as const,
-            offerId: "basic_intro_v1" as const,
-            accountId: "acct-owned",
-            coverageRevision: "coverage",
-            boundaryRevision: "boundary",
-            writerImageDigest: "sha256:" + "a".repeat(64),
-          },
-        },
+        offer,
       },
     };
     const original = (await import("../fixtures/renewalStripe")).fundedInvoice;
@@ -555,28 +513,10 @@ it.each([
 
 function recoveryFixture() {
   const native = {
-    ...sourceSubscription,
-    id: operation.source.subscriptionId,
-    customer: operation.source.customerId,
-    metadata: { guild_id: operation.guildId },
+    ...subscriptionAtSourcePeriod(),
     cancel_at: null,
     cancel_at_period_end: false,
     schedule: "sub_sched_recovery",
-    items: {
-      ...sourceSubscription.items,
-      data: [
-        {
-          ...sourceSubscription.items.data[0],
-          id: operation.source.itemId,
-          price: {
-            ...sourceSubscription.items.data[0].price,
-            id: operation.source.priceId,
-          },
-          current_period_start: operation.source.periodStart,
-          current_period_end: operation.source.periodEnd,
-        },
-      ],
-    },
   };
   const selected = {
     ...operation,
@@ -627,17 +567,7 @@ it.each([true, false])(
         path === `/v1/subscription_schedules/${schedule.id}` &&
         method === "POST"
       )
-        return {
-          ...schedule,
-          metadata: { chronote_change_operation: operation.operationId },
-          phases: [
-            {},
-            {
-              start_date: operation.source.periodEnd,
-              items: [{ price: operation.target.priceId }],
-            },
-          ],
-        };
+        return { ...schedule, ...configuredScheduleTerms() };
       if (path === `/v1/subscription_schedules/${schedule.id}`) return schedule;
       throw Error(`Unexpected ${method} ${path}`);
     });

@@ -4,9 +4,7 @@ import { buildPausedDesktopDraftMarker } from "../../src/testSupport/personalMed
 import { afterEach, beforeEach, describe, expect, test } from "@jest/globals";
 import crypto from "node:crypto";
 import express from "express";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import { promisify } from "node:util";
+import { listenApiServer, closeServer } from "../../src/testSupport/apiServer";
 import { registerDesktopRoutes } from "../../src/api/desktop";
 import { MAXIMUM_MEETING_DURATION } from "../../src/constants";
 import { registerMockStorageRoutes } from "../../src/api/mockStorage";
@@ -100,21 +98,16 @@ const createServer = (options: { authenticated?: boolean } = {}) => {
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
   app.use((req, _res, next) => {
-    const request = req as typeof req & {
-      session?: typeof session;
-      user?: typeof mockDesktopUser;
-      isAuthenticated?: () => boolean;
-    };
-    request.session = session;
-    if (authenticated) request.user = mockDesktopUser;
-    request.isAuthenticated = () => authenticated;
+    Object.assign(req, {
+      session,
+      ...(authenticated ? { user: mockDesktopUser } : {}),
+      isAuthenticated: () => authenticated,
+    });
     next();
   });
   registerDesktopRoutes(app);
   registerMockStorageRoutes(app);
-  const server = app.listen(0);
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${port}`, session };
+  return { ...listenApiServer(app), session };
 };
 
 const createDesktopServer = () => {
@@ -125,9 +118,6 @@ const createDesktopServer = () => {
   });
   return result;
 };
-
-const closeServer = (server: http.Server) =>
-  promisify(server.close.bind(server))();
 
 const readJson = async <T>(response: Response): Promise<T> =>
   (await response.json()) as T;
@@ -144,11 +134,9 @@ const createPkceChallenge = (codeVerifier: string) =>
 
 const ALL_DESKTOP_SCOPES = "profile:read personal_uploads:write meetings:read";
 
-const buildAuthorizeUrl = (
-  baseUrl: string,
-  redirectUri: string,
-  scope = ALL_DESKTOP_SCOPES,
-) => {
+const redirectUri = "http://127.0.0.1:49152/auth/callback";
+
+const buildAuthorizeUrl = (baseUrl: string, scope = ALL_DESKTOP_SCOPES) => {
   const codeVerifier = "A".repeat(64);
   const authorizeUrl = new URL(`${baseUrl}/api/desktop/auth/authorize`);
   authorizeUrl.searchParams.set("response_type", "code");
@@ -171,17 +159,17 @@ const extractConsentToken = (html: string) => {
   return match[1];
 };
 
-const requestDesktopConsent = async (
-  baseUrl: string,
-  redirectUri: string,
-  scope?: string,
-) => {
-  const { authorizeUrl, codeVerifier } = buildAuthorizeUrl(
+const requestDesktopAuthorization = async (baseUrl: string, scope?: string) => {
+  const { authorizeUrl, codeVerifier } = buildAuthorizeUrl(baseUrl, scope);
+  const response = await fetch(authorizeUrl, { redirect: "manual" });
+  return { authorizeUrl, codeVerifier, response };
+};
+
+const requestDesktopConsent = async (baseUrl: string, scope?: string) => {
+  const { response, codeVerifier } = await requestDesktopAuthorization(
     baseUrl,
-    redirectUri,
     scope,
   );
-  const response = await fetch(authorizeUrl, { redirect: "manual" });
   await expectSuccess(response);
   return {
     consentToken: extractConsentToken(await response.text()),
@@ -202,10 +190,8 @@ const submitDesktopConsent = async (
   });
 
 const authorizeDesktopToken = async (baseUrl: string, scope?: string) => {
-  const redirectUri = "http://127.0.0.1:49152/auth/callback";
   const { consentToken, codeVerifier } = await requestDesktopConsent(
     baseUrl,
-    redirectUri,
     scope,
   );
 
@@ -264,7 +250,7 @@ const authorizeRecordingSession = async (
 
 const uploadSegment = async (
   intent: RecordingSegmentIntentResponse,
-  body: Buffer,
+  body: Buffer<ArrayBuffer>,
 ) => {
   expect(intent.upload).toBeDefined();
   const form = new FormData();
@@ -286,6 +272,65 @@ const uploadSegment = async (
 
 const checksumSha256 = (body: Buffer) =>
   crypto.createHash("sha256").update(body).digest("hex");
+
+const postRecordingAction = (
+  baseUrl: string,
+  token: TokenResponse,
+  action: "segment-intent" | "segment-complete" | "submit",
+  body: object,
+) =>
+  fetch(`${baseUrl}/api/desktop/recordings/${action}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.access_token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+const requestOneSecondIntent = async (
+  baseUrl: string,
+  token: TokenResponse,
+  uploadId: string,
+  sourceId: "owner_mic" | "system_output",
+  body: Buffer,
+) => {
+  const response = await postRecordingAction(baseUrl, token, "segment-intent", {
+    uploadId,
+    sourceId,
+    sequence: 0,
+    contentType: "audio/wav",
+    fileSize: body.byteLength,
+    checksumSha256: checksumSha256(body),
+    durationMillis: 1000,
+    startedAt: "2026-06-15T00:00:00.000Z",
+    endedAt: "2026-06-15T00:00:01.000Z",
+    originalFileName: `${sourceId}.wav`,
+  });
+  await expectSuccess(response);
+  return readJson<RecordingSegmentIntentResponse>(response);
+};
+
+const completeSegment = async (
+  baseUrl: string,
+  token: TokenResponse,
+  uploadId: string,
+  intent: RecordingSegmentIntentResponse,
+) => {
+  const response = await postRecordingAction(
+    baseUrl,
+    token,
+    "segment-complete",
+    {
+      uploadId,
+      sourceId: intent.segment.sourceId,
+      sequence: intent.segment.sequence,
+      key: intent.segment.sourceS3Key,
+      uploadToken: intent.uploadToken,
+    },
+  );
+  await expectSuccess(response);
+};
 
 describe("desktop API", () => {
   beforeEach(async () => {
@@ -312,9 +357,8 @@ describe("desktop API", () => {
     const { server, baseUrl, session } = createServer({ authenticated: false });
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const { authorizeUrl } = buildAuthorizeUrl(baseUrl, redirectUri);
-      const response = await fetch(authorizeUrl, { redirect: "manual" });
+      const { authorizeUrl, response } =
+        await requestDesktopAuthorization(baseUrl);
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toBe("/auth/discord");
       expect(session.oauthRedirect).toBe(
@@ -330,9 +374,7 @@ describe("desktop API", () => {
     const { server, baseUrl } = createServer();
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const { authorizeUrl } = buildAuthorizeUrl(baseUrl, redirectUri);
-      const response = await fetch(authorizeUrl, { redirect: "manual" });
+      const { response } = await requestDesktopAuthorization(baseUrl);
 
       expect(response.status).toBe(200);
       const html = await response.text();
@@ -350,9 +392,7 @@ describe("desktop API", () => {
     const { server, baseUrl } = createServer();
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const { authorizeUrl } = buildAuthorizeUrl(baseUrl, redirectUri);
-      const response = await fetch(authorizeUrl, { redirect: "manual" });
+      const { response } = await requestDesktopAuthorization(baseUrl);
 
       expect(response.status).toBe(200);
       expect(response.headers.get("content-security-policy")).toContain(
@@ -368,9 +408,8 @@ describe("desktop API", () => {
     const { server, baseUrl } = createServer();
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const first = await requestDesktopConsent(baseUrl, redirectUri);
-      const second = await requestDesktopConsent(baseUrl, redirectUri);
+      const first = await requestDesktopConsent(baseUrl);
+      const second = await requestDesktopConsent(baseUrl);
 
       // The second page opening must not invalidate the first one.
       const firstResponse = await submitDesktopConsent(
@@ -395,11 +434,7 @@ describe("desktop API", () => {
     const { server, baseUrl } = createServer();
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const { consentToken } = await requestDesktopConsent(
-        baseUrl,
-        redirectUri,
-      );
+      const { consentToken } = await requestDesktopConsent(baseUrl);
       const response = await submitDesktopConsent(
         baseUrl,
         consentToken,
@@ -420,11 +455,7 @@ describe("desktop API", () => {
     const { server, baseUrl } = createServer();
 
     try {
-      const redirectUri = "http://127.0.0.1:49152/auth/callback";
-      const { consentToken } = await requestDesktopConsent(
-        baseUrl,
-        redirectUri,
-      );
+      const { consentToken } = await requestDesktopConsent(baseUrl);
       const first = await submitDesktopConsent(
         baseUrl,
         consentToken,
@@ -543,94 +574,36 @@ describe("desktop API", () => {
 
       const ownerBody = Buffer.from([0, 1, 2, 3]);
       const systemBody = Buffer.from([4, 5, 6, 7, 8, 9]);
-      const ownerIntentResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/segment-intent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            sourceId: "owner_mic",
-            sequence: 0,
-            contentType: "audio/wav",
-            fileSize: ownerBody.byteLength,
-            checksumSha256: checksumSha256(ownerBody),
-            durationMillis: 1000,
-            startedAt: "2026-06-15T00:00:00.000Z",
-            endedAt: "2026-06-15T00:00:01.000Z",
-            originalFileName: "owner_mic.wav",
-          }),
-        },
+      const ownerIntent = await requestOneSecondIntent(
+        baseUrl,
+        token,
+        session.uploadId,
+        "owner_mic",
+        ownerBody,
       );
-      await expectSuccess(ownerIntentResponse);
-      const ownerIntent =
-        await readJson<RecordingSegmentIntentResponse>(ownerIntentResponse);
-      const systemIntentResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/segment-intent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            sourceId: "system_output",
-            sequence: 0,
-            contentType: "audio/wav",
-            fileSize: systemBody.byteLength,
-            checksumSha256: checksumSha256(systemBody),
-            durationMillis: 1000,
-            startedAt: "2026-06-15T00:00:00.000Z",
-            endedAt: "2026-06-15T00:00:01.000Z",
-            originalFileName: "system_output.wav",
-          }),
-        },
+      const systemIntent = await requestOneSecondIntent(
+        baseUrl,
+        token,
+        session.uploadId,
+        "system_output",
+        systemBody,
       );
-      await expectSuccess(systemIntentResponse);
-      const systemIntent =
-        await readJson<RecordingSegmentIntentResponse>(systemIntentResponse);
 
       await uploadSegment(ownerIntent, ownerBody);
       await uploadSegment(systemIntent, systemBody);
 
       for (const intent of [ownerIntent, systemIntent]) {
-        const response = await fetch(
-          `${baseUrl}/api/desktop/recordings/segment-complete`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token.access_token}`,
-            },
-            body: JSON.stringify({
-              uploadId: session.uploadId,
-              sourceId: intent.segment.sourceId,
-              sequence: intent.segment.sequence,
-              key: intent.segment.sourceS3Key,
-              uploadToken: intent.uploadToken,
-            }),
-          },
-        );
-        await expectSuccess(response);
+        await completeSegment(baseUrl, token, session.uploadId, intent);
       }
 
-      const submitResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/submit`,
+      const submitResponse = await postRecordingAction(
+        baseUrl,
+        token,
+        "submit",
         {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            title: "Desktop smoke recording",
-            tags: ["desktop", "smoke"],
-          }),
+          uploadId: session.uploadId,
+          title: "Desktop smoke recording",
+          tags: ["desktop", "smoke"],
         },
       );
       await expectSuccess(submitResponse);
@@ -685,25 +658,20 @@ describe("desktop API", () => {
       ]);
 
       const body = Buffer.from([0, 1, 2, 3]);
-      const response = await fetch(
-        `${baseUrl}/api/desktop/recordings/segment-intent`,
+      const response = await postRecordingAction(
+        baseUrl,
+        token,
+        "segment-intent",
         {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            sourceId: "owner_mic",
-            sequence: 0,
-            contentType: "audio/wav",
-            fileSize: body.byteLength,
-            checksumSha256: checksumSha256(body),
-            durationMillis: MAXIMUM_MEETING_DURATION + 1,
-            startedAt: new Date(0).toISOString(),
-            endedAt: new Date(MAXIMUM_MEETING_DURATION + 1).toISOString(),
-          }),
+          uploadId: session.uploadId,
+          sourceId: "owner_mic",
+          sequence: 0,
+          contentType: "audio/wav",
+          fileSize: body.byteLength,
+          checksumSha256: checksumSha256(body),
+          durationMillis: MAXIMUM_MEETING_DURATION + 1,
+          startedAt: new Date(0).toISOString(),
+          endedAt: new Date(MAXIMUM_MEETING_DURATION + 1).toISOString(),
         },
       );
       expect(response.status).toBe(400);
@@ -729,62 +697,22 @@ describe("desktop API", () => {
       ]);
 
       const ownerBody = Buffer.from([0, 1, 2, 3]);
-      const ownerIntentResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/segment-intent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            sourceId: "owner_mic",
-            sequence: 0,
-            contentType: "audio/wav",
-            fileSize: ownerBody.byteLength,
-            checksumSha256: checksumSha256(ownerBody),
-            durationMillis: 1000,
-            startedAt: "2026-06-15T00:00:00.000Z",
-            endedAt: "2026-06-15T00:00:01.000Z",
-            originalFileName: "owner_mic.wav",
-          }),
-        },
+      const ownerIntent = await requestOneSecondIntent(
+        baseUrl,
+        token,
+        session.uploadId,
+        "owner_mic",
+        ownerBody,
       );
-      await expectSuccess(ownerIntentResponse);
-      const ownerIntent =
-        await readJson<RecordingSegmentIntentResponse>(ownerIntentResponse);
       await uploadSegment(ownerIntent, ownerBody);
 
-      const completeResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/segment-complete`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({
-            uploadId: session.uploadId,
-            sourceId: ownerIntent.segment.sourceId,
-            sequence: ownerIntent.segment.sequence,
-            key: ownerIntent.segment.sourceS3Key,
-            uploadToken: ownerIntent.uploadToken,
-          }),
-        },
-      );
-      await expectSuccess(completeResponse);
+      await completeSegment(baseUrl, token, session.uploadId, ownerIntent);
 
-      const submitResponse = await fetch(
-        `${baseUrl}/api/desktop/recordings/submit`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token.access_token}`,
-          },
-          body: JSON.stringify({ uploadId: session.uploadId }),
-        },
+      const submitResponse = await postRecordingAction(
+        baseUrl,
+        token,
+        "submit",
+        { uploadId: session.uploadId },
       );
       await expectSuccess(submitResponse);
       const completed = await readJson<RecordingJobResponse>(submitResponse);

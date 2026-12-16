@@ -11,6 +11,7 @@ import {
   restoreRenewal,
 } from "../../src/services/renewalReactivationService";
 import { pendingFundingChange } from "../fixtures/pendingFundingChange";
+import { billingChangeReadContext } from "../fixtures/billingChangeStripe";
 import {
   renewalGuildId,
   renewalPayerId,
@@ -66,12 +67,7 @@ test("an acknowledged funding invoice with a losing receipt CAS retains the actu
     return false;
   });
   await expect(
-    readBillingChange({
-      stripe: f.stripe,
-      guildId: operation.guildId,
-      payerId: operation.payerId,
-      now: operation.createdAt,
-    }),
+    readBillingChange(billingChangeReadContext(f.stripe, operation)),
   ).rejects.toBeInstanceOf(UnresolvedBillingMutation);
   expect(create).toHaveBeenCalledTimes(1);
   expect(store.billingChangeOperations.get(key)).toMatchObject({
@@ -173,12 +169,7 @@ test("readback-only funding receipt ACK retains a later projection read failure"
   jest.spyOn(repository, "get").mockRejectedValue(error);
   const providerWrite = jest.spyOn(f.stripe.invoices, "finalizeInvoice");
   await expect(
-    readBillingChange({
-      stripe: f.stripe,
-      guildId: operation.guildId,
-      payerId: operation.payerId,
-      now: operation.createdAt,
-    }),
+    readBillingChange(billingChangeReadContext(f.stripe, operation)),
   ).rejects.toMatchObject({ cause: error });
   expect(f.invoice).toHaveBeenCalledTimes(1);
   expect(providerWrite).not.toHaveBeenCalled();

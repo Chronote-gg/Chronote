@@ -1,13 +1,17 @@
+import { createLocalStringKeyTable } from "./fixtures/localStringKeyTable";
 import {
   buildPendingSegmentTransaction,
   buildPersonalMediaClaimTransaction,
   buildPersonalUploadSubmissionTransaction,
   buildPersonalSegmentTransitionTransaction,
 } from "../../src/services/personalUploadTransactions";
-import { buildPausedDesktopDraftMarker } from "../../src/testSupport/personalMediaUploadFixtures";
+import {
+  buildPausedDesktopDraftMarker,
+  buildPendingMicSegment,
+  buildQueuedWavUpload,
+} from "../../src/testSupport/personalMediaUploadFixtures";
 import { randomUUID } from "node:crypto";
 import {
-  CreateTableCommand,
   DeleteTableCommand,
   DynamoDBClient,
   GetItemCommand,
@@ -59,20 +63,7 @@ beforeAll(async () => {
     [tables.receipt, ["interactionId"]],
     [tables.personalRecordingSegment, ["uploadId", "segmentKey"]],
   ] as const) {
-    await client.send(
-      new CreateTableCommand({
-        TableName,
-        BillingMode: "PAY_PER_REQUEST",
-        KeySchema: keys.map((AttributeName, index) => ({
-          AttributeName,
-          KeyType: index === 0 ? "HASH" : "RANGE",
-        })),
-        AttributeDefinitions: keys.map((AttributeName) => ({
-          AttributeName,
-          AttributeType: "S",
-        })),
-      }),
-    );
+    await createLocalStringKeyTable(client, TableName, keys);
   }
 });
 afterAll(async () => {
@@ -138,25 +129,7 @@ it("removes inherited optional credentials before loading real configuration", a
 it("conditions signed segment intake on both the pending job and observed segment", async () => {
   const job = { ...upload(), status: "pending_upload" };
   await put(tables.personalMediaUpload, job);
-  const segment: PersonalRecordingSegmentRecord = {
-    uploadId: job.uploadId,
-    ownerUserId: job.ownerUserId,
-    segmentKey: "source#0",
-    sourceId: "source",
-    sequence: 0,
-    kind: "owner_mic",
-    label: "Synthetic",
-    sourceS3Key: "synthetic-source",
-    contentType: "audio/wav",
-    fileSize: 10,
-    checksumSha256: "a".repeat(64),
-    durationMillis: 100,
-    startedAt: "2026-01-01T00:00:00.000Z",
-    endedAt: "2026-01-01T00:00:00.100Z",
-    status: "pending_upload",
-    createdAt: "now",
-    updatedAt: "now",
-  };
+  const segment = buildPendingMicSegment(job);
   const prepare = (expected: "pending_upload" | "failed" | undefined) =>
     client.send(
       new TransactWriteItemsCommand(
@@ -199,18 +172,8 @@ it("conditions signed segment intake on both the pending job and observed segmen
   });
 });
 
-function upload(): PersonalMediaUploadJobRecord {
-  return {
-    uploadId: randomUUID(),
-    ownerUserId: "synthetic-owner",
-    status: "queued",
-    mediaKind: "audio",
-    sourceS3Key: "synthetic-source",
-    contentType: "audio/wav",
-    fileSize: 10,
-    createdAt: "2026-01-01T00:00:00Z",
-    updatedAt: "2026-01-01T00:00:00Z",
-  };
+function upload() {
+  return buildQueuedWavUpload(randomUUID(), "2026-01-01T00:00:00Z");
 }
 function claimInput(job: PersonalMediaUploadJobRecord) {
   const claimId = randomUUID();
@@ -262,23 +225,12 @@ test.each(
   async ({ operation, marker }) => {
     const job = { ...upload(), status: "pending_upload" as const };
     const segment: PersonalRecordingSegmentRecord = {
-      uploadId: job.uploadId,
-      ownerUserId: job.ownerUserId,
+      ...buildPendingMicSegment(job),
       segmentKey: "synthetic",
       sourceId: "synthetic",
-      sequence: 0,
-      kind: "owner_mic",
-      label: "Synthetic",
       sourceS3Key: "source",
-      contentType: "audio/wav",
-      fileSize: 10,
-      checksumSha256: "a".repeat(64),
-      durationMillis: 100,
       startedAt: "now",
       endedAt: "later",
-      status: "pending_upload",
-      createdAt: "now",
-      updatedAt: "now",
     };
     await put(tables.personalMediaUpload, job);
     await put(tables.personalRecordingSegment, segment);

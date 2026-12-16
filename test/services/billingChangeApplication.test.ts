@@ -8,6 +8,7 @@ import {
   inspectChangeApplication,
 } from "../../src/services/billingChangeApplication";
 import { changeOperation } from "../fixtures/billingChange";
+import { paidChangeFundingInvoice } from "../fixtures/billingChangeStripe";
 import { billingChangeBase } from "../../src/types/billingChange";
 import {
   sourceSubscription,
@@ -172,25 +173,8 @@ it("offsets the full target value including exclusive tax when starting a new ye
   expect(request.add_invoice_items?.[0].price_data?.unit_amount).toBe(-1320);
 });
 
-import { stripeTransport } from "../fixtures/stripeTransport";
 it("holds an unknown application when the source changed instead of refunding an offer that may already have run", async () => {
-  const paid = {
-    ...fundedInvoice,
-    id: operation.funding.invoiceId,
-    parent: null,
-    customer: operation.source.customerId,
-    total: 900,
-    amount_due: 900,
-    amount_paid: 900,
-    amount_remaining: 0,
-    starting_balance: 0,
-    auto_advance: false,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-      chronote_invoice_role: "funding",
-    },
-  };
+  const paid = paidChangeFundingInvoice(operation);
   const f = stripeTransport(({ path }) =>
     path.startsWith("/v1/invoices/") ? paid : sourceSubscription,
   );
@@ -216,23 +200,7 @@ it("can compensate a definitive rejected update while holding an ambiguous trans
       fingerprint: changeSourceFingerprint(native),
     },
   };
-  const paid = {
-    ...fundedInvoice,
-    id: operation.funding.invoiceId,
-    parent: null,
-    customer: operation.source.customerId,
-    total: 900,
-    amount_due: 900,
-    amount_paid: 900,
-    amount_remaining: 0,
-    starting_balance: 0,
-    auto_advance: false,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-      chronote_invoice_role: "funding",
-    },
-  };
+  const paid = paidChangeFundingInvoice(operation);
   const f = stripeTransport(({ path }) =>
     path.startsWith("/v1/invoices/") ? paid : native,
   );
@@ -388,23 +356,7 @@ it.each([true, false])(
 it.each(["canceled", "incomplete_expired"] as const)(
   "rejects a verified %s source before application so its funding can be compensated",
   async (status) => {
-    const paid = {
-      ...fundedInvoice,
-      id: operation.funding.invoiceId,
-      parent: null,
-      customer: operation.source.customerId,
-      total: 900,
-      amount_due: 900,
-      amount_paid: 900,
-      amount_remaining: 0,
-      starting_balance: 0,
-      auto_advance: false,
-      metadata: {
-        guild_id: operation.guildId,
-        chronote_change_operation: operation.operationId,
-        chronote_invoice_role: "funding",
-      },
-    };
+    const paid = paidChangeFundingInvoice(operation);
     const native = {
       ...sourceSubscription,
       id: operation.source.subscriptionId,
@@ -436,23 +388,7 @@ it.each([
 ] as const)(
   "rejects a verified %s expired source so its funding can be compensated",
   async (status) => {
-    const paid = {
-      ...fundedInvoice,
-      id: operation.funding.invoiceId,
-      parent: null,
-      customer: operation.source.customerId,
-      total: 900,
-      amount_due: 900,
-      amount_paid: 900,
-      amount_remaining: 0,
-      starting_balance: 0,
-      auto_advance: false,
-      metadata: {
-        guild_id: operation.guildId,
-        chronote_change_operation: operation.operationId,
-        chronote_invoice_role: "funding",
-      },
-    };
+    const paid = paidChangeFundingInvoice(operation);
     const native = {
       ...sourceSubscription,
       id: operation.source.subscriptionId,
@@ -511,23 +447,7 @@ it.each([
   },
 );
 it("does not compensate an unowned terminal source", async () => {
-  const paid = {
-    ...fundedInvoice,
-    id: operation.funding.invoiceId,
-    parent: null,
-    customer: operation.source.customerId,
-    total: 900,
-    amount_due: 900,
-    amount_paid: 900,
-    amount_remaining: 0,
-    starting_balance: 0,
-    auto_advance: false,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-      chronote_invoice_role: "funding",
-    },
-  };
+  const paid = paidChangeFundingInvoice(operation);
   const f = stripeTransport(({ path }) =>
     path.startsWith("/v1/invoices/")
       ? paid

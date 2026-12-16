@@ -38,13 +38,55 @@ type MeetingListProps = {
   footer?: ReactNode;
 };
 
+function MeetingListEmptyState({
+  emptyTitle = "No meetings match these filters yet.",
+  emptyDescription,
+  emptyActionLabel,
+  onEmptyAction,
+  emptyActionTestId,
+}: Pick<
+  MeetingListProps,
+  | "emptyTitle"
+  | "emptyDescription"
+  | "emptyActionLabel"
+  | "onEmptyAction"
+  | "emptyActionTestId"
+>) {
+  return (
+    <Center py="xl">
+      <Stack gap="xs" align="center">
+        <ThemeIcon variant="light" color="gray">
+          <IconFilter size={16} />
+        </ThemeIcon>
+        <Text c="dimmed">{emptyTitle}</Text>
+        {emptyDescription ? (
+          <Text c="dimmed" size="sm" ta="center">
+            {emptyDescription}
+          </Text>
+        ) : null}
+        {emptyActionLabel && onEmptyAction ? (
+          <Button
+            variant="light"
+            color="brand"
+            size="sm"
+            onClick={onEmptyAction}
+            data-testid={emptyActionTestId}
+          >
+            {emptyActionLabel}
+          </Button>
+        ) : null}
+      </Stack>
+    </Center>
+  );
+}
+
 export function MeetingList({
   items,
   listLoading,
   listError,
   onSelect,
   selectedMeetingId,
-  emptyTitle = "No meetings match these filters yet.",
+  emptyTitle,
   emptyDescription,
   emptyActionLabel,
   onEmptyAction,
@@ -105,30 +147,13 @@ export function MeetingList({
           <Text c="dimmed">Unable to load meetings. Try again shortly.</Text>
         </Center>
       ) : items.length === 0 ? (
-        <Center py="xl">
-          <Stack gap="xs" align="center">
-            <ThemeIcon variant="light" color="gray">
-              <IconFilter size={16} />
-            </ThemeIcon>
-            <Text c="dimmed">{emptyTitle}</Text>
-            {emptyDescription ? (
-              <Text c="dimmed" size="sm" ta="center">
-                {emptyDescription}
-              </Text>
-            ) : null}
-            {emptyActionLabel && onEmptyAction ? (
-              <Button
-                variant="light"
-                color="brand"
-                size="sm"
-                onClick={onEmptyAction}
-                data-testid={emptyActionTestId}
-              >
-                {emptyActionLabel}
-              </Button>
-            ) : null}
-          </Stack>
-        </Center>
+        <MeetingListEmptyState
+          emptyTitle={emptyTitle}
+          emptyDescription={emptyDescription}
+          emptyActionLabel={emptyActionLabel}
+          onEmptyAction={onEmptyAction}
+          emptyActionTestId={emptyActionTestId}
+        />
       ) : (
         <Stack gap={0}>
           {items.map((meetingItem) => (

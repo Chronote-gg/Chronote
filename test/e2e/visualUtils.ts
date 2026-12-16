@@ -1,5 +1,14 @@
 import type { Page } from "@playwright/test";
 
+export function visualContext(viewport: { width: number; height: number }) {
+  return {
+    viewport,
+    deviceScaleFactor: 1,
+    timezoneId: "UTC",
+    contextOptions: { reducedMotion: "reduce" as const },
+  };
+}
+
 export async function applyVisualDefaults(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const style = document.createElement("style");

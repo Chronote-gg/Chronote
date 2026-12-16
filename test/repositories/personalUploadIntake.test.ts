@@ -2,22 +2,18 @@
 import { getPersonalMediaUploadRepository } from "../../src/repositories/personalMediaUploadRepository";
 import { getPersonalRecordingSegmentRepository } from "../../src/repositories/personalRecordingSegmentRepository";
 import { getMockStore } from "../../src/repositories/mockStore";
-import type {
-  PersonalMediaUploadJobRecord,
-  PersonalRecordingSegmentRecord,
-} from "../../src/types/db";
+import type { PersonalMediaUploadJobRecord } from "../../src/types/db";
+import {
+  buildPendingMicSegment,
+  buildQueuedWavUpload,
+} from "../../src/testSupport/personalMediaUploadFixtures";
 import { personalMediaClaimForJob } from "../../src/db";
 
 const job: PersonalMediaUploadJobRecord = {
-  uploadId: "upload",
+  ...buildQueuedWavUpload("upload", "2026-01-01T00:00:00Z"),
   ownerUserId: "owner",
-  status: "queued",
-  mediaKind: "audio",
   sourceS3Key: "source",
-  contentType: "audio/wav",
   fileSize: 100,
-  createdAt: "2026-01-01T00:00:00Z",
-  updatedAt: "2026-01-01T00:00:00Z",
 };
 beforeEach(() => {
   jest.spyOn(Date, "now").mockReturnValue(100_000);
@@ -29,25 +25,10 @@ afterEach(() => jest.restoreAllMocks());
 test("mock signed segment intake preserves the same pending-job and observed-state conditions", async () => {
   const uploads = getPersonalMediaUploadRepository();
   const segments = getPersonalRecordingSegmentRepository();
-  const segment: PersonalRecordingSegmentRecord = {
+  const segment = buildPendingMicSegment({
     uploadId: "mock-intake",
     ownerUserId: job.ownerUserId,
-    segmentKey: "source#0",
-    sourceId: "source",
-    sequence: 0,
-    kind: "owner_mic",
-    label: "Synthetic",
-    sourceS3Key: "synthetic-source",
-    contentType: "audio/wav",
-    fileSize: 10,
-    checksumSha256: "a".repeat(64),
-    durationMillis: 100,
-    startedAt: "2026-01-01T00:00:00.000Z",
-    endedAt: "2026-01-01T00:00:00.100Z",
-    status: "pending_upload",
-    createdAt: "now",
-    updatedAt: "now",
-  };
+  });
   await uploads.write({
     ...job,
     uploadId: segment.uploadId,

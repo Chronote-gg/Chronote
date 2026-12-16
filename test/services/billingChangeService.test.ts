@@ -15,8 +15,16 @@ import {
   cancelBillingChange,
 } from "../../src/services/billingChangeService";
 import { getBillingChangeRepository } from "../../src/repositories/billingChangeRepository";
-import { billingChangeBase } from "../../src/types/billingChange";
+import {
+  billingChangeBase,
+  type BillingChangeOperation,
+} from "../../src/types/billingChange";
 import { changeOperation, changePointer } from "../fixtures/billingChange";
+import {
+  billingChangeReadContext,
+  changeFundingLines,
+  paidChangeFundingInvoice,
+} from "../fixtures/billingChangeStripe";
 import { getMockStore } from "../../src/repositories/mockStore";
 import { config } from "../../src/services/configService";
 import {
@@ -29,6 +37,17 @@ import { renewalStripeClientFixture } from "../fixtures/renewalStripeClient";
 import { stripeTransport } from "../fixtures/stripeTransport";
 import { useBillingChangeMockStore } from "../fixtures/billingChangeMockStore";
 useBillingChangeMockStore();
+function seedControlledChange(operation: BillingChangeOperation) {
+  getMockStore().billingChangeOperations.set(
+    `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
+    operation,
+  );
+  getMockStore().billingChangeControls.set(
+    `CHANGE_CONTROL#${operation.guildId}`,
+    { operationId: operation.operationId },
+  );
+}
+
 function seedReview(amountDue = 0) {
   const operation = {
     ...billingChangeBase(changeOperation),
@@ -43,16 +62,37 @@ function seedReview(amountDue = 0) {
       serviceValue: 900,
     },
   };
+  seedControlledChange(operation);
+  return operation;
+}
+
+function seedAcceptedRenewal() {
+  const review = seedReview();
+  const operation = {
+    ...billingChangeBase(review),
+    timing: "renewal" as const,
+    state: "accepted" as const,
+    funding: null,
+    consent: { at: review.createdAt, quoteRevision: review.revision },
+  };
   getMockStore().billingChangeOperations.set(
     `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
     operation,
   );
-  getMockStore().billingChangeControls.set(
-    `CHANGE_CONTROL#${operation.guildId}`,
-    { operationId: operation.operationId },
-  );
   return operation;
 }
+
+async function changePayer(operation: BillingChangeOperation) {
+  const baseline = renewalStripeClientFixture();
+  const customer = await baseline.stripe.customers.retrieve("cus_renewal");
+  if (customer.deleted) throw new Error("Expected customer");
+  return {
+    ...customer,
+    id: operation.source.customerId,
+    metadata: { discord_id: operation.payerId },
+  };
+}
+
 it("keeps new changes gated without touching Stripe", async () => {
   const f = stripeTransport(() => {
     throw new Error("Unexpected Stripe request");
@@ -118,12 +158,9 @@ it("does not apply a zero-cash invoice before explicit confirmation", async () =
   const f = stripeTransport(() => {
     throw new Error("Unexpected Stripe request");
   });
-  const view = await readBillingChange({
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.createdAt,
-  });
+  const view = await readBillingChange(
+    billingChangeReadContext(f.stripe, operation),
+  );
   expect(view).toMatchObject({
     kind: "operation",
     state: "review",
@@ -226,7 +263,11 @@ it("keeps Basic through review and incomplete payment, then applies one settled 
     amount_remaining: 0,
     amount_paid: 0,
   };
-  function fundingWrite(path: string, method: string, fields: URLSearchParams) {
+  function fundingRequest(
+    path: string,
+    method: string,
+    fields: URLSearchParams,
+  ) {
     if (path === "/v1/invoices" && method === "POST") {
       funding = {
         ...funding,
@@ -248,20 +289,7 @@ it("keeps Basic through review and incomplete payment, then applies one settled 
         subtotal: 900,
         lines: {
           ...funding.lines,
-          data: [
-            {
-              ...fundedInvoice.lines.data[0],
-              amount: 1200,
-              discount_amounts: [],
-              metadata: { chronote_change_part: "target-service" },
-            },
-            {
-              ...fundedInvoice.lines.data[0],
-              amount: -300,
-              discount_amounts: [],
-              metadata: { chronote_change_part: "unused-service" },
-            },
-          ],
+          data: changeFundingLines(),
         },
       };
       return {
@@ -270,6 +298,14 @@ it("keeps Basic through review and incomplete payment, then applies one settled 
         hosted_invoice_url: "https://invoice.stripe.com/i/fixture",
       };
     }
+    if (path === "/v1/invoices/in_change")
+      return {
+        ...funding,
+        status: fundingPaid ? "paid" : fundingFinalized ? "open" : "draft",
+        amount_paid: fundingPaid ? 900 : 0,
+        amount_remaining: fundingPaid ? 0 : 900,
+        hosted_invoice_url: "https://invoice.stripe.com/i/fixture",
+      };
     return undefined;
   }
   const f = stripeTransport(({ path, method, fields }) => {
@@ -305,16 +341,8 @@ it("keeps Basic through review and incomplete payment, then applies one settled 
         amount_paid: 0,
         lines: { ...fundedInvoice.lines, data: [credit, debit] },
       };
-    const createdFunding = fundingWrite(path, method, fields);
-    if (createdFunding) return createdFunding;
-    if (path === "/v1/invoices/in_change")
-      return {
-        ...funding,
-        status: fundingPaid ? "paid" : fundingFinalized ? "open" : "draft",
-        amount_paid: fundingPaid ? 900 : 0,
-        amount_remaining: fundingPaid ? 0 : 900,
-        hosted_invoice_url: "https://invoice.stripe.com/i/fixture",
-      };
+    const fundingResponse = fundingRequest(path, method, fields);
+    if (fundingResponse) return fundingResponse;
     if (path === "/v1/subscriptions/sub_renewal" && method === "POST") {
       expect(fields.get("discounts")).toBe("");
       expect(fields.get("items[0][price]")).toBe(pro.id);
@@ -391,28 +419,10 @@ it("keeps Basic through review and incomplete payment, then applies one settled 
 
 it("finishes accepted schedule creation before cancellation releases control", async () => {
   const watch = jest.spyOn(renewalRecovery, "trackPaidRenewalPeriod");
-  const review = seedReview();
-  const operation = {
-    ...billingChangeBase(review),
-    timing: "renewal" as const,
-    state: "accepted" as const,
-    funding: null,
-    consent: { at: review.createdAt, quoteRevision: review.revision },
-  };
-  getMockStore().billingChangeOperations.set(
-    `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
-    operation,
-  );
-  const baseline = renewalStripeClientFixture();
-  const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-  if (customer.deleted) throw Error("Expected customer");
+  const operation = seedAcceptedRenewal();
+  const customer = await changePayer(operation);
   const f = stripeTransport(({ path }) => {
-    if (path.includes("customers"))
-      return {
-        ...customer,
-        id: operation.source.customerId,
-        metadata: { discord_id: operation.payerId },
-      };
+    if (path.includes("customers")) return customer;
     if (path === `/v1/invoices/${fundedInvoice.id}`) return fundedInvoice;
     if (path.includes("subscriptions"))
       return { ...sourceSubscription, schedule: null };
@@ -436,12 +446,9 @@ it("finishes accepted schedule creation before cancellation releases control", a
   const settlement = jest
     .spyOn(scheduling, "readScheduledChangeSettlement")
     .mockResolvedValue({ kind: "waiting" });
-  const originalRead = readBillingChange({
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.createdAt,
-  });
+  const originalRead = readBillingChange(
+    billingChangeReadContext(f.stripe, operation),
+  );
   await creationStarted;
   expect(watch.mock.calls[0][0].owner?.effect).toBe(creation.mock.calls[0][3]);
   expect(watch.mock.calls[0][0].owner).toBeDefined();
@@ -486,16 +493,9 @@ it("releases an unexpired review after its subscription has become terminal", as
     status: "canceled",
     tier: "free",
   });
-  const baseline = renewalStripeClientFixture();
-  const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-  if (customer.deleted) throw Error("Expected customer");
+  const customer = await changePayer(operation);
   const f = stripeTransport(({ path }) => {
-    if (path.includes("customers"))
-      return {
-        ...customer,
-        id: operation.source.customerId,
-        metadata: { discord_id: operation.payerId },
-      };
+    if (path.includes("customers")) return customer;
     if (path.includes("subscriptions"))
       return {
         ...sourceSubscription,
@@ -506,12 +506,9 @@ it("releases an unexpired review after its subscription has become terminal", as
       };
     throw Error(`Unexpected ${path}`);
   });
-  const result = await readBillingChange({
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.createdAt,
-  });
+  const result = await readBillingChange(
+    billingChangeReadContext(f.stripe, operation),
+  );
   expect(result).toMatchObject({ state: "canceled" });
   expect(
     await getBillingChangeRepository().getControl(operation.guildId),
@@ -543,14 +540,7 @@ it.each(["expired", "terminal"] as const)(
       stripeCustomerId: "cus_renewal",
       stripeSubscriptionId: f.provider.id,
     });
-    getMockStore().billingChangeOperations.set(
-      `CHANGE_OP#${preparing.guildId}#${preparing.operationId}`,
-      preparing,
-    );
-    getMockStore().billingChangeControls.set(
-      `CHANGE_CONTROL#${preparing.guildId}`,
-      { operationId: preparing.operationId },
-    );
+    seedControlledChange(preparing);
     if (kind === "terminal") f.provider = { ...f.provider, status: "canceled" };
     const result = await readBillingChange({
       stripe: f.stripe,
@@ -575,14 +565,7 @@ it("retains terminal work until entitlement reconciliation succeeds, without rep
     appliedAt: changeOperation.createdAt,
     consent: { at: changeOperation.createdAt, quoteRevision: "approved" },
   };
-  getMockStore().billingChangeOperations.set(
-    `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
-    operation,
-  );
-  getMockStore().billingChangeControls.set(
-    `CHANGE_CONTROL#${operation.guildId}`,
-    { operationId: operation.operationId },
-  );
+  seedControlledChange(operation);
   const reconcile = jest
     .spyOn(reconciliation, "reconcileSubscription")
     .mockRejectedValueOnce(new Error("pointer write unavailable"))
@@ -590,12 +573,7 @@ it("retains terminal work until entitlement reconciliation succeeds, without rep
   const f = stripeTransport(() => {
     throw new Error("Unexpected payment request");
   });
-  const context = {
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.createdAt,
-  };
+  const context = billingChangeReadContext(f.stripe, operation);
   try {
     await expect(readBillingChange(context)).rejects.toThrow(
       "pointer write unavailable",
@@ -616,126 +594,94 @@ it("retains terminal work until entitlement reconciliation succeeds, without rep
   }
 });
 
-it.each(["canceled", "incomplete_expired"] as const)(
-  "releases accepted unscheduled consent after verified %s source, before the saved projection catches up",
-  async (status) => {
-    const seeded = seedReview();
-    const operation = {
-      ...billingChangeBase(seeded),
-      state: "accepted" as const,
-      timing: "renewal" as const,
-      funding: null,
-      consent: { at: seeded.createdAt, quoteRevision: seeded.revision },
-    };
-    getMockStore().billingChangeOperations.set(
-      `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
-      operation,
-    );
-    const baseline = renewalStripeClientFixture();
-    const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-    if (customer.deleted) throw new Error("Expected customer");
-    const native = {
-      ...sourceSubscription,
-      id: operation.source.subscriptionId,
-      customer: operation.source.customerId,
-      status,
-      schedule: null,
-      metadata: { guild_id: operation.guildId, discord_id: operation.payerId },
-    };
-    const f = stripeTransport(({ path }) => {
-      if (path.includes("customers"))
-        return {
-          ...customer,
-          id: operation.source.customerId,
-          metadata: { discord_id: operation.payerId },
-        };
-      if (path.includes("subscriptions")) return native;
-      throw new Error(`Unexpected ${path}`);
-    });
-    expect(
-      await readBillingChange({
-        stripe: f.stripe,
-        guildId: operation.guildId,
-        payerId: operation.payerId,
-        now: operation.createdAt,
-      }),
-    ).toMatchObject({ state: "canceled" });
-    expect(
-      await getBillingChangeRepository().getControl(operation.guildId),
-    ).toBeUndefined();
-    expect(f.requests.every((request) => request.method === "GET")).toBe(true);
-  },
-);
+function sourcePeriodSubscription(
+  operation: BillingChangeOperation,
+  rolledForward = false,
+) {
+  const { source } = operation;
+  return {
+    ...sourceSubscription,
+    id: source.subscriptionId,
+    customer: source.customerId,
+    items: {
+      ...sourceSubscription.items,
+      data: sourceSubscription.items.data.map((item) => ({
+        ...item,
+        id: source.itemId,
+        price: { ...item.price, id: source.priceId },
+        current_period_start: rolledForward
+          ? source.periodEnd
+          : source.periodStart,
+        current_period_end: rolledForward
+          ? source.periodEnd + 2592000
+          : source.periodEnd,
+      })),
+    },
+  };
+}
 
-it.each(["rolled_forward", "at_boundary"] as const)(
-  "releases accepted unscheduled consent after %s source expiry without scheduling stale terms",
-  async (status) => {
-    const seeded = seedReview();
-    const operation = {
-      ...billingChangeBase(seeded),
-      state: "accepted" as const,
-      timing: "renewal" as const,
-      funding: null,
-      consent: { at: seeded.createdAt, quoteRevision: seeded.revision },
-    };
-    getMockStore().billingChangeOperations.set(
-      `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
-      operation,
-    );
-    const baseline = renewalStripeClientFixture();
-    const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-    if (customer.deleted) throw new Error("Expected customer");
-    const native = {
-      ...sourceSubscription,
-      id: operation.source.subscriptionId,
-      customer: operation.source.customerId,
-      status: "active" as const,
-      items: {
-        ...sourceSubscription.items,
-        data: sourceSubscription.items.data.map((item) => ({
-          ...item,
-          id: operation.source.itemId,
-          price: { ...item.price, id: operation.source.priceId },
-          current_period_start:
-            status === "rolled_forward"
-              ? operation.source.periodEnd
-              : operation.source.periodStart,
-          current_period_end:
-            status === "rolled_forward"
-              ? operation.source.periodEnd + 2592000
-              : operation.source.periodEnd,
-        })),
-      },
-      schedule: null,
-      metadata: { guild_id: operation.guildId, discord_id: operation.payerId },
-    };
-    const f = stripeTransport(({ path }) => {
-      if (path.includes("customers"))
-        return {
-          ...customer,
-          id: operation.source.customerId,
-          metadata: { discord_id: operation.payerId },
-        };
-      if (path.includes("subscriptions")) return native;
-      if (path.includes("invoices")) return currentPaidFixture(native);
-      throw new Error(`Unexpected ${path}`);
-    });
-    expect(
-      await readBillingChange({
-        stripe: f.stripe,
-        guildId: operation.guildId,
-        payerId: operation.payerId,
-        now: operation.source.periodEnd,
-      }),
-    ).toMatchObject({ state: "canceled" });
-    expect(
-      await getBillingChangeRepository().getControl(operation.guildId),
-    ).toBeUndefined();
-    expect(f.requests.every((request) => request.method === "GET")).toBe(true);
+it.each([
+  {
+    name: "releases accepted unscheduled consent after verified canceled source, before the saved projection catches up",
+    status: "canceled",
   },
-);
+  {
+    name: "releases accepted unscheduled consent after verified incomplete_expired source, before the saved projection catches up",
+    status: "incomplete_expired",
+  },
+  {
+    name: "releases accepted unscheduled consent after rolled_forward source expiry without scheduling stale terms",
+    status: "rolled_forward",
+  },
+  {
+    name: "releases accepted unscheduled consent after at_boundary source expiry without scheduling stale terms",
+    status: "at_boundary",
+  },
+] as const)("$name", async ({ status }) => {
+  const operation = seedAcceptedRenewal();
+  const customer = await changePayer(operation);
+  const terminal = status === "canceled" || status === "incomplete_expired";
+  const native = {
+    ...(terminal
+      ? {
+          ...sourceSubscription,
+          id: operation.source.subscriptionId,
+          customer: operation.source.customerId,
+        }
+      : sourcePeriodSubscription(operation, status === "rolled_forward")),
+    status: terminal ? status : ("active" as const),
+    schedule: null,
+    metadata: { guild_id: operation.guildId, discord_id: operation.payerId },
+  };
+  const f = stripeTransport(({ path }) => {
+    if (path.includes("customers")) return customer;
+    if (path.includes("subscriptions")) return native;
+    if (!terminal && path.includes("invoices"))
+      return currentPaidFixture(native);
+    throw new Error(`Unexpected ${path}`);
+  });
+  const context = billingChangeReadContext(
+    f.stripe,
+    operation,
+    terminal ? operation.createdAt : operation.source.periodEnd,
+  );
+  expect(await readBillingChange(context)).toMatchObject({ state: "canceled" });
+  expect(
+    await getBillingChangeRepository().getControl(operation.guildId),
+  ).toBeUndefined();
+  expect(f.requests.every((request) => request.method === "GET")).toBe(true);
+});
 
-it("compensates paid applying work once and releases its control after the source is canceled", async () => {
+it.each([
+  {
+    name: "compensates paid applying work once and releases its control after the source is canceled",
+    source: "canceled",
+  },
+  {
+    name: "compensates paid applying work once and releases its control after the unmarked source period expires",
+    source: "expired",
+  },
+] as const)("$name", async ({ source }) => {
   const seeded = seedReview(900);
   const operation = {
     ...billingChangeBase(seeded),
@@ -747,45 +693,33 @@ it("compensates paid applying work once and releases its control after the sourc
     `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
     operation,
   );
-  const baseline = renewalStripeClientFixture();
-  const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-  if (customer.deleted) throw new Error("Expected customer");
-  const funding = {
-    ...fundedInvoice,
-    id: operation.funding.invoiceId,
-    parent: null,
-    customer: operation.source.customerId,
-    total: 900,
-    amount_due: 900,
-    amount_paid: 900,
-    amount_remaining: 0,
-    starting_balance: 0,
-    auto_advance: false,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-      chronote_invoice_role: "funding",
-    },
-  };
+  const customer = await changePayer(operation);
+  const funding = paidChangeFundingInvoice(operation);
   const f = stripeTransport(({ path }) => {
-    if (path.includes("customers"))
-      return {
-        ...customer,
-        id: operation.source.customerId,
-        metadata: { discord_id: operation.payerId },
+    if (path.includes("customers")) return customer;
+    if (path.includes("subscriptions")) {
+      const metadata = {
+        guild_id: operation.guildId,
+        discord_id: operation.payerId,
       };
-    if (path.includes("subscriptions"))
+      if (source === "expired")
+        return {
+          ...sourcePeriodSubscription(operation),
+          status: "active",
+          schedule: null,
+          metadata,
+        };
       return {
         ...sourceSubscription,
         id: operation.source.subscriptionId,
         customer: operation.source.customerId,
         status: "canceled",
-        metadata: {
-          guild_id: operation.guildId,
-          discord_id: operation.payerId,
-        },
+        metadata,
       };
+    }
     if (path === `/v1/invoices/${funding.id}`) return funding;
+    if (source === "expired" && path.includes("invoices"))
+      return currentPaidFixture(sourcePeriodSubscription(operation));
     throw new Error(`Unexpected ${path}`);
   });
   const compensation = jest
@@ -799,127 +733,11 @@ it("compensates paid applying work once and releases its control after the sourc
       await input.onProgress(receipt);
       return receipt;
     });
-  const context = {
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.createdAt,
-  };
-  try {
-    expect(await readBillingChange(context)).toMatchObject({
-      state: "canceled",
-    });
-    expect(
-      await getBillingChangeRepository().getControl(operation.guildId),
-    ).toBeUndefined();
-    await readBillingChange(context);
-    expect(compensation).toHaveBeenCalledTimes(1);
-    expect(compensation.mock.calls[0][0].operation.funding?.invoiceId).toBe(
-      funding.id,
-    );
-    expect(f.requests.every((request) => request.method === "GET")).toBe(true);
-  } finally {
-    compensation.mockRestore();
-  }
-});
-
-it("compensates paid applying work once and releases its control after the unmarked source period expires", async () => {
-  const seeded = seedReview(900);
-  const operation = {
-    ...billingChangeBase(seeded),
-    state: "applying" as const,
-    funding: { ...seeded.funding, startingBalance: 0 },
-    consent: { at: seeded.createdAt, quoteRevision: seeded.revision },
-  };
-  getMockStore().billingChangeOperations.set(
-    `CHANGE_OP#${operation.guildId}#${operation.operationId}`,
+  const context = billingChangeReadContext(
+    f.stripe,
     operation,
+    source === "expired" ? operation.source.periodEnd : operation.createdAt,
   );
-  const baseline = renewalStripeClientFixture();
-  const customer = await baseline.stripe.customers.retrieve("cus_renewal");
-  if (customer.deleted) throw new Error("Expected customer");
-  const funding = {
-    ...fundedInvoice,
-    id: operation.funding.invoiceId,
-    parent: null,
-    customer: operation.source.customerId,
-    total: 900,
-    amount_due: 900,
-    amount_paid: 900,
-    amount_remaining: 0,
-    starting_balance: 0,
-    auto_advance: false,
-    metadata: {
-      guild_id: operation.guildId,
-      chronote_change_operation: operation.operationId,
-      chronote_invoice_role: "funding",
-    },
-  };
-  const f = stripeTransport(({ path }) => {
-    if (path.includes("customers"))
-      return {
-        ...customer,
-        id: operation.source.customerId,
-        metadata: { discord_id: operation.payerId },
-      };
-    if (path.includes("subscriptions"))
-      return {
-        ...sourceSubscription,
-        id: operation.source.subscriptionId,
-        customer: operation.source.customerId,
-        status: "active",
-        schedule: null,
-        items: {
-          ...sourceSubscription.items,
-          data: sourceSubscription.items.data.map((item) => ({
-            ...item,
-            id: operation.source.itemId,
-            price: { ...item.price, id: operation.source.priceId },
-            current_period_start: operation.source.periodStart,
-            current_period_end: operation.source.periodEnd,
-          })),
-        },
-        metadata: {
-          guild_id: operation.guildId,
-          discord_id: operation.payerId,
-        },
-      };
-    if (path === `/v1/invoices/${funding.id}`) return funding;
-    if (path.includes("invoices"))
-      return currentPaidFixture({
-        ...sourceSubscription,
-        id: operation.source.subscriptionId,
-        customer: operation.source.customerId,
-        items: {
-          ...sourceSubscription.items,
-          data: sourceSubscription.items.data.map((item) => ({
-            ...item,
-            id: operation.source.itemId,
-            price: { ...item.price, id: operation.source.priceId },
-            current_period_start: operation.source.periodStart,
-            current_period_end: operation.source.periodEnd,
-          })),
-        },
-      });
-    throw new Error(`Unexpected ${path}`);
-  });
-  const compensation = jest
-    .spyOn(fundingRecovery, "compensateChangeFunding")
-    .mockImplementation(async (input) => {
-      const receipt = {
-        creditNoteId: "cn_owned",
-        debtRefundId: null,
-        balanceTransactionId: null,
-      };
-      await input.onProgress(receipt);
-      return receipt;
-    });
-  const context = {
-    stripe: f.stripe,
-    guildId: operation.guildId,
-    payerId: operation.payerId,
-    now: operation.source.periodEnd,
-  };
   try {
     expect(await readBillingChange(context)).toMatchObject({
       state: "canceled",

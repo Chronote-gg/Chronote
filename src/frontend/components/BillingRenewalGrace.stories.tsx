@@ -3,7 +3,10 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, within, waitFor } from "storybook/test";
 import { Box } from "@mantine/core";
 import BillingRenewalGrace from "./BillingRenewalGrace";
-import { renewalGraceFixture } from "../pages/renewalGraceFixtures";
+import {
+  canceledScheduledRenewalFixture,
+  renewalGraceFixture,
+} from "../pages/renewalGraceFixtures";
 import type { RenewalRecoveryView } from "../../types/renewalRecovery";
 
 function Preview({ initialView }: { initialView: RenewalRecoveryView }) {
@@ -74,12 +77,7 @@ export const CancellationConfirmation: Story = {
 };
 export const Canceled: Story = {
   args: {
-    initialView: renewalGraceFixture({
-      status: "canceled",
-      priorTier: "pro",
-      scheduledChange: true,
-      paymentUrl: null,
-    }),
+    initialView: canceledScheduledRenewalFixture(),
   },
 };
 export const PaymentProcessing: Story = {

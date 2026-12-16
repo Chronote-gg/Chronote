@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { normalPurchaseWriterWitness } from "../../src/services/normalPurchaseWriterWitness";
+import { writerInvoice } from "../fixtures/offerWriter";
 import type { PurchaseAttempt } from "../../src/types/purchase";
 const attempt: PurchaseAttempt = {
   guildId: "111111111111111111",
@@ -18,74 +19,37 @@ const runtime = {
   imageDigest: "sha256:" + "a".repeat(64),
 };
 const subscription = { id: "sub", customer: "cus", livemode: false };
-const invoice = {
-  id: "in",
-  customer: "cus",
-  livemode: false,
-  status: "paid",
-  amount_remaining: 0,
-  billing_reason: "subscription_create",
-  parent: {
-    subscription_details: {
-      subscription: "sub",
-      metadata: {
-        guild_id: attempt.guildId,
-        purchase_attempt_id: "op",
-        discord_id: "payer",
-      },
-    },
-  },
-  lines: {
-    has_more: false,
-    data: [
-      {
-        quantity: 1,
-        pricing: { price_details: { price: "price" } },
-        parent: {
-          subscription_item_details: { subscription: "sub", proration: false },
-        },
-      },
-    ],
-  },
-};
+function witness(invoice: ReturnType<typeof writerInvoice>) {
+  return normalPurchaseWriterWitness(
+    attempt,
+    subscription,
+    invoice as never,
+    runtime,
+  );
+}
+
 test("a regular initial paid purchase can witness the actual deployed writer without activating an introductory offer", () => {
-  expect(
-    normalPurchaseWriterWitness(
-      attempt,
-      subscription,
-      invoice as never,
-      runtime,
-    ),
-  ).toEqual({ ...runtime, writerVersion: "offer-ledger-v1", invoiceId: "in" });
+  expect(witness(writerInvoice(attempt))).toEqual({
+    ...runtime,
+    writerVersion: "offer-ledger-v1",
+    invoiceId: "in",
+  });
 });
 test.each(["customer", "status", "billing_reason", "livemode"] as const)(
   "wrong initial invoice %s cannot witness deployment",
   (key) => {
-    const other = { ...invoice, [key]: key === "livemode" ? true : "other" };
-    expect(
-      normalPurchaseWriterWitness(
-        attempt,
-        subscription,
-        other as never,
-        runtime,
-      ),
-    ).toBeUndefined();
+    const other = {
+      ...writerInvoice(attempt),
+      [key]: key === "livemode" ? true : "other",
+    };
+    expect(witness(other)).toBeUndefined();
   },
 );
 test("a mismatched or prorated price line cannot witness normal first-purchase acceptance", () => {
-  const other = {
-    ...invoice,
-    lines: {
-      has_more: false,
-      data: [
-        {
-          ...invoice.lines.data[0],
-          pricing: { price_details: { price: "different" } },
-        },
-      ],
-    },
-  };
-  expect(
-    normalPurchaseWriterWitness(attempt, subscription, other as never, runtime),
-  ).toBeUndefined();
+  const other = writerInvoice(attempt);
+  other.lines.data[0].pricing.price_details.price = "different";
+  expect(witness(other)).toBeUndefined();
+  const prorated = writerInvoice(attempt);
+  prorated.lines.data[0].parent.subscription_item_details.proration = true;
+  expect(witness(prorated)).toBeUndefined();
 });

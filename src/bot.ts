@@ -2,11 +2,8 @@ import {
   resolveInteractionKind,
   tryClaimInteraction,
 } from "./botInteractionAdmission";
-import { recordMeetingParticipantEvent } from "./services/recordingParticipantService";
-
 import { registerNotionMutationTracker } from "./services/notionOperationLifetime";
 import { waitForGuildInstaller } from "./services/guildInstallerOnboardingService";
-import { endMeetingWithNotice } from "./botMeetingEnd";
 import { getActiveMeetingLease } from "./db";
 import { startMeetingControlCommandWorker } from "./services/meetingControlWorkerService";
 import { isShuttingDown, operationSignal } from "./services/shutdownSignal";
@@ -14,26 +11,16 @@ import { isEligible } from "./services/workerRegistry";
 import {
   ButtonInteraction,
   ChatInputCommandInteraction,
-  ChannelType,
   Client,
   GatewayIntentBits,
   Guild,
   ModalSubmitInteraction,
   Partials,
   RepliableInteraction,
-  SlashCommandBuilder,
-  TextChannel,
-  VoiceState,
   ChannelSelectMenuInteraction,
   Events,
 } from "discord.js";
-import { Routes } from "discord-api-types/v10";
-import { CONFIG_KEYS } from "./config/keys";
-import {
-  getMeeting,
-  getStartingMeetingId,
-  initializeMeeting,
-} from "./meetings";
+import { getMeeting, getStartingMeetingId } from "./meetings";
 import { stopStartingSession } from "./botStartingSessionStop";
 import {
   END_MEETING_BUTTON_ID,
@@ -45,29 +32,11 @@ import { getRuntimeInstanceId } from "./services/runtimeInstanceService";
 import { LIFECYCLE } from "./services/lifecycleTiming";
 import { isLeaseActive } from "./services/meetingLease";
 import { claimInteractionReceipt } from "./services/interactionIdempotencyService";
-import { resolveMeetingNotesChannel } from "./services/meetingNotesDestinationService";
-import {
-  handleRequestStartMeeting,
-  handleAutoStartMeeting,
-} from "./commands/startMeeting";
+import { handleRequestStartMeeting } from "./commands/startMeeting";
 import { meetingNotesButtonHandlers } from "./commands/meetingNotesButtons";
 import { handleAutoRecordCommand } from "./commands/autorecord";
 import { handleContextCommand } from "./commands/context";
-import { resolveVoiceAutoRecord } from "./services/voiceAutoRecordSettings";
-import { resolveMeetingVoiceSettings } from "./services/meetingVoiceSettingsService";
-import {
-  getSnapshotString,
-  resolveConfigSnapshot,
-} from "./services/unifiedConfigService";
-import { getGuildLimits } from "./services/subscriptionService";
-
-import { parseTags } from "./utils/tags";
-import {
-  handleEndMeetingButton,
-  handleEndMeetingOther,
-  persistAutoRecordSuppression,
-} from "./commands/endMeeting";
-import { subscribeToUserVoice, unsubscribeToVoiceUponLeaving } from "./audio";
+import { handleEndMeetingButton } from "./commands/endMeeting";
 import { generateAndSendImage } from "./commands/generateImage";
 import {
   handleNotesCorrectionModal,
@@ -114,16 +83,10 @@ import {
 } from "./commands/meetingName";
 import { handleAskCommand } from "./commands/ask";
 import { handleDictionaryCommand } from "./commands/dictionary";
-import { billingCommand, handleBillingCommand } from "./commands/billing";
+import { handleBillingCommand } from "./commands/billing";
 import { handleSayCommand } from "./commands/say";
 import { handleTtsCommand, handleWhoisCommand } from "./commands/tts";
 import { handleLeaveCommand } from "./commands/leave";
-import { TTS_VOICE_OPTIONS } from "./utils/ttsVoices";
-import { USER_CHAT_TTS_SPEAKER_PREFIX_MODE_OPTIONS } from "./utils/ttsText";
-import {
-  MAX_TTS_VOLUME_PERCENT,
-  MIN_TTS_VOLUME_PERCENT,
-} from "./utils/ttsVolume";
 import {
   invalidateDiscordBotGuildsCache,
   invalidateDiscordGuildCache,
@@ -142,42 +105,23 @@ import {
 import { removeGuildInstaller } from "./services/guildInstallerService";
 import { captureEvent } from "./services/analyticsService";
 import { setDiscordClient } from "./services/discordClientAccessor";
-import { autoRecordJoinSuppressionService } from "./services/autoRecordJoinSuppressionService";
-import {
-  MEETING_END_REASONS,
-  MEETING_START_REASONS,
-  type AutoRecordRule,
-} from "./types/meetingLifecycle";
-import { isMeetingCollectingEvents } from "./utils/meetingLifecycle";
 import {
   DISMISS_AUTORECORD_COMMAND_NAME,
-  dismissAutoRecordCommand,
   handleDismissAutoRecord,
 } from "./commands/dismissAutoRecord";
 import {
   START_MEETING_CONTEXT_COMMAND_NAME,
   handleStartMeetingContextCommand,
-  startMeetingContextCommand,
 } from "./commands/startMeetingContextMenu";
 import { sendInteractionNotice } from "./services/interactionResponseService";
-import { checkBotPermissions } from "./utils/permissions";
+import {
+  handleVoiceStateUpdate,
+  reevaluateOccupiedVoiceChannels,
+} from "./botVoiceState";
+import { setupApplicationCommands } from "./botApplicationCommands";
 
 const TOKEN = config.discord.botToken;
 const CLIENT_ID = config.discord.clientId;
-const TTS_VOICE_CHOICES = [
-  { name: "Default (server)", value: "default" },
-  ...TTS_VOICE_OPTIONS.map(({ label, value }) => ({
-    name: label,
-    value,
-  })),
-];
-const TTS_PREFIX_MODE_CHOICES = USER_CHAT_TTS_SPEAKER_PREFIX_MODE_OPTIONS.map(
-  ({ label, value }) => ({
-    name: label,
-    value,
-  }),
-);
-
 const client: Client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -475,7 +419,7 @@ export async function setupBot() {
     setDiscordClient(client);
 
     client.on("voiceStateUpdate", (oldState, newState) => {
-      void handleVoiceStateUpdate(oldState, newState).catch(() => {
+      void handleVoiceStateUpdate(client, oldState, newState).catch(() => {
         const meeting = getMeeting(newState.guild.id);
         console.warn("Voice state operation failed:", {
           stage: "voice-state-update",
@@ -699,25 +643,6 @@ async function executeInteractionWork(
   }
 }
 
-async function assertEligible() {
-  if (!isEligible()) throw new Error("Worker is not eligible");
-}
-async function reevaluateOccupiedVoiceChannels() {
-  const channels = new Set<string>();
-  for (const guild of client.guilds.cache.values())
-    for (const state of guild.voiceStates.cache.values()) {
-      if (
-        !state.channelId ||
-        !state.member ||
-        state.member.user.bot ||
-        channels.has(state.channelId)
-      )
-        continue;
-      channels.add(state.channelId);
-      await handleUserJoin(state);
-    }
-}
-
 export const isBotGatewayReady = () => client.isReady();
 
 /** Runs once, when this worker first becomes eligible: queued controls, commands and occupied channels. */
@@ -725,763 +650,11 @@ export function startEligibleBotWork(): void {
   startMeetingControlCommandWorker(client);
   startChronoteAboutRefresh(client);
   void (async () => {
-    await setupApplicationCommands();
-    await reevaluateOccupiedVoiceChannels();
+    await setupApplicationCommands(client, CLIENT_ID);
+    await reevaluateOccupiedVoiceChannels(client);
   })().catch((error: unknown) =>
     console.error("Eligible bot initialization failed", error),
   );
-}
-
-function involvesBot(oldState: VoiceState, newState: VoiceState) {
-  const botId = client.user?.id;
-  return Boolean(
-    botId && (oldState.member?.id === botId || newState.member?.id === botId),
-  );
-}
-
-async function handleVoiceStateUpdate(
-  oldState: VoiceState,
-  newState: VoiceState,
-) {
-  // A draining worker still handles its own captures' leaves and the bot's disconnect below.
-  if (isEligible() && !isShuttingDown())
-    await recordSuppressionVoiceState(oldState, newState);
-  if (involvesBot(oldState, newState)) {
-    await handleBotVoiceUpdate(oldState, newState);
-  }
-  // Check if the user switched channels
-  if (
-    oldState.channel &&
-    newState.channel &&
-    oldState.channelId !== newState.channelId
-  ) {
-    // Handle as leave from old channel
-    await handleUserLeave(oldState);
-    // Handle as join to new channel
-    await handleUserJoin(newState);
-  }
-  // Check if the user joined a voice channel
-  else if (!oldState.channel && newState.channel && newState.member) {
-    await handleUserJoin(newState);
-  }
-  // Check if the user left a voice channel
-  else if (oldState.channel && !newState.channel && oldState.member) {
-    await handleUserLeave(oldState);
-  }
-}
-
-async function recordSuppressionVoiceState(
-  oldState: VoiceState,
-  newState: VoiceState,
-) {
-  if (!oldState.channelId || oldState.channelId === newState.channelId) return;
-  const channel = oldState.guild.channels.cache.get(oldState.channelId);
-  if (!channel?.isVoiceBased()) return;
-  await autoRecordJoinSuppressionService.clearIfEmpty({
-    guildId: oldState.guild.id,
-    channelId: channel.id,
-    nonBotMemberIds: () =>
-      channel.members
-        .filter((member) => !member.user.bot)
-        .map((member) => member.id),
-  });
-}
-
-async function handleBotVoiceUpdate(
-  oldState: VoiceState,
-  newState: VoiceState,
-) {
-  const meeting = getMeeting(oldState.guild.id);
-  if (!isMeetingCollectingEvents(meeting)) return;
-  const wasInMeetingChannel = oldState.channelId === meeting.voiceChannel.id;
-  const stillInMeetingChannel = newState.channelId === meeting.voiceChannel.id;
-  if (wasInMeetingChannel && !stillInMeetingChannel) {
-    if (meeting.sessionMode === "tts_only") {
-      meeting.endReason = MEETING_END_REASONS.BOT_DISCONNECT;
-      await handleEndMeetingOther(client, meeting);
-      return;
-    }
-    if (meeting.isAutoRecording) {
-      const nonBotMemberIds = meeting.voiceChannel.members
-        .filter((member) => !member.user.bot)
-        .map((member) => member.id);
-      const didSuppress = await persistAutoRecordSuppression(
-        meeting,
-        "forced_disconnect",
-      );
-      if (!didSuppress) {
-        console.log(
-          `Auto-record suppression not set after forced disconnect (already suppressed or channel empty): guildId=${meeting.guildId} channelId=${meeting.voiceChannel.id} nonBotMembers=${nonBotMemberIds.length}`,
-        );
-      }
-    }
-    meeting.endReason = MEETING_END_REASONS.BOT_DISCONNECT;
-    await endMeetingWithNotice(
-      client,
-      meeting,
-      "Meeting ending because the bot was disconnected from the voice channel.",
-    );
-  }
-}
-
-async function resolveAutomationTextChannel(
-  voiceState: VoiceState,
-  tier: Awaited<ReturnType<typeof getGuildLimits>>["subscription"]["tier"],
-): Promise<TextChannel | undefined> {
-  if (!voiceState.channelId) return undefined;
-  const snapshot = await resolveConfigSnapshot({
-    guildId: voiceState.guild.id,
-    channelId: voiceState.channelId,
-    tier,
-  });
-  const textChannelId = getSnapshotString(
-    snapshot,
-    CONFIG_KEYS.notes.channelId,
-    {
-      trim: true,
-    },
-  );
-  if (!textChannelId) return undefined;
-
-  const channel =
-    voiceState.guild.channels.cache.get(textChannelId) ??
-    (await voiceState.guild.channels.fetch(textChannelId).catch(() => null));
-  if (!channel || channel.type !== ChannelType.GuildText) {
-    console.warn("Auto TTS text channel is not a guild text channel.", {
-      guildId: voiceState.guild.id,
-      voiceChannelId: voiceState.channelId,
-      textChannelId,
-    });
-    return undefined;
-  }
-  return channel;
-}
-
-async function maybeStartAutoTtsOnly(newState: VoiceState) {
-  if (!newState.channel || !newState.member) return false;
-  if (newState.member.user.id === client.user!.id) return false;
-
-  const { subscription, limits } = await getGuildLimits(newState.guild.id);
-  const voiceSettings = await resolveMeetingVoiceSettings(
-    newState.guild.id,
-    newState.channel.id,
-    limits,
-  );
-  if (!voiceSettings.chatTtsEnabled || !voiceSettings.chatTtsTtsOnlyEnabled) {
-    return false;
-  }
-
-  const textChannel = await resolveAutomationTextChannel(
-    newState,
-    subscription.tier,
-  );
-  if (!textChannel) {
-    console.warn("Auto TTS is enabled but no text channel is configured.", {
-      guildId: newState.guild.id,
-      voiceChannelId: newState.channel.id,
-    });
-    return false;
-  }
-
-  const botMember = newState.guild.members.cache.get(client.user!.id);
-  if (!botMember) return false;
-  const permissionCheck = checkBotPermissions(
-    newState.channel,
-    textChannel,
-    botMember,
-    "tts_only",
-  );
-  if (!permissionCheck.success) {
-    await assertEligible();
-    await textChannel.send(
-      `Cannot start TTS-only chat-to-speech in **${newState.channel.name}**. ${permissionCheck.errorMessage}`,
-    );
-    return false;
-  }
-  const meeting = await initializeMeeting({
-    sessionMode: "tts_only",
-    suppressionCheck: { channelId: newState.channel.id },
-    captureAudio: false,
-    recordBotAudio: false,
-    storeChatLog: false,
-    voiceChannel: newState.channel,
-    textChannel,
-    guild: newState.guild,
-    creator: newState.member.user,
-    transcribeMeeting: false,
-    generateNotes: false,
-    chatTtsEnabled: true,
-    chatTtsVoice: voiceSettings.chatTtsVoice,
-    chatTtsSpeakerPrefixMode: voiceSettings.chatTtsSpeakerPrefixMode,
-    subscriptionTier: subscription.tier,
-  });
-  meeting.ownershipSignal?.throwIfAborted();
-  await textChannel.send(
-    `TTS-only chat-to-speech started in **${newState.channel.name}**. No recording or transcription is active.`,
-  );
-  return true;
-}
-
-async function handleUserJoin(newState: VoiceState) {
-  const meeting = getMeeting(newState.guild.id);
-  if (meeting?.ownershipSignal?.aborted) return;
-
-  // Handle existing meeting attendance
-  if (
-    isMeetingCollectingEvents(meeting) &&
-    newState.member &&
-    newState.member.user.id !== client.user!.id &&
-    meeting.voiceChannel.id === newState.channelId
-  ) {
-    if (!recordMeetingParticipantEvent(meeting, newState, "join")) return;
-
-    if (meeting.captureAudio !== false) {
-      await subscribeToUserVoice(meeting, newState.member!.user.id);
-    }
-    return; // Exit early if we're already recording
-  }
-
-  // Check if auto-record is enabled for this channel
-  if (
-    !meeting &&
-    newState.channel &&
-    newState.member &&
-    newState.member.user.id !== client.user!.id // Don't trigger for bot joining
-  ) {
-    // Auto-record starts are evaluated by eligible workers only.
-    if (!isEligible()) return;
-    const activeLease = await getActiveMeetingLease(newState.guild.id);
-    if (
-      activeLease &&
-      activeLease.leaseExpiresAt >= Math.floor(Date.now() / 1000)
-    )
-      return;
-    if (
-      await autoRecordJoinSuppressionService.shouldSuppressAutoJoin(
-        newState.guild.id,
-        newState.channelId!,
-      )
-    ) {
-      console.log(
-        `Auto-record suppressed for channel ${newState.channelId} until it becomes empty again.`,
-      );
-      return;
-    }
-    try {
-      const { setting: autoRecordSetting, demoOutputChannelId } =
-        await resolveVoiceAutoRecord(newState.guild.id, newState.channel.id);
-      // If auto-record is enabled, start recording
-      if (autoRecordSetting && autoRecordSetting.enabled) {
-        let defaultTags: string[] | undefined;
-        const { subscription, limits } = await getGuildLimits(
-          newState.guild.id,
-        );
-        try {
-          const snapshot = await resolveConfigSnapshot({
-            guildId: newState.guild.id,
-            tier: subscription.tier,
-          });
-          const notesTagsValue = getSnapshotString(
-            snapshot,
-            CONFIG_KEYS.notes.tags,
-            { trim: true },
-          );
-          if (notesTagsValue) {
-            defaultTags = parseTags(notesTagsValue);
-          }
-        } catch (error) {
-          console.error("Failed to resolve server config defaults", error);
-        }
-        const textChannel = await resolveMeetingNotesChannel({
-          guild: newState.guild,
-          voiceChannelId: newState.channel.id,
-        });
-        console.log(
-          `Auto-starting recording in ${newState.channel.name} due to auto-record settings`,
-        );
-        const {
-          liveVoiceEnabled,
-          liveVoiceCommandsEnabled,
-          liveVoiceTtsVoice,
-          chatTtsEnabled,
-          chatTtsVoice,
-          chatTtsSpeakerPrefixMode,
-        } = await resolveMeetingVoiceSettings(
-          newState.guild.id,
-          newState.channelId!,
-          limits,
-        );
-        const tags = autoRecordSetting.tags ?? defaultTags;
-        const startReason = autoRecordSetting.recordAll
-          ? MEETING_START_REASONS.AUTO_RECORD_ALL
-          : MEETING_START_REASONS.AUTO_RECORD_CHANNEL;
-        const startTriggeredByUserId = newState.member.user.id;
-        const autoRecordRule: AutoRecordRule = {
-          mode: autoRecordSetting.recordAll ? "all" : "channel",
-          channelId: autoRecordSetting.channelId,
-        };
-        await handleAutoStartMeeting(client, newState.channel, textChannel, {
-          assertAdmission: assertEligible,
-          tags,
-          liveVoiceEnabled,
-          liveVoiceCommandsEnabled,
-          liveVoiceTtsVoice,
-          chatTtsEnabled,
-          chatTtsVoice,
-          chatTtsSpeakerPrefixMode,
-          startReason,
-          startTriggeredByUserId,
-          autoRecordRule,
-          guidedDemo: textChannel.id === demoOutputChannelId,
-        });
-        return;
-      }
-
-      await maybeStartAutoTtsOnly(newState);
-    } catch (error) {
-      console.error("Error checking voice automation settings:", error);
-    }
-  }
-}
-
-async function handleUserLeave(oldState: VoiceState) {
-  const meeting = getMeeting(oldState.guild.id);
-  if (
-    isMeetingCollectingEvents(meeting) &&
-    oldState.member &&
-    oldState.member.user.id !== client.user!.id &&
-    meeting.voiceChannel.id === oldState.channelId
-  ) {
-    if (!recordMeetingParticipantEvent(meeting, oldState, "leave")) return;
-
-    if (meeting.captureAudio !== false) {
-      unsubscribeToVoiceUponLeaving(meeting, oldState.member!.user.id);
-    }
-
-    if (meeting.voiceChannel.members.size <= 1) {
-      if (meeting.sessionMode === "tts_only") {
-        meeting.endReason = MEETING_END_REASONS.CHANNEL_EMPTY;
-        await handleEndMeetingOther(client, meeting);
-        await meeting.textChannel.send(
-          "TTS-only session ended because the voice channel is empty.",
-        );
-        return;
-      }
-      if (!meeting.endReason) {
-        meeting.endReason = MEETING_END_REASONS.CHANNEL_EMPTY;
-      }
-      await endMeetingWithNotice(
-        client,
-        meeting,
-        "Meeting ending due to nobody being left in the voice channel.",
-      );
-    }
-  }
-}
-
-async function setupApplicationCommands() {
-  const commands = [
-    new SlashCommandBuilder()
-      .setName("startmeeting")
-      .setDescription("Record a meeting with voice and chat logs.")
-      .addStringOption((option) =>
-        option
-          .setName("context")
-          .setDescription(
-            'Optional context about this meeting (e.g., "Sprint planning for Q1 features")',
-          )
-          .setRequired(false)
-          .setMaxLength(500),
-      )
-      .addStringOption((option) =>
-        option
-          .setName("tags")
-          .setDescription("Optional comma-separated tags for this meeting")
-          .setRequired(false)
-          .setMaxLength(500),
-      )
-      .addChannelOption((option) =>
-        option
-          .setName("notes-channel")
-          .setDescription(
-            "Text channel for this recording's controls and notes",
-          )
-          .addChannelTypes(ChannelType.GuildText)
-          .setRequired(false),
-      ),
-    new SlashCommandBuilder()
-      .setName("autorecord")
-      .setDescription("Configure automatic recording for voice channels")
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("enable")
-          .setDescription("Enable auto-recording for a specific voice channel")
-          .addChannelOption((option) =>
-            option
-              .setName("voice-channel")
-              .setDescription("The voice channel to auto-record")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          )
-          .addChannelOption((option) =>
-            option
-              .setName("text-channel")
-              .setDescription("The text channel to send meeting notifications")
-              .addChannelTypes(ChannelType.GuildText)
-              .setRequired(true),
-          )
-          .addStringOption((option) =>
-            option
-              .setName("tags")
-              .setDescription("Optional comma-separated tags to apply")
-              .setRequired(false)
-              .setMaxLength(500),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("disable")
-          .setDescription("Disable auto-recording for a specific voice channel")
-          .addChannelOption((option) =>
-            option
-              .setName("voice-channel")
-              .setDescription("The voice channel to stop auto-recording")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("enable-all")
-          .setDescription("Enable auto-recording for all voice channels")
-          .addChannelOption((option) =>
-            option
-              .setName("text-channel")
-              .setDescription("The text channel to send meeting notifications")
-              .addChannelTypes(ChannelType.GuildText)
-              .setRequired(true),
-          )
-          .addStringOption((option) =>
-            option
-              .setName("tags")
-              .setDescription("Optional comma-separated tags to apply")
-              .setRequired(false)
-              .setMaxLength(500),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("disable-all")
-          .setDescription("Disable auto-recording for all voice channels"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("list")
-          .setDescription("List all auto-record settings for this server"),
-      ),
-    new SlashCommandBuilder()
-      .setName("ask")
-      .setDescription("Ask about past meetings")
-      .addStringOption((option) =>
-        option
-          .setName("question")
-          .setDescription("Your question")
-          .setRequired(true),
-      )
-      .addStringOption((option) =>
-        option
-          .setName("tags")
-          .setDescription("Optional comma-separated tags to filter meetings")
-          .setRequired(false)
-          .setMaxLength(500),
-      )
-      .addStringOption((option) =>
-        option
-          .setName("scope")
-          .setDescription("Search scope")
-          .addChoices(
-            { name: "Guild (default)", value: "guild" },
-            { name: "Channel only", value: "channel" },
-          )
-          .setRequired(false),
-      ),
-    new SlashCommandBuilder()
-      .setName("tts")
-      .setDescription("Control chat-to-speech preferences and automation")
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("disable")
-          .setDescription("Do not speak your chat messages in meetings"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("enable")
-          .setDescription("Allow your chat messages to be spoken in meetings"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("voice")
-          .setDescription("Set your chat-to-speech voice for this server")
-          .addStringOption((option) =>
-            option
-              .setName("voice")
-              .setDescription('Voice name (or "default" to reset)')
-              .setRequired(true)
-              .setMaxLength(32)
-              .addChoices(...TTS_VOICE_CHOICES),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("prefix")
-          .setDescription("Set whether TTS says your name before messages")
-          .addStringOption((option) =>
-            option
-              .setName("mode")
-              .setDescription("Speaker-name prefix behavior")
-              .setRequired(true)
-              .addChoices(...TTS_PREFIX_MODE_CHOICES),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("nickname")
-          .setDescription("Set your spoken TTS name for this server")
-          .addStringOption((option) =>
-            option
-              .setName("name")
-              .setDescription("Name Chronote should say for you")
-              .setRequired(true)
-              .setMaxLength(64),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("clear-nickname")
-          .setDescription("Use your Discord display name for TTS again"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("volume")
-          .setDescription("Set your chat-to-speech volume for this server")
-          .addIntegerOption((option) =>
-            option
-              .setName("percent")
-              .setDescription("Volume percent, 100 resets to default")
-              .setRequired(true)
-              .setMinValue(MIN_TTS_VOLUME_PERCENT)
-              .setMaxValue(MAX_TTS_VOLUME_PERCENT),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("enable-channel")
-          .setDescription("Enable automatic chat-to-speech for a voice channel")
-          .addChannelOption((option) =>
-            option
-              .setName("voice-channel")
-              .setDescription("Voice channel where TTS should auto-start")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          )
-          .addChannelOption((option) =>
-            option
-              .setName("text-channel")
-              .setDescription("Text channel for TTS status messages")
-              .addChannelTypes(ChannelType.GuildText)
-              .setRequired(true),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("disable-channel")
-          .setDescription(
-            "Disable automatic chat-to-speech for a voice channel",
-          )
-          .addChannelOption((option) =>
-            option
-              .setName("voice-channel")
-              .setDescription("Voice channel to disable TTS for")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("stop")
-          .setDescription("Stop current bot playback and clear the queue"),
-      ),
-    new SlashCommandBuilder()
-      .setName("whois")
-      .setDescription("Show how Chronote will identify someone in TTS")
-      .addUserOption((option) =>
-        option
-          .setName("user")
-          .setDescription("User to inspect, defaults to you")
-          .setRequired(false),
-      ),
-    new SlashCommandBuilder()
-      .setName("leave")
-      .setDescription("Disconnect Chronote from the current voice session")
-      .addBooleanOption((option) =>
-        option
-          .setName("confirm")
-          .setDescription("Required to end an active recorded meeting")
-          .setRequired(false),
-      ),
-    new SlashCommandBuilder()
-      .setName("say")
-      .setDescription("Speak a message aloud in the meeting voice channel")
-      .addStringOption((option) => {
-        option
-          .setName("message")
-          .setDescription("Message to speak aloud")
-          .setRequired(true);
-        const maxLength = config.chatTts.maxChars;
-        if (maxLength > 0 && maxLength <= 6000) {
-          option.setMaxLength(maxLength);
-        }
-        return option;
-      }),
-    billingCommand,
-    new SlashCommandBuilder()
-      .setName("context")
-      .setDescription(
-        "Manage context settings for better meeting understanding",
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("set-server")
-          .setDescription("Set server-wide context for all meetings")
-          .addStringOption((option) =>
-            option
-              .setName("context")
-              .setDescription(
-                "Context/instructions for the server (max 2000 chars)",
-              )
-              .setRequired(true)
-              .setMaxLength(2000),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("set-channel")
-          .setDescription("Set context for a specific voice channel")
-          .addChannelOption((option) =>
-            option
-              .setName("channel")
-              .setDescription("The voice channel to set context for")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          )
-          .addStringOption((option) =>
-            option
-              .setName("context")
-              .setDescription(
-                "Context/instructions for the channel (max 2000 chars)",
-              )
-              .setRequired(true)
-              .setMaxLength(2000),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("view")
-          .setDescription("View current context settings")
-          .addChannelOption((option) =>
-            option
-              .setName("channel")
-              .setDescription("Optional: View context for a specific channel")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(false),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("clear-server")
-          .setDescription("Clear server-wide context"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("clear-channel")
-          .setDescription("Clear context for a specific channel")
-          .addChannelOption((option) =>
-            option
-              .setName("channel")
-              .setDescription("The voice channel to clear context for")
-              .addChannelTypes(ChannelType.GuildVoice)
-              .setRequired(true),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("list")
-          .setDescription("List all contexts in this server"),
-      ),
-    new SlashCommandBuilder()
-      .setName("dictionary")
-      .setDescription("Manage dictionary terms for better transcription")
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("list")
-          .setDescription("List dictionary entries for this server"),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("add")
-          .setDescription("Add or update a dictionary entry")
-          .addStringOption((option) =>
-            option
-              .setName("term")
-              .setDescription("Word or phrase to capture")
-              .setRequired(true)
-              .setMaxLength(80),
-          )
-          .addStringOption((option) =>
-            option
-              .setName("definition")
-              .setDescription("Optional definition or explanation")
-              .setRequired(false)
-              .setMaxLength(400),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("remove")
-          .setDescription("Remove a dictionary entry")
-          .addStringOption((option) =>
-            option
-              .setName("term")
-              .setDescription("Term to remove")
-              .setRequired(true)
-              .setMaxLength(80),
-          ),
-      )
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("clear")
-          .setDescription("Remove all dictionary entries for this server"),
-      ),
-    dismissAutoRecordCommand,
-    startMeetingContextCommand,
-    new SlashCommandBuilder()
-      .setName("feedback")
-      .setDescription("Send feedback, report a bug, or suggest a feature"),
-  ];
-
-  const commandPayload = commands.map((command) => command.toJSON());
-
-  try {
-    console.log("Started refreshing application (/) commands.");
-
-    await client.rest.put(Routes.applicationCommands(CLIENT_ID), {
-      body: commandPayload,
-    });
-
-    console.log("Successfully reloaded application (/) commands.");
-  } catch (error) {
-    console.error(error);
-  }
 }
 
 export async function destroyBot(): Promise<void> {

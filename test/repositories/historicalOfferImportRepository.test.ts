@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import {
+  historicalPaidOffer,
+  offerSubscriptionPointer,
+} from "../fixtures/offerLedger";
 import { historyWriterBoundaryFixture } from "../fixtures/historyWriterBoundary";
 import { historyWriterBoundaryKey } from "../../src/types/historyWriterBoundary";
 import { getHistoricalOfferImportRepository } from "../../src/repositories/historicalOfferImportRepository";
@@ -18,36 +22,11 @@ const currentOperation: PurchaseAttempt = {
   state: "open",
   checkout: {},
 };
-const used: OfferUsage = {
-  guildId,
-  mode: "test",
-  offerId: "basic_intro_v1",
+const used = historicalPaidOffer(guildId, {
   revision: "historical-r1",
-  state: "used",
-  operationId: "original",
-  reservedAt: 100,
-  usedAt: 200,
-  terms: {
-    priceId: "price",
-    couponId: "coupon",
-    currency: "usd",
-    interval: "month",
-    regularUnitAmount: 1000,
-    discountedUnitAmount: 600,
-    durationMonths: 3,
-  },
-  settlement: {
-    customerId: "original-payer",
-    subscriptionId: "original-sub",
-    subscriptionItemId: "item",
-    invoiceId: "invoice",
-    priceId: "price",
-    status: "paid",
-    amountPaid: 0,
-    amountRemaining: 0,
-    settledAt: 200,
-  },
-};
+  customerId: "original-payer",
+  subscriptionId: "original-sub",
+});
 const record = {
   guildId,
   mode: "test",
@@ -119,10 +98,10 @@ test("operation replacement prevents an old import writing", async () => {
   expect(await write()).toBe(false);
 });
 test("a subscription appearing after read prevents import", async () => {
-  getMockStore().subscriptions.set(guildId, {
+  getMockStore().subscriptions.set(
     guildId,
-    stripeSubscriptionId: "new-sub",
-  });
+    offerSubscriptionPointer(guildId, { stripeSubscriptionId: "new-sub" }),
+  );
   expect(await write()).toBe(false);
 });
 test("two import attempts cannot both apply the same absent history", async () => {

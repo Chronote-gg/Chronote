@@ -52,9 +52,18 @@ function matchesPurchase(
     id(invoice.customer) === attempt.customerId &&
     id(subscription.customer) === attempt.customerId &&
     id(parent?.subscription) === subscription.id &&
-    parent?.metadata?.guild_id === attempt.guildId &&
-    parent.metadata.purchase_attempt_id === attempt.attemptId &&
-    parent.metadata.discord_id === attempt.payerId,
+    matchesPurchaseMetadata(parent?.metadata, attempt),
+  );
+}
+
+function matchesPurchaseMetadata(
+  metadata: StripeInvoice["metadata"] | undefined,
+  attempt: PurchaseAttempt,
+): boolean {
+  return (
+    metadata?.guild_id === attempt.guildId &&
+    metadata.purchase_attempt_id === attempt.attemptId &&
+    metadata.discord_id === attempt.payerId
   );
 }
 function matchesOriginalLine(

@@ -1,18 +1,12 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-  jest,
-} from "@jest/globals";
+import { describe, expect, test, jest } from "@jest/globals";
 import {
   clearDictionaryEntriesService,
   listDictionaryEntriesService,
   removeDictionaryEntryService,
   upsertDictionaryEntryService,
 } from "../../src/services/dictionaryService";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
+import { useMockStoreClock } from "../fixtures/mockStoreClock";
+import { getMockStore } from "../../src/repositories/mockStore";
 import { getDictionaryRepository } from "../../src/repositories/dictionaryRepository";
 import type { DictionaryEntry } from "../../src/types/db";
 import {
@@ -20,16 +14,17 @@ import {
   DICTIONARY_TERM_MAX_LENGTH,
 } from "../../src/utils/dictionary";
 
-describe("dictionaryService", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
-    resetMockStore();
+function seedDictionaryEntry(term: string, definition: string) {
+  return upsertDictionaryEntryService({
+    guildId: "guild-1",
+    term,
+    definition,
+    userId: "user-1",
   });
+}
 
-  afterEach(() => {
-    jest.useRealTimers();
-  });
+describe("dictionaryService", () => {
+  useMockStoreClock("2025-01-01T00:00:00.000Z");
 
   test("listDictionaryEntriesService sorts by updatedAt then term", async () => {
     const store = getMockStore();
@@ -338,12 +333,7 @@ describe("dictionaryService", () => {
   });
 
   test("removeDictionaryEntryService deletes entries", async () => {
-    await upsertDictionaryEntryService({
-      guildId: "guild-1",
-      term: "Chronote",
-      definition: "Meeting notes bot",
-      userId: "user-1",
-    });
+    await seedDictionaryEntry("Chronote", "Meeting notes bot");
 
     await removeDictionaryEntryService({
       guildId: "guild-1",
@@ -355,18 +345,8 @@ describe("dictionaryService", () => {
   });
 
   test("clearDictionaryEntriesService deletes all entries", async () => {
-    await upsertDictionaryEntryService({
-      guildId: "guild-1",
-      term: "Chronote",
-      definition: "Meeting notes bot",
-      userId: "user-1",
-    });
-    await upsertDictionaryEntryService({
-      guildId: "guild-1",
-      term: "Discord",
-      definition: "Voice app",
-      userId: "user-1",
-    });
+    await seedDictionaryEntry("Chronote", "Meeting notes bot");
+    await seedDictionaryEntry("Discord", "Voice app");
 
     await clearDictionaryEntriesService("guild-1");
 

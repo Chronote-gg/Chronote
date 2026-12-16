@@ -85,48 +85,32 @@ it("records unavailable and nonspeech assessments without treating them as actua
 });
 
 it("records comparison events independently of detection and counts each submission", async () => {
+  const fast = { mode: "off", phase: "fast", audioSeconds: 2 } as const;
+  const shadow = { mode: "shadow", phase: "slow", audioSeconds: 3 } as const;
+  const enforced = { mode: "enforce", phase: "slow", audioSeconds: 4 } as const;
+
   metrics.recordSpeechCapturedAudio({ mode: "off", audioSeconds: 10 });
   metrics.recordSpeechSnippetOutcome({
-    mode: "off",
-    phase: "fast",
+    ...fast,
     outcome: "transcribed",
-    audioSeconds: 2,
     durationMs: 500,
   });
-  metrics.recordSpeechProviderSubmission({
-    mode: "off",
-    phase: "fast",
-    audioSeconds: 2,
-  });
-  metrics.recordSpeechProviderSubmission({
-    mode: "shadow",
-    phase: "slow",
-    audioSeconds: 3,
-  });
-  metrics.recordSpeechProviderSubmission({
-    mode: "shadow",
-    phase: "slow",
-    audioSeconds: 3,
-  });
+  metrics.recordSpeechProviderSubmission({ ...fast });
+  metrics.recordSpeechProviderSubmission({ ...shadow });
+  metrics.recordSpeechProviderSubmission({ ...shadow });
   metrics.recordSpeechSnippetOutcome({
-    mode: "shadow",
-    phase: "slow",
+    ...shadow,
     outcome: "provider_error",
-    audioSeconds: 3,
     durationMs: 1000,
   });
   metrics.recordSpeechSnippetOutcome({
-    mode: "enforce",
-    phase: "slow",
+    ...enforced,
     outcome: "reused",
-    audioSeconds: 4,
     durationMs: 0,
   });
   metrics.recordSpeechSnippetOutcome({
-    mode: "enforce",
-    phase: "slow",
+    ...enforced,
     outcome: "vad_skipped",
-    audioSeconds: 4,
     durationMs: 10,
   });
   expect(

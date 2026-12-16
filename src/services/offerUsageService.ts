@@ -25,15 +25,7 @@ export async function prepareInitialOfferReservation(
   if (config.stripe.introOfferLedgerEnabled && !authority)
     throw new Error("Fresh offer requires verified history authority");
   const offerId = parsed.data;
-  const priceId = attempt.checkout.line_items?.[0]?.price;
-  const couponId = attempt.checkout.metadata?.intro_offer_coupon_id;
-  if (
-    !priceId ||
-    !couponId ||
-    attempt.checkout.discounts?.length !== 1 ||
-    attempt.checkout.discounts[0].coupon !== couponId
-  )
-    throw new Error("Purchase offer terms are not frozen");
+  const { priceId, couponId } = frozenOfferTerms(attempt);
   const expected = await getOfferUsageRepository().get(
     attempt.guildId,
     offerId,
@@ -69,6 +61,19 @@ export async function prepareInitialOfferReservation(
       },
     }),
   };
+}
+
+function frozenOfferTerms(attempt: PurchaseAttempt) {
+  const priceId = attempt.checkout.line_items?.[0]?.price;
+  const couponId = attempt.checkout.metadata?.intro_offer_coupon_id;
+  if (
+    !priceId ||
+    !couponId ||
+    attempt.checkout.discounts?.length !== 1 ||
+    attempt.checkout.discounts[0].coupon !== couponId
+  )
+    throw new Error("Purchase offer terms are not frozen");
+  return { priceId, couponId };
 }
 
 export async function prepareExpiredOfferRelease(

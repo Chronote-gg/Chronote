@@ -15,84 +15,71 @@ afterEach(() => {
   jest.dontMock("openai");
 });
 
-test("parseMeetingSummaryResponse trims summaries", async () => {
+test.each([
+  {
+    name: "trims summaries",
+    input:
+      '{"summarySentence":"  A short summary.  ","summaryLabel":"  Weekly sync "}',
+    expected: {
+      summarySentence: "A short summary.",
+      summaryLabel: "Weekly sync",
+    },
+  },
+  {
+    name: "returns undefined on empty input",
+    input: " ",
+    expected: undefined,
+  },
+  {
+    name: "drops invalid summaries",
+    input:
+      '{"summarySentence":"First sentence. Second sentence.","summaryLabel":"Too many words in this label"}',
+    expected: {
+      summarySentence: "First sentence. Second sentence.",
+      summaryLabel: undefined,
+    },
+  },
+  {
+    name: "keeps full text when multiple sentences are returned",
+    input:
+      '{"summarySentence":"First sentence. Second sentence! Third?","summaryLabel":"Weekly sync"}',
+    expected: {
+      summarySentence: "First sentence. Second sentence! Third?",
+      summaryLabel: "Weekly sync",
+    },
+  },
+  {
+    name: "avoids splitting on abbreviations",
+    input:
+      '{"summarySentence":"Dr. Smith reviewed version 3.14 changes. Next steps soon.","summaryLabel":"Weekly sync"}',
+    expected: {
+      summarySentence:
+        "Dr. Smith reviewed version 3.14 changes. Next steps soon.",
+      summaryLabel: "Weekly sync",
+    },
+  },
+  {
+    name: "keeps decimals intact",
+    input:
+      '{"summarySentence":"Version 3.14 was released. Next steps soon.","summaryLabel":"Weekly sync"}',
+    expected: {
+      summarySentence: "Version 3.14 was released. Next steps soon.",
+      summaryLabel: "Weekly sync",
+    },
+  },
+  {
+    name: "keeps valid sentence when label is invalid",
+    input:
+      '{"summarySentence":"A single sentence.","summaryLabel":"Weekly sync!"}',
+    expected: {
+      summarySentence: "A single sentence.",
+      summaryLabel: undefined,
+    },
+  },
+])("parseMeetingSummaryResponse $name", async ({ input, expected }) => {
   const { parseMeetingSummaryResponse } =
     await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"  A short summary.  ","summaryLabel":"  Weekly sync "}',
-  );
-  expect(parsed).toEqual({
-    summarySentence: "A short summary.",
-    summaryLabel: "Weekly sync",
-  });
-});
-
-test("parseMeetingSummaryResponse returns undefined on empty input", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(" ");
-  expect(parsed).toBeUndefined();
-});
-
-test("parseMeetingSummaryResponse drops invalid summaries", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"First sentence. Second sentence.","summaryLabel":"Too many words in this label"}',
-  );
-  expect(parsed).toEqual({
-    summarySentence: "First sentence. Second sentence.",
-    summaryLabel: undefined,
-  });
-});
-
-test("parseMeetingSummaryResponse keeps full text when multiple sentences are returned", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"First sentence. Second sentence! Third?","summaryLabel":"Weekly sync"}',
-  );
-  expect(parsed).toEqual({
-    summarySentence: "First sentence. Second sentence! Third?",
-    summaryLabel: "Weekly sync",
-  });
-});
-
-test("parseMeetingSummaryResponse avoids splitting on abbreviations", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"Dr. Smith reviewed version 3.14 changes. Next steps soon.","summaryLabel":"Weekly sync"}',
-  );
-  expect(parsed).toEqual({
-    summarySentence:
-      "Dr. Smith reviewed version 3.14 changes. Next steps soon.",
-    summaryLabel: "Weekly sync",
-  });
-});
-
-test("parseMeetingSummaryResponse keeps decimals intact", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"Version 3.14 was released. Next steps soon.","summaryLabel":"Weekly sync"}',
-  );
-  expect(parsed).toEqual({
-    summarySentence: "Version 3.14 was released. Next steps soon.",
-    summaryLabel: "Weekly sync",
-  });
-});
-
-test("parseMeetingSummaryResponse keeps valid sentence when label is invalid", async () => {
-  const { parseMeetingSummaryResponse } =
-    await import("../../src/services/meetingSummaryService");
-  const parsed = parseMeetingSummaryResponse(
-    '{"summarySentence":"A single sentence.","summaryLabel":"Weekly sync!"}',
-  );
-  expect(parsed).toEqual({
-    summarySentence: "A single sentence.",
-    summaryLabel: undefined,
-  });
+  expect(parseMeetingSummaryResponse(input)).toStrictEqual(expected);
 });
 
 test("generateMeetingSummaries builds prompts and parses response", async () => {

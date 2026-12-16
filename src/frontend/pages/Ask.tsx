@@ -14,10 +14,8 @@ import { notifications } from "@mantine/notifications";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { AskPageLayout } from "../features/ask/AskPageLayout";
 import { buildConversationMessagesUpdate } from "../features/ask/askConversationUtils";
-import {
-  resolveAskCapabilities,
-  useAskRequest,
-} from "../features/ask/useAskRequest";
+import { useAskRequest } from "../features/ask/useAskRequest";
+import { useAskConversationQueries } from "../features/ask/useAskConversationQueries";
 import {
   canShowAskStarting,
   useAskMeetingPicker,
@@ -41,7 +39,6 @@ import {
   resolveConversationData,
   resolveDisplayTitle,
   resolveListIds,
-  resolveListState,
   resolveNextConversationId,
   resolveShareActionDisabled,
   resolveShareBadgeLabel,
@@ -113,72 +110,24 @@ export default function Ask() {
   const chatViewportRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const activeId = isCreatingNew ? null : searchConversationId;
-  const selectedGuild = selectedGuildId
-    ? (guilds.find((guild) => guild.id === selectedGuildId) ?? null)
-    : null;
-  const canManage = selectedGuild?.canManage ?? false;
-
-  const settingsQuery = trpc.ask.settings.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) },
-  );
-  const { agentEnabled, searchEnabled } = resolveAskCapabilities(
-    settingsQuery.data,
-  );
-  const askMembersEnabled = settingsQuery.data?.askMembersEnabled ?? true;
-  const askSharingPolicy = settingsQuery.data?.askSharingPolicy ?? "server";
-  const sharingEnabled = askSharingPolicy !== "off";
-  const publicSharingEnabled = askSharingPolicy === "public";
-  const askAccessAllowed = canManage || askMembersEnabled;
-
-  const listQuery = trpc.ask.listConversations.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    {
-      enabled: Boolean(selectedGuildId && askAccessAllowed),
-      staleTime: 30_000,
-    },
-  );
-  const sharedListQuery = trpc.ask.listSharedConversations.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        askAccessAllowed &&
-        sharingEnabled &&
-        listMode === "shared",
-      ),
-      staleTime: 30_000,
-    },
-  );
-  const conversationQuery = trpc.ask.getConversation.useQuery(
-    { serverId: selectedGuildId ?? "", conversationId: activeId ?? "" },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        askAccessAllowed &&
-        activeId &&
-        listMode !== "shared",
-      ),
-      staleTime: 30_000,
-      placeholderData: (prev) =>
-        prev?.conversation?.id === activeId ? prev : undefined,
-    },
-  );
-  const sharedConversationQuery = trpc.ask.getSharedConversation.useQuery(
-    { serverId: selectedGuildId ?? "", conversationId: activeId ?? "" },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        askAccessAllowed &&
-        activeId &&
-        listMode === "shared" &&
-        sharingEnabled,
-      ),
-      staleTime: 30_000,
-      placeholderData: (prev) =>
-        prev?.conversation?.id === activeId ? prev : undefined,
-    },
-  );
+  const {
+    settingsQuery,
+    agentEnabled,
+    searchEnabled,
+    sharingEnabled,
+    publicSharingEnabled,
+    askAccessAllowed,
+    mineConversations,
+    sharedConversations,
+    listState,
+    conversationQuery,
+    sharedConversationQuery,
+  } = useAskConversationQueries({
+    selectedGuildId,
+    guilds,
+    listMode,
+    activeId,
+  });
   const askMutation = useAskRequest({
     agentEnabled,
     serverId: selectedGuildId,
@@ -191,15 +140,6 @@ export default function Ask() {
   const archiveMutation = trpc.ask.setArchived.useMutation();
   const feedbackMutation = trpc.feedback.submitAsk.useMutation();
 
-  const mineConversations = listQuery.data?.conversations ?? [];
-  const sharedConversations = sharedListQuery.data?.conversations ?? [];
-  const listState = resolveListState({
-    listMode,
-    listQuery,
-    sharedListQuery,
-    conversationQuery,
-    sharedConversationQuery,
-  });
   const activeConversations = useMemo(
     () => mineConversations.filter((conv) => !conv.archivedAt),
     [mineConversations],

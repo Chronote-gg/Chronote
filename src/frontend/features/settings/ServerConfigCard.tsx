@@ -20,6 +20,7 @@ import type { ConfigEntryInput } from "../../types/configEntry";
 import type {
   ConfigOverrideInput,
   ResolvedConfigSnapshotInput,
+  ResolvedConfigValueInput,
 } from "../../types/configSnapshot";
 import { uiOverlays } from "../../uiTokens";
 import type { ConfigTier } from "../../../config/types";
@@ -106,6 +107,14 @@ const resolveEntryDraft = (
 ): ConfigDraftEntry => {
   const existing = draft[entry.key];
   if (existing) return existing;
+  return resolveDefaultDraft(entry, scopeConfig, snapshot);
+};
+
+const resolveDefaultDraft = (
+  entry: ConfigEntryInput,
+  scopeConfig: ReturnType<typeof resolveScopeConfigInput>,
+  snapshot?: ResolvedConfigSnapshotInput,
+): ConfigDraftEntry => {
   const resolvedValue = resolveResolvedValue(snapshot, entry);
   return {
     mode: resolveEntryMode(entry, scopeConfig, resolvedValue),
@@ -128,6 +137,49 @@ const formatInheritedStatus = (source: string, value: unknown) => {
   if (source === "gated") return "Status: Locked";
   return `Status: Inherited from ${formatSourceLabel(source)}`;
 };
+
+function isExperimentalEnabled(
+  draft: Record<string, ConfigDraftEntry>,
+  snapshot?: ResolvedConfigSnapshotInput,
+) {
+  const experimentalEntry = draft[CONFIG_KEYS.features.experimental];
+  return experimentalEntry?.mode === "override"
+    ? Boolean(experimentalEntry.value)
+    : Boolean(
+        snapshot?.values[CONFIG_KEYS.features.experimental]?.value ?? false,
+      );
+}
+
+function resolveEntryLock(
+  entry: ConfigEntryInput,
+  group: string | undefined,
+  tier: ConfigTier | undefined,
+  experimentalEnabled: boolean,
+) {
+  const isExperimentalGroup = group === "Experimental";
+  const isExperimentalToggle = entry.key === CONFIG_KEYS.features.experimental;
+  const isTierLocked = !isTierAllowed(tier, entry.minTier);
+  const isExperimentalLocked =
+    Boolean(entry.requiresExperimentalTag) && !experimentalEnabled;
+  const isLocked =
+    !(isExperimentalGroup && isExperimentalToggle) &&
+    (isExperimentalLocked || isTierLocked);
+  return { isLocked, showLockedStatus: !isExperimentalGroup && isLocked };
+}
+
+function formatEntryStatus(
+  resolved: ResolvedConfigValueInput | undefined,
+  isOverridden: boolean,
+  showLockedStatus: boolean,
+) {
+  if (isOverridden) return "Status: Overridden";
+  if (showLockedStatus) return "Status: Locked";
+  const source = resolved?.source ?? "appconfig";
+  return formatInheritedStatus(
+    source === "gated" ? "appconfig" : source,
+    resolved?.value,
+  );
+}
 
 export function ServerConfigCard({
   busy,
@@ -172,24 +224,13 @@ export function ServerConfigCard({
         };
         return;
       }
-      const resolvedValue = resolveResolvedValue(snapshot, entry);
-      const value = resolveSuggestedValue(entry, resolvedValue);
-      nextDraft[entry.key] = {
-        mode: resolveEntryMode(entry, scopeConfig, resolvedValue),
-        value,
-      };
+      nextDraft[entry.key] = resolveDefaultDraft(entry, scopeConfig, snapshot);
     });
     setDraft(nextDraft);
     setDirty(false);
   }, [dirty, overridesMap, serverEntries, snapshot]);
 
-  const experimentalEntry = draft[CONFIG_KEYS.features.experimental];
-  const experimentalEnabled =
-    experimentalEntry?.mode === "override"
-      ? Boolean(experimentalEntry.value)
-      : Boolean(
-          snapshot?.values[CONFIG_KEYS.features.experimental]?.value ?? false,
-        );
+  const experimentalEnabled = isExperimentalEnabled(draft, snapshot);
 
   const missingRequiredEntries = serverEntries.filter((entry) => {
     const scopeConfig = resolveScopeConfigInput(entry, "server");
@@ -330,11 +371,7 @@ export function ServerConfigCard({
     const nextDraft: Record<string, ConfigDraftEntry> = {};
     serverEntries.forEach((entry) => {
       const scopeConfig = resolveScopeConfigInput(entry, "server");
-      const resolvedValue = resolveResolvedValue(snapshot, entry);
-      nextDraft[entry.key] = {
-        mode: resolveEntryMode(entry, scopeConfig, resolvedValue),
-        value: resolveSuggestedValue(entry, resolvedValue),
-      };
+      nextDraft[entry.key] = resolveDefaultDraft(entry, scopeConfig, snapshot);
     });
     const hasChanges = serverEntries.some((entry) => {
       const current = draft[entry.key];
@@ -386,14 +423,10 @@ export function ServerConfigCard({
   const handleResetEntry = (entry: ConfigEntryInput) => {
     if (!snapshot) return;
     const scopeConfig = resolveScopeConfigInput(entry, "server");
-    const resolvedValue = resolveResolvedValue(snapshot, entry);
-    const value = resolveSuggestedValue(entry, resolvedValue);
+    const next = resolveDefaultDraft(entry, scopeConfig, snapshot);
     setDraft((prev) => ({
       ...prev,
-      [entry.key]: {
-        mode: resolveEntryMode(entry, scopeConfig, resolvedValue),
-        value,
-      },
+      [entry.key]: next,
     }));
     setDirty(true);
   };
@@ -497,29 +530,18 @@ export function ServerConfigCard({
   const renderEntry = (entry: ConfigEntryInput, group?: string) => {
     const scopeConfig = resolveScopeConfigInput(entry, "server");
     const entryDraft = resolveEntryDraft(entry, scopeConfig, draft, snapshot);
-    const resolved = snapshot?.values[entry.key];
-    const resolvedSource = resolved?.source ?? "appconfig";
-    const resolvedValue = resolved?.value;
-    const isExperimentalGroup = group === "Experimental";
-    const isExperimentalToggle =
-      entry.key === CONFIG_KEYS.features.experimental;
-    const isTierLocked = !isTierAllowed(snapshot?.tier, entry.minTier);
-    const isExperimentalLocked =
-      Boolean(entry.requiresExperimentalTag) && !experimentalEnabled;
-    const isLocked = isExperimentalGroup
-      ? !isExperimentalToggle && (isExperimentalLocked || isTierLocked)
-      : isExperimentalLocked || isTierLocked;
+    const { isLocked, showLockedStatus } = resolveEntryLock(
+      entry,
+      group,
+      snapshot?.tier,
+      experimentalEnabled,
+    );
     const isOverridden = entryDraft.mode === "override";
-    const showLockedStatus = !isExperimentalGroup && isLocked;
-    const fallbackSource =
-      !showLockedStatus && resolvedSource === "gated"
-        ? "appconfig"
-        : resolvedSource;
-    const statusLabel = isOverridden
-      ? "Status: Overridden"
-      : showLockedStatus
-        ? "Status: Locked"
-        : formatInheritedStatus(fallbackSource, resolvedValue);
+    const statusLabel = formatEntryStatus(
+      snapshot?.values[entry.key],
+      isOverridden,
+      showLockedStatus,
+    );
     const entryTestId = `settings-config-entry-${entry.key}`;
     const isMissingRequired = missingRequiredKeys.has(entry.key);
     const notesRequired =

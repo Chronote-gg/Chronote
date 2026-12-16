@@ -213,6 +213,14 @@ test.each(["subscription", "billing", "cooldown", "receipt", "history"])(
   },
 );
 
+async function finishAfterSummaryTimeout(finish: () => void) {
+  const offer = claimSummaryUpgrade(meeting());
+  await jest.advanceTimersByTimeAsync(1000);
+  await expect(offer).resolves.toBeUndefined();
+  finish();
+  await jest.advanceTimersByTimeAsync(0);
+}
+
 test("a late history response does not consume a cooldown and the next meeting can retry", async () => {
   let finish!: () => void;
   history.mockReturnValueOnce(
@@ -222,11 +230,7 @@ test("a late history response does not consume a cooldown and the next meeting c
   );
   jest.useFakeTimers();
   try {
-    const offer = claimSummaryUpgrade(meeting());
-    await jest.advanceTimersByTimeAsync(1000);
-    await expect(offer).resolves.toBeUndefined();
-    finish();
-    await jest.advanceTimersByTimeAsync(0);
+    await finishAfterSummaryTimeout(finish);
     expect(claim).not.toHaveBeenCalled();
     expect(history.mock.calls[0][1]?.aborted).toBe(true);
     await expect(claimSummaryUpgrade(meeting())).resolves.toEqual({
@@ -262,11 +266,7 @@ test("a late subscription response cannot start billing reads or consume a recei
   );
   jest.useFakeTimers();
   try {
-    const offer = claimSummaryUpgrade(meeting());
-    await jest.advanceTimersByTimeAsync(1000);
-    await expect(offer).resolves.toBeUndefined();
-    finish();
-    await jest.advanceTimersByTimeAsync(0);
+    await finishAfterSummaryTimeout(finish);
     expect(mockGetSubscription).not.toHaveBeenCalled();
     expect(claim).not.toHaveBeenCalled();
     expect(history).not.toHaveBeenCalled();

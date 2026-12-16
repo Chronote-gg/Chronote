@@ -11,6 +11,7 @@ import { RENEWAL_QUOTE_TTL_MS } from "../utils/renewalConstants";
 import { isPurchaseAnalyticsOptedOut } from "./purchaseReconciliation";
 import { captureRenewalOperationEvent } from "./billingLifecycleAnalytics";
 import {
+  isRenewalComplete,
   renewalBindingSchema,
   renewalOperationSchema,
   type RenewalTerms,
@@ -19,6 +20,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { getSubscriptionRepository } from "../repositories/subscriptionRepository";
 import { getRenewalReactivationRepository } from "../repositories/renewalReactivationRepository";
+import type { GuildSubscription } from "../types/db";
 import type { StripeClient } from "../types/stripe";
 import type {
   RenewalOperation,
@@ -62,6 +64,102 @@ function operationState(
         endsAt: operation.approvedTerms.renewsAt,
       };
 }
+async function readRenewalControl(
+  guildId: string,
+  payerId: string,
+  subscriptionId: string,
+) {
+  const control = await getRenewalReactivationRepository().getControl({
+    guildId,
+  });
+  if (!control) return { present: false };
+  const operation = await getRenewalReactivationRepository().getOperation({
+    guildId,
+    operationId: control.operationId,
+  });
+  const recovery =
+    operation &&
+    operation.payerId === payerId &&
+    operation.subscriptionId === subscriptionId &&
+    !isRenewalComplete(operation)
+      ? operation
+      : undefined;
+  return { present: true, recovery };
+}
+
+function renewalStateFromSource(
+  source: Exclude<RenewalSource, { kind: "terminal" }>,
+  saved: GuildSubscription,
+  {
+    guildId,
+    payerId,
+    now,
+    payer,
+    blocked,
+  }: {
+    guildId: string;
+    payerId: string;
+    now: number;
+    payer: boolean;
+    blocked: boolean;
+  },
+): RenewalState {
+  if (source.cancellationAt === null) {
+    if (["past_due", "unpaid"].includes(source.subscription.status))
+      return { kind: "payment_problem" };
+    return source.kind === "verified"
+      ? { kind: "on", terms: source.terms }
+      : { kind: "unavailable", knownEndsAt: null };
+  }
+  const tier = source.kind === "verified" ? source.terms.tier : saved.tier;
+  const endsAt = iso(source.cancellationAt);
+  if (tier !== "basic" && tier !== "pro")
+    return { kind: "unavailable", knownEndsAt: endsAt };
+  const base = { kind: "off", tier, endsAt } as const;
+  if (!payer) return { ...base, action: { kind: "payer_required" } };
+  if (blocked)
+    return {
+      ...base,
+      action: { kind: "review_in_stripe", reason: "unsupported_state" },
+    };
+  if (source.kind !== "verified")
+    return {
+      ...base,
+      action: { kind: "review_in_stripe", reason: source.reason },
+    };
+  if (!config.stripe.renewalReactivationEnabled)
+    return {
+      ...base,
+      action: { kind: "review_in_stripe", reason: "direct_unavailable" },
+    };
+  if (source.cancellationAt * 1000 <= now)
+    return {
+      ...base,
+      action: { kind: "review_in_stripe", reason: "unverified_terms" },
+    };
+  const quote: RenewalQuote = {
+    purpose: "billing_renewal_v1",
+    nonce: randomUUID(),
+    guildId,
+    payerId,
+    subscriptionId: source.subscription.id,
+    sourceRevision: saved.stripeSyncRevision ?? null,
+    sourceFingerprint: source.sourceFingerprint,
+    terms: source.terms,
+    issuedAt: now,
+    expiresAt: now + RENEWAL_QUOTE_TTL_MS,
+  };
+  return {
+    ...base,
+    action: {
+      kind: "ready",
+      terms: quote.terms,
+      quoteToken: signRenewalQuote(quote),
+      expiresAt: quote.expiresAt,
+    },
+  };
+}
+
 export async function readRenewalState({
   stripe,
   guildId,
@@ -82,24 +180,12 @@ export async function readRenewalState({
   if (!saved?.stripeSubscriptionId) return view({ kind: "not_applicable" });
   let recovery: RenewalOperation | undefined;
   try {
-    const control = await getRenewalReactivationRepository().getControl({
+    const control = await readRenewalControl(
       guildId,
-    });
-    const controlPresent = Boolean(control);
-    if (control) {
-      const operation = await getRenewalReactivationRepository().getOperation({
-        guildId,
-        operationId: control.operationId,
-      });
-      if (
-        operation &&
-        operation.payerId === payerId &&
-        operation.subscriptionId === saved.stripeSubscriptionId &&
-        operation.state !== "succeeded" &&
-        operation.state !== "rejected"
-      )
-        recovery = operation;
-    }
+      payerId,
+      saved.stripeSubscriptionId,
+    );
+    recovery = control.recovery;
     const source = await readRenewalSource({
       stripe,
       guildId,
@@ -119,85 +205,15 @@ export async function readRenewalState({
         ),
         payer,
       );
-    if (
-      source.cancellationAt === null &&
-      ["past_due", "unpaid"].includes(source.subscription.status)
-    )
-      return view({ kind: "payment_problem" }, payer);
-    if (source.cancellationAt === null)
-      return source.kind === "verified"
-        ? view({ kind: "on", terms: source.terms }, payer)
-        : view({ kind: "unavailable", knownEndsAt: null }, payer);
-    const tier = source.kind === "verified" ? source.terms.tier : saved.tier;
-    if (tier !== "basic" && tier !== "pro")
-      return view(
-        { kind: "unavailable", knownEndsAt: iso(source.cancellationAt) },
-        payer,
-      );
-    const base = {
-      kind: "off",
-      tier,
-      endsAt: iso(source.cancellationAt),
-    } satisfies Pick<
-      Extract<RenewalState, { kind: "off" }>,
-      "kind" | "tier" | "endsAt"
-    >;
-    if (!payer) return view({ ...base, action: { kind: "payer_required" } });
-    if (controlPresent && !recovery)
-      return view(
-        {
-          ...base,
-          action: { kind: "review_in_stripe", reason: "unsupported_state" },
-        },
-        true,
-      );
-    if (source.kind !== "verified")
-      return view(
-        {
-          ...base,
-          action: { kind: "review_in_stripe", reason: source.reason },
-        },
-        true,
-      );
-    if (!config.stripe.renewalReactivationEnabled)
-      return view(
-        {
-          ...base,
-          action: { kind: "review_in_stripe", reason: "direct_unavailable" },
-        },
-        true,
-      );
-    if (source.cancellationAt * 1000 <= now)
-      return view(
-        {
-          ...base,
-          action: { kind: "review_in_stripe", reason: "unverified_terms" },
-        },
-        true,
-      );
-    const quote: RenewalQuote = {
-      purpose: "billing_renewal_v1",
-      nonce: randomUUID(),
-      guildId,
-      payerId,
-      subscriptionId: source.subscription.id,
-      sourceRevision: saved.stripeSyncRevision ?? null,
-      sourceFingerprint: source.sourceFingerprint,
-      terms: source.terms,
-      issuedAt: now,
-      expiresAt: now + RENEWAL_QUOTE_TTL_MS,
-    };
     return view(
-      {
-        ...base,
-        action: {
-          kind: "ready",
-          terms: quote.terms,
-          quoteToken: signRenewalQuote(quote),
-          expiresAt: quote.expiresAt,
-        },
-      },
-      true,
+      renewalStateFromSource(source, saved, {
+        guildId,
+        payerId,
+        now,
+        payer,
+        blocked: control.present && !recovery,
+      }),
+      payer,
     );
   } catch {
     if (recovery)

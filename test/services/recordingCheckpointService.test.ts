@@ -357,13 +357,8 @@ function meetingFixture(): RecordingCheckpointMeeting {
     transcribeMeeting: true,
     generateNotes: true,
     reservation: {
-      guildId: history.guildId,
-      meetingId: history.meetingId,
-      ownerInstanceId: "old",
-      executionVersion: 1,
-      voiceOperationAttemptId: "voice",
+      ...ownership,
       reservedAt: Date.parse(history.timestamp),
-      sessionMode: "meeting",
       historyKey: {
         guildId: history.guildId,
         channelId_timestamp: history.channelId_timestamp,
@@ -732,16 +727,21 @@ test("ambiguous producer acknowledgement never advances its verified reference s
   ).toBe(true);
 });
 
+async function committedLiveProducer() {
+  const f = fixture();
+  const producer = f.service.createProducerSession();
+  const meeting = meetingFixture();
+  expect(
+    (await producer.appendArtifactsRecordingCheckpoint(meeting, [segment]))
+      .kind,
+  ).toBe("committed");
+  return { f, producer, meeting };
+}
+
 test.each(["missing", "expired", "replaced", "attempt", "mode"])(
   "live producer refuses %s lease with unchanged history",
   async (kind) => {
-    const f = fixture();
-    const producer = f.service.createProducerSession();
-    const meeting = meetingFixture();
-    expect(
-      (await producer.appendArtifactsRecordingCheckpoint(meeting, [segment]))
-        .kind,
-    ).toBe("committed");
+    const { f, producer, meeting } = await committedLiveProducer();
     const before = meeting.recordingCheckpoint;
     const lease = f.leases.get(history.guildId)!;
     if (kind === "missing") f.leases.delete(history.guildId);
@@ -829,13 +829,7 @@ test("producer uses the publication-time clock after artifact verification", asy
 });
 
 test("producer cannot adopt a later voice attempt with unchanged capture provenance", async () => {
-  const f = fixture();
-  const producer = f.service.createProducerSession();
-  const meeting = meetingFixture();
-  expect(
-    (await producer.appendArtifactsRecordingCheckpoint(meeting, [segment]))
-      .kind,
-  ).toBe("committed");
+  const { f, producer, meeting } = await committedLiveProducer();
   meeting.reservation!.voiceOperationAttemptId = "later";
   f.leases.get(history.guildId)!.voiceOperationAttemptId = "later";
   expect(

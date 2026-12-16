@@ -279,33 +279,49 @@ describe("startProcessingSnippet", () => {
     },
   );
 
-  it("records successful slow transcription when fast does not cover the snippet", async () => {
+  function snippetFixture({
+    userId = "user-1",
+    chunkBytes = 60_000,
+    fileState = { source: "voice", processing: true },
+  }: {
+    userId?: string;
+    chunkBytes?: number;
+    fileState?: Pick<AudioFileData, "source" | "processing">;
+  } = {}) {
     const snippet: AudioSnippet = {
-      userId: "user-1",
+      userId,
       timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(10)],
-      audioBytes: 60000,
-      fastRevision: 1,
-      fastTranscribed: true,
-      lastFastTranscriptBytes: 10,
+      chunks: [Buffer.alloc(chunkBytes)],
+      audioBytes: 60_000,
     };
     const audioFileData: AudioFileData = {
-      userId: snippet.userId,
+      userId,
       timestamp: snippet.timestamp,
-      source: "voice",
-      processing: true,
+      ...fileState,
       audioOnlyProcessing: false,
-      fastTranscripts: [
-        {
-          revision: 1,
-          text: "hello there",
-          createdAt: "2025-01-01T00:00:00.000Z",
-        },
-      ],
     };
     snippet.audioFileData = audioFileData;
+    return {
+      snippet,
+      audioFileData,
+      meeting: buildMeeting(snippet, audioFileData),
+    };
+  }
 
-    const meeting = buildMeeting(snippet, audioFileData);
+  it("records successful slow transcription when fast does not cover the snippet", async () => {
+    const { snippet, audioFileData, meeting } = snippetFixture({
+      chunkBytes: 10,
+    });
+    snippet.fastRevision = 1;
+    snippet.fastTranscribed = true;
+    snippet.lastFastTranscriptBytes = 10;
+    audioFileData.fastTranscripts = [
+      {
+        revision: 1,
+        text: "hello there",
+        createdAt: "2025-01-01T00:00:00.000Z",
+      },
+    ];
     (transcribeSnippet as jest.Mock).mockResolvedValue({
       status: "succeeded",
       admission: { kind: "not_enforced", reason: "off" },
@@ -327,21 +343,7 @@ describe("startProcessingSnippet", () => {
   ] as const)(
     "records one terminal slow $reason failure without placeholder text",
     async ({ reason, queueRejected }) => {
-      const snippet: AudioSnippet = {
-        userId: "user-1",
-        timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-        chunks: [Buffer.alloc(60_000)],
-        audioBytes: 60_000,
-      };
-      const audioFileData: AudioFileData = {
-        userId: snippet.userId,
-        timestamp: snippet.timestamp,
-        source: "voice",
-        processing: true,
-        audioOnlyProcessing: false,
-      };
-      snippet.audioFileData = audioFileData;
-      const meeting = buildMeeting(snippet, audioFileData);
+      const { snippet, audioFileData, meeting } = snippetFixture();
       (transcribeSnippet as jest.Mock).mockResolvedValue({
         status: "failed",
         reason,
@@ -360,22 +362,8 @@ describe("startProcessingSnippet", () => {
   );
 
   it("treats a successful empty slow response as resolved work", async () => {
-    const snippet: AudioSnippet = {
-      userId: "user-1",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(60_000)],
-      audioBytes: 60_000,
-    };
-    const audioFileData: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      source: "voice",
-      processing: true,
-      audioOnlyProcessing: false,
-      transcriptionFailed: true,
-    };
-    snippet.audioFileData = audioFileData;
-    const meeting = buildMeeting(snippet, audioFileData);
+    const { snippet, audioFileData, meeting } = snippetFixture();
+    audioFileData.transcriptionFailed = true;
     (transcribeSnippet as jest.Mock).mockResolvedValue({
       status: "succeeded",
       admission: { kind: "not_enforced", reason: "off" },
@@ -403,21 +391,7 @@ describe("startProcessingSnippet", () => {
     }>((resolve) => {
       resolveFast = resolve;
     });
-    const snippet: AudioSnippet = {
-      userId: "user-1",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(60_000)],
-      audioBytes: 60_000,
-    };
-    const audioFileData: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      source: "voice",
-      processing: true,
-      audioOnlyProcessing: false,
-    };
-    snippet.audioFileData = audioFileData;
-    const meeting = buildMeeting(snippet, audioFileData);
+    const { snippet, audioFileData, meeting } = snippetFixture();
     (transcribeSnippet as jest.Mock)
       .mockReturnValueOnce(fastResult)
       .mockResolvedValueOnce({
@@ -443,30 +417,16 @@ describe("startProcessingSnippet", () => {
   });
 
   it("retains a partial fast prefix when the required slow pass fails", async () => {
-    const snippet: AudioSnippet = {
-      userId: "user-1",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(60_000)],
-      audioBytes: 60_000,
-      lastFastTranscriptBytes: 10,
-    };
-    const audioFileData: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      source: "voice",
-      processing: true,
-      audioOnlyProcessing: false,
-      transcript: "usable prefix",
-      fastTranscripts: [
-        {
-          revision: 1,
-          text: "usable prefix",
-          createdAt: new Date().toISOString(),
-        },
-      ],
-    };
-    snippet.audioFileData = audioFileData;
-    const meeting = buildMeeting(snippet, audioFileData);
+    const { snippet, audioFileData, meeting } = snippetFixture();
+    snippet.lastFastTranscriptBytes = 10;
+    audioFileData.transcript = "usable prefix";
+    audioFileData.fastTranscripts = [
+      {
+        revision: 1,
+        text: "usable prefix",
+        createdAt: new Date().toISOString(),
+      },
+    ];
     (transcribeSnippet as jest.Mock).mockResolvedValue({
       status: "failed",
       reason: "transcription_error",
@@ -480,20 +440,15 @@ describe("startProcessingSnippet", () => {
   });
 
   it("retains an issued slow provider and refuses its late transcript after processing stop", async () => {
-    const snippet: AudioSnippet = {
+    const {
+      snippet,
+      audioFileData: fileData,
+      meeting,
+    } = snippetFixture({
       userId: "synthetic",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(10)],
-      audioBytes: 60000,
-    };
-    const fileData: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      processing: false,
-      audioOnlyProcessing: false,
-    };
-    snippet.audioFileData = fileData;
-    const meeting = buildMeeting(snippet, fileData);
+      chunkBytes: 10,
+      fileState: { processing: false },
+    });
     let finish!: (value: { status: "succeeded"; text: string }) => void;
     jest.mocked(transcribeSnippet).mockReturnValueOnce(
       new Promise((resolve) => {
@@ -519,20 +474,10 @@ describe("startProcessingSnippet", () => {
       const diagnostic = jest
         .spyOn(console, "error")
         .mockImplementation(() => {});
-      const snippet: AudioSnippet = {
+      const { snippet, meeting } = snippetFixture({
         userId: "held-close",
-        timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-        chunks: [Buffer.alloc(60000)],
-        audioBytes: 60000,
-      };
-      const file: AudioFileData = {
-        userId: snippet.userId,
-        timestamp: snippet.timestamp,
-        processing: false,
-        audioOnlyProcessing: false,
-      };
-      snippet.audioFileData = file;
-      const meeting = buildMeeting(snippet, file);
+        fileState: { processing: false },
+      });
       const closing = Promise.withResolvers<void>();
       const allowClose = Promise.withResolvers<void>();
       const handle = {
@@ -579,20 +524,10 @@ describe("startProcessingSnippet", () => {
 
   it("fast transcription retains its separately dispatched live response", async () => {
     jest.useFakeTimers();
-    const snippet: AudioSnippet = {
+    const { snippet, meeting } = snippetFixture({
       userId: "held-live",
-      timestamp: new Date("2025-01-01T00:00:01.000Z").getTime(),
-      chunks: [Buffer.alloc(60000)],
-      audioBytes: 60000,
-    };
-    const file: AudioFileData = {
-      userId: snippet.userId,
-      timestamp: snippet.timestamp,
-      processing: false,
-      audioOnlyProcessing: false,
-    };
-    snippet.audioFileData = file;
-    const meeting = buildMeeting(snippet, file);
+      fileState: { processing: false },
+    });
     let release!: () => void;
     jest.mocked(maybeRespondLive).mockImplementationOnce(
       () =>

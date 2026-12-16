@@ -35,6 +35,16 @@ const buildTextChannel = (
     permissionsFor: jest.fn(() => permissions),
   }) as unknown as TextChannel;
 
+const channelNames = { voiceChannelName: "voice", textChannelName: "notes" };
+
+function missingTextPermission(permission: string) {
+  return {
+    ...channelNames,
+    missingVoicePermissions: [],
+    missingTextPermissions: [permission],
+  };
+}
+
 describe("permissions", () => {
   it("accepts the full autorecord permission set", () => {
     const voiceChannel = buildVoiceChannel(
@@ -109,10 +119,7 @@ describe("permissions", () => {
     expect(
       buildAutoRecordPermissionDmMessage({
         isAdmin: false,
-        voiceChannelName: "voice",
-        textChannelName: "notes",
-        missingVoicePermissions: [],
-        missingTextPermissions: ["Embed Links"],
+        ...missingTextPermission("Embed Links"),
       }),
     ).toContain("Embed Links");
   });
@@ -145,8 +152,7 @@ describe("permissions", () => {
   it("builds a channel warning with scoped missing permissions", () => {
     expect(
       buildAutoRecordPermissionChannelMessage({
-        voiceChannelName: "voice",
-        textChannelName: "notes",
+        ...channelNames,
         missingVoicePermissions: ["Connect"],
         missingTextPermissions: ["Read Message History"],
       }),
@@ -157,8 +163,7 @@ describe("permissions", () => {
 
   it("produces a coherent message when both permission arrays are unexpectedly empty", () => {
     const message = buildAutoRecordPermissionChannelMessage({
-      voiceChannelName: "voice",
-      textChannelName: "notes",
+      ...channelNames,
       missingVoicePermissions: [],
       missingTextPermissions: [],
     });
@@ -172,10 +177,7 @@ describe("permissions", () => {
     expect(
       buildAutoRecordPermissionDmMessage({
         isAdmin: false,
-        voiceChannelName: "voice",
-        textChannelName: "notes",
-        missingVoicePermissions: [],
-        missingTextPermissions: ["Send Messages"],
+        ...missingTextPermission("Send Messages"),
       }),
     ).toContain("please ask an admin");
   });
@@ -184,10 +186,7 @@ describe("permissions", () => {
     expect(
       buildAutoRecordPermissionDmMessage({
         isAdmin: true,
-        voiceChannelName: "voice",
-        textChannelName: "notes",
-        missingVoicePermissions: [],
-        missingTextPermissions: ["Send Messages"],
+        ...missingTextPermission("Send Messages"),
       }),
     ).toBe(
       "Cannot start auto-recording because Chronote is missing permissions in notes channel **notes**: **Send Messages**. Grant those permissions, then have everyone leave and rejoin the voice channel to trigger auto-record again.",

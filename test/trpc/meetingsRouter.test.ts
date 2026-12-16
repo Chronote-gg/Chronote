@@ -1,60 +1,36 @@
 /** @jest-environment node */
+import {
+  createRouterMeeting,
+  routerMeetingId as meetingId,
+  stubRouterNotes,
+} from "./meetingsRouter.fixture";
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
-import { revokeAccessDuringCorrection } from "./meetingCorrectionAccessRace.fixture";
 import { recoveryMeetingDetailHistory } from "./recoveryMeetingDetail.fixture";
 import { registerMeetingChaptersDetailTests } from "./meetingChaptersDetail.tests";
 import { registerMeetingUpdateDeliveryDetailTests } from "./meetingUpdateDeliveryDetail.tests";
-jest.mock("../../src/services/meetingUpdateService", () => ({
-  updateMeeting: jest.fn(),
-}));
 import { updateMeeting } from "../../src/services/meetingUpdateService";
 import {
   savedUpdate,
   expectSavedUpdateAcknowledgment,
 } from "./meetingUpdateResult.fixture";
-import { completedTextResponse } from "../../src/testSupport/openaiResponse";
-
-import "../deployment/coldNetworkGuard.cjs";
-import { verifyCorrectionDisconnect } from "../fixtures/correctionDisconnect";
-import {
-  updateDiscordMessage,
-  createDiscordMessage,
-  deleteDiscordMessage,
-} from "../../src/services/discordMessageService";
-jest.mock("../../src/services/discordMessageService", () => ({
-  updateDiscordMessage: jest.fn(),
-  createDiscordMessage: jest.fn(),
-  deleteDiscordMessage: jest.fn(),
-  fetchDiscordMessage: jest.fn(),
-  updateDiscordMessageEmbeds: jest.fn(),
-}));
-import type { MeetingHistory, FeedbackRecord } from "../../src/types/db";
+import type { FeedbackRecord } from "../../src/types/db";
+import { DiscordApiError } from "../../src/services/discordService";
 import type { MeetingEvent } from "../../src/types/meetingTimeline";
 import { getMockUser } from "../../src/repositories/mockStore";
-import { appRouter } from "../../src/trpc/router";
 import {
   ensureManageGuildWithUserToken,
   ensureUserInGuild,
 } from "../../src/services/guildAccessService";
-import { getMeetingHistoryService } from "../../src/services/meetingHistoryService";
+import {
+  getMeetingHistoryService,
+  updateMeetingArchiveService,
+} from "../../src/services/meetingHistoryService";
 import { buildMeetingTimelineEventsFromHistory } from "../../src/services/meetingTimelineService";
 import { getMeetingSummaryFeedback } from "../../src/services/summaryFeedbackService";
-import { generateMeetingSummaries } from "../../src/services/meetingSummaryService";
 import {
   fetchJsonFromS3,
   getSignedObjectUrl,
 } from "../../src/services/storageService";
-import { createOpenAIClient } from "../../src/services/openaiClient";
-import { getLangfuseChatPrompt } from "../../src/services/langfusePromptService";
-import {
-  getModelChoice,
-  type ModelChoice,
-} from "../../src/services/modelFactory";
-import {
-  resolveChatParamsForRole,
-  resolveModelParamsForContext,
-} from "../../src/services/openaiModelParams";
-import { resolveModelChoicesForContext } from "../../src/services/modelChoiceService";
 import {
   ensureUserCanManageChannel,
   ensureUserCanViewChannel,
@@ -62,86 +38,9 @@ import {
 import { ensureUserCanAccessMeeting } from "../../src/services/meetingAccessService";
 import { checkUserMeetingAccess } from "../../src/services/meetingAccessService";
 import { resolveMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
-import { createDictionaryTeachingTokenStore } from "../../src/services/dictionaryTeachingTokenStore";
-import {
-  listBotGuildsCached,
-  listGuildChannelsCached,
-} from "../../src/services/discordCacheService";
-jest.mock("../../src/services/guildAccessService", () => ({
-  ensureManageGuildWithUserToken: jest.fn(),
-  ensureUserInGuild: jest.fn(),
-  ensureBotInGuild: jest.fn(),
-}));
-
-jest.mock("../../src/services/meetingHistoryService", () => ({
-  getMeetingHistoryService: jest.fn(),
-  listRecentMeetingsForGuildService: jest.fn(),
-  updateMeetingArchiveService: jest.fn(),
-}));
-
-jest.mock("../../src/services/storageService", () => ({
-  fetchJsonFromS3: jest.fn(),
-  getSignedObjectUrl: jest.fn(),
-}));
-
-jest.mock("../../src/services/meetingTimelineService", () => ({
-  ...jest.requireActual("../../src/services/meetingTimelineService"),
-  buildMeetingTimelineEventsFromHistory: jest.fn(() => []),
-}));
-
-jest.mock("../../src/services/summaryFeedbackService", () => ({
-  getMeetingSummaryFeedback: jest.fn(),
-}));
-
-jest.mock("../../src/services/meetingSummaryService", () => ({
-  generateMeetingSummaries: jest.fn(),
-}));
-
-jest.mock("../../src/services/openaiClient", () => ({
-  createOpenAIClient: jest.fn(),
-}));
-
-jest.mock("../../src/services/langfusePromptService", () => ({
-  getLangfuseChatPrompt: jest.fn(),
-}));
-
-jest.mock("../../src/services/modelFactory", () => ({
-  buildModelOverrides: jest.fn((value) => value),
-  getModelChoice: jest.fn(),
-}));
-
-jest.mock("../../src/services/openaiModelParams", () => ({
-  resolveChatParamsForRole: jest.fn(),
-  resolveModelParamsForContext: jest.fn(),
-}));
-
-jest.mock("../../src/services/modelChoiceService", () => ({
-  resolveModelChoicesForContext: jest.fn(),
-}));
-
-jest.mock("../../src/services/discordPermissionsService", () => ({
-  ensureUserCanViewChannel: jest.fn(),
-  ensureUserCanManageChannel: jest.fn(),
-}));
-
-jest.mock("../../src/services/meetingAccessService", () => ({
-  ensureUserCanAccessMeeting: jest.fn(),
-  checkUserMeetingAccess: jest.fn(),
-  resolvePersonalMeetingSharedGuildIds: jest.fn(async () => undefined),
-}));
-
-jest.mock("../../src/services/meetingArtifactAccessService", () => ({
-  resolveMeetingArtifactAccess: jest.fn(),
-  resolveServerMeetingArtifactAccess: jest.fn(),
-}));
-
-jest.mock("../../src/services/discordCacheService", () => ({
-  listBotGuildsCached: jest.fn(),
-  listGuildChannelsCached: jest.fn(),
-  listGuildRolesCached: async () => [],
-}));
-
+import { listGuildChannelsCached } from "../../src/services/discordCacheService";
 import { buildCaller } from "../utils/trpcCaller";
+
 describe("meetings router detail", () => {
   const mockedEnsureManageGuild = jest.mocked(ensureManageGuildWithUserToken);
   const mockedEnsureUserInGuild = jest.mocked(ensureUserInGuild);
@@ -186,21 +85,12 @@ describe("meetings router detail", () => {
   });
 
   test("returns transcript, audio url, and summary feedback", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    const history: MeetingHistory = {
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
+    const history = createRouterMeeting({
       participants: [{ id: "user-1", username: "Tester" }],
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
       notes: "Summary: weekly sync",
       transcriptS3Key: "transcripts/meeting-1.json",
       audioS3Key: "audio/meeting-1.mp3",
-    };
+    });
 
     const transcriptPayload = { text: "Transcript text" };
     const events: MeetingEvent[] = [
@@ -248,7 +138,6 @@ describe("meetings router detail", () => {
   });
 
   test("returns saved processing outcomes and duration after recovery needs review", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
     const history = recoveryMeetingDetailHistory(meetingId);
     mockedGetMeetingHistory.mockResolvedValue(history);
 
@@ -266,21 +155,13 @@ describe("meetings router detail", () => {
   });
 
   test("withholds transcript and audio when server artifact access is disabled", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      participants: [],
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Summary remains available",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      audioS3Key: "audio/meeting-1.mp3",
-    });
+    mockedGetMeetingHistory.mockResolvedValue(
+      createRouterMeeting({
+        notes: "Summary remains available",
+        transcriptS3Key: "transcripts/meeting-1.json",
+        audioS3Key: "audio/meeting-1.mp3",
+      }),
+    );
     mockedResolveMeetingArtifactAccess.mockResolvedValue({
       transcriptAccessEnabled: false,
       audioAccessEnabled: false,
@@ -316,19 +197,10 @@ describe("meetings router detail", () => {
   });
 
   test("uses meeting access checks without requiring current guild membership", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    const history: MeetingHistory = {
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
+    const history = createRouterMeeting({
       participants: [{ id: getMockUser().id, username: "Tester" }],
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
       notes: "Summary: private sync",
-    };
+    });
     mockedEnsureUserInGuild.mockResolvedValue(false);
     mockedGetMeetingHistory.mockResolvedValue(history);
 
@@ -349,19 +221,9 @@ describe("meetings router detail", () => {
   });
 
   test("throws FORBIDDEN when meeting access denies the direct detail request", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      participants: [],
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Summary: private sync",
-    });
+    mockedGetMeetingHistory.mockResolvedValue(
+      createRouterMeeting({ notes: "Summary: private sync" }),
+    );
     mockedCheckMeetingAccess.mockResolvedValueOnce({
       allowed: false,
       missing: ["voice_connect"],
@@ -374,565 +236,98 @@ describe("meetings router detail", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+
+  test("uses the channel ID when detail cannot resolve the channel name", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(createRouterMeeting());
+    mockedListGuildChannels.mockRejectedValueOnce(new Error("unavailable"));
+
+    const result = await buildCaller().meetings.detail({
+      serverId: "guild-1",
+      meetingId,
+    });
+    expect(result.meeting.channelName).toBe("channel-1");
+  });
+
+  test("reports Discord rate limits before reading meeting artifacts", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(
+      createRouterMeeting({ transcriptS3Key: "transcript.json" }),
+    );
+    mockedListGuildChannels.mockRejectedValueOnce(
+      new DiscordApiError(429, "slow down"),
+    );
+
+    await expect(
+      buildCaller().meetings.detail({ serverId: "guild-1", meetingId }),
+    ).rejects.toMatchObject({
+      code: "TOO_MANY_REQUESTS",
+      message: "Discord rate limited. Please retry.",
+    });
+    expect(mockedResolveMeetingArtifactAccess).not.toHaveBeenCalled();
+    expect(mockedFetchJsonFromS3).not.toHaveBeenCalled();
+  });
 });
 
-describe("meetings notes correction mutations", () => {
-  const mockedEnsureManageGuild = jest.mocked(ensureManageGuildWithUserToken);
-  const mockedEnsureUserInGuild = jest.mocked(ensureUserInGuild);
-  const mockedGetMeetingHistory = jest.mocked(getMeetingHistoryService);
-  const mockedFetchJsonFromS3 = jest.mocked(fetchJsonFromS3);
-  const mockedGenerateMeetingSummaries = jest.mocked(generateMeetingSummaries);
-  const mockedCreateOpenAIClient = jest.mocked(createOpenAIClient);
-  const mockedGetLangfuseChatPrompt = jest.mocked(getLangfuseChatPrompt);
-  const mockedGetModelChoice = jest.mocked(getModelChoice);
-  const mockedResolveChatParamsForRole = jest.mocked(resolveChatParamsForRole);
-  const mockedResolveModelParamsForContext = jest.mocked(
-    resolveModelParamsForContext,
-  );
-  const mockedResolveModelChoicesForContext = jest.mocked(
-    resolveModelChoicesForContext,
-  );
-  const mockedEnsureUserCanViewChannel = jest.mocked(ensureUserCanViewChannel);
-  const mockedEnsureUserCanManageChannel = jest.mocked(
-    ensureUserCanManageChannel,
-  );
-  const mockedEnsureMeetingAccess = jest.mocked(ensureUserCanAccessMeeting);
-  const mockedCheckMeetingAccess = jest.mocked(checkUserMeetingAccess);
-  const mockedListBotGuilds = jest.mocked(listBotGuildsCached);
-  const mockedListGuildChannels = jest.mocked(listGuildChannelsCached);
-  const mockedResolveMeetingArtifactAccess = jest.mocked(
-    resolveMeetingArtifactAccess,
-  );
-
-  const mockedUpdateMeeting = jest.mocked(updateMeeting);
-
+describe("meetings metadata access", () => {
+  const archive = jest.mocked(updateMeetingArchiveService);
+  const manageGuild = jest.mocked(ensureManageGuildWithUserToken);
+  const getHistory = jest.mocked(getMeetingHistoryService);
   beforeEach(() => {
     jest.resetAllMocks();
-    mockedEnsureManageGuild.mockResolvedValue(true);
-    mockedEnsureUserInGuild.mockResolvedValue(true);
-    mockedEnsureUserCanViewChannel.mockResolvedValue(true);
-    mockedEnsureUserCanManageChannel.mockResolvedValue(true);
-    mockedEnsureMeetingAccess.mockResolvedValue(true);
-    mockedCheckMeetingAccess.mockResolvedValue({
-      allowed: true,
-      via: "channel_permissions",
-    });
-    mockedListBotGuilds.mockResolvedValue([
-      { id: "guild-1", name: "Mock guild" },
-    ]);
-    mockedListGuildChannels.mockResolvedValue([
-      { id: "channel-1", name: "voice", type: 2 },
-      { id: "text-1", name: "notes", type: 0 },
-    ]);
-    mockedResolveMeetingArtifactAccess.mockResolvedValue({
-      transcriptAccessEnabled: true,
-      audioAccessEnabled: true,
-    });
-    mockedGetLangfuseChatPrompt.mockResolvedValue({
-      messages: [{ role: "user", content: "prompt" }],
-      langfusePrompt: undefined,
-      source: "fallback",
-    });
-    const modelChoice: ModelChoice = { provider: "openai", model: "gpt-test" };
-    mockedGetModelChoice.mockReturnValue(modelChoice);
-    mockedResolveChatParamsForRole.mockReturnValue({});
-    mockedResolveModelParamsForContext.mockResolvedValue({
-      meetingSummary: {
-        samplingMode: "reasoning",
-        reasoningEffort: "none",
-      },
-      notesCorrection: {
-        samplingMode: "reasoning",
-        reasoningEffort: "none",
-      },
-    });
-    mockedResolveModelChoicesForContext.mockResolvedValue({
-      meetingSummary: undefined,
-      notesCorrection: undefined,
-    });
-    const createResponse = jest.fn(async () =>
-      completedTextResponse("Updated notes"),
-    );
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: { create: createResponse },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-    mockedGenerateMeetingSummaries.mockResolvedValue({
-      summarySentence: "New summary sentence",
-      summaryLabel: "New summary label",
-    });
+    archive.mockResolvedValue(true);
   });
 
-  test("actual HTTP correction keeps running after the client disconnects", async () => {
-    let release!: (value: unknown) => void;
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const provider = new Promise((resolve) => {
-      release = resolve;
-    });
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: "channel-1#2025-01-01",
-      meetingId: "synthetic",
-      notes: "Original",
-      notesVersion: 1,
-    } as MeetingHistory);
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: {
-        create: () => {
-          entered();
-          return provider;
-        },
-      },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-    await verifyCorrectionDisconnect({
-      router: appRouter,
-      started,
-      release,
-    });
-  });
-  test.each([true, false])(
-    "actual canonical action ACK=%s settles without caller Discord mutations",
-    async (acknowledged) => {
-      const meetingId = "channel-1#2025-01-01";
-      mockedGetMeetingHistory.mockResolvedValue({
-        guildId: "guild-1",
-        channelId_timestamp: meetingId,
-        channelId: "channel-1",
-        meetingId: "synthetic",
-        notes: "Original",
-        notesVersion: 1,
-        notesChannelId: "synthetic-text",
-        notesMessageIds: ["synthetic-old"],
-      } as MeetingHistory);
-      const token = await buildCaller().meetings.suggestNotesCorrection({
-        serverId: "guild-1",
-        meetingId,
-        suggestion: "Fix",
-      });
-      let release!: () => void,
-        reject!: (error: Error) => void,
-        entered!: () => void;
-      const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      mockedUpdateMeeting.mockImplementationOnce((input) => {
-        if (!input.operation)
-          throw new Error("Correction action requires runtime operation");
-        return input.operation.mutate(() => {
-          entered();
-          return new Promise<ReturnType<typeof savedUpdate>>(
-            (resolve, fail) => {
-              release = () => resolve(savedUpdate());
-              reject = fail;
-            },
-          );
-        });
-      });
-      const task = buildCaller()
-        .meetings.applyNotesCorrection({
-          serverId: "guild-1",
-          meetingId,
-          token: token.token,
-        })
-        .catch((error: unknown) => error);
-      try {
-        await started;
-        if (acknowledged) release();
-        else reject(new Error("Synthetic lost canonical ACK"));
-        await task;
-        expect(updateDiscordMessage).not.toHaveBeenCalled();
-        expect(createDiscordMessage).not.toHaveBeenCalled();
-        expect(deleteDiscordMessage).not.toHaveBeenCalled();
-      } finally {
-        release();
-        await task;
-      }
+  test.each([
+    { allowed: false, code: "FORBIDDEN" },
+    { allowed: null, code: "TOO_MANY_REQUESTS" },
+  ])(
+    "rejects guild metadata changes with $code when the Manage Server check returns $allowed",
+    async ({ allowed, code }) => {
+      getHistory.mockResolvedValue(createRouterMeeting());
+      manageGuild.mockResolvedValue(allowed);
+      const caller = buildCaller().meetings;
+      const target = { serverId: "guild-1", meetingId };
+      await expect(
+        caller.setArchived({ ...target, archived: true }),
+      ).rejects.toMatchObject({ code });
+      await expect(
+        caller.rename({ ...target, meetingName: "Review" }),
+      ).rejects.toMatchObject({ code });
+      expect(archive).not.toHaveBeenCalled();
+      expect(updateMeeting).not.toHaveBeenCalled();
     },
   );
-  test("suggestNotesCorrection returns a diff and token", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
 
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-
-    const result = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "Fix that one thing",
-    });
-
-    expect(result.token).toEqual(expect.any(String));
-    expect(result.changed).toBe(true);
-    expect(result.diff).toContain("- Old notes");
-    expect(result.diff).toContain("+ Updated notes");
-  });
-
-  test("suggestNotesCorrection caps the diff line count", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
-
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-
-    const updated = Array.from(
-      { length: 1000 },
-      (_, idx) => `Line ${idx + 1}`,
-    ).join("\n");
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: { create: async () => completedTextResponse(updated) },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-
-    const result = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "Make it long",
-    });
-
-    expect(result.changed).toBe(true);
-    expect(result.diff.split("\n").length).toBe(600);
-  });
-
-  test("suggestNotesCorrection preserves blank-line changes in diff", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Line 1\nLine 2",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
-
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-
-    const createResponse = jest.fn(async () =>
-      completedTextResponse("Line 1\n\nLine 2"),
-    );
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: { create: createResponse },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-
-    const result = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "Insert a blank line",
-    });
-
-    expect(result.changed).toBe(true);
-    expect(result.diff.length).toBeGreaterThan(0);
-    expect(result.diff.split("\n").some((line) => line === "+ ")).toBe(true);
-  });
-
-  test("suggestNotesCorrection throws when generation fails", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
-
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: {
-        create: async () => {
-          throw new Error("boom");
-        },
-      },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-
-    await expect(
-      buildCaller().meetings.suggestNotesCorrection({
-        serverId: "guild-1",
-        meetingId,
-        suggestion: "Fix it",
-      }),
-    ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
-  });
-
-  test("applyNotesCorrection rejects a revocation during summary generation and clears pending", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    const history = {
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-      summarySentence: "Prev sentence",
-      participants: [],
-    } as MeetingHistory;
-    mockedGetMeetingHistory.mockResolvedValue(history);
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-    const suggestion = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "Fix it",
-    });
-    const read = revokeAccessDuringCorrection(history);
-    await expect(
-      buildCaller().meetings.applyNotesCorrection({
-        serverId: "guild-1",
-        meetingId,
-        token: suggestion.token,
-      }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect((await read())?.notes).toBe("Old notes");
-    await expect(
-      buildCaller().meetings.applyNotesCorrection({
-        serverId: "guild-1",
-        meetingId,
-        token: suggestion.token,
-      }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-
-  test("applyNotesCorrection records provenance and offers bounded teaching context", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "John Smith owns the Apollo rollout.",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 3,
-      summarySentence: "Previous summary",
-      summaryLabel: "Apollo rollout",
-    } as unknown as MeetingHistory);
-    mockedFetchJsonFromS3.mockResolvedValueOnce({
-      text: "Jon Smythe from Apollo owns the rollout.",
-    });
-    const createResponse = jest.fn(async () =>
-      completedTextResponse("Jon Smythe owns the Apollo rollout."),
-    );
-    mockedCreateOpenAIClient.mockReturnValue({
-      responses: { create: createResponse },
-    } as unknown as ReturnType<typeof createOpenAIClient>);
-
-    const suggestion = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "John Smith should be Jon Smythe.",
-    });
-    mockedUpdateMeeting.mockResolvedValueOnce(savedUpdate());
-
-    const result = await buildCaller().meetings.applyNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      token: suggestion.token,
-    });
-
-    expect(result.dictionaryTeachingContextToken).toEqual(expect.any(String));
-    expect(result.dictionaryTeachingContextExpiresAtMs).toEqual(
-      expect.any(Number),
-    );
-    expect(result.dictionaryTeachingInstruction).toBe(
-      "John Smith should be Jon Smythe.",
-    );
-    expect(mockedUpdateMeeting).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mutation: expect.objectContaining({ kind: "correction" }),
-        notesEdit: expect.objectContaining({
-          expectedNotesVersion: 3,
-          source: {
-            type: "notes_correction",
-            correctionId: expect.any(String),
-          },
-          suggestion: expect.objectContaining({
-            correctionId: expect.any(String),
-            source: "web",
-            baseNotesVersion: 3,
-            resultingNotesVersion: 4,
-          }),
-        }),
-        signal: expect.any(AbortSignal),
-        operation: expect.objectContaining({ signal: expect.any(AbortSignal) }),
-      }),
-    );
-  });
-
-  test("omits transcript excerpts from teaching context when transcript access is disabled", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "John Smith owns the Apollo rollout.",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 3,
-    } as unknown as MeetingHistory);
-    mockedFetchJsonFromS3.mockResolvedValueOnce({
-      text: "Jon Smythe from Apollo owns the rollout.",
-    });
-    mockedResolveMeetingArtifactAccess.mockResolvedValue({
-      transcriptAccessEnabled: false,
-      audioAccessEnabled: true,
-    });
-    mockedUpdateMeeting.mockResolvedValueOnce(savedUpdate());
-
-    const suggestion = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "John Smith should be Jon Smythe.",
-    });
-    const result = await buildCaller().meetings.applyNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      token: suggestion.token,
-    });
-
-    const context = await createDictionaryTeachingTokenStore({
-      maxPending: 200,
-    }).getContext(result.dictionaryTeachingContextToken!);
-    expect(context?.context.notesDiff).toBeTruthy();
-    expect(context?.context.transcriptExcerpt).toBeUndefined();
-  });
-
-  test("does not retain dictionary teaching context for a correction requester without Manage Server", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
+  test("only the personal owner can archive with the current access version", async () => {
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "John Smith owns the Apollo rollout.",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-      meetingCreatorId: user.id,
-    } as unknown as MeetingHistory);
-    mockedFetchJsonFromS3.mockResolvedValueOnce({
-      text: "Jon Smythe owns the Apollo rollout.",
-    });
-    mockedUpdateMeeting.mockResolvedValueOnce(savedUpdate());
-    mockedEnsureManageGuild.mockResolvedValue(false);
-
-    const suggestion = await buildCaller(user).meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "John Smith should be Jon Smythe.",
-    });
-    const result = await buildCaller(user).meetings.applyNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      token: suggestion.token,
-    });
-
-    expect(result).toEqual({
-      ok: true,
-      kind: "saved",
-      delivery: savedUpdate().delivery,
-      dictionaryTeachingContextToken: undefined,
-      dictionaryTeachingContextExpiresAtMs: undefined,
-      dictionaryTeachingInstruction: "John Smith should be Jon Smythe.",
-    });
-  });
-
-  test("applyNotesCorrection rejects applying someone else's token", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
-
-    mockedFetchJsonFromS3.mockResolvedValueOnce({ text: "Transcript" });
-    const suggestion = await buildCaller().meetings.suggestNotesCorrection({
-      serverId: "guild-1",
-      meetingId,
-      suggestion: "Fix it",
-    });
-
-    const otherUser = {
-      ...getMockUser(),
-      id: "other-user",
-      username: "OtherUser",
-    };
-
-    await expect(
-      buildCaller(otherUser).meetings.applyNotesCorrection({
-        serverId: "guild-1",
-        meetingId,
-        token: suggestion.token,
+    const serverId = "personal:" + user.id;
+    getHistory.mockResolvedValue(
+      createRouterMeeting({
+        guildId: serverId,
+        ownerUserId: user.id,
+        accessVersion: 8,
       }),
+    );
+    const input = { serverId, meetingId, archived: true };
+    await expect(
+      buildCaller({ ...user, id: "other" }).meetings.setArchived(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(archive).not.toHaveBeenCalled();
+    await expect(
+      buildCaller(user).meetings.setArchived(input),
+    ).resolves.toEqual({ ok: true });
+    expect(archive).toHaveBeenCalledWith({
+      guildId: serverId,
+      channelId_timestamp: meetingId,
+      archived: true,
+      archivedByUserId: user.id,
+      expectedAccessVersion: 8,
+    });
+    expect(manageGuild).not.toHaveBeenCalled();
   });
 });
 
 describe("meetings updateNotes mutation", () => {
-  const mockedEnsureUserInGuild = jest.mocked(
-    (
-      jest.requireMock("../../src/services/guildAccessService") as {
-        ensureUserInGuild: typeof import("../../src/services/guildAccessService").ensureUserInGuild;
-      }
-    ).ensureUserInGuild,
-  );
-  const mockedGetMeetingHistory = jest.mocked(getMeetingHistoryService);
+  const mockedEnsureUserInGuild = jest.mocked(ensureUserInGuild);
   const mockedEnsureUserCanViewChannel = jest.mocked(ensureUserCanViewChannel);
   const mockedEnsureUserCanManageChannel = jest.mocked(
     ensureUserCanManageChannel,
@@ -953,22 +348,8 @@ describe("meetings updateNotes mutation", () => {
   });
 
   test("saves notes for the meeting starter", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      meetingCreatorId: user.id,
-      notesVersion: 3,
-    } as unknown as MeetingHistory);
+    stubRouterNotes({ meetingCreatorId: user.id, notesVersion: 3 });
 
     const delta = { ops: [{ insert: "Hello\n" }] };
     const result = await buildCaller(user).meetings.updateNotes({
@@ -991,22 +372,8 @@ describe("meetings updateNotes mutation", () => {
   });
 
   test("rejects version mismatch with CONFLICT", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      meetingCreatorId: user.id,
-      notesVersion: 3,
-    } as unknown as MeetingHistory);
+    stubRouterNotes({ meetingCreatorId: user.id, notesVersion: 3 });
 
     await expect(
       buildCaller(user).meetings.updateNotes({
@@ -1021,22 +388,11 @@ describe("meetings updateNotes mutation", () => {
   });
 
   test("forbids non-owner edits when not auto-recorded", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
+    stubRouterNotes({
       meetingCreatorId: "someone-else",
       isAutoRecording: false,
       notesVersion: 3,
-    } as unknown as MeetingHistory);
+    });
 
     await expect(
       buildCaller().meetings.updateNotes({
@@ -1049,23 +405,12 @@ describe("meetings updateNotes mutation", () => {
   });
 
   test("allows ManageChannel edits when auto-recorded", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
+    stubRouterNotes({
       meetingCreatorId: "someone-else",
       isAutoRecording: true,
       notesVersion: 1,
-    } as unknown as MeetingHistory);
+    });
 
     const result = await buildCaller(user).meetings.updateNotes({
       serverId: "guild-1",
@@ -1078,71 +423,35 @@ describe("meetings updateNotes mutation", () => {
     expect(mockedEnsureUserCanManageChannel).toHaveBeenCalled();
   });
 
-  test("rejects oversized delta payload", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
+  test.each([
+    {
+      title: "rejects oversized delta payload",
+      insert: "a".repeat(100_000),
+      message: "Notes content is too large to save.",
+    },
+    {
+      title: "rejects empty markdown output",
+      insert: "\n",
+      message: "Notes cannot be empty.",
+    },
+  ])("$title", async ({ insert, message }) => {
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      meetingCreatorId: user.id,
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
+    stubRouterNotes({ meetingCreatorId: user.id, notesVersion: 1 });
 
     await expect(
       buildCaller(user).meetings.updateNotes({
         serverId: "guild-1",
         meetingId,
-        delta: { ops: [{ insert: "a".repeat(100_000) }] },
+        delta: { ops: [{ insert }] },
         expectedPreviousVersion: 1,
       }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  });
-
-  test("rejects empty markdown output", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
-    const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      meetingCreatorId: user.id,
-      notesVersion: 1,
-    } as unknown as MeetingHistory);
-
-    await expect(
-      buildCaller(user).meetings.updateNotes({
-        serverId: "guild-1",
-        meetingId,
-        delta: { ops: [{ insert: "\n" }] },
-        expectedPreviousVersion: 1,
-      }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", message });
+    expect(mockedUpdateMeeting).not.toHaveBeenCalled();
   });
 });
 
 describe("meetings importNotes mutation", () => {
-  const mockedEnsureUserInGuild = jest.mocked(
-    (
-      jest.requireMock("../../src/services/guildAccessService") as {
-        ensureUserInGuild: typeof import("../../src/services/guildAccessService").ensureUserInGuild;
-      }
-    ).ensureUserInGuild,
-  );
+  const mockedEnsureUserInGuild = jest.mocked(ensureUserInGuild);
   const mockedGetMeetingHistory = jest.mocked(getMeetingHistoryService);
   const mockedCheckMeetingAccess = jest.mocked(checkUserMeetingAccess);
   const mockedUpdateMeeting = jest.mocked(updateMeeting);
@@ -1158,22 +467,8 @@ describe("meetings importNotes mutation", () => {
   });
 
   test("saves imported notes with HTTP source metadata", async () => {
-    const meetingId = "channel-1#2025-01-01T00:00:00.000Z";
     const user = getMockUser();
-    mockedGetMeetingHistory.mockResolvedValue({
-      guildId: "guild-1",
-      channelId_timestamp: meetingId,
-      meetingId: "meeting-1",
-      channelId: "channel-1",
-      timestamp: "2025-01-01T00:00:00.000Z",
-      duration: 1800,
-      transcribeMeeting: true,
-      generateNotes: true,
-      notes: "Old notes",
-      transcriptS3Key: "transcripts/meeting-1.json",
-      meetingCreatorId: user.id,
-      notesVersion: 3,
-    } as unknown as MeetingHistory);
+    stubRouterNotes({ meetingCreatorId: user.id, notesVersion: 3 });
 
     const result = await buildCaller(user).meetings.importNotes({
       serverId: "guild-1",

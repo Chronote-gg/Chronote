@@ -37,43 +37,29 @@ function buildBufferWithPeak(options: {
 }
 
 describe("evaluateNoiseGate", () => {
-  test("suppresses silent audio", () => {
-    const buffer = buildBufferWithPeak({ windowCount: 5, windowMs: 20 });
-    const result = evaluateNoiseGate(buffer, baseConfig, {
-      sampleRate,
-      channels,
-      bytesPerSample,
-    });
-    expect(result.shouldTranscribe).toBe(false);
-  });
-
-  test("allows snippets with clear peaks", () => {
+  test.each([
+    { name: "suppresses silent audio", peak: {}, shouldTranscribe: false },
+    {
+      name: "allows snippets with clear peaks",
+      peak: { activeWindows: [2], amplitude: 12000 },
+      shouldTranscribe: true,
+    },
+    {
+      name: "suppresses very low peaks with insufficient active windows",
+      peak: { activeWindows: [1], amplitude: 100 },
+      shouldTranscribe: false,
+    },
+  ])("$name", ({ peak, shouldTranscribe }) => {
     const buffer = buildBufferWithPeak({
       windowCount: 5,
       windowMs: 20,
-      activeWindows: [2],
-      amplitude: 12000,
+      ...peak,
     });
     const result = evaluateNoiseGate(buffer, baseConfig, {
       sampleRate,
       channels,
       bytesPerSample,
     });
-    expect(result.shouldTranscribe).toBe(true);
-  });
-
-  test("suppresses very low peaks with insufficient active windows", () => {
-    const buffer = buildBufferWithPeak({
-      windowCount: 5,
-      windowMs: 20,
-      activeWindows: [1],
-      amplitude: 100,
-    });
-    const result = evaluateNoiseGate(buffer, baseConfig, {
-      sampleRate,
-      channels,
-      bytesPerSample,
-    });
-    expect(result.shouldTranscribe).toBe(false);
+    expect(result.shouldTranscribe).toBe(shouldTranscribe);
   });
 });

@@ -22,6 +22,23 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import MeetingDetailDrawer from "./MeetingDetailDrawer";
+
+function drawerForSelection(selectedMeetingId: string | null) {
+  return (
+    <MantineProvider>
+      <MeetingDetailDrawer
+        opened={selectedMeetingId !== null}
+        selectedMeetingId={selectedMeetingId}
+        selectedGuildId="g1"
+        canManageSelectedGuild
+        channelNameMap={new Map([["c1", "general"]])}
+        invalidateMeetingLists={jest.fn(async () => {})}
+        onClose={jest.fn()}
+      />
+    </MantineProvider>
+  );
+}
+
 describe("MeetingDetailDrawer summary copy", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
   const matchMedia = window.matchMedia.bind(window);
@@ -132,19 +149,7 @@ describe("MeetingDetailDrawer summary copy", () => {
       liveStream: { ...result.liveStream, status: "live" },
       timelineEmptyLabel: "Waiting for the first transcript line...",
     });
-    view.rerender(
-      <MantineProvider>
-        <MeetingDetailDrawer
-          opened
-          selectedMeetingId="m1"
-          selectedGuildId="g1"
-          canManageSelectedGuild
-          channelNameMap={new Map([["c1", "general"]])}
-          invalidateMeetingLists={jest.fn(async () => {})}
-          onClose={jest.fn()}
-        />
-      </MantineProvider>,
-    );
+    view.rerender(drawerForSelection("m1"));
     expect(screen.getByText("Live transcript")).toBeInTheDocument();
     expect(screen.queryByText("Status unavailable")).not.toBeInTheDocument();
     expect(
@@ -216,19 +221,7 @@ describe("MeetingDetailDrawer summary copy", () => {
       detail: null,
       meeting: null,
     });
-    view.rerender(
-      <MantineProvider>
-        <MeetingDetailDrawer
-          opened={false}
-          selectedMeetingId={null}
-          selectedGuildId="g1"
-          canManageSelectedGuild
-          channelNameMap={new Map([["c1", "general"]])}
-          invalidateMeetingLists={jest.fn(async () => {})}
-          onClose={jest.fn()}
-        />
-      </MantineProvider>,
-    );
+    view.rerender(drawerForSelection(null));
 
     useMeetingDetailMock.mockReturnValue(
       buildUseMeetingDetailResult({
@@ -236,19 +229,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         meeting: buildMeeting({ meetingName: "Updated elsewhere" }),
       }),
     );
-    view.rerender(
-      <MantineProvider>
-        <MeetingDetailDrawer
-          opened
-          selectedMeetingId="m1"
-          selectedGuildId="g1"
-          canManageSelectedGuild
-          channelNameMap={new Map([["c1", "general"]])}
-          invalidateMeetingLists={jest.fn(async () => {})}
-          onClose={jest.fn()}
-        />
-      </MantineProvider>,
-    );
+    view.rerender(drawerForSelection("m1"));
 
     fireEvent.click(screen.getByLabelText("Rename meeting"));
     expect(await screen.findByTestId("meeting-rename-input")).toHaveValue(
@@ -633,19 +614,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         }),
       }),
     );
-    view.rerender(
-      <MantineProvider>
-        <MeetingDetailDrawer
-          opened
-          selectedMeetingId="m1"
-          selectedGuildId="g1"
-          canManageSelectedGuild
-          channelNameMap={new Map([["c1", "general"]])}
-          invalidateMeetingLists={jest.fn(async () => {})}
-          onClose={jest.fn()}
-        />
-      </MantineProvider>,
-    );
+    view.rerender(drawerForSelection("m1"));
 
     const offer = jest
       .mocked(notifications.show)
@@ -680,19 +649,7 @@ describe("MeetingDetailDrawer summary copy", () => {
         meeting: buildMeeting({ id: "m2", meetingId: "meeting-2" }),
       }),
     );
-    view.rerender(
-      <MantineProvider>
-        <MeetingDetailDrawer
-          opened
-          selectedMeetingId="m2"
-          selectedGuildId="g1"
-          canManageSelectedGuild
-          channelNameMap={new Map([["c1", "general"]])}
-          invalidateMeetingLists={jest.fn(async () => {})}
-          onClose={jest.fn()}
-        />
-      </MantineProvider>,
-    );
+    view.rerender(drawerForSelection("m2"));
 
     await waitFor(() =>
       expect(notifications.hide).toHaveBeenCalledWith(

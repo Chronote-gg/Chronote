@@ -383,28 +383,18 @@ async function handleListAutoRecord(interaction: ChatInputCommandInteraction) {
     for (const setting of settings) {
       const resolvedTextChannelId =
         setting.textChannelId ?? defaultNotesChannelId;
-      if (setting.recordAll) {
-        const textChannel = interaction.guild!.channels.cache.get(
-          resolvedTextChannelId ?? "",
-        );
-        embed.addFields({
-          name: "📹 All Voice Channels",
-          value: `Text Channel: ${textChannel ? textChannel.name : "Default notes channel"}\nStatus: ${setting.enabled ? "✅ Enabled" : "❌ Disabled"}`,
-          inline: false,
-        });
-      } else {
-        const voiceChannel = interaction.guild!.channels.cache.get(
-          setting.channelId,
-        );
-        const textChannel = interaction.guild!.channels.cache.get(
-          resolvedTextChannelId ?? "",
-        );
-        embed.addFields({
-          name: `🎤 ${voiceChannel ? voiceChannel.name : "Unknown Channel"}`,
-          value: `Text Channel: ${textChannel ? textChannel.name : "Default notes channel"}\nStatus: ${setting.enabled ? "✅ Enabled" : "❌ Disabled"}`,
-          inline: true,
-        });
-      }
+      const channels = interaction.guild!.channels.cache;
+      const voiceChannel = setting.recordAll
+        ? undefined
+        : channels.get(setting.channelId);
+      const textChannel = channels.get(resolvedTextChannelId ?? "");
+      embed.addFields({
+        name: setting.recordAll
+          ? "📹 All Voice Channels"
+          : `🎤 ${voiceChannel ? voiceChannel.name : "Unknown Channel"}`,
+        value: `Text Channel: ${textChannel ? textChannel.name : "Default notes channel"}\nStatus: ${setting.enabled ? "✅ Enabled" : "❌ Disabled"}`,
+        inline: !setting.recordAll,
+      });
     }
 
     await interaction.reply({ embeds: [embed] });

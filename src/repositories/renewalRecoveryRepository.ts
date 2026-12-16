@@ -54,14 +54,9 @@ async function get(key: string): Promise<RenewalRecovery | undefined> {
     throw new Error("Stored renewal recovery identity mismatch");
   return record;
 }
-async function write(input: {
-  next: RenewalRecovery;
-  expectedRevision?: string;
-  expectedPointer?: RenewalRecoveryPointer;
-  supersededWatch?: Extract<RenewalRecovery, { state: "watching" }>;
-  expectedSubscription: GuildSubscription;
-  blocking: boolean;
-}): Promise<boolean> {
+async function write(
+  input: Parameters<typeof writeRenewalRecoveryRecord>[0],
+): Promise<boolean> {
   const next = renewalRecoverySchema.parse(input.next);
   if (input.blocking !== isRenewalRecoveryBlocking(next))
     throw new Error("Renewal recovery fence must match state");
@@ -72,10 +67,11 @@ async function write(input: {
   const key = renewalRecoveryKey(next);
   const current = store.renewalRecoveryPointers.get(next.guildId);
   if (
-    subscription?.stripeSubscriptionId !== next.subscriptionId ||
-    subscription?.stripeSubscriptionId !==
+    !subscription ||
+    subscription.stripeSubscriptionId !== next.subscriptionId ||
+    subscription.stripeSubscriptionId !==
       input.expectedSubscription.stripeSubscriptionId ||
-    subscription?.stripeSyncRevision !==
+    subscription.stripeSyncRevision !==
       input.expectedSubscription.stripeSyncRevision ||
     current?.revision !== input.expectedPointer?.revision ||
     store.renewalRecoveryRecords.get(key)?.revision !== input.expectedRevision

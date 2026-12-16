@@ -1,41 +1,7 @@
 import { marshall } from "@aws-sdk/util-dynamodb";
+import { mockTokenStoreDynamo } from "../fixtures/tokenStoreDynamo";
 
-const sendMock = jest.fn();
-
-jest.mock("@aws-sdk/client-dynamodb", () => {
-  class GetItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class PutItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class DeleteItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class DynamoDBClient {
-    send = sendMock;
-    constructor() {}
-  }
-
-  return {
-    DynamoDBClient,
-    GetItemCommand,
-    PutItemCommand,
-    DeleteItemCommand,
-  };
-});
+const sendMock = mockTokenStoreDynamo();
 
 describe("dictionaryTeachingTokenStore DynamoDB parsing", () => {
   const originalMockMode = process.env.MOCK_MODE;

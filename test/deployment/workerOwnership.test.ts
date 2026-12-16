@@ -39,7 +39,7 @@ import {
   processPersonalMediaUpload,
 } from "../../src/services/personalMediaUploadProcessingService";
 import { PERSONAL_MEDIA_UPLOAD_WORKER_CLAIM_RENEWAL_MS } from "../../src/constants";
-import type { PersonalMediaUploadJobRecord } from "../../src/types/db";
+import { buildQueuedWavUpload } from "../../src/testSupport/personalMediaUploadFixtures";
 
 jest.mock("../../src/services/personalMediaUploadProcessingService", () => ({
   createPersonalMediaProcessingMeeting: jest.fn(),
@@ -57,17 +57,7 @@ test("claimed work renews after polling stops and aborts its run once the claim 
   jest.useFakeTimers({ now: 100_000 });
   const instanceId = getRuntimeInstanceId();
   const uploads = getPersonalMediaUploadRepository();
-  const job: PersonalMediaUploadJobRecord = {
-    uploadId: "held-upload",
-    ownerUserId: "synthetic-owner",
-    status: "queued",
-    mediaKind: "audio",
-    sourceS3Key: "synthetic-source",
-    contentType: "audio/wav",
-    fileSize: 10,
-    createdAt: "now",
-    updatedAt: "now",
-  };
+  const job = buildQueuedWavUpload("held-upload");
   await uploads.write(job);
   const providerGate = barrier();
   const providerStarted = barrier();

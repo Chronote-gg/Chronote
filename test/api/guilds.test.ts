@@ -2,14 +2,27 @@
 
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import express from "express";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
+import {
+  listenApiServer,
+  closeServer,
+  requestJson,
+} from "../../src/testSupport/apiServer";
+import { SERVER_CONTEXT_KEYS } from "../../src/config/keys";
+import {
+  clearConfigOverrideForScope,
+  setConfigOverrideForScope,
+} from "../../src/services/configOverridesService";
 import { registerGuildRoutes } from "../../src/api/guilds";
 import {
   ensureBotInGuild,
   ensureManageGuildWithUserToken,
 } from "../../src/services/guildAccessService";
 import { listGuildChannelsCached } from "../../src/services/discordCacheService";
+
+jest.mock("../../src/services/configOverridesService", () => ({
+  setConfigOverrideForScope: jest.fn(),
+  clearConfigOverrideForScope: jest.fn(),
+}));
 
 jest.mock("../../src/services/guildAccessService", () => ({
   ensureBotInGuild: jest.fn(),
@@ -28,6 +41,7 @@ const mockedListGuildChannels = jest.mocked(listGuildChannelsCached);
 
 const createServer = () => {
   const app = express();
+  app.use(express.json());
   app.use((req, _res, next) => {
     (req as { isAuthenticated?: () => boolean }).isAuthenticated = () => true;
     req.user = { id: "user-1", accessToken: "token" };
@@ -35,37 +49,22 @@ const createServer = () => {
     next();
   });
   registerGuildRoutes(app);
-  const server = app.listen(0);
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${port}` };
+  return listenApiServer(app);
 };
 
-const requestJson = async (url: string) =>
-  new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
-    const req = http.request(url, { method: "GET" }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk) => {
-        body += chunk;
-      });
-      res.on("end", () => {
-        resolve({ statusCode: res.statusCode ?? 0, body });
-      });
+const postContext = async (updates: Record<string, unknown>) => {
+  const { server, baseUrl } = createServer();
+  try {
+    const response = await fetch(`${baseUrl}/api/guilds/guild-1/context`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
     });
-    req.on("error", reject);
-    req.end();
-  });
-
-const closeServer = async (server: http.Server) =>
-  new Promise<void>((resolve, reject) => {
-    server.close((error) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve();
-    });
-  });
+    return { status: response.status, body: await response.json() };
+  } finally {
+    await closeServer(server);
+  }
+};
 
 describe("guild REST routes", () => {
   beforeEach(() => {
@@ -111,5 +110,79 @@ describe("guild REST routes", () => {
     } finally {
       await closeServer(server);
     }
+  });
+
+  test("checks Manage Guild before looking up the bot or applying context updates", async () => {
+    mockedEnsureManageGuild.mockResolvedValue(false);
+    await expect(postContext({ context: "notes" })).resolves.toEqual({
+      status: 403,
+      body: { error: "Manage Guild required" },
+    });
+    expect(mockedEnsureBotInGuild).not.toHaveBeenCalled();
+    expect(setConfigOverrideForScope).not.toHaveBeenCalled();
+    expect(clearConfigOverrideForScope).not.toHaveBeenCalled();
+  });
+
+  test("does not update context while the bot is absent", async () => {
+    mockedEnsureManageGuild.mockResolvedValue(true);
+    mockedEnsureBotInGuild.mockResolvedValue(false);
+    await expect(postContext({ context: "notes" })).resolves.toEqual({
+      status: 400,
+      body: { error: "Bot is not in that guild" },
+    });
+    expect(setConfigOverrideForScope).not.toHaveBeenCalled();
+    expect(clearConfigOverrideForScope).not.toHaveBeenCalled();
+  });
+
+  test("rejects an empty context update without clearing overrides", async () => {
+    mockedEnsureManageGuild.mockResolvedValue(true);
+    await expect(postContext({})).resolves.toEqual({
+      status: 400,
+      body: { error: "No updates provided" },
+    });
+    expect(setConfigOverrideForScope).not.toHaveBeenCalled();
+    expect(clearConfigOverrideForScope).not.toHaveBeenCalled();
+  });
+
+  test("trims instructions, clears the channel and normalizes tags in request order", async () => {
+    mockedEnsureManageGuild.mockResolvedValue(true);
+    await expect(
+      postContext({
+        context: "  Weekly notes  ",
+        defaultNotesChannelId: null,
+        defaultTags: [" review ", "review", "", "meeting"],
+      }),
+    ).resolves.toEqual({ status: 200, body: { ok: true } });
+
+    const scope = { scope: "server", guildId: "guild-1" };
+    const set = jest.mocked(setConfigOverrideForScope);
+    const clear = jest.mocked(clearConfigOverrideForScope);
+    expect(set.mock.calls).toEqual([
+      [scope, SERVER_CONTEXT_KEYS.context, "Weekly notes", "user-1"],
+      [scope, SERVER_CONTEXT_KEYS.defaultTags, "review, meeting", "user-1"],
+    ]);
+    expect(clear.mock.calls).toEqual([
+      [scope, SERVER_CONTEXT_KEYS.defaultNotesChannelId],
+    ]);
+    const [instructions, tags] = set.mock.invocationCallOrder;
+    const [channel] = clear.mock.invocationCallOrder;
+    expect(instructions).toBeLessThan(channel);
+    expect(channel).toBeLessThan(tags);
+  });
+
+  test("clears blank context and tags while leaving omitted settings alone", async () => {
+    mockedEnsureManageGuild.mockResolvedValue(true);
+    await expect(
+      postContext({ context: "   ", defaultTags: [" "] }),
+    ).resolves.toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    const scope = { scope: "server", guildId: "guild-1" };
+    expect(jest.mocked(clearConfigOverrideForScope).mock.calls).toEqual([
+      [scope, SERVER_CONTEXT_KEYS.context],
+      [scope, SERVER_CONTEXT_KEYS.defaultTags],
+    ]);
+    expect(setConfigOverrideForScope).not.toHaveBeenCalled();
   });
 });

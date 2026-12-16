@@ -6,7 +6,11 @@ import {
 } from "../types/renewalRecovery";
 import { assertRecurringOfferInvoice } from "./firstOfferInvoiceEvidence";
 import type Stripe from "stripe";
-import type { StripeClient, StripeSubscription } from "../types/stripe";
+import type {
+  StripeClient,
+  StripeSubscription,
+  StripeInvoice,
+} from "../types/stripe";
 import type { BillingChangeOperation } from "../types/billingChange";
 import {
   isUnappliedChangeSourceInvalidated,
@@ -343,15 +347,23 @@ async function restoreOriginalCancellation(
       changeIdempotency(operation, "restore-original-cancellation"),
     ),
   );
-  const expected =
-    original?.at ?? (original?.atPeriodEnd ? operation.source.periodEnd : null);
   return (
     unchangedService(restored, operation) &&
-    (expected
-      ? restored.cancel_at === expected
-      : !restored.cancel_at && !restored.cancel_at_period_end)
+    matchesOriginalCancellation(restored, original, operation.source.periodEnd)
   );
 }
+
+function matchesOriginalCancellation(
+  subscription: StripeSubscription,
+  original: BillingChangeOperation["source"]["cancellation"],
+  periodEnd: number,
+) {
+  const expected = original?.at ?? (original?.atPeriodEnd ? periodEnd : null);
+  return expected
+    ? subscription.cancel_at === expected
+    : !subscription.cancel_at && !subscription.cancel_at_period_end;
+}
+
 export async function readScheduledChangeSettlement(
   stripe: StripeClient,
   operation: Scheduled,
@@ -474,7 +486,7 @@ function recurringInvoiceReason(reason: Stripe.Invoice["billing_reason"]) {
   return null;
 }
 export function isScheduledInvoice(
-  invoice: import("../types/stripe").StripeInvoice,
+  invoice: StripeInvoice,
   operation: ScheduledInvoiceOperation,
   periodStart = operation.source.periodEnd,
 ) {
@@ -494,6 +506,23 @@ export function isScheduledInvoice(
   } else if (!isUndiscountedScheduledInvoice(invoice, operation)) {
     return false;
   }
+  return (
+    isPaidChangeInvoice(invoice, operation) &&
+    !invoice.lines.has_more &&
+    invoice.lines.data.some(
+      (line) =>
+        line.parent?.subscription_item_details?.subscription ===
+          operation.source.subscriptionId &&
+        matchesTargetPrice(line, operation) &&
+        line.period.start === periodStart,
+    )
+  );
+}
+
+function isPaidChangeInvoice(
+  invoice: StripeInvoice,
+  operation: ScheduledInvoiceOperation,
+) {
   const details = invoice.parent?.subscription_details;
   return (
     invoice.status === "paid" &&
@@ -503,17 +532,7 @@ export function isScheduledInvoice(
     invoice.livemode === (operation.mode === "live") &&
     stripeId(invoice.customer) === operation.source.customerId &&
     stripeId(details?.subscription) === operation.source.subscriptionId &&
-    details?.metadata?.chronote_change_operation === operation.operationId &&
-    !invoice.lines.has_more &&
-    invoice.lines.data.some(
-      (line) =>
-        line.parent?.subscription_item_details?.subscription ===
-          operation.source.subscriptionId &&
-        line.pricing?.price_details?.price === operation.target.priceId &&
-        line.quantity === 1 &&
-        line.amount === operation.target.unitAmount &&
-        line.period.start === periodStart,
-    )
+    details?.metadata?.chronote_change_operation === operation.operationId
   );
 }
 
@@ -521,8 +540,46 @@ type ScheduledInvoiceOperation = Pick<
   BillingChangeOperation,
   "source" | "target" | "mode" | "operationId"
 >;
+function matchesTargetPrice(
+  line: Stripe.InvoiceLineItem,
+  operation: ScheduledInvoiceOperation,
+) {
+  return (
+    line.pricing?.price_details?.price === operation.target.priceId &&
+    line.quantity === 1 &&
+    line.amount === operation.target.unitAmount
+  );
+}
+
+function undiscountedLineKind(
+  line: Stripe.InvoiceLineItem,
+  invoice: StripeInvoice,
+  operation: ScheduledInvoiceOperation,
+) {
+  if (
+    line.invoice !== invoice.id ||
+    line.livemode !== invoice.livemode ||
+    line.currency !== invoice.currency ||
+    line.discounts?.length ||
+    line.discount_amounts?.length
+  )
+    return "invalid";
+  const service = line.parent?.subscription_item_details;
+  if (!service)
+    return line.parent?.type === "invoice_item_details"
+      ? "invoice_item"
+      : "invalid";
+  if (
+    service.subscription !== operation.source.subscriptionId ||
+    service.proration ||
+    !matchesTargetPrice(line, operation)
+  )
+    return "invalid";
+  return "service";
+}
+
 function isUndiscountedScheduledInvoice(
-  invoice: import("../types/stripe").StripeInvoice,
+  invoice: StripeInvoice,
   operation: ScheduledInvoiceOperation,
 ): boolean {
   if (
@@ -534,26 +591,9 @@ function isUndiscountedScheduledInvoice(
   let total = 0;
   let services = 0;
   for (const line of invoice.lines.data) {
-    if (
-      line.invoice !== invoice.id ||
-      line.livemode !== invoice.livemode ||
-      line.currency !== invoice.currency ||
-      line.discounts?.length ||
-      line.discount_amounts?.length
-    )
-      return false;
-    const service = line.parent?.subscription_item_details;
-    if (service) {
-      if (
-        service.subscription !== operation.source.subscriptionId ||
-        service.proration ||
-        line.pricing?.price_details?.price !== operation.target.priceId ||
-        line.quantity !== 1 ||
-        line.amount !== operation.target.unitAmount
-      )
-        return false;
-      services++;
-    } else if (line.parent?.type !== "invoice_item_details") return false;
+    const kind = undiscountedLineKind(line, invoice, operation);
+    if (kind === "invalid") return false;
+    if (kind === "service") services++;
     total +=
       line.amount +
       (line.taxes ?? []).reduce(

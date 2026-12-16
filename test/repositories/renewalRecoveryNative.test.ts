@@ -23,33 +23,33 @@ import {
 } from "../../src/db";
 import { changeOperation, changePointer } from "../fixtures/billingChange";
 import { renewalOperation, renewalSubscription } from "../fixtures/renewal";
+import { renewalWatchInput } from "../fixtures/renewalRecoveryWatch";
 
 const original = config.mock.enabled;
 afterEach(() => {
   config.mock.enabled = original;
   jest.restoreAllMocks();
 });
-const record = () =>
-  renewalRecoverySchema.parse({
+function record() {
+  return renewalRecoverySchema.parse({
+    ...renewalWatchInput(),
     guildId: changePointer.guildId,
     subscriptionId: changePointer.stripeSubscriptionId,
-    customerId: "cus_owned",
     payerId: changeOperation.payerId,
-    mode: "test",
-    revision: "r1",
-    paid: {
-      invoiceId: "in_paid",
-      priceId: "price_pro",
-      tier: "pro",
-      interval: "year",
-      periodStart: 1,
-      periodEnd: 1000000,
-    },
-    scheduledOperationId: null,
-    enforcementAccepted: false,
-    state: "watching",
-    nextCheckAt: 1000000,
   });
+}
+
+function recoveryTransactionItems(
+  calls: Parameters<DynamoDBClient["send"]>[],
+  message: string,
+) {
+  const transaction = calls
+    .map(([command]) => command)
+    .find((command) => command instanceof TransactWriteItemsCommand);
+  if (!transaction) throw new Error(message);
+  return transaction.input.TransactItems ?? [];
+}
+
 test("native registration atomically fences saved subscription and current pointer", async () => {
   config.mock.enabled = false;
   const send = jest
@@ -61,12 +61,10 @@ test("native registration atomically fences saved subscription and current point
       expectedSubscription: changePointer,
     }),
   ).toBe(true);
-  const command = send.mock.calls
-    .map((call) => call[0])
-    .find((value) => value instanceof TransactWriteItemsCommand);
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Expected recovery transaction");
-  const items = command.input.TransactItems ?? [];
+  const items = recoveryTransactionItems(
+    send.mock.calls,
+    "Expected recovery transaction",
+  );
   expect(items).toHaveLength(3);
   expect(items[0].ConditionCheck?.ConditionExpression).toContain(
     "#stripeSyncRevision = :stripeSyncRevision",
@@ -222,12 +220,10 @@ test("native replacement archives the old watch in the same pointer transaction"
       expectedSubscription: changePointer,
     }),
   ).toBe(true);
-  const command = send.mock.calls
-    .map((call) => call[0])
-    .find((value) => value instanceof TransactWriteItemsCommand);
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Expected replacement transaction");
-  const items = command.input.TransactItems ?? [];
+  const items = recoveryTransactionItems(
+    send.mock.calls,
+    "Expected replacement transaction",
+  );
   expect(items).toHaveLength(4);
   expect(items[0].Update).toMatchObject({
     Key: marshall({ guildId: oldKey }),

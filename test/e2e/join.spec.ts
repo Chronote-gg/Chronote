@@ -1,4 +1,8 @@
 import { expect, test } from "./fixtures";
+import {
+  expectDocumentFitsViewport,
+  expectDocumentScrolls,
+} from "./documentLayout";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import type { FirstMeetingState } from "../../src/types/firstMeeting";
 
@@ -45,19 +49,8 @@ for (const width of [390, 768, 1280]) {
       ),
     ).toBeVisible();
     expect(await page.locator("details").getAttribute("open")).toBeNull();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    const scroll = await page.evaluate(() => {
-      const element = document.scrollingElement!;
-      const canScroll = element.scrollHeight > element.clientHeight;
-      element.scrollTop = 200;
-      return { canScroll, top: element.scrollTop };
-    });
-    expect(scroll.canScroll).toBe(true);
-    expect(scroll.top).toBeGreaterThan(0);
+    await expectDocumentFitsViewport(page);
+    await expectDocumentScrolls(page);
     await page
       .getByTestId("join-hero")
       .getByRole("link", { name: "Open portal" })

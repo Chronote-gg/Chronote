@@ -32,7 +32,7 @@ import { getStripeClient } from "../../services/stripeClient";
 import { config } from "../../services/configService";
 import { requireManageGuild } from "../permissions";
 import { authedProcedure, manageGuildProcedure, router } from "../trpc";
-import type { BillingInterval, PaidTier } from "../../types/pricing";
+import type { StripeClient } from "../../types/stripe";
 import {
   PURCHASE_SOURCES,
   RECORDING_LIMIT_TYPES,
@@ -68,27 +68,66 @@ const me = authedProcedure
     });
   });
 
-const checkout = manageGuildProcedure
-  .input(
-    z.object({
-      serverId: z.string(),
-      tier: z.enum(["basic", "pro"]),
-      interval: z.enum(["month", "year"]).default("month"),
-      promotionCode: z.string().optional(),
-      savedPromotionCode: z.string().max(200).optional(),
-      expectedOffer: z
-        .enum(["none", "basic_intro_v1", "basic_annual_intro_v1"])
-        .optional(),
-      offerChoice: z.enum(["automatic", "promotion"]).default("automatic"),
-      source: z.enum(PURCHASE_SOURCES).catch("unknown").default("direct"),
-      limitType: z.enum(RECORDING_LIMIT_TYPES).optional().catch(undefined),
-      limitSurface: z
-        .enum(RECORDING_LIMIT_SURFACES)
-        .optional()
-        .catch(undefined),
-      analyticsDisabled: z.boolean().optional(),
-    }),
+const checkoutInput = z.object({
+  serverId: z.string(),
+  tier: z.enum(["basic", "pro"]),
+  interval: z.enum(["month", "year"]).default("month"),
+  promotionCode: z.string().optional(),
+  savedPromotionCode: z.string().max(200).optional(),
+  expectedOffer: z
+    .enum(["none", "basic_intro_v1", "basic_annual_intro_v1"])
+    .optional(),
+  offerChoice: z.enum(["automatic", "promotion"]).default("automatic"),
+  source: z.enum(PURCHASE_SOURCES).catch("unknown").default("direct"),
+  limitType: z.enum(RECORDING_LIMIT_TYPES).optional().catch(undefined),
+  limitSurface: z.enum(RECORDING_LIMIT_SURFACES).optional().catch(undefined),
+  analyticsDisabled: z.boolean().optional(),
+});
+type CheckoutInput = z.infer<typeof checkoutInput>;
+
+function checkoutPromotionCodes(input: CheckoutInput) {
+  const promotionCode = input.promotionCode?.trim();
+  const savedPromotionCode = input.savedPromotionCode?.trim();
+  if (
+    promotionCode &&
+    savedPromotionCode &&
+    promotionCode !== savedPromotionCode
   )
+    throw new BillingActionError(
+      "BAD_REQUEST",
+      "Saved and selected promotion codes do not match.",
+      "discount_choice_required",
+    );
+  return { promotionCode, savedPromotionCode };
+}
+
+async function checkoutPriceId(stripe: StripeClient, input: CheckoutInput) {
+  const priceId = await resolvePaidPlanPriceId({
+    stripe,
+    tier: input.tier,
+    interval: input.interval,
+  });
+  if (!priceId && input.tier === "basic" && input.interval === "month")
+    return config.stripe.priceBasic;
+  return priceId;
+}
+
+function checkoutError(err: unknown): TRPCError {
+  if (err instanceof BillingActionError) {
+    return new TRPCError({ code: err.code, message: err.message });
+  }
+  if (err instanceof TRPCError) {
+    return err;
+  }
+  console.error("Stripe checkout error", err);
+  return new TRPCError({
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Unable to create checkout session",
+  });
+}
+
+const checkout = manageGuildProcedure
+  .input(checkoutInput)
   .mutation(async ({ ctx, input }) => {
     const analyticsAllowed =
       !input.analyticsDisabled && ctx.req.headers.dnt !== "1";
@@ -117,30 +156,9 @@ const checkout = manageGuildProcedure
     }
     let reason = "provider_failed";
     try {
-      if (
-        input.promotionCode?.trim() &&
-        input.savedPromotionCode?.trim() &&
-        input.promotionCode.trim() !== input.savedPromotionCode.trim()
-      )
-        throw new BillingActionError(
-          "BAD_REQUEST",
-          "Saved and selected promotion codes do not match.",
-          "discount_choice_required",
-        );
-      let priceId =
-        (await resolvePaidPlanPriceId({
-          stripe,
-          tier: input.tier as PaidTier,
-          interval: input.interval as BillingInterval,
-        })) || null;
-      if (
-        !priceId &&
-        input.tier === "basic" &&
-        input.interval === "month" &&
-        config.stripe.priceBasic
-      ) {
-        priceId = config.stripe.priceBasic;
-      }
+      const { promotionCode, savedPromotionCode } =
+        checkoutPromotionCodes(input);
+      const priceId = await checkoutPriceId(stripe, input);
       if (!priceId) {
         reason = "price_missing";
         throw new TRPCError({
@@ -148,7 +166,6 @@ const checkout = manageGuildProcedure
           message: "Pricing unavailable for selected plan",
         });
       }
-      const promotionCode = input.promotionCode?.trim();
       let promotionCodeId: string | null = null;
       if (promotionCode) {
         promotionCodeId = await resolvePromotionCodeId(stripe, promotionCode);
@@ -171,11 +188,11 @@ const checkout = manageGuildProcedure
         priceId,
         promotionCodeId,
         promotionCode,
-        savedPromotionCode: input.savedPromotionCode?.trim(),
+        savedPromotionCode,
         expectedOffer: input.expectedOffer,
         offerChoice: input.offerChoice,
-        tier: input.tier as PaidTier,
-        interval: input.interval as BillingInterval,
+        tier: input.tier,
+        interval: input.interval,
         source: input.source,
         ...resolveRecordingLimitContext(input),
         analyticsAllowed,
@@ -196,17 +213,7 @@ const checkout = manageGuildProcedure
             event_version: 1,
           },
         });
-      if (err instanceof BillingActionError) {
-        throw new TRPCError({ code: err.code, message: err.message });
-      }
-      if (err instanceof TRPCError) {
-        throw err;
-      }
-      console.error("Stripe checkout error", err);
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Unable to create checkout session",
-      });
+      throw checkoutError(err);
     }
   });
 

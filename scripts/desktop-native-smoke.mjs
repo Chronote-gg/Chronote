@@ -83,6 +83,103 @@ function createMockApi() {
   const uploads = new Map();
   const completedSegments = new Map();
   let statusChecks = 0;
+
+  async function startRecordingSession(request, response) {
+    const body = JSON.parse((await readRequestBody(request)).toString("utf8"));
+    sendJson(response, 200, {
+      uploadId,
+      mediaKind: "audio",
+      sources: body.sources.map((source) => ({
+        sourceId: source.sourceId,
+        kind: source.kind,
+        label: source.label,
+      })),
+    });
+  }
+
+  async function prepareSegment(request, response) {
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const body = JSON.parse((await readRequestBody(request)).toString("utf8"));
+    const sourceS3Key = `desktop-smoke/${body.sourceId}-${String(body.sequence).padStart(6, "0")}.wav`;
+    sendJson(response, 200, {
+      segment: {
+        sourceS3Key,
+      },
+      uploadRequired: true,
+      uploadToken: `token-${body.sourceId}-${body.sequence}`,
+      expiresAt: Date.now() + 60_000,
+      upload: {
+        url: `${baseUrl}/mock-upload/${encodeURIComponent(body.sourceId)}/${body.sequence}`,
+        fields: {},
+      },
+    });
+  }
+
+  async function completeSegment(request, response) {
+    const body = JSON.parse((await readRequestBody(request)).toString("utf8"));
+    const segmentId = `${body.sourceId}#${body.sequence}`;
+    if (!uploads.has(segmentId)) {
+      sendJson(response, 400, {
+        error: "missing_upload",
+        message: `Segment ${segmentId} was completed before upload.`,
+      });
+      return;
+    }
+    completedSegments.set(segmentId, body);
+    sendJson(response, 200, {
+      segment: {
+        sourceS3Key: body.key,
+      },
+    });
+  }
+
+  async function submitRecording(request, response) {
+    await readRequestBody(request);
+    const completedSourceIds = new Set(
+      [...completedSegments.values()].map((segment) => segment.sourceId),
+    );
+    const missingSourceIds = expectedUploadSourceIds.filter(
+      (sourceId) => !completedSourceIds.has(sourceId),
+    );
+    if (missingSourceIds.length > 0) {
+      const receivedSegments = [...uploads.keys()];
+      const completedSegmentIds = [...completedSegments.keys()];
+      const detail = [
+        `missing expected upload source(s): ${missingSourceIds.join(", ")}`,
+        `received upload segment(s): ${receivedSegments.join(", ") || "none"}`,
+        `completed segment(s): ${completedSegmentIds.join(", ") || "none"}`,
+      ].join("; ");
+      console.error(`Desktop smoke mock rejected submission: ${detail}`);
+      sendJson(response, 400, {
+        error: "missing_uploads",
+        message: `Desktop smoke mock rejected submission: ${detail}`,
+      });
+      return;
+    }
+    sendJson(response, 200, {
+      job: {
+        uploadId,
+        status: "queued",
+        errorMessage: null,
+        meetingGuildId: null,
+        channelIdTimestamp: null,
+      },
+    });
+  }
+
+  async function revokeAccess(request, response) {
+    await readRequestBody(request);
+    sendJson(response, 200, { ok: true });
+  }
+
+  const postHandlers = new Map([
+    ["/api/desktop/recordings/session", startRecordingSession],
+    ["/api/desktop/recordings/segment-intent", prepareSegment],
+    ["/api/desktop/recordings/segment-complete", completeSegment],
+    ["/api/desktop/recordings/submit", submitRecording],
+    ["/api/desktop/auth/revoke", revokeAccess],
+  ]);
+
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (request.method === "POST" && url.pathname.startsWith("/mock-upload/")) {
@@ -104,109 +201,9 @@ function createMockApi() {
       return;
     }
 
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/desktop/recordings/session"
-    ) {
-      const body = JSON.parse(
-        (await readRequestBody(request)).toString("utf8"),
-      );
-      sendJson(response, 200, {
-        uploadId,
-        mediaKind: "audio",
-        sources: body.sources.map((source) => ({
-          sourceId: source.sourceId,
-          kind: source.kind,
-          label: source.label,
-        })),
-      });
-      return;
-    }
-
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/desktop/recordings/segment-intent"
-    ) {
-      const baseUrl = `http://127.0.0.1:${server.address().port}`;
-      const body = JSON.parse(
-        (await readRequestBody(request)).toString("utf8"),
-      );
-      const sourceS3Key = `desktop-smoke/${body.sourceId}-${String(body.sequence).padStart(6, "0")}.wav`;
-      sendJson(response, 200, {
-        segment: {
-          sourceS3Key,
-        },
-        uploadRequired: true,
-        uploadToken: `token-${body.sourceId}-${body.sequence}`,
-        expiresAt: Date.now() + 60_000,
-        upload: {
-          url: `${baseUrl}/mock-upload/${encodeURIComponent(body.sourceId)}/${body.sequence}`,
-          fields: {},
-        },
-      });
-      return;
-    }
-
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/desktop/recordings/segment-complete"
-    ) {
-      const body = JSON.parse(
-        (await readRequestBody(request)).toString("utf8"),
-      );
-      const segmentId = `${body.sourceId}#${body.sequence}`;
-      if (!uploads.has(segmentId)) {
-        sendJson(response, 400, {
-          error: "missing_upload",
-          message: `Segment ${segmentId} was completed before upload.`,
-        });
-        return;
-      }
-      completedSegments.set(segmentId, body);
-      sendJson(response, 200, {
-        segment: {
-          sourceS3Key: body.key,
-        },
-      });
-      return;
-    }
-
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/desktop/recordings/submit"
-    ) {
-      await readRequestBody(request);
-      const completedSourceIds = new Set(
-        [...completedSegments.values()].map((segment) => segment.sourceId),
-      );
-      const missingSourceIds = expectedUploadSourceIds.filter(
-        (sourceId) => !completedSourceIds.has(sourceId),
-      );
-      if (missingSourceIds.length > 0) {
-        const receivedSegments = [...uploads.keys()];
-        const completedSegmentIds = [...completedSegments.keys()];
-        const detail = [
-          `missing expected upload source(s): ${missingSourceIds.join(", ")}`,
-          `received upload segment(s): ${receivedSegments.join(", ") || "none"}`,
-          `completed segment(s): ${completedSegmentIds.join(", ") || "none"}`,
-        ].join("; ");
-        console.error(`Desktop smoke mock rejected submission: ${detail}`);
-        sendJson(response, 400, {
-          error: "missing_uploads",
-          message: `Desktop smoke mock rejected submission: ${detail}`,
-        });
-        return;
-      }
-      sendJson(response, 200, {
-        job: {
-          uploadId,
-          status: "queued",
-          errorMessage: null,
-          meetingGuildId: null,
-          channelIdTimestamp: null,
-        },
-      });
-      return;
+    if (request.method === "POST") {
+      const post = postHandlers.get(url.pathname);
+      if (post) return post(request, response);
     }
 
     if (
@@ -223,15 +220,6 @@ function createMockApi() {
           channelIdTimestamp,
         },
       });
-      return;
-    }
-
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/desktop/auth/revoke"
-    ) {
-      await readRequestBody(request);
-      sendJson(response, 200, { ok: true });
       return;
     }
 

@@ -63,6 +63,8 @@ type PricingRow = {
   pro: string;
 };
 
+const PLAN_NAMES = { free: "Free", basic: "Basic", pro: "Pro" };
+
 const PRICING_ROWS: PricingRow[] = [
   {
     label: "Recording",
@@ -245,13 +247,7 @@ export default function Home() {
               {(["free", "basic", "pro"] as const).map((tier) => (
                 <PricingCard
                   key={tier}
-                  name={
-                    tier === "free"
-                      ? "Free"
-                      : tier === "basic"
-                        ? "Basic"
-                        : "Pro"
-                  }
+                  name={PLAN_NAMES[tier]}
                   price={
                     tier === "free"
                       ? "$0"
@@ -280,7 +276,7 @@ export default function Home() {
                   cta={
                     tier === "free"
                       ? undefined
-                      : `Upgrade to ${tier === "basic" ? "Basic" : "Pro"}`
+                      : `Upgrade to ${PLAN_NAMES[tier]}`
                   }
                   ctaDisabled={tier === "basic" ? basicDisabled : !proPlan}
                   ctaProps={

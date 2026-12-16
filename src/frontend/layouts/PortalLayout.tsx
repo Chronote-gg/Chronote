@@ -30,17 +30,12 @@ export default function PortalLayout() {
     !pathname.startsWith("/portal/select-server");
   const isServerWorkspace = pathname.startsWith("/portal/server/");
   const useInnerScroll =
-    !visualMode &&
-    pathname.startsWith("/portal/server/") &&
-    pathname.includes("/ask");
-  const headerContext =
-    authState === "unauthenticated"
-      ? "portal-select"
-      : showNavbar
-        ? isServerWorkspace
-          ? "portal-server"
-          : "portal-personal"
-        : "portal-select";
+    !visualMode && isServerWorkspace && pathname.includes("/ask");
+  const headerContext = !showNavbar
+    ? "portal-select"
+    : isServerWorkspace
+      ? "portal-server"
+      : "portal-personal";
 
   const ready =
     authState === "authenticated" &&

@@ -107,6 +107,27 @@ function ReviewActions({
     </Group>
   );
 }
+
+function NextPlanRate({ quote }: Pick<Props, "quote">) {
+  if (quote.nextPlanRate === null) return null;
+  return (
+    <Text size="sm">
+      {quote.timing === "renewal" ? "Starts at " : "Renews at "}
+      {formatCurrency(quote.nextPlanRate, quote.currency)}/
+      {quote.interval === "year" ? "year" : "month"}
+      {quote.nextAt
+        ? " on " + date(quote.nextAt)
+        : quote.interval === "year"
+          ? ", one year after payment"
+          : ", one month after payment"}
+      .{" "}
+      {quote.taxTreatment === "included"
+        ? "Tax included."
+        : "Applicable tax is calculated at billing."}
+    </Text>
+  );
+}
+
 export default function BillingChangeReview(props: Props) {
   const { quote, status = "review" } = props;
   const scheduled = quote.timing === "renewal";
@@ -135,22 +156,7 @@ export default function BillingChangeReview(props: Props) {
         </Text>
       )}
       <QuoteAmounts quote={quote} />
-      {quote.nextPlanRate !== null && (
-        <Text size="sm">
-          {scheduled ? "Starts at " : "Renews at "}
-          {formatCurrency(quote.nextPlanRate, quote.currency)}/
-          {quote.interval === "year" ? "year" : "month"}
-          {quote.nextAt
-            ? " on " + date(quote.nextAt)
-            : quote.interval === "year"
-              ? ", one year after payment"
-              : ", one month after payment"}
-          .{" "}
-          {quote.taxTreatment === "included"
-            ? "Tax included."
-            : "Applicable tax is calculated at billing."}
-        </Text>
-      )}
+      <NextPlanRate quote={quote} />
       {quote.endingOffer && (
         <Text size="xs" c="dimmed">
           Your {quote.endingOffer} introductory offer ends when this change

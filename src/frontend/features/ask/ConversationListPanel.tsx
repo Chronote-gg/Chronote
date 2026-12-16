@@ -20,7 +20,11 @@ import type {
   AskConversation,
   AskSharedConversation,
 } from "../../../types/ask";
-import { formatUpdated, type ListMode } from "../../utils/askLinks";
+import {
+  formatUpdated,
+  resolveListMode,
+  type ListMode,
+} from "../../utils/askLinks";
 import { uiColors, uiEffects, uiSpacing } from "../../uiTokens";
 
 type ConversationListPanelProps = {
@@ -43,31 +47,161 @@ type ConversationListPanelProps = {
   askAccessAllowed: boolean;
 };
 
-export function ConversationListPanel(props: ConversationListPanelProps) {
-  const {
-    listMode,
-    onListModeChange,
-    query,
-    onQueryChange,
-    mineConversations,
-    archivedConversations,
-    sharedConversations,
-    listBusy,
-    listError,
-    activeId,
-    onNewConversation,
-    navigateToConversation,
-    sharingEnabled,
-    askAccessAllowed,
-  } = props;
+function renderConversationSharing(
+  conv: AskConversation | AskSharedConversation,
+  listMode: ListMode,
+) {
+  if (listMode === "shared") {
+    const ownerTag = "ownerTag" in conv ? conv.ownerTag : undefined;
+    return (
+      <Group gap="xs" align="center">
+        <IconUsers size={14} color={uiColors.linkAccent} />
+        <Text size="xs" c="dimmed">
+          {ownerTag ?? "Unknown member"}
+        </Text>
+      </Group>
+    );
+  }
+  if (listMode !== "mine") return null;
+  const displayVisibility =
+    "visibility" in conv ? (conv.visibility ?? "private") : "shared";
 
+  if (displayVisibility === "private") return null;
+  return (
+    <Badge
+      size="xs"
+      variant="light"
+      color={displayVisibility === "public" ? "teal" : "cyan"}
+    >
+      {displayVisibility === "public" ? "Public" : "Shared"}
+    </Badge>
+  );
+}
+
+function renderEmptyConversationList(
+  listMode: ListMode,
+  sharingEnabled: boolean,
+) {
+  const emptyTone = listMode === "archived" ? "default" : "soft";
+  return (
+    <Surface p="lg" tone={emptyTone} style={{ textAlign: "center" }}>
+      <Stack gap={4}>
+        <Text size="sm" c="dimmed">
+          {listMode === "shared"
+            ? "No shared conversations yet."
+            : listMode === "archived"
+              ? "No archived conversations yet."
+              : "Start by asking about a meeting."}
+        </Text>
+        {listMode === "shared" ? (
+          <Text size="xs" c="dimmed">
+            Sharing is {sharingEnabled ? "available" : "disabled"}.
+          </Text>
+        ) : null}
+      </Stack>
+    </Surface>
+  );
+}
+
+function renderConversationList({
+  listMode,
+  mineConversations,
+  archivedConversations,
+  sharedConversations,
+  listBusy,
+  listError,
+  sharingEnabled,
+  activeId,
+  navigateToConversation,
+}: ConversationListPanelProps) {
+  if (listError) {
+    return (
+      <Surface p="sm" tone="soft">
+        <Text size="sm" c="red">
+          Unable to load conversations.
+        </Text>
+      </Surface>
+    );
+  }
   const listItems =
     listMode === "shared"
       ? sharedConversations
       : listMode === "archived"
         ? archivedConversations
         : mineConversations;
-  const emptyTone = listMode === "archived" ? "default" : "soft";
+
+  if (listBusy && listItems.length === 0) {
+    return (
+      <Surface
+        p="lg"
+        tone="soft"
+        style={{ textAlign: "center" }}
+        data-testid="ask-list-loading"
+      >
+        <Text size="sm" c="dimmed">
+          Loading conversations...
+        </Text>
+      </Surface>
+    );
+  }
+  if (listItems.length === 0) {
+    return renderEmptyConversationList(listMode, sharingEnabled);
+  }
+
+  return listItems.map((conv) => {
+    const convId = "conversationId" in conv ? conv.conversationId : conv.id;
+    const isActive = convId === activeId;
+    const isArchived = "archivedAt" in conv ? Boolean(conv.archivedAt) : false;
+    return (
+      <Surface
+        key={convId}
+        p="sm"
+        withBorder
+        data-testid="ask-conversation-item"
+        data-conversation-id={convId}
+        style={{
+          cursor: "pointer",
+          boxShadow: isActive ? uiEffects.activeInset : undefined,
+          borderColor: isActive ? uiColors.highlightBorderSoft : undefined,
+        }}
+        onClick={() => {
+          navigateToConversation(convId, listMode);
+        }}
+      >
+        <Stack gap={6}>
+          <Group justify="space-between" align="center">
+            <Text fw={600}>{conv.title}</Text>
+            {listMode === "mine" ? (
+              <Text size="xs" c="dimmed" fw={600}>
+                {formatUpdated(conv.updatedAt)}
+              </Text>
+            ) : null}
+          </Group>
+          <Text size="sm" c="dimmed" lineClamp={2}>
+            {conv.summary || "Ask Chronote about a meeting."}
+          </Text>
+          {renderConversationSharing(conv, listMode)}
+          {listMode === "archived" || isArchived ? (
+            <Badge size="xs" variant="light" color="gray">
+              Archived
+            </Badge>
+          ) : null}
+        </Stack>
+      </Surface>
+    );
+  });
+}
+
+export function ConversationListPanel(props: ConversationListPanelProps) {
+  const {
+    listMode,
+    onListModeChange,
+    query,
+    onQueryChange,
+    onNewConversation,
+    sharingEnabled,
+    askAccessAllowed,
+  } = props;
 
   return (
     <Surface
@@ -113,15 +247,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
         <SegmentedControl
           fullWidth
           value={listMode}
-          onChange={(value) =>
-            onListModeChange(
-              value === "shared"
-                ? "shared"
-                : value === "archived"
-                  ? "archived"
-                  : "mine",
-            )
-          }
+          onChange={(value) => onListModeChange(resolveListMode(value))}
           data-testid="ask-list-mode"
           data={[
             { label: "My chats", value: "mine" },
@@ -149,116 +275,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
             },
           }}
         >
-          <Stack gap="xs">
-            {listError ? (
-              <Surface p="sm" tone="soft">
-                <Text size="sm" c="red">
-                  Unable to load conversations.
-                </Text>
-              </Surface>
-            ) : listBusy && listItems.length === 0 ? (
-              <Surface
-                p="lg"
-                tone="soft"
-                style={{ textAlign: "center" }}
-                data-testid="ask-list-loading"
-              >
-                <Text size="sm" c="dimmed">
-                  Loading conversations...
-                </Text>
-              </Surface>
-            ) : listItems.length === 0 ? (
-              <Surface p="lg" tone={emptyTone} style={{ textAlign: "center" }}>
-                <Stack gap={4}>
-                  <Text size="sm" c="dimmed">
-                    {listMode === "shared"
-                      ? "No shared conversations yet."
-                      : listMode === "archived"
-                        ? "No archived conversations yet."
-                        : "Start by asking about a meeting."}
-                  </Text>
-                  {listMode === "shared" ? (
-                    <Text size="xs" c="dimmed">
-                      Sharing is {sharingEnabled ? "available" : "disabled"}.
-                    </Text>
-                  ) : null}
-                </Stack>
-              </Surface>
-            ) : (
-              listItems.map((conv) => {
-                const convId =
-                  "conversationId" in conv ? conv.conversationId : conv.id;
-                const isActive = convId === activeId;
-                const displayVisibility =
-                  "visibility" in conv
-                    ? (conv.visibility ?? "private")
-                    : "shared";
-                const isArchived =
-                  "archivedAt" in conv ? Boolean(conv.archivedAt) : false;
-                return (
-                  <Surface
-                    key={convId}
-                    p="sm"
-                    withBorder
-                    data-testid="ask-conversation-item"
-                    data-conversation-id={convId}
-                    style={{
-                      cursor: "pointer",
-                      boxShadow: isActive ? uiEffects.activeInset : undefined,
-                      borderColor: isActive
-                        ? uiColors.highlightBorderSoft
-                        : undefined,
-                    }}
-                    onClick={() => {
-                      navigateToConversation(convId, listMode);
-                    }}
-                  >
-                    <Stack gap={6}>
-                      <Group justify="space-between" align="center">
-                        <Text fw={600}>{conv.title}</Text>
-                        {listMode === "mine" ? (
-                          <Text size="xs" c="dimmed" fw={600}>
-                            {formatUpdated(conv.updatedAt)}
-                          </Text>
-                        ) : null}
-                      </Group>
-                      <Text size="sm" c="dimmed" lineClamp={2}>
-                        {conv.summary || "Ask Chronote about a meeting."}
-                      </Text>
-                      {listMode === "mine" ? (
-                        displayVisibility !== "private" ? (
-                          <Badge
-                            size="xs"
-                            variant="light"
-                            color={
-                              displayVisibility === "public" ? "teal" : "cyan"
-                            }
-                          >
-                            {displayVisibility === "public"
-                              ? "Public"
-                              : "Shared"}
-                          </Badge>
-                        ) : null
-                      ) : listMode === "shared" ? (
-                        <Group gap="xs" align="center">
-                          <IconUsers size={14} color={uiColors.linkAccent} />
-                          <Text size="xs" c="dimmed">
-                            {(conv as AskSharedConversation).ownerTag ??
-                              "Unknown member"}
-                          </Text>
-                        </Group>
-                      ) : null}
-                      {listMode === "archived" || isArchived ? (
-                        <Badge size="xs" variant="light" color="gray">
-                          Archived
-                        </Badge>
-                      ) : null}
-                    </Stack>
-                  </Surface>
-                );
-              })
-            )}
-          </Stack>
+          <Stack gap="xs">{renderConversationList(props)}</Stack>
         </ScrollArea>
       </Stack>
       <ActionIcon

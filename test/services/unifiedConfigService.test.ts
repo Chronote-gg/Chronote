@@ -15,61 +15,40 @@ describe("unifiedConfigService", () => {
     resetMockStore();
   });
 
-  test("allows premium transcription when experimental is off", async () => {
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      CONFIG_KEYS.transcription.premiumEnabled,
-      true,
-      "user-1",
-    );
-    const snapshot = await resolveConfigSnapshot({
-      guildId: "guild-1",
+  test.each([
+    {
+      name: "allows premium transcription when experimental is off",
       tier: "pro",
-    });
-    const premium = snapshot.values[CONFIG_KEYS.transcription.premiumEnabled];
-    expect(premium.value).toBe(true);
-    expect(premium.gated).toBeFalsy();
-  });
-
-  test("enables premium transcription for pro with experimental on", async () => {
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      CONFIG_KEYS.features.experimental,
-      true,
-      "user-1",
-    );
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      CONFIG_KEYS.transcription.premiumEnabled,
-      true,
-      "user-1",
-    );
-    const snapshot = await resolveConfigSnapshot({
-      guildId: "guild-1",
+      experimental: false,
+    },
+    {
+      name: "enables premium transcription for pro with experimental on",
       tier: "pro",
-    });
-    const premium = snapshot.values[CONFIG_KEYS.transcription.premiumEnabled];
-    expect(premium.value).toBe(true);
-    expect(premium.gated).toBeFalsy();
-  });
-
-  test("allows premium transcription for non-pro tiers", async () => {
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      CONFIG_KEYS.features.experimental,
-      true,
-      "user-1",
-    );
-    await setConfigOverrideForScope(
-      { scope: "server", guildId: "guild-1" },
-      CONFIG_KEYS.transcription.premiumEnabled,
-      true,
-      "user-1",
-    );
-    const snapshot = await resolveConfigSnapshot({
-      guildId: "guild-1",
+      experimental: true,
+    },
+    {
+      name: "allows premium transcription for non-pro tiers",
       tier: "basic",
-    });
+      experimental: true,
+    },
+  ] as const)("$name", async ({ tier, experimental }) => {
+    const guildId = "guild-1";
+    const server = { scope: "server", guildId } as const;
+    if (experimental) {
+      await setConfigOverrideForScope(
+        server,
+        CONFIG_KEYS.features.experimental,
+        true,
+        "user-1",
+      );
+    }
+    await setConfigOverrideForScope(
+      server,
+      CONFIG_KEYS.transcription.premiumEnabled,
+      true,
+      "user-1",
+    );
+    const snapshot = await resolveConfigSnapshot({ guildId, tier });
     const premium = snapshot.values[CONFIG_KEYS.transcription.premiumEnabled];
     expect(premium.value).toBe(true);
     expect(premium.gated).toBeFalsy();

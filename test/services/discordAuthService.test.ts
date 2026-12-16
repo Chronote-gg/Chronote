@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { mockDiscordFetchResponse } from "../fixtures/discordFetch";
 import type { AuthedProfile } from "../../src/trpc/context";
 import {
   buildDiscordAuthProfile,
@@ -11,20 +12,6 @@ const makeProfile = (overrides: Partial<AuthedProfile> = {}): AuthedProfile =>
     username: "TestUser",
     ...overrides,
   }) as AuthedProfile;
-
-const mockFetchResponse = (value: {
-  ok: boolean;
-  status: number;
-  json?: () => Promise<unknown>;
-  text?: () => Promise<string>;
-}) => {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: value.ok,
-    status: value.status,
-    json: value.json ?? (async () => ({})),
-    text: value.text ?? (async () => ""),
-  }) as unknown as typeof fetch;
-};
 
 describe("buildDiscordAuthProfile", () => {
   it("uses expires_in when provided", () => {
@@ -65,7 +52,7 @@ describe("ensureDiscordAccessToken", () => {
 
   it("refreshes expired tokens and updates the profile", async () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(3_000_000);
-    mockFetchResponse({
+    mockDiscordFetchResponse({
       ok: true,
       status: 200,
       json: async () => ({
@@ -94,7 +81,7 @@ describe("ensureDiscordAccessToken", () => {
   });
 
   it("flags invalid refresh tokens for logout", async () => {
-    mockFetchResponse({
+    mockDiscordFetchResponse({
       ok: false,
       status: 400,
       text: async () =>

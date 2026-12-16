@@ -59,7 +59,12 @@ export const activeStripeSubscription = {
   created: 1_767_225_600,
 };
 
-export const createWebhookStripe = (event: StripeEvent, retrieve?: jest.Mock) =>
+export const createWebhookStripe = <
+  Retrieve extends (subscriptionId: string) => Promise<unknown>,
+>(
+  event: StripeEvent,
+  retrieve?: jest.Mock<Retrieve>,
+) =>
   ({
     prices: {
       retrieve: jest.fn(async () => ({

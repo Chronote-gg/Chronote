@@ -1,41 +1,33 @@
 import { marshall } from "@aws-sdk/util-dynamodb";
+import { mockTokenStoreDynamo } from "../fixtures/tokenStoreDynamo";
 
-const sendMock = jest.fn();
+const sendMock = mockTokenStoreDynamo();
 
-jest.mock("@aws-sdk/client-dynamodb", () => {
-  class GetItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class PutItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class DeleteItemCommand {
-    input: unknown;
-    constructor(input: unknown) {
-      this.input = input;
-    }
-  }
-
-  class DynamoDBClient {
-    send = sendMock;
-    constructor() {}
-  }
-
+function correctionRecord(expiresAtMs: number) {
   return {
-    DynamoDBClient,
-    GetItemCommand,
-    PutItemCommand,
-    DeleteItemCommand,
+    guildId: "guild-1",
+    meetingId: "channel-1#2025-01-01T00:00:00.000Z",
+    expiresAtMs,
+    notesVersion: 1,
+    requesterId: "user-1",
+    newNotes: "New notes",
+    suggestion: {
+      userId: "user-1",
+      text: "Fix it",
+      createdAt: new Date().toISOString(),
+    },
   };
-});
+}
+
+function mockCorrectionItem(token: string, data: string) {
+  const item = {
+    sid: `notesCorrection#${token}`,
+    kind: "notesCorrectionToken",
+    data,
+    expiresAt: Math.floor((Date.now() + 60_000) / 1000),
+  };
+  sendMock.mockResolvedValueOnce({ Item: marshall(item) });
+}
 
 describe("notesCorrectionTokenStore dynamo parsing", () => {
   const originalMockMode = process.env.MOCK_MODE;
@@ -53,105 +45,54 @@ describe("notesCorrectionTokenStore dynamo parsing", () => {
     process.env.MOCK_MODE = originalMockMode;
   });
 
-  test("corrupt JSON returns null and deletes item", async () => {
+  test.each([
+    { name: "corrupt JSON", token: "token-1", data: () => "{not json" },
+    { name: "JSON that parses to null", token: "token-2", data: () => "null" },
+    {
+      name: "wrong-shape JSON",
+      token: "token-3",
+      data: () => JSON.stringify({ guildId: "guild-1" }),
+    },
+    {
+      name: "expired record",
+      token: "token-4",
+      data: () => JSON.stringify(correctionRecord(Date.now() - 1)),
+    },
+    {
+      name: "invalid nested suggestion",
+      token: "token-5",
+      data: () =>
+        JSON.stringify({
+          ...correctionRecord(Date.now() + 60_000),
+          suggestion: { userId: "user-1", text: "Fix it" },
+        }),
+    },
+  ])("$name returns null and deletes item", async ({ token, data }) => {
     const store = await loadStore();
-    const token = "token-1";
-
-    const item = {
-      sid: `notesCorrection#${token}`,
-      kind: "notesCorrectionToken",
-      data: "{not json",
-      expiresAt: Math.floor((Date.now() + 60_000) / 1000),
-    };
-
-    sendMock
-      .mockResolvedValueOnce({ Item: marshall(item) })
-      .mockResolvedValueOnce({});
+    mockCorrectionItem(token, data());
+    sendMock.mockResolvedValueOnce({});
 
     await expect(store.get(token)).resolves.toBeNull();
     expect(sendMock).toHaveBeenCalledTimes(2);
     expect(sendMock.mock.calls[1][0].constructor.name).toBe(
       "DeleteItemCommand",
     );
-  });
-
-  test("JSON that parses to null returns null and deletes item", async () => {
-    const store = await loadStore();
-    const token = "token-2";
-
-    const item = {
-      sid: `notesCorrection#${token}`,
-      kind: "notesCorrectionToken",
-      data: "null",
-      expiresAt: Math.floor((Date.now() + 60_000) / 1000),
-    };
-
-    sendMock
-      .mockResolvedValueOnce({ Item: marshall(item) })
-      .mockResolvedValueOnce({});
-
-    await expect(store.get(token)).resolves.toBeNull();
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock.mock.calls[1][0].constructor.name).toBe(
-      "DeleteItemCommand",
+    expect(sendMock.mock.calls[1][0].input.Key).toEqual(
+      marshall({ sid: `notesCorrection#${token}` }),
     );
   });
 
-  test("wrong-shape JSON returns null and deletes item", async () => {
+  test("returns an unexpired correction with its optional fields intact", async () => {
     const store = await loadStore();
-    const token = "token-3";
-
-    const item = {
-      sid: `notesCorrection#${token}`,
-      kind: "notesCorrectionToken",
-      data: JSON.stringify({ guildId: "guild-1" }),
-      expiresAt: Math.floor((Date.now() + 60_000) / 1000),
-    };
-
-    sendMock
-      .mockResolvedValueOnce({ Item: marshall(item) })
-      .mockResolvedValueOnce({});
-
-    await expect(store.get(token)).resolves.toBeNull();
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock.mock.calls[1][0].constructor.name).toBe(
-      "DeleteItemCommand",
-    );
-  });
-
-  test("expired record returns null and deletes item", async () => {
-    const store = await loadStore();
-    const token = "token-4";
-
     const record = {
-      guildId: "guild-1",
-      meetingId: "channel-1#2025-01-01T00:00:00.000Z",
-      expiresAtMs: Date.now() - 1,
-      notesVersion: 1,
-      requesterId: "user-1",
-      newNotes: "New notes",
-      suggestion: {
-        userId: "user-1",
-        text: "Fix it",
-        createdAt: new Date().toISOString(),
-      },
+      ...correctionRecord(Date.now() + 60_000),
+      correctionId: "correction-1",
+      notesDiff: "+ Revised",
+      transcriptExcerpt: "Excerpt",
     };
+    mockCorrectionItem("valid", JSON.stringify(record));
 
-    const item = {
-      sid: `notesCorrection#${token}`,
-      kind: "notesCorrectionToken",
-      data: JSON.stringify(record),
-      expiresAt: Math.floor((Date.now() + 60_000) / 1000),
-    };
-
-    sendMock
-      .mockResolvedValueOnce({ Item: marshall(item) })
-      .mockResolvedValueOnce({});
-
-    await expect(store.get(token)).resolves.toBeNull();
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(sendMock.mock.calls[1][0].constructor.name).toBe(
-      "DeleteItemCommand",
-    );
+    await expect(store.get("valid")).resolves.toEqual(record);
+    expect(sendMock).toHaveBeenCalledTimes(1);
   });
 });

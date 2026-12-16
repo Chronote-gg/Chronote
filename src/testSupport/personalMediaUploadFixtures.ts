@@ -5,6 +5,52 @@ import type {
   PersonalRecordingSegmentRecord,
 } from "../types/db";
 
+/** A WAV upload before any worker has claimed an attempt. */
+export function buildQueuedWavUpload(
+  uploadId: string,
+  timestamp = "now",
+): PersonalMediaUploadJobRecord {
+  return {
+    uploadId,
+    ownerUserId: "synthetic-owner",
+    status: "queued",
+    mediaKind: "audio",
+    sourceS3Key: "synthetic-source",
+    contentType: "audio/wav",
+    fileSize: 10,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export function buildPendingMicSegment({
+  uploadId,
+  ownerUserId,
+}: Pick<
+  PersonalMediaUploadJobRecord,
+  "uploadId" | "ownerUserId"
+>): PersonalRecordingSegmentRecord {
+  return {
+    uploadId,
+    ownerUserId,
+    segmentKey: "source#0",
+    sourceId: "source",
+    sequence: 0,
+    kind: "owner_mic",
+    label: "Synthetic",
+    sourceS3Key: "synthetic-source",
+    contentType: "audio/wav",
+    fileSize: 10,
+    checksumSha256: "a".repeat(64),
+    durationMillis: 100,
+    startedAt: "2026-01-01T00:00:00.000Z",
+    endedAt: "2026-01-01T00:00:00.100Z",
+    status: "pending_upload",
+    createdAt: "now",
+    updatedAt: "now",
+  };
+}
+
 export const buildJob = (): PersonalMediaUploadJobRecord => ({
   uploadId: "upload-1",
   ownerUserId: "user-1",

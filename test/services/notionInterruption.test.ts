@@ -105,23 +105,42 @@ test("unknown submitted create retains the permanent reservation and prevents au
   ).not.toHaveProperty("lastError");
 });
 
+function holdNotionRequest() {
+  const { promise: started, resolve: entered } = Promise.withResolvers<void>();
+  const { promise: pending, resolve: release } = Promise.withResolvers<void>();
+  return {
+    started,
+    release,
+    wait() {
+      entered();
+      return pending;
+    },
+  };
+}
+
+function holdConnectionLookup(
+  repository: ReturnType<typeof getNotionIntegrationRepository>,
+) {
+  const held = holdNotionRequest();
+  const original = repository.getConnection;
+  jest.spyOn(repository, "getConnection").mockImplementationOnce(async (id) => {
+    await held.wait();
+    return original(id);
+  });
+  return held;
+}
+
+const unreadableNotionResponse = (message: string) => ({
+  ok: true,
+  status: 200,
+  json: async () => {
+    throw new Error(message);
+  },
+});
+
 test("pre-dispatch cancellation after held connection lookup never sends a page mutation", async () => {
   const f = await fixture();
-  let release!: () => void;
-  let entered!: () => void;
-  const started = new Promise<void>((done) => {
-    entered = done;
-  });
-  const original = f.repository.getConnection;
-  jest
-    .spyOn(f.repository, "getConnection")
-    .mockImplementationOnce(async (id) => {
-      entered();
-      await new Promise<void>((done) => {
-        release = done;
-      });
-      return original(id);
-    });
+  const { started, release } = holdConnectionLookup(f.repository);
   const controller = new AbortController();
   registerNotionMutationTracker(controller.signal, (run) => run());
   const operation = maybeAutoExportCompletedMeeting(meeting, controller.signal);
@@ -199,21 +218,7 @@ function correct(id: string) {
 }
 test("actual canonical ACK followed by held automatic Notion lookup and shutdown never sends a page mutation", async () => {
   const f = await correctionFixture();
-  let release!: () => void;
-  let entered!: () => void;
-  const started = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const original = f.repository.getConnection;
-  jest
-    .spyOn(f.repository, "getConnection")
-    .mockImplementationOnce(async (id) => {
-      entered();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return original(id);
-    });
+  const { started, release } = holdConnectionLookup(f.repository);
   const { task, stop } = correct("synthetic-api-notion-read");
   await started;
   stop();
@@ -225,24 +230,11 @@ test.each(["5xx", "body_loss", "known_ack"])(
   "actual automatic Notion mutation %s decides the saved export when shutdown follows submission",
   async (outcome) => {
     const f = await correctionFixture();
-    let release!: () => void;
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
+    const { started, release, wait } = holdNotionRequest();
     f.fetch.mockImplementationOnce(async () => {
-      entered();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await wait();
       if (outcome === "body_loss")
-        return {
-          ok: true,
-          status: 200,
-          json: async () => {
-            throw new Error("Synthetic lost body");
-          },
-        };
+        return unreadableNotionResponse("Synthetic lost body");
       return new Response(
         JSON.stringify(
           outcome === "5xx"
@@ -273,25 +265,12 @@ test.each(["5xx", "body_loss", "schema_loss", "known_ack"])(
     f.fetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 }),
     );
-    let release!: () => void;
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
+    const { started, release, wait } = holdNotionRequest();
     f.fetch.mockImplementationOnce(async (url) => {
       expect(url).toContain("/oauth/token");
-      entered();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await wait();
       if (outcome === "body_loss")
-        return {
-          ok: true,
-          status: 200,
-          json: async () => {
-            throw new Error("Synthetic token body loss");
-          },
-        };
+        return unreadableNotionResponse("Synthetic token body loss");
       return new Response(
         JSON.stringify(
           outcome === "known_ack"

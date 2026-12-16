@@ -4,6 +4,7 @@ import { refreshRenewalRecovery } from "../services/renewalRecoveryService";
 import { captureBillingInvoiceOutcome } from "../services/billingLifecycleAnalytics";
 import { checkoutInvoiceHint } from "../services/purchaseSession";
 import type Stripe from "stripe";
+import type { PaymentTransaction } from "../types/db";
 import {
   expirePurchaseAttempt,
   isPurchaseAnalyticsOptedOut,
@@ -197,6 +198,30 @@ const handleSubscriptionUpsert: WebhookHandler = async ({
   await reconcileBillingChangeForWebhook(stripe, guildId, owner.effect, owner);
 };
 
+function invoiceTransaction(
+  invoice: StripeInvoice,
+  guildId: string,
+  invoiceSubscription: string | StripeSubscription | null,
+): PaymentTransaction {
+  return {
+    transactionID: invoice.id,
+    userID: guildId,
+    amount: (invoice.amount_paid || 0) / 100,
+    currency: invoice.currency,
+    status: invoice.status || "paid",
+    paymentDate: new Date(invoice.created * 1000).toISOString(),
+    paymentMethod: invoice.default_payment_method ? "card" : "unknown",
+    discountCode: resolveInvoiceDiscountCode(invoice),
+    subscriptionID: invoiceSubscription
+      ? typeof invoiceSubscription === "string"
+        ? invoiceSubscription
+        : invoiceSubscription.id
+      : "",
+    customerId:
+      typeof invoice.customer === "string" ? invoice.customer : undefined,
+  };
+}
+
 const handleInvoicePaymentSucceeded: WebhookHandler = async ({
   stripe,
   event,
@@ -210,23 +235,7 @@ const handleInvoicePaymentSucceeded: WebhookHandler = async ({
   }
   const invoiceSubscription = resolveInvoiceSubscription(invoice);
   await recordPaymentTransaction(
-    {
-      transactionID: invoice.id,
-      userID: guildId,
-      amount: (invoice.amount_paid || 0) / 100,
-      currency: invoice.currency,
-      status: invoice.status || "paid",
-      paymentDate: new Date(invoice.created * 1000).toISOString(),
-      paymentMethod: invoice.default_payment_method ? "card" : "unknown",
-      discountCode: resolveInvoiceDiscountCode(invoice),
-      subscriptionID: invoiceSubscription
-        ? typeof invoiceSubscription === "string"
-          ? invoiceSubscription
-          : invoiceSubscription.id
-        : "",
-      customerId:
-        typeof invoice.customer === "string" ? invoice.customer : undefined,
-    },
+    invoiceTransaction(invoice, guildId, invoiceSubscription),
     owner,
   );
   await reconcileBillingChangeForWebhook(stripe, guildId, owner.effect, owner);
@@ -364,13 +373,14 @@ async function capturePaidInvoiceOnce(
   }
 }
 
-// Keep the native invoice identity, settlement and line evidence together so
-// reviewers can audit the complete rejection contract without provider reads.
-function hasUnsupportedInvoiceEvidence(
+type InvoicePlanPrice = NonNullable<
+  Awaited<ReturnType<typeof resolveInvoicePlan>>["price"]
+>;
+
+function hasMismatchedInvoiceIdentity(
   invoice: StripeInvoice,
   eventInvoice: StripeInvoice,
   subscription: StripeSubscription,
-  price: NonNullable<Awaited<ReturnType<typeof resolveInvoicePlan>>["price"]>,
 ): boolean {
   const reference = resolveInvoiceSubscription(invoice);
   const owner =
@@ -381,12 +391,7 @@ function hasUnsupportedInvoiceEvidence(
     typeof subscription.customer === "string"
       ? subscription.customer
       : subscription.customer.id;
-  const line = invoice.lines?.data[0];
-  const linePrice = line?.pricing?.price_details?.price;
-  const linePriceId = typeof linePrice === "string" ? linePrice : linePrice?.id;
-  const parent = line?.parent?.subscription_item_details;
-  const discounts = invoice.total_discount_amounts;
-  return Boolean(
+  return (
     invoice.id !== eventInvoice.id ||
     invoice.amount_paid !== eventInvoice.amount_paid ||
     invoice.subtotal !== eventInvoice.subtotal ||
@@ -394,7 +399,12 @@ function hasUnsupportedInvoiceEvidence(
     (typeof reference === "string" ? reference : reference?.id) !==
       subscription.id ||
     owner !== subscriptionOwner ||
-    invoice.livemode !== subscription.livemode ||
+    invoice.livemode !== subscription.livemode
+  );
+}
+
+function hasUnsupportedSettlement(invoice: StripeInvoice): boolean {
+  return (
     invoice.status !== "paid" ||
     invoice.amount_paid !== invoice.total ||
     invoice.amount_remaining !== 0 ||
@@ -403,24 +413,57 @@ function hasUnsupportedInvoiceEvidence(
     invoice.pre_payment_credit_notes_amount !== 0 ||
     invoice.post_payment_credit_notes_amount !== 0 ||
     !Number.isSafeInteger(invoice.subtotal) ||
-    !Number.isSafeInteger(invoice.total_excluding_tax) ||
-    invoice.lines.has_more ||
-    invoice.lines.data.length !== 1 ||
-    !line ||
+    !Number.isSafeInteger(invoice.total_excluding_tax)
+  );
+}
+
+function invoiceLinePriceId(line: StripeInvoice["lines"]["data"][number]) {
+  const price = line.pricing?.price_details?.price;
+  return typeof price === "string" ? price : price?.id;
+}
+
+function hasUnsupportedInvoiceLine(
+  invoice: StripeInvoice,
+  subscription: StripeSubscription,
+  price: InvoicePlanPrice,
+): boolean {
+  if (invoice.lines.has_more || invoice.lines.data.length !== 1) return true;
+  const line = invoice.lines.data[0];
+  if (!line) return true;
+  const parent = line.parent?.subscription_item_details;
+  return (
     line.invoice !== invoice.id ||
-    linePriceId !== price.id ||
+    invoiceLinePriceId(line) !== price.id ||
     line.quantity !== 1 ||
     parent?.subscription !== subscription.id ||
     parent.proration !== false ||
     line.currency !== invoice.currency ||
     invoice.currency !== price.currency ||
     line.subtotal !== price.unit_amount ||
-    invoice.subtotal !== line.subtotal ||
+    invoice.subtotal !== line.subtotal
+  );
+}
+
+// Reject unsupported native evidence before doing any coupon lookups.
+function hasUnsupportedInvoiceEvidence(
+  invoice: StripeInvoice,
+  eventInvoice: StripeInvoice,
+  subscription: StripeSubscription,
+  price: InvoicePlanPrice,
+): boolean {
+  if (
+    hasMismatchedInvoiceIdentity(invoice, eventInvoice, subscription) ||
+    hasUnsupportedSettlement(invoice) ||
+    hasUnsupportedInvoiceLine(invoice, subscription, price)
+  )
+    return true;
+  const line = invoice.lines.data[0];
+  return Boolean(
     price.type !== "recurring" ||
     price.billing_scheme !== "per_unit" ||
     price.transform_quantity ||
     !Array.isArray(invoice.discounts) ||
-    !Array.isArray(discounts) ||
+    !Array.isArray(invoice.total_discount_amounts) ||
     !Array.isArray(line.discount_amounts) ||
     line.pretax_credit_amounts?.some((credit) => credit.type !== "discount"),
   );
@@ -467,7 +510,7 @@ function matchesIntroCouponTerms(
 
 function matchesIntroductoryInvoiceTerms(
   invoice: StripeInvoice,
-  price: NonNullable<Awaited<ReturnType<typeof resolveInvoicePlan>>["price"]>,
+  price: InvoicePlanPrice,
   coupon: Stripe.Coupon,
   offer: ReturnType<typeof resolvePurchaseOffer>,
   totalDiscount: NonNullable<StripeInvoice["total_discount_amounts"]>[number],
@@ -513,7 +556,7 @@ async function classifyInvoiceCoupon(
   invoice: StripeInvoice,
   subscription: StripeSubscription,
   discount: Stripe.Discount,
-  price: NonNullable<Awaited<ReturnType<typeof resolveInvoicePlan>>["price"]>,
+  price: InvoicePlanPrice,
   totalDiscount: NonNullable<StripeInvoice["total_discount_amounts"]>[number],
 ): Promise<"intro_discounted" | "other_discount" | "unknown"> {
   const couponReference = discount.source.coupon;
