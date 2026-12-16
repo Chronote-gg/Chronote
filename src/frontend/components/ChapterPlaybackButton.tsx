@@ -1,5 +1,6 @@
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { IconPlayerPause, IconPlayerPlay } from "@tabler/icons-react";
+import { uiControls } from "../uiTokens";
 import type { MeetingChapter } from "../../types/meetingChapters";
 
 export type ChapterPlayback = {
@@ -26,12 +27,12 @@ export function ChapterPlaybackButton({
         aria-label={`${label}, ${chapter.title}`}
         variant="subtle"
         color="cyan"
-        size={44}
+        size="lg"
         onClick={
           playing ? playback.pause : () => playback.play(chapter.seconds)
         }
       >
-        <Icon size={17} aria-hidden="true" />
+        <Icon size={uiControls.icon} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
   );

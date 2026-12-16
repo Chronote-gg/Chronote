@@ -6,7 +6,7 @@
 .grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 4px;
+  gap: var(--bl-spacing);
 }
 .source {
   display: flex;
@@ -15,7 +15,7 @@
   width: 100%;
   min-width: 0;
   padding: 10px;
-  border: 1px solid transparent;
+  border: var(--bl-control-border-width) solid transparent;
   border-radius: var(--mantine-radius-md);
   background: transparent;
   color: var(--mantine-color-text);
@@ -33,8 +33,8 @@
 }
 .source:focus-visible,
 .container:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
-  outline-offset: -2px;
+  outline: var(--bl-focus-width) solid var(--chronote-focus);
+  outline-offset: calc(-1 * var(--bl-focus-offset));
 }
 .icon {
   display: flex;
@@ -42,7 +42,7 @@
   justify-content: center;
   flex: 0 0 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--bl-control-radius);
   background: var(--mantine-color-default);
   font-size: 11px;
   font-weight: 700;

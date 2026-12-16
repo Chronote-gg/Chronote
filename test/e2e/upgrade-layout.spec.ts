@@ -2,6 +2,47 @@ import { test, expect } from "@playwright/test";
 import { introPlans } from "../../src/frontend/pages/basicIntroFixtures";
 import { assertPageCanScroll } from "./scrollAssertions";
 
+test.describe("narrow upgrade controls", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
+
+  test("account menu and both billing periods remain usable at double text", async ({
+    page,
+  }) => {
+    await page.goto("/upgrade");
+    const toggle = page.getByTestId("header-menu");
+    const period = page.getByTestId("upgrade-billing-period");
+    await expect(period).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await toggle.tap();
+    await expect(page.getByTestId("theme-toggle")).toBeVisible();
+    await page.keyboard.press("Escape");
+    for (const name of ["Annual", "Monthly"]) {
+      const label = period.locator("label").filter({ hasText: name });
+      await expect(label).toBeVisible();
+      expect(
+        await label.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.getBoundingClientRect().height >= 44,
+        ),
+      ).toBe(true);
+      const lines = await period
+        .getByText(name, { exact: true })
+        .evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        });
+      expect(lines).toBe(1);
+      await label.tap();
+      await expect(period.getByRole("radio", { name })).toBeChecked();
+    }
+  });
+});
+
 for (const viewport of [
   { width: 1366, height: 600 },
   { width: 1280, height: 720 },

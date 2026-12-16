@@ -1,9 +1,13 @@
 .retained-recording-card {
   display: grid;
-  gap: 0.45rem;
+  gap: var(--bl-control-gap);
+  color: #93a4bc;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.92rem;
+  line-height: 1.4;
   padding: 0.75rem;
   border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 0.7rem;
+  border-radius: var(--bl-panel-radius);
   background: rgba(15, 23, 42, 0.62);
 }
 
@@ -26,21 +30,11 @@
 .retained-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--bl-control-gap);
 }
 
-.retained-actions button {
-  padding: 0.52rem 0.72rem;
-}
-
-.retained-recording-card {
-  color: #93a4bc;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.92rem;
-  line-height: 1.4;
-}
 .retained-recording-card p {
-  margin: 0.25rem 0;
+  margin: var(--bl-spacing) 0;
 }
 .retained-recording-card .message {
   color: #b7d7ee;
@@ -49,13 +43,19 @@
   color: #fca5a5;
 }
 .retained-actions button {
+  min-height: var(--bl-control-lg);
+  padding: var(--bl-spacing) var(--bl-field-padding-x);
   font: inherit;
-  font-weight: 800;
+  font-weight: var(--bl-control-weight);
   border: 0;
-  border-radius: 0.6rem;
+  border-radius: var(--bl-control-radius);
   color: #07111f;
   background: #8ed7ff;
   cursor: pointer;
+}
+.retained-actions button:focus-visible {
+  outline: var(--bl-focus-width) solid var(--desktop-accent, #8ed7ff);
+  outline-offset: var(--bl-focus-offset);
 }
 .retained-actions button.secondary-button {
   background: #1e293b;
@@ -63,7 +63,7 @@
 }
 .retained-actions button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: var(--bl-control-disabled-opacity);
 }
 
 .retained-recording-card .retry-upload:disabled {

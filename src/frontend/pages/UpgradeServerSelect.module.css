@@ -1,11 +1,11 @@
 .billingPeriod {
   width: 100%;
-  max-width: 260px;
+  max-width: 16.25rem;
   margin-inline: auto;
   padding: 1px;
-  gap: 4px;
+  gap: var(--bl-spacing);
   border: 1px solid var(--mantine-color-default-border);
-  border-radius: 18px;
+  border-radius: var(--bl-control-radius);
 }
 
 .control {
@@ -16,17 +16,23 @@
 
 .label {
   flex: 1;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: var(--bl-target-touch);
+  padding: calc(1.5 * var(--bl-spacing)) 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 600;
+  font-weight: var(--bl-control-weight);
+}
+
+.label[data-active] {
+  color: var(--mantine-primary-color-contrast);
 }
 
 .plans {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mantine-spacing-md);
 }
 
@@ -48,6 +54,6 @@
 @media (max-width: 410px) {
   .annualLabel {
     flex-direction: column;
-    gap: 4px;
+    gap: var(--bl-spacing);
   }
 }

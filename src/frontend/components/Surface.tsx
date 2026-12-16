@@ -1,9 +1,4 @@
-import {
-  Paper,
-  PaperProps,
-  useComputedColorScheme,
-  useMantineTheme,
-} from "@mantine/core";
+import { Paper, PaperProps, useComputedColorScheme } from "@mantine/core";
 import type { ComponentPropsWithoutRef } from "react";
 import { uiGradients, uiRadii, uiSurfaces } from "../uiTokens";
 
@@ -13,18 +8,13 @@ type SurfaceProps = PaperProps &
   };
 
 export function Surface({ tone = "default", style, ...props }: SurfaceProps) {
-  const theme = useMantineTheme();
   const scheme = useComputedColorScheme("dark");
   const isDark = scheme === "dark";
 
   const backgroundColor =
     tone === "soft"
       ? uiSurfaces.softBackground(isDark)
-      : isDark
-        ? theme.colors.dark[6]
-        : theme.white;
-
-  const borderColor = isDark ? theme.colors.dark[4] : theme.colors.gray[2];
+      : "var(--chronote-panel)";
 
   const shadow =
     tone === "raised" ? uiSurfaces.raisedShadow(isDark) : undefined;
@@ -38,7 +28,7 @@ export function Surface({ tone = "default", style, ...props }: SurfaceProps) {
         backgroundColor,
         backgroundImage:
           tone === "soft" ? uiGradients.surfaceSoft(isDark) : undefined,
-        borderColor,
+        borderColor: "var(--chronote-border)",
         boxShadow: shadow,
         ...style,
       }}

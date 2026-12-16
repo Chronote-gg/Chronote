@@ -2508,8 +2508,8 @@
   integrity sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==
 
 "@bitrate-labs/design-system@git+https://github.com/BITRATE-Labs/basic-design-system.git#semver:0.x":
-  version "0.2.1"
-  resolved "git+https://github.com/BITRATE-Labs/basic-design-system.git#a6d9ee9d14fdbe16402238a55e2857c9d7154be4"
+  version "0.3.0"
+  resolved "git+https://github.com/BITRATE-Labs/basic-design-system.git#4d5449a7a8c31b3e532e2d1b72630c7fbebcb97e"
   dependencies:
     eslint-plugin-better-tailwindcss "4.11.0"
 

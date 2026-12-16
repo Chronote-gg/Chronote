@@ -10,6 +10,6 @@
 @media (pointer: coarse), (width < 48em) {
   .meetings :global(.mantine-Button-root),
   .meetings :global(.mantine-Input-input) {
-    min-height: 44px;
+    min-height: var(--bl-target-touch);
   }
 }

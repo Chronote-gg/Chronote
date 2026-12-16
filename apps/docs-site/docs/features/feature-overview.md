@@ -361,7 +361,8 @@ Access the portal from the **Open in Chronote** button on any meeting summary, o
 Choose a server and open **Ask**. A new chat shows meetings available
 to Ask and example questions you can edit before sending. Choose **Add to
 context** on a meeting card to include it with your next question without leaving
-the page. Remove its chip above the input to leave it out. Choose **Add meeting
+the page. At larger text sizes, look below the meeting date for the button.
+Remove its chip above the input to leave it out. Choose **Add meeting
 context** to search titles, summaries and notes in the meeting picker. Ask reads
 complete current notes and can investigate transcripts within selected meetings,
 subject to your current access and server transcript settings.

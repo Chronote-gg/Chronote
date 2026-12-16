@@ -1,12 +1,20 @@
+import chronote from "@bitrate-labs/design-system/brands/chronote";
 import type { MantineTheme } from "@mantine/core";
 
 export const uiRadii = {
   base: "md",
-  surface: "md",
+  surface: "lg",
   control: "md",
   badge: "sm",
   bubble: "md",
   icon: "md",
+} as const;
+
+export const uiControls = {
+  touch: "var(--bl-target-touch)",
+  icon: "var(--bl-icon-md)",
+  iconSmall: "var(--bl-icon-sm)",
+  iconLarge: "var(--bl-icon-lg)",
 } as const;
 
 export const pagePaddingX = { base: "md", md: "lg" } as const;
@@ -123,4 +131,4 @@ export const shellShadow = (isDark: boolean) =>
   isDark ? "0 12px 40px rgba(0,0,0,0.35)" : "0 12px 40px rgba(15,23,42,0.08)";
 
 export const appBackground = (theme: MantineTheme, isDark: boolean) =>
-  isDark ? "#0b1020" : theme.colors.gray[0];
+  isDark ? chronote.dark.background : theme.colors.gray[0];

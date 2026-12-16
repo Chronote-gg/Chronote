@@ -47,7 +47,7 @@ import {
   ChapterPlaybackButton,
   type ChapterPlayback,
 } from "./ChapterPlaybackButton";
-import { uiSpacing } from "../uiTokens";
+import { uiSpacing, uiControls } from "../uiTokens";
 import { MeetingTimelineAttachment } from "./MeetingTimelineAttachment";
 import classes from "./MeetingTimeline.module.css";
 
@@ -108,11 +108,11 @@ function TimelinePlaybackButton({
         className={pause ? undefined : classes.play}
         variant="subtle"
         color="brand"
-        size={44}
+        size="lg"
         aria-label={`${label}, ${event.speaker ?? "Voice"} at ${event.time}`}
         onClick={pause ?? playFrom}
       >
-        <Icon size={17} aria-hidden="true" />
+        <Icon size={uiControls.icon} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
   );
@@ -286,7 +286,7 @@ export default function MeetingTimeline({
               <Popover.Target>
                 <Button
                   size="sm"
-                  mih={44}
+                  mih={uiControls.touch}
                   variant={isFiltered ? "light" : "default"}
                   leftSection={<IconFilter size={16} aria-hidden="true" />}
                 >
@@ -304,7 +304,7 @@ export default function MeetingTimeline({
                   </Text>
                   <Button
                     size="compact-sm"
-                    mih={44}
+                    mih={uiControls.touch}
                     variant="subtle"
                     onClick={() => onFiltersChange([])}
                     data-mantine-stop-propagation="true"
@@ -335,7 +335,7 @@ export default function MeetingTimeline({
                       label: {
                         display: "flex",
                         alignItems: "center",
-                        minHeight: 44,
+                        minHeight: uiControls.touch,
                         cursor: "pointer",
                       },
                       icon: showAllImplicitly

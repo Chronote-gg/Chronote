@@ -185,7 +185,7 @@ Coverage update rule:
 
 Portal sign-in reconnects expired sessions and returns to the requested page. It warns before leaving unfinished work. See [sign-in help](https://docs.chronote.gg/getting-started/#sign-in-to-the-portal).
 
-- Vite + React 19 + Mantine 8 UI under `src/frontend/`, builds to `build/frontend/`.
+- Vite + React 19 + Mantine 9 UI under `src/frontend/`, builds to `build/frontend/`. The [portal theme](docs/engineering/frontend.md#portal-theme) uses the shared design system.
 - Public product docs use Docusaurus under `apps/docs-site`, builds to `build/docs-site/`.
 - Routing/data/state: TanStack Router + TanStack Query + tRPC + Zustand.
 - Marketing site is public at `/`; the authenticated portal lives under `/portal/*`:

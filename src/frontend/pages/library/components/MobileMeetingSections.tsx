@@ -1,3 +1,4 @@
+import { uiControls } from "../../../uiTokens";
 import { useRef, type ReactNode } from "react";
 import { Box, Button, Group, Stack } from "@mantine/core";
 
@@ -31,7 +32,7 @@ export function MobileMeetingSections({
             key={label}
             variant="default"
             size="xs"
-            mih={44}
+            mih={uiControls.touch}
             onClick={() => {
               ref.current?.focus({ preventScroll: true });
               ref.current?.scrollIntoView({ block: "start" });

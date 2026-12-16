@@ -157,7 +157,8 @@ export function AskMessageList({
 
   return (
     <ScrollArea
-      style={{ flex: 1, minHeight: 0 }}
+      // Leave room for a wrapped action when the composer needs its own scroll range.
+      style={{ flex: 1, minHeight: "min(6rem, 100%)" }}
       viewportRef={viewportRef}
       type="always"
       offsetScrollbars
@@ -166,6 +167,7 @@ export function AskMessageList({
       data-testid="ask-messages"
       styles={{
         viewport: {
+          scrollPaddingBlock: "var(--bl-control-gap)",
           paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
         },
       }}

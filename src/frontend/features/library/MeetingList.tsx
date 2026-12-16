@@ -17,6 +17,7 @@ import {
   IconServer,
   IconUsers,
 } from "@tabler/icons-react";
+import { uiControls } from "../../uiTokens";
 import Surface from "../../components/Surface";
 import { MeetingStatusBadge } from "../../components/MeetingStatusBadge";
 import { MeetingCaptureNotice } from "../../components/MeetingCaptureNotice";
@@ -189,7 +190,7 @@ export function MeetingList({
                   >
                     <IconChevronRight
                       aria-hidden="true"
-                      size={18}
+                      size={uiControls.icon}
                       className={classes.chevron}
                     />
                   </UnstyledButton>

@@ -7,10 +7,11 @@ import {
   Card,
   SegmentedControl,
   Tabs,
-  TextInput,
-  Textarea,
+  Input,
   ThemeIcon,
   createTheme,
+  defaultVariantColorsResolver,
+  type CSSVariablesResolver,
   type MantineColorsTuple,
 } from "@mantine/core";
 import { uiRadii } from "./uiTokens";
@@ -40,10 +41,90 @@ const accent: MantineColorsTuple = [
   "#0b7285",
 ];
 
+function palette(colors: typeof chronote.light | typeof chronote.dark) {
+  return {
+    "--mantine-color-body": colors.background,
+    "--mantine-color-text": colors.foreground,
+    "--mantine-color-dimmed": colors.mutedForeground,
+    "--mantine-color-placeholder": colors.mutedForeground,
+    "--mantine-color-error": colors.destructive,
+    "--mantine-color-anchor": colors.primaryText,
+    "--mantine-color-brand-text": colors.primaryText,
+    "--mantine-primary-color-contrast": colors.primaryForeground,
+    "--chronote-panel": colors.card,
+    "--chronote-border": colors.border,
+    "--chronote-input": colors.input,
+    "--chronote-focus": colors.ring,
+  };
+}
+
+export const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    ...palette(chronote.light),
+    "--chronote-gradient-end": "var(--mantine-color-violet-7)",
+  },
+  dark: {
+    ...palette(chronote.dark),
+    "--mantine-color-brand-filled-hover": chronote.dark.primaryText,
+    "--chronote-gradient-end": "var(--mantine-color-violet-4)",
+  },
+});
+
 export const theme = createTheme({
-  fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif",
+  fontFamily: chronote.font.sans,
+  fontFamilyMonospace: chronote.font.mono,
+  respectReducedMotion: true,
+  fontSizes: {
+    xs: "var(--bl-text-xs)",
+    sm: "var(--bl-text-sm)",
+    md: "var(--bl-text-base)",
+    lg: "var(--bl-text-lg)",
+    xl: "var(--bl-text-xl)",
+  },
+  spacing: {
+    xs: "calc(2.5 * var(--bl-spacing))",
+    sm: "calc(3 * var(--bl-spacing))",
+    md: "calc(4 * var(--bl-spacing))",
+    lg: "calc(5 * var(--bl-spacing))",
+    xl: "calc(8 * var(--bl-spacing))",
+  },
+  radius: {
+    md: "var(--bl-control-radius)",
+    lg: "var(--bl-panel-radius)",
+  },
+  shadows: {
+    xs: "var(--bl-shadow-xs)",
+    sm: "var(--bl-shadow-sm)",
+    md: "var(--bl-shadow-md)",
+    lg: "var(--bl-shadow-lg)",
+  },
+  variantColorResolver(input) {
+    if (input.color !== "brand") return defaultVariantColorsResolver(input);
+    if (
+      input.variant === "gradient" &&
+      (input.gradient?.from ?? input.theme.defaultGradient.from) === "brand" &&
+      (input.gradient?.to ?? input.theme.defaultGradient.to) === "violet"
+    ) {
+      return {
+        ...defaultVariantColorsResolver({
+          ...input,
+          gradient: {
+            ...input.gradient,
+            from: "brand",
+            to: "var(--chronote-gradient-end)",
+          },
+        }),
+        color: "var(--mantine-primary-color-contrast)",
+      };
+    }
+    const colors = defaultVariantColorsResolver(input);
+    return input.variant === "filled"
+      ? { ...colors, color: "var(--mantine-primary-color-contrast)" }
+      : colors;
+  },
   headings: {
-    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif",
+    fontFamily: chronote.font.display,
     fontWeight: "600",
   },
   primaryColor: "brand",
@@ -78,12 +159,7 @@ export const theme = createTheme({
         radius: uiRadii.badge,
       },
     }),
-    TextInput: TextInput.extend({
-      defaultProps: {
-        radius: uiRadii.control,
-      },
-    }),
-    Textarea: Textarea.extend({
+    Input: Input.extend({
       defaultProps: {
         radius: uiRadii.control,
       },

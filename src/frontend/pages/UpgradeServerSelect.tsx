@@ -210,7 +210,7 @@ function UpgradeServerPanel({
     ? `https://cdn.discordapp.com/icons/${selectedServer.id}/${selectedServer.icon}.png`
     : undefined;
   return (
-    <Surface p="lg">
+    <Surface p={{ base: "sm", sm: "lg" }}>
       <Stack gap="md">
         {serverReady && (
           <Group justify="space-between">

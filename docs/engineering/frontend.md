@@ -12,6 +12,29 @@ A successful authenticated operation on the rejected path ends its recovery epis
 
 Ordinary Discord login uses `prompt=none`; interactive recovery and Switch account use `consent`. The shared atomic OAuth state store keeps login and install transactions in separate namespaces and preserves each attempt's return target across session regeneration. Session lifetime and scopes are unchanged. Callback outcomes and browser recovery metadata are never proof of authentication.
 
+### Portal theme
+
+The portal and Storybook both load `src/frontend/index.css` and pass the same
+theme and CSS variable resolver to Mantine. The stylesheet imports the shared
+`@bitrate-labs/design-system/foundations.css` once. Mantine controls use those
+sizes, focus rings, spacing and motion values. The Chronote brand module
+supplies each color scheme, including the foreground paired with filled actions.
+Keep explicit compact sizes for dense controls. On touchscreens the minimum
+target stays independent of text scaling.
+
+Keep the portal imports in `src/frontend/`. The bot and worker Docker build
+excludes this directory and drops the design system from its dependency install.
+Review Meetings, Ask and Upgrade at phone widths and with enlarged text when
+changing the theme. The [visual regression guide](../visual-regression.md)
+covers the Windows snapshots and Storybook interaction checks.
+
+The [desktop recorder](../desktop-productization.md) builds separately.
+Its own manifest and Yarn lock use the same design system as the portal.
+The desktop entry point imports the shared CSS once. Keep the blue and red
+recording states and window controls specific to the recorder. Check the
+720 × 560 minimum window and the default 1080 × 760 window at 200% text,
+including keyboard access to **Stop and upload**.
+
 ## Frontend tooling
 
 - Vite + React 19 lives in `src/frontend/`; production build is static assets in `build/frontend/` served via S3/CloudFront (see deploy workflow). Use `yarn frontend:dev` for local HMR.
