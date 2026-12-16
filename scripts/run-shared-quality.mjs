@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const release = "394f47ae323e18291ba5a3136e2e28c0e5b035fb";
+const release = "65e5b84398679f9bdca016507d063be66438083a";
 const repo = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const setup =
   "Set QUALITY_RATCHET_HOME to a clean quality-ratchet checkout at " +

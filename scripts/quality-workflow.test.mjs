@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const read = (name) =>
   readFileSync(new URL("../" + name, import.meta.url), "utf8");
-const release = "394f47ae323e18291ba5a3136e2e28c0e5b035fb";
+const release = "65e5b84398679f9bdca016507d063be66438083a";
 
 function hasVisibleQualityExceptionHeading(template) {
   let inComment = false;

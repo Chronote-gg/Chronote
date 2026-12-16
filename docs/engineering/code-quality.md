@@ -76,11 +76,11 @@ governs a shared-tool comparison.
 
 ## Local tool setup
 
-Use Node 24.22.3 or a newer Node 24 release. CI reads the exact version from `.nvmrc`; keep the Docker base and application engine floor aligned when changing it. Keep the tool separate from the application checkout. For example, in PowerShell:
+Use Node 24.22.3 or a newer Node 24 release. CI reads the exact version from `.nvmrc`; keep the Docker base and application engine floor aligned when changing it. Keep the tool in a separate checkout at the v1.2.0 commit below. For example, in PowerShell:
 
 ```powershell
 git clone https://github.com/BASIC-BIT/quality-ratchet.git D:/tools/quality-ratchet
-git -C D:/tools/quality-ratchet checkout --detach 394f47ae323e18291ba5a3136e2e28c0e5b035fb
+git -C D:/tools/quality-ratchet checkout --detach 65e5b84398679f9bdca016507d063be66438083a
 Push-Location D:/tools/quality-ratchet
 npm ci --ignore-scripts --omit=dev --include=optional
 Pop-Location
@@ -89,6 +89,8 @@ yarn check:quality --base origin/master
 ```
 
 `QUALITY_RATCHET_HOME` only locates the tool. The launcher verifies its HEAD matches the workflow pin and refuses tracked changes or untracked source files. It starts the CLI with the current Node executable, literal arguments, and no shell. Missing setup exits with code 2 and setup instructions. Keep the checkout clean; install dependencies without lifecycle scripts.
+
+For optional refactor planning, run `node "$env:QUALITY_RATCHET_HOME/bin/quality-ratchet.mjs" report-refactors --repo .` from the repository root in PowerShell. The report reads committed HEAD and follows the repository policy. Check coverage and parse errors before using the [quality-refactor guide](https://github.com/BASIC-BIT/quality-ratchet/blob/65e5b84398679f9bdca016507d063be66438083a/.agents/skills/quality-refactor/SKILL.md) to evaluate findings. Continue to run `yarn check:quality` for working changes.
 
 On Linux, set `QUALITY_RATCHET_HOME=/path/to/quality-ratchet` in the command environment after the same checkout and install steps. No threshold, mode, scope, or exception override is available through this setting.
 
