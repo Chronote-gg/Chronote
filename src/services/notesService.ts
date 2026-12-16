@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MODEL_SELECTION_OPTIONS } from "../config/modelChoices";
+import { supportsMeetingSchema } from "./meetingOutputFormat";
 import {
   resolveChapterAnchors,
   sampleChapterTimeline,
@@ -16,14 +16,6 @@ import { getNotesPrompt } from "./notesPromptService";
 
 const MAX_CHAPTER_CANDIDATES = 120;
 const MAX_CHAPTER_EXCERPT_CHARS = 96;
-
-function supportsChapterOutput(model: string): boolean {
-  // Frozen recordings can carry retired models or deployment-only overrides.
-  const family = model.toLowerCase().replace(/-\d{4}-\d{2}-\d{2}$/, "");
-  return (
-    family !== "gpt-5.2-pro" && MODEL_SELECTION_OPTIONS.notes.includes(family)
-  );
-}
 
 const CHAPTER_INSTRUCTIONS = [
   "Return a JSON object with notes and chapters. Write the same Markdown notes requested above inside notes.",
@@ -87,7 +79,7 @@ async function tryNotesWithChapters(
   if (
     !meeting.chapterCandidates?.length ||
     options.langfusePrompt?.name === config.langfuse.notesLongStoryPromptName ||
-    !supportsChapterOutput(resolveMeetingChatModelId(meeting))
+    !supportsMeetingSchema("notes", resolveMeetingChatModelId(meeting))
   )
     return undefined;
   const candidates = sampleChapterTimeline(

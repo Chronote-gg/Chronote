@@ -224,6 +224,73 @@ test("generateMeetingSummaries builds prompts and parses response", async () => 
   });
 });
 
+test.each([
+  ["gpt-6.2-sol", "json_schema"],
+  ["gpt-5.2-2025-12-11", "json_schema"],
+  ["gpt-5.2-pro", "json_object"],
+  ["custom-frozen", "json_object"],
+])(
+  "opted-in memory extends the saved summary format for %s",
+  async (model, format) => {
+    const mockCreate = jest.fn().mockResolvedValue(
+      completedTextResponse(
+        JSON.stringify({
+          summarySentence: "The garden plan is ready.",
+          summaryLabel: null,
+          memoryTopic: null,
+        }),
+      ),
+    );
+    mockResponsesClient(mockCreate);
+    const { generateMeetingSummaries } =
+      await import("../../src/services/meetingSummaryService");
+    const original =
+      "Return one JSON object with keys summarySentence and summaryLabel. Do not include any other keys or prose.";
+    const result = await generateMeetingSummaries({
+      serverName: "Community",
+      channelName: "Planning",
+      notes: "We have a garden plan.",
+      selectTopic: true,
+      frozenModel: { provider: "openai", model, params: {} },
+      savedPrompt: {
+        recentMeetingNames: "",
+        prompt: {
+          type: "chat",
+          name: "meeting-summary",
+          version: 5,
+          label: "saved",
+          template: [
+            { role: "system", content: original },
+            { role: "user", content: "{{notes}}" },
+          ],
+        },
+      },
+    });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    const request = mockCreate.mock.calls[0][0];
+    expect(request.model).toBe(model);
+    expect(request.input[0].content).toBe(original);
+    expect(request.input.at(-1)).toMatchObject({
+      role: "system",
+      content: expect.stringContaining(
+        "replaces the earlier two-key output rule",
+      ),
+    });
+    expect(request.text.format.type).toBe(format);
+    if (format === "json_schema") {
+      expect(request.text.format).toMatchObject({
+        strict: true,
+        schema: {
+          additionalProperties: false,
+          required: ["summarySentence", "summaryLabel", "memoryTopic"],
+          properties: { memoryTopic: { type: ["string", "null"] } },
+        },
+      });
+    }
+    expect(result).toEqual({ summarySentence: "The garden plan is ready." });
+  },
+);
+
 test("unsolicited or unsafe topics never change the summary", async () => {
   const { parseMeetingSummaryResponse } =
     await import("../../src/services/meetingSummaryService");

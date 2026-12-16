@@ -36,8 +36,11 @@ omits history. The guide loads no history for these controls. A separate
 review request checks access to each current source among the last 12 server
 meetings. Managing the server alone does not grant a new reading permission.
 
-The existing summary request can select one short topic. The model must
-omit sensitive details, people and instructions. Code checks a narrow phrase
+Only an eligible summary request can select a topic. A final instruction
+replaces the saved prompt's two-key format for this request. Models that
+support structured output get a three-field schema. Older models keep JSON
+mode. A null topic is valid. Neither path changes the saved prompt or adds
+a model call. The model must omit sensitive details, people and instructions. Code checks a narrow phrase
 format and requires a match in both the new notes and transcript. The
 terminal save stores a range in the notes, the destination and revision
 information. It does not copy text to settings. No source is backfilled.

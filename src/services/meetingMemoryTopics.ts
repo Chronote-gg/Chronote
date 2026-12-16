@@ -9,7 +9,9 @@ const MAX_TOPIC_LENGTH = 96;
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const MEMORY_SUMMARY_INSTRUCTION = [
-  "Alongside summarySentence and summaryLabel return one optional JSON field, memoryTopic.",
+  "For this meeting only, this format replaces the earlier two-key output rule and the instruction to omit unclear keys.",
+  "Return exactly one JSON object with these three keys in order: summarySentence, summaryLabel, memoryTopic. Use null for any missing or unclear value. No other keys or prose.",
+  "First complete the sentence and label as originally requested. Then consider an optional memoryTopic. Do not change the summaries to create one.",
   "Choose a short noun phrase for recurring work, community activity, or domain vocabulary that might clarify the next meeting.",
   "Copy a continuous phrase of at most 96 characters from THIS meeting's notes in their original language. Use words the speakers actually used.",
   "Never select names of people, contact details, identifiers, credentials, private or sensitive information, individual preferences, dates, figures, decisions, commitments, tasks or instructions.",

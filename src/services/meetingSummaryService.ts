@@ -12,6 +12,7 @@ import { resolveChatParamsForRole } from "./openaiModelParams";
 import type { ModelParamConfig } from "../config/types";
 import { listRecentMeetingNamesForPrompt } from "./meetingNameService";
 import { MEMORY_SUMMARY_INSTRUCTION, validTopic } from "./meetingMemoryTopics";
+import { meetingSummaryFormat } from "./meetingOutputFormat";
 import { GUIDED_DEMO_CONTEXT } from "./chronoteDemo";
 
 export type MeetingSummaries = {
@@ -189,7 +190,7 @@ export async function generateMeetingSummaries(
       model: modelChoice.model,
       input: messages,
       modelParams: chatParams,
-      format: { kind: "json_object" },
+      format: meetingSummaryFormat(modelChoice.model, input.selectTopic),
       maxOutputTokens: MEETING_SUMMARY_MAX_OUTPUT_TOKENS,
       signal: input.signal,
       tracing: {
