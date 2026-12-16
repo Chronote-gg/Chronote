@@ -1,6 +1,7 @@
 import { NetworkingStatusCode, type VoiceReceiver } from "@discordjs/voice";
 import type { MeetingData } from "../types/meeting-data";
 import { AUDIO_LOSS_WARNING_MS } from "./captureIncomplete";
+import { finishVoiceOpening } from "./voiceOpening";
 
 // The payload is unreadable after a failed decrypt. Use the RFC 7587 Opus maximum.
 const OPUS_MAX_PACKET_MS = 120;
@@ -355,6 +356,7 @@ export function logDaveReceiveSummary(meeting: MeetingData) {
     "DAVE receive loss summary " +
     JSON.stringify({
       meetingId: meeting.meetingId,
+      voiceOpening: finishVoiceOpening(meeting),
       checkpointRtpTiming: meeting.recordingCapture?.rtpGapTiming,
       rtpNonMediaPackets: loss.rtpNonMediaPackets,
       rtpShortDatagrams: loss.rtpShortDatagrams,

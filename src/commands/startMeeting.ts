@@ -435,6 +435,7 @@ export async function startManualMeetingFromChannels({
     transcribeMeeting: true,
     generateNotes: true,
     meetingContext,
+    calibrationServer: demo?.guildId === guildId,
     initialInteraction: undefined,
     isAutoRecording: false,
     guidedDemo:
