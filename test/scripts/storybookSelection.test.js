@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "@jest/globals";
 import { buildSync } from "esbuild";
@@ -52,6 +53,7 @@ test("always runs the affected checks when their direct inputs change", () => {
         ".github/workflows/ci.yml",
         ".github/workflows/ci-core.yml",
         "src/frontend/**",
+        "scripts/ci-install-chromium.sh",
       ]),
     );
   }
@@ -113,6 +115,52 @@ test("protects the shared utilities reached by browser code and fixtures", () =>
     expect(protectedPath("src/utils/daveLossTiming.ts")).toBe(false);
     expect(protectedPath("src/utils/opusDiagnosticDecoder.ts")).toBe(false);
   }
+});
+
+test("Linux functional checks use the same headless Chromium setup", () => {
+  const setup = "bash scripts/ci-install-chromium.sh";
+  for (const [job, command] of [
+    [core.jobs["storybook-build"], "yarn test-storybook"],
+    [core.jobs.e2e, "yarn test:e2e"],
+    [workflow("deploy-staging").jobs["e2e-tests"], "yarn test:e2e"],
+  ]) {
+    const install = job.steps.findIndex((step) => step.run === setup);
+    expect(install).toBeGreaterThan(-1);
+    expect(install).toBeLessThan(
+      job.steps.findIndex((step) => step.run?.includes(command)),
+    );
+  }
+  expect(visual.steps.some((step) => step.run === setup)).toBe(false);
+});
+
+test.each([
+  ["ready", 0, 1],
+  ["missing", 0, 2],
+  ["broken", 1, 2],
+  ["apt-error", 17, 1],
+])("Chromium setup on a %s runner", (state, status, probes) => {
+  const script = readFileSync("scripts/ci-install-chromium.sh", "utf8");
+  const result = spawnSync("bash", ["-s"], {
+    encoding: "utf8",
+    input: `PATH=/empty
+state=${state}
+repaired=false
+yarn() {
+  if [[ "$*" == *--with-deps* ]]; then
+    echo repair
+    if [[ "$state" == apt-error ]]; then return 17; fi
+    repaired=true
+  fi
+}
+node() {
+  echo launch
+  [[ "$state" == ready || ( "$state" == missing && "$repaired" == true ) ]]
+}
+${script.replaceAll("\\r\\n", "\\n")}`,
+  });
+  expect(result.status).toBe(status);
+  expect(result.stdout.match(/^launch$/gm)).toHaveLength(probes);
+  expect(result.stdout.includes("repair")).toBe(state !== "ready");
 });
 
 test("uses an explicit skip and keeps Core CI defaults for other callers", () => {

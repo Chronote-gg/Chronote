@@ -229,7 +229,7 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright browsers
-        run: yarn playwright install --with-deps chromium
+        run: bash scripts/ci-install-chromium.sh
 
       - name: Run Playwright tests (mock mode)
         run: yarn test:e2e

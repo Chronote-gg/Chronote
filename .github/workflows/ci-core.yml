@@ -378,7 +378,7 @@ jobs:
     name: Storybook Build
     if: inputs.run_storybook
     continue-on-error: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -396,7 +396,7 @@ jobs:
         run: yarn build-storybook --quiet
 
       - name: Install Storybook test browser
-        run: yarn playwright install --with-deps chromium
+        run: bash scripts/ci-install-chromium.sh
 
       - name: Test component states and interactions
         shell: bash
@@ -445,7 +445,7 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ steps.pw-version.outputs.version }}
 
       - name: Install Playwright browsers
-        run: yarn playwright install --with-deps chromium
+        run: bash scripts/ci-install-chromium.sh
 
       - name: Run Playwright tests
         run: yarn test:e2e

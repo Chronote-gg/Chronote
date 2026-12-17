@@ -6,6 +6,8 @@ On same-repository PRs, the shared [CI selector](https://github.com/BITRATE-Labs
 
 Direct inputs take precedence. When the browser starts using a shared utility, add its path to `ui_utils` in `.github/workflows/ci.yml`. The selection test checks the runtime imports of the frontend, stories, desktop web view and browser tests. When E2E skips, the build still checks mock startup. If PR E2E skipped, [deployment CI](../deployment.md#the-deploy-job) runs it and can reuse only the two integration jobs if both passed on the same files.
 
+Storybook and Linux E2E (including sandbox) install the Chromium headless shell and launch it once. If setup fails, [the installer](../../scripts/ci-install-chromium.sh) retries with Playwright's system dependencies and verifies the browser again. Windows visual comparisons keep their existing browser and font setup.
+
 A new CI run for the same PR cancels the previous run, including Core CI. If path detection or selection fails, Core CI still runs with the affected checks enabled.
 
 ## Why each check exists

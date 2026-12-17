@@ -97,6 +97,7 @@ jobs:
             storybook:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
+              - 'scripts/ci-install-chromium.sh'
               - '.storybook/**'
               - 'src/frontend/**'
               - 'src/config/**'
@@ -120,6 +121,7 @@ jobs:
             browser:
               - '.github/workflows/ci.yml'
               - '.github/workflows/ci-core.yml'
+              - 'scripts/ci-install-chromium.sh'
               - 'docs/engineering/architecture.md'
               - 'src/frontend/**'
               - 'src/api/**'
