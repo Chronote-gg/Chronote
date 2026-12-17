@@ -24,6 +24,7 @@ import { authedProcedure, router } from "../trpc";
 import { firstMeeting } from "./firstMeeting";
 import { saveMeetingArchive } from "./meetingArchiveAction";
 import {
+  ensurePortalUserCanAccessMeeting,
   ensurePortalUserCanEditMeetingNotes,
   getMeetingOrThrow,
   portalMeetingEditTarget,
@@ -33,7 +34,7 @@ import {
   applyNotesCorrection,
   suggestNotesCorrection,
 } from "./meetingNotesCorrections";
-import { detail, list, myList } from "./meetingQueries";
+import { detail, list, myList, openLink } from "./meetingQueries";
 import { resolveLiveLink } from "./resolveLiveLink";
 
 // DynamoDB item size is capped at 400KB. Notes are also versioned in MeetingHistory,
@@ -171,6 +172,13 @@ async function requireMeetingMetadataEdit(
       message: "Manage Server permission required for this meeting.",
     });
   }
+  await ensurePortalUserCanAccessMeeting({
+    userId: ctx.user.id,
+    guildId: input.serverId,
+    meeting: history,
+    accessToken: ctx.user.accessToken,
+    session: ctx.req.session,
+  });
   return history;
 }
 
@@ -474,6 +482,7 @@ export const meetingsRouter = router({
   myList,
   resolveLiveLink,
   detail,
+  openLink,
   personalShareState,
   setPersonalShareGrants,
   setArchived,

@@ -46,6 +46,13 @@ import {
   resolveShareUrls,
 } from "../features/ask/askPageState";
 
+function conversationReady(state: {
+  conversationBusy: boolean;
+  conversationError: unknown;
+}) {
+  return !state.conversationBusy && !state.conversationError;
+}
+
 export default function Ask() {
   const { selectedGuildId, guilds } = useGuildContext();
   const trpcUtils = trpc.useUtils();
@@ -115,13 +122,13 @@ export default function Ask() {
     agentEnabled,
     searchEnabled,
     sharingEnabled,
-    publicSharingEnabled,
+    publicSharingEnabled: maySharePublicly,
     askAccessAllowed,
     mineConversations,
     sharedConversations,
     listState,
-    conversationQuery,
-    sharedConversationQuery,
+    conversationData,
+    sharedConversationData,
   } = useAskConversationQueries({
     selectedGuildId,
     guilds,
@@ -155,8 +162,8 @@ export default function Ask() {
       listMode,
       isCreatingNew,
       activeId,
-      conversationData: conversationQuery.data,
-      sharedConversationData: sharedConversationQuery.data,
+      conversationData,
+      sharedConversationData,
     });
 
   const navigateToConversation = useCallback(
@@ -286,6 +293,13 @@ export default function Ask() {
     optimisticConversation,
   );
   const isArchived = Boolean(activeConversation?.archivedAt);
+  const publicSharingEnabled =
+    maySharePublicly &&
+    conversationReady(listState) &&
+    !activeMessages.some(
+      (message) =>
+        message.sourceMeetingIds?.length || message.citations?.length,
+    );
   const activeVisibility = activeConversation?.visibility ?? "private";
   const shareDisplayVisibility = resolveShareDisplayVisibility(
     activeVisibility,
@@ -373,7 +387,16 @@ export default function Ask() {
     conversationError,
     askAccessAllowed,
   });
-  const { startingContextQuery, pickerProps } = useAskMeetingPicker({
+  const {
+    startingContextQuery,
+    pickerProps,
+    verifiedContext,
+    checkingContext,
+  } = useAskMeetingPicker({
+    onContextRemoved: () =>
+      setErrorMessage(
+        "We removed a meeting because we couldn't verify access. Review your question before sending.",
+      ),
     selectedGuildId,
     askAccessAllowed,
     searchEnabled,
@@ -501,7 +524,8 @@ export default function Ask() {
   const actions = useAskActions({
     onNewRun: askMutation.reset,
     onAskAccepted: () => setContextMeetings([]),
-    contextMeetingIds: contextMeetings.map((meeting) => meeting.id),
+    contextMeetingIds: verifiedContext.map((meeting) => meeting.id),
+    checkingContext,
     selectedGuildId,
     listMode,
     askAccessAllowed,
@@ -620,7 +644,7 @@ export default function Ask() {
           ),
           contextChips: (
             <AskContextChips
-              meetings={contextMeetings}
+              meetings={verifiedContext}
               listMode={listMode}
               isArchived={isArchived}
               pending={askMutation.isPending}

@@ -67,3 +67,12 @@ describe("Ask starting state", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("undefined");
   });
 });
+
+test.each([{ loading: true }, { failed: true }])(
+  "hides cached cards when a refresh is pending or failed (%j)",
+  (state) => {
+    show(state);
+    expect(screen.queryByText(meeting.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to context" })).toBeNull();
+  },
+);

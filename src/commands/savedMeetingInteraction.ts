@@ -1,9 +1,6 @@
 import type { ButtonInteraction, ModalSubmitInteraction } from "discord.js";
 import { getMeetingHistoryService } from "../services/meetingHistoryService";
-import {
-  isExplicitMeetingReader,
-  isRestrictedGuildMeeting,
-} from "../utils/meetingVisibility";
+import { ensureUserCanAccessMeeting } from "../services/meetingAccessService";
 
 export async function readSavedMeetingForInteraction(
   interaction: ButtonInteraction | ModalSubmitInteraction,
@@ -14,8 +11,13 @@ export async function readSavedMeetingForInteraction(
     : undefined;
   if (
     history &&
-    (!isRestrictedGuildMeeting(history) ||
-      isExplicitMeetingReader(history, interaction.user.id))
+    interaction.guildId &&
+    (await ensureUserCanAccessMeeting({
+      purpose: "browse",
+      guildId: interaction.guildId,
+      meeting: history,
+      userId: interaction.user.id,
+    }))
   )
     return history;
   await interaction.reply({ content: "Meeting not found.", ephemeral: true });

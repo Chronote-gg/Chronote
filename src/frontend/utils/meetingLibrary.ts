@@ -61,6 +61,7 @@ export type MeetingDetailInput = MeetingCapturePresentation & {
   transcriptAccessEnabled?: boolean;
   ownershipScope?: "guild" | "personal";
   ownerUserId?: string | null;
+  canManageMeetingAccess?: boolean;
   personalShareManageable?: boolean;
   chaptersPendingAudio?: boolean;
   meetingName?: string | null;

@@ -19,7 +19,7 @@ export function unifiedRows(): MeetingSummaryRow[] {
     ["community", "Community Studio", "Community workshop"],
     ["personal:fixture-user", "Personal recordings", "Personal interview"],
     ["personal:colleague", "Personal recordings", "Shared interview"],
-    ["previous", "Previous collaboration", "Retained project review"],
+    ["community", "Community Studio", "Project review"],
   ].map(([serverId, serverName, meetingName], index) => ({
     id: `record-${index}`,
     meetingId: `session-${index}`,

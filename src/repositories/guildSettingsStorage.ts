@@ -279,21 +279,24 @@ export async function listConfigOverrides(
   scopeId: string,
   signal?: AbortSignal,
 ): Promise<ConfigOverrideRecord[]> {
-  signal?.throwIfAborted();
-  const params = {
-    TableName: tableName("ConfigOverridesTable"),
-    KeyConditionExpression: "scopeId = :scopeId",
-    ExpressionAttributeValues: marshall({
-      ":scopeId": scopeId,
-    }),
-  };
-  const command = new QueryCommand(params);
-  const result = await dynamoDbClient.send(command, { abortSignal: signal });
-  signal?.throwIfAborted();
-  if (result.Items) {
-    return result.Items.map((item) => unmarshall(item) as ConfigOverrideRecord);
-  }
-  return [];
+  const rows: ConfigOverrideRecord[] = [];
+  let lastKey: Record<string, AttributeValue> | undefined;
+  do {
+    signal?.throwIfAborted();
+    const command = new QueryCommand({
+      TableName: tableName("ConfigOverridesTable"),
+      KeyConditionExpression: "scopeId = :scopeId",
+      ExpressionAttributeValues: marshall({ ":scopeId": scopeId }),
+      ConsistentRead: scopeId.startsWith("server#"),
+      ExclusiveStartKey: lastKey,
+    });
+    const result = await dynamoDbClient.send(command, { abortSignal: signal });
+    signal?.throwIfAborted();
+    for (const item of result.Items ?? [])
+      rows.push(unmarshall(item) as ConfigOverrideRecord);
+    lastKey = result.LastEvaluatedKey;
+  } while (lastKey && Object.keys(lastKey).length);
+  return rows;
 }
 
 export async function scanConfigOverridesByScopePrefix(

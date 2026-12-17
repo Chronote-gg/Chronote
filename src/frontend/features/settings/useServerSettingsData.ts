@@ -7,6 +7,10 @@ export function useServerSettingsData(serverId?: string) {
   const trpcUtils = trpc.useUtils();
   const input = { serverId: selectedGuildId ?? "" };
   const enabled = Boolean(selectedGuildId) && !guildLoading;
+  const channelReadersQuery = trpc.serverAccess.channels.useQuery(input, {
+    enabled,
+    retry: false,
+  });
   const rulesQuery = trpc.autorecord.list.useQuery(input, { enabled });
   const channelsQuery = trpc.servers.channels.useQuery(input, { enabled });
   const configQuery = trpc.config.server.useQuery(input, { enabled });
@@ -72,6 +76,7 @@ export function useServerSettingsData(serverId?: string) {
     channels: {
       ...target,
       rulesQuery,
+      channelReadersQuery,
       channelsQuery,
       configQuery,
       channelContextsQuery,

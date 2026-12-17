@@ -4,31 +4,28 @@ import {
   ensurePortalUserCanEditMeetingNotes,
 } from "../../src/trpc/routers/meetingEditPermissions";
 import { ensureMcpMeetingAccess } from "../../src/services/mcpMeetingAccess";
-import { resolveGuildHistoryAuthority } from "../../src/services/guildHistoryAuthorityService";
+import { currentMember } from "../../src/testSupport/meetingReader";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import {
   ensureUserCanManageChannel,
   ensureUserCanConnectChannel,
   ensureUserCanReadChannelHistory,
 } from "../../src/services/discordPermissionsService";
-import { getGuildMemberCached } from "../../src/services/discordCacheService";
 import type { MeetingHistory } from "../../src/types/db";
 
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
-  resolveGuildHistoryAuthority: jest.fn(),
+  readGuildPrincipal: jest.fn(),
 }));
 jest.mock("../../src/services/discordPermissionsService", () => ({
   ensureUserCanManageChannel: jest.fn(),
   ensureUserCanConnectChannel: jest.fn(),
   ensureUserCanReadChannelHistory: jest.fn(),
 }));
-jest.mock("../../src/services/discordCacheService", () => ({
-  getGuildMemberCached: jest.fn(),
-}));
 jest.mock("../../src/services/attendeeAccessSetting", () => ({
   resolveAttendeeAccessEnabled: async () => false,
 }));
 jest.mock("../../src/services/mcpMeetingServers", () => ({
-  listMcpServersForUser: jest.fn(),
+  resolveMcpServerAccess: jest.fn(),
 }));
 
 const meeting: MeetingHistory = {
@@ -52,10 +49,9 @@ const read = (restricted = false) =>
   });
 beforeEach(() => {
   jest.resetAllMocks();
-  jest.mocked(getGuildMemberCached).mockResolvedValue({ roles: [] });
   jest
-    .mocked(resolveGuildHistoryAuthority)
-    .mockResolvedValue({ allowed: true, via: "guild_administrator" });
+    .mocked(readGuildPrincipal)
+    .mockResolvedValue(currentMember("guild_administrator"));
   jest.mocked(ensureUserCanManageChannel).mockResolvedValue(false);
   jest.mocked(ensureUserCanConnectChannel).mockResolvedValue(false);
   jest.mocked(ensureUserCanReadChannelHistory).mockResolvedValue(false);
@@ -65,7 +61,7 @@ test("allows unrestricted non-attendee administrators after channel deletion", a
 });
 test("restricted Administrator principals retain current channel requirements", async () => {
   await expect(read(true)).rejects.toMatchObject({ code: "forbidden" });
-  expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+  expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
 });
 test("restricted calls cannot reuse an unrestricted context", async () => {
   await expect(
@@ -75,22 +71,17 @@ test("restricted calls cannot reuse an unrestricted context", async () => {
       userId: "user-1",
       restricted: true,
       accessContext: {
-        attendeeOverrideEnabled: true,
-        guildAuthorityOverrideEnabled: true,
+        restricted: false,
         accessContext: new Map(),
       },
     }),
   ).rejects.toMatchObject({ code: "forbidden" });
-  expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+  expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
 });
 test("removed members cannot use the new grant", async () => {
-  jest
-    .mocked(getGuildMemberCached)
-    .mockRejectedValue(
-      Object.assign(new Error("Unknown member"), { status: 404 }),
-    );
-  await expect(read()).rejects.toThrow();
-  expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  await expect(read()).rejects.toMatchObject({ code: "forbidden" });
+  expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
 });
 
 test("portal read allows authority without granting manual or automatic notes edits", async () => {
@@ -100,9 +91,10 @@ test("portal read allows authority without granting manual or automatic notes ed
     userId: "user-1",
     attendeeOverrideEnabled: false,
   };
-  await expect(
-    ensurePortalUserCanAccessMeeting(input),
-  ).resolves.toBeUndefined();
+  await expect(ensurePortalUserCanAccessMeeting(input)).resolves.toMatchObject({
+    allowed: true,
+    via: "guild_administrator",
+  });
   for (const isAutoRecording of [false, true]) {
     await expect(
       ensurePortalUserCanEditMeetingNotes({

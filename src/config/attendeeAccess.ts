@@ -6,7 +6,7 @@ export const attendeeAccessConfigEntry: ConfigEntry = {
   key: CONFIG_KEYS.meetings.attendeeAccessEnabled,
   label: "Attendee access",
   description:
-    "Allow meeting participants to access a meeting in the portal even if they later lose channel permissions.",
+    "Include recorded participants, including meeting chat participants, when they have access to the server portal.",
   category: "Library",
   group: "Standard",
   valueType: "boolean",

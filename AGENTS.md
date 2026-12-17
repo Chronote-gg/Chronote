@@ -65,6 +65,7 @@ Product and architecture facts live in `docs/engineering/`, not in this file. Re
 - `docs/deployment.md`: workers, the deploy job, task protection, lifecycle alarms, the first deployment of the worker design, and stranded meetings.
 - `docs/engineering/product-analytics.md`: PostHog capture rules, including what an event may carry.
 - `docs/engineering/invariants.md`: per-area rules that must keep holding (mentions, artifact access, MCP service accounts, desktop auth and recording limits, billing, transcript prompts).
+- [Meeting access](docs/meeting-access.md) maps authentication, reading, sharing and administration to the enforcing code and tests.
 - `docs/engineering/checks.md`: why each check exists, prompt promotion and LLM connection sync.
 - `docs/engineering/evals.md`: eval runners and datasets.
 
@@ -105,6 +106,7 @@ Optional Windows helper (prints loaded env, supports `-Mock` / `-SkipDocker`):
 - **Marking a PR ready starts those Windows jobs, so do not merge until they report.** None of them is a required status check (the only one is `Code quality ratchet`, in the Main Protection ruleset), and GitHub counts a job skipped by an `if` as a pass. So in the minutes between `gh pr ready` and the new run registering, a PR whose Windows jobs all skipped as a draft shows an entirely green merge box. `pr-post-push-sop` covers the wait after a push; mark-ready is not a push and needs the same wait. Never enable auto-merge on a draft PR for this reason.
 - **Do not move a Windows job to a Linux runner to save money.** `scripts/desktop-check.js` can only run the desktop Rust tests on Windows, and `cargo test` there is the only desktop Rust coverage in CI. It used to `process.exit(0)` off Windows, so a Linux move would have reported green while testing nothing, which is the defect fixed on 2026-08-12. It now refuses when `GITHUB_ACTIONS` is set, covered by `test/scripts/desktopCheck.test.ts`. The signal is `GITHUB_ACTIONS` rather than `CI` because devcontainers and agent sandboxes set `CI` and legitimately run `yarn check:ci` on Linux, where skipping is still the right answer. Visual Regression is likewise portable in principle but every committed baseline is keyed `-chromium-win32`, so a Linux move invalidates all of them. Use the standard GitHub-hosted `windows-2025` runner for these jobs.
 - Upgrade billing defaults to Monthly unless the arrival link requests Annual. Annual savings use matching monthly/yearly prices in the same currency; never hardcode a discount or substitute a monthly price for an unavailable annual plan. Test both periods with interaction and value assertions.
+- Prefer plain text for status and permissions. Avoid adding badges, especially when a nearby control already shows the same information.
 - Use Storybook stories and play assertions for component edge states, errors, permissions and billing permutations. CI runs those assertions against the built Storybook without taking screenshots. Keep page screenshots for representative layouts and critical journeys, including short desktop and mobile Ask/upgrade views. Add a screenshot when it covers a distinct layout risk; review changed baselines with the VLM.
 - Storybook screenshot capture is opt-in through `STORYBOOK_SCREENSHOTS=true`. For UI changes, run the affected stories and browser assertions; capture representative images when layout changes need visual review. Avoid multiplying each state by theme, width and full-page/viewport variants.
 
@@ -134,6 +136,7 @@ When a shared workflow changes, keep all three skill mirrors in sync. Skills are
 
 - `pr-review-recycle`: agentic loop for processing Copilot/Greptile/Codex PR review threads until checks are green.
 - `chronote-global-settings`: review, publish, verify, and restore global configuration and model choices.
+- `chronote-permissions` explains who can read or share a meeting, change access and manage server settings. Use it for suspected unexpected access.
 - `docs-authoring`: workflow for creating and maintaining public product docs in `apps/docs-site/`.
 - `pr-post-push-sop`: post-push checklist for checks and AI review audit before merge-ready updates.
 - `investigate-and-plan`: investigation and planning workflow for errors, incidents, product ideas, issues, and PRs.

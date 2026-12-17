@@ -2,6 +2,14 @@ import type { AuthedProfile } from "../trpc/context";
 import type { ChatEntry } from "../types/chat";
 import type { MeetingHistory, FeedbackRecord } from "../types/db";
 
+export const mockVoiceChannels = {
+  general: "100000000000000811",
+  secondary: "100000000000000812",
+  tabletop: "100000000000000813",
+  otherGeneral: "100000000000000814",
+  otherRoom: "100000000000000815",
+};
+
 export function buildMockMeetingHistory(
   mockUser: AuthedProfile,
   baseNowMs: number,
@@ -159,7 +167,7 @@ export function buildMockMeetingHistory(
   meetingHistoryByGuild.set("1249723747896918109", [
     buildMeeting({
       guildId: "1249723747896918109",
-      channelId: "voice-3",
+      channelId: mockVoiceChannels.tabletop,
       minutesAgo: 60 * 24,
       meetingIdSuffix: "ddm-1",
       textChannelId: "text-1",
@@ -177,7 +185,7 @@ export function buildMockMeetingHistory(
     }),
     buildMeeting({
       guildId: "1249723747896918109",
-      channelId: "voice-2",
+      channelId: mockVoiceChannels.secondary,
       minutesAgo: 60 * 48,
       meetingIdSuffix: "ddm-2",
       textChannelId: "text-3",
@@ -187,7 +195,7 @@ export function buildMockMeetingHistory(
     }),
     buildMeeting({
       guildId: "1249723747896918109",
-      channelId: "voice-1",
+      channelId: mockVoiceChannels.general,
       minutesAgo: 60 * 72,
       meetingIdSuffix: "ddm-3",
       textChannelId: "text-2",
@@ -200,7 +208,7 @@ export function buildMockMeetingHistory(
   meetingHistoryByGuild.set("111111111111111111", [
     buildMeeting({
       guildId: "111111111111111111",
-      channelId: "voice-a",
+      channelId: mockVoiceChannels.otherGeneral,
       minutesAgo: 60 * 36,
       meetingIdSuffix: "crew-1",
       textChannelId: "text-a",

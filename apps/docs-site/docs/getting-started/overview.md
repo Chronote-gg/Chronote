@@ -75,6 +75,8 @@ Use **Clear filters** to reset your search and filters while keeping the selecte
 
 Select a meeting to read its notes and transcript. With a keyboard, press **Tab** to move between meetings, **Enter** to open one and **Escape** to return to its row. Old server Library links and direct meeting links still open the matching destination. Uploads, personal settings, Ask, billing and server settings remain available with their existing permissions.
 
+Before recording, check who can see posts in your Discord notes channel. The owner, Administrators and members with **Manage Server** can review **Server access** on the first-meeting guide or in **Server Settings**. By default, the owner, Administrators and recorded attendees, including voice channel chat participants, can read saved server meetings. [Review the access rules](../admin/setup-and-access.md#web-portal-access).
+
 Optional setup can wait until after your first recording. Expand **Optional setup** on the guide for `/context` and `/autorecord`, or use Server Settings to choose a default notes channel. Existing command and settings permissions still apply. `/onboard` has been retired; old wizard controls link to the portal without changing settings.
 
 Use **Open meeting** on the Discord notes or the website guide to open that saved meeting. **Open portal** opens Meetings with that server selected before or after recording. The portal asks you to sign in with Discord if needed and returns to the intended destination.

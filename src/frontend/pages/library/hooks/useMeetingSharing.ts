@@ -78,7 +78,7 @@ function useShareQueries({
   };
   const selected = Boolean(selectedGuildId && selectedMeetingId);
   const shareStateQuery = trpc.meetingShares.getShareState.useQuery(input, {
-    enabled: selected && detail?.ownershipScope !== "personal",
+    enabled: selected && detail?.ownershipScope === "guild",
   });
   const shareMutation = trpc.meetingShares.setVisibility.useMutation();
   const rotateShareMutation = trpc.meetingShares.rotate.useMutation();
@@ -114,18 +114,16 @@ function guildShareSettings(
   const meetingSharingPolicy =
     shareStateQuery.data?.meetingSharingPolicy ?? "server";
   const sharingEnabled = meetingSharingPolicy !== "off";
-  const publicSharingEnabled = meetingSharingPolicy === "public";
-  const shareVisibility = shareStateQuery.data?.state.visibility ?? "private";
-  const shareId = shareStateQuery.data?.state.shareId ?? null;
-  const shareDisplayVisibility: MeetingShareVisibility =
-    shareVisibility === "public" && !publicSharingEnabled
-      ? "server"
-      : shareVisibility;
-  const shareUrl = drawerShareUrl(selectedGuildId, shareId);
+  const state = shareStateQuery.data?.state;
+  const visibility: MeetingShareVisibility =
+    state?.visibility === "server" ? "server" : "private";
+  const shareUrl = drawerShareUrl(
+    selectedGuildId,
+    visibility === "server" ? (state?.shareId ?? null) : null,
+  );
   return {
     sharingEnabled,
-    publicSharingEnabled,
-    visibility: shareDisplayVisibility,
+    visibility,
     shareUrl,
   };
 }
@@ -189,10 +187,7 @@ export function useMeetingSharing({
     }
   };
 
-  const handleSetShareVisibility = async (
-    next: MeetingShareVisibility,
-    options?: { acknowledgePublic?: boolean },
-  ) => {
+  const handleSetShareVisibility = async (next: MeetingShareVisibility) => {
     if (!selectedGuildId || !selectedMeetingId) return;
     setShareError(null);
     try {
@@ -200,7 +195,6 @@ export function useMeetingSharing({
         serverId: selectedGuildId,
         meetingId: selectedMeetingId,
         visibility: next,
-        acknowledgePublic: options?.acknowledgePublic,
       });
       if (result.state.rotated) {
         notifications.show({ message: "Share link rotated." });

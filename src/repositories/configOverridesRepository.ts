@@ -1,9 +1,12 @@
 import {
   type DynamoDBClient,
+  ConditionalCheckFailedException,
+  PutItemCommand,
   type TransactWriteItem,
   GetItemCommand,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
+import { z } from "zod";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { completeConditionalCancellation } from "./deploymentControlErrors";
 import { dynamoDbClient, tableName } from "./dynamoClient";
@@ -144,6 +147,48 @@ async function getConfigOverride(
     return unmarshall(result.Item) as ConfigOverrideRecord;
   }
   return undefined;
+}
+
+export async function writeAccessOverride(
+  record: ConfigOverrideRecord & { value: { revision: number } },
+  client = dynamoDbClient,
+  TableName = tableName("ConfigOverridesTable"),
+): Promise<boolean> {
+  const previous = record.value.revision - 1;
+  if (config.mock.enabled) {
+    const records = getMockStore().configOverrides;
+    const key = record.scopeId + "#" + record.configKey;
+    const existing = records.get(key);
+    const validRevision = z.object({ revision: z.literal(previous) });
+    if (
+      existing
+        ? !validRevision.safeParse(existing.value).success
+        : previous !== 0
+    )
+      return false;
+    records.set(key, record);
+    return true;
+  }
+  try {
+    await client.send(
+      new PutItemCommand({
+        TableName,
+        Item: marshall(record),
+        ConditionExpression:
+          previous === 0
+            ? "attribute_not_exists(scopeId)"
+            : "#value.revision = :previous",
+        ExpressionAttributeNames:
+          previous === 0 ? undefined : { "#value": "value" },
+        ExpressionAttributeValues:
+          previous === 0 ? undefined : marshall({ ":previous": previous }),
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof ConditionalCheckFailedException) return false;
+    throw error;
+  }
 }
 
 export type ConfigOverridesRepository = {

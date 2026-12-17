@@ -9,8 +9,7 @@ const meta: Meta<typeof MeetingShareModal> = {
     onClose: () => undefined,
     meetingTitle: "Weekly sync",
     sharingEnabled: true,
-    publicSharingEnabled: true,
-    visibility: "public",
+    visibility: "server",
     shareUrl: "https://chronote.gg/share/meeting/123/sh_abc",
     shareError: null,
     sharePending: false,
@@ -25,15 +24,7 @@ export default meta;
 
 type Story = StoryObj<typeof MeetingShareModal>;
 
-export const PublicShared: Story = {};
-
-export const ServerShared: Story = {
-  args: {
-    visibility: "server",
-    publicSharingEnabled: false,
-    shareUrl: "https://chronote.gg/share/meeting/123/sh_server",
-  },
-};
+export const ServerShared: Story = {};
 
 export const NotShared: Story = {
   args: {
@@ -45,7 +36,6 @@ export const NotShared: Story = {
 export const SharingDisabled: Story = {
   args: {
     sharingEnabled: false,
-    publicSharingEnabled: false,
     visibility: "private",
     shareUrl: "",
   },

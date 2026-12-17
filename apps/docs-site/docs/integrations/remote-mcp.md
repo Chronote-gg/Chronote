@@ -79,7 +79,7 @@ Search applies current meeting access, transcript settings, OAuth scopes and ser
 - `transcripts:read`: Required in addition to `meetings:read` for transcript text and transcript search.
 - `meetings:start`: Required to start recordings through MCP.
 - `meetings:stop`: Required to stop recordings through MCP.
-- `get_meeting_control_request` requires a valid MCP token and only returns requests created by the authenticated user.
+- `get_meeting_control_request` requires the same signed-in user and scopes as the original command.
 
 If a tool returns `insufficient_scope`, your MCP client should follow the `WWW-Authenticate` challenge, run OAuth step-up authorization for the listed scopes, and retry the request. During step-up, Chronote may require a fresh browser authorization instead of refreshing the existing token so the new scopes are explicitly approved. If your client does not support step-up authorization, reconnect Chronote MCP and approve the read, transcript, start, and stop scopes you need.
 
@@ -101,13 +101,16 @@ When your MCP client connects, it opens a Chronote authorization flow in the bro
 
 ## Access Rules
 
-Chronote only returns meeting data if the authenticated Discord user can access the meeting. Access follows the same model as My Meetings and Server Library:
+Sign in with a Discord account that still belongs to the server and can browse it. The [server and meeting rules](../admin/setup-and-access.md#web-portal-access) apply to each saved meeting.
 
-- Users who participated can access their indexed meetings when attendee access is enabled.
-- Other users need access to the voice channel and notes channel history.
+- By default, recorded attendees, the server owner and Administrators can read server meetings. Explicit reader roles and server choices can change the audience. A direct meeting link does not give an excluded portal user MCP access.
+- Restricted tokens and service accounts also require an enabled channel permission rule, **View Channel** and **Connect** in voice, and **View Channel** and **Read Message History** in the notes channel. No attendance, Administrator or reader selection exception applies. They cannot read meetings limited to selected readers.
+- For server meetings, the attendance filter uses the recorded roster. Being selected as a reader alone does not count as attending.
+- Personal recordings have separate grants. A recording shared with your server can appear in your personal library while you remain a member, even if you cannot browse the server portal.
 - Transcript access requires explicit transcript scope consent.
 - A server's Transcript access setting can still make completed and live transcripts unavailable, even when the token has `transcripts:read`.
+- Live status and transcript requests require current membership, portal access, **View Channel** and **Connect** on voice, and **View Channel** and **Read Message History** on the notes channel. Chronote checks again before returning a live result, including when you poll. A queued transcript becomes unavailable if the meeting ends or the server turns off transcript access.
 - Starting a live meeting requires the authenticated Discord user to already be in the target voice channel.
 - Stopping a meeting requires creator or meeting-management permissions.
 
-Service account tokens run through these same rules, resolved against the bot they act as, plus the server and channel bounds recorded on the token.
+[Service accounts](./service-accounts.md) use their bot’s current roles and channel permissions within the token’s server, channel and scope limits.

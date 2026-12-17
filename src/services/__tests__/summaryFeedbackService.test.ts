@@ -1,6 +1,19 @@
+import { currentMember } from "../../testSupport/meetingReader";
+jest.mock("../guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: async () => currentMember(),
+}));
 import { getFeedbackRepository } from "../../repositories/feedbackRepository";
 import { getMockStore, resetMockStore } from "../../repositories/mockStore";
 import { submitMeetingSummaryFeedback } from "../summaryFeedbackService";
+
+function feedbackFixture() {
+  const store = getMockStore();
+  const guildId = store.userGuilds[0].id;
+  const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
+  if (!meeting) throw new Error("Missing meeting fixture");
+  meeting.additionalReaderIds = ["user-1", "user-3"];
+  return { guildId, meeting };
+}
 
 describe("submitMeetingSummaryFeedback", () => {
   beforeEach(() => {
@@ -8,11 +21,7 @@ describe("submitMeetingSummaryFeedback", () => {
   });
 
   it("stores feedback for an existing meeting", async () => {
-    const store = getMockStore();
-    const guildId = "1249723747896918109";
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const { guildId, meeting } = feedbackFixture();
 
     const result = await submitMeetingSummaryFeedback({
       guildId,
@@ -39,7 +48,7 @@ describe("submitMeetingSummaryFeedback", () => {
   });
 
   it("refuses a restricted meeting's feedback from an excluded user", async () => {
-    const guildId = "1249723747896918109";
+    const guildId = getMockStore().userGuilds[0].id;
     const meeting = getMockStore().meetingHistoryByGuild.get(guildId)?.[0];
     if (!meeting) throw new Error("Missing meeting fixture");
     meeting.restrictedUserIds = ["invited"];
@@ -54,6 +63,19 @@ describe("submitMeetingSummaryFeedback", () => {
     ).resolves.toMatchObject({ ok: false });
   });
 
+  it("requires meeting access when a member can see the Discord post", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const meeting = store.meetingHistoryByGuild.get(guildId)![0];
+    await expect(
+      submitMeetingSummaryFeedback({
+        guildId,
+        channelIdTimestamp: meeting.channelId_timestamp,
+        userId: "other",
+        rating: "up",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+  });
   it("stores feedback even if meeting is missing", async () => {
     const result = await submitMeetingSummaryFeedback({
       guildId: "missing",
@@ -68,11 +90,7 @@ describe("submitMeetingSummaryFeedback", () => {
   });
 
   it("trims long comments", async () => {
-    const store = getMockStore();
-    const guildId = "1249723747896918109";
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const { guildId, meeting } = feedbackFixture();
 
     const comment = "a".repeat(1205);
     const result = await submitMeetingSummaryFeedback({

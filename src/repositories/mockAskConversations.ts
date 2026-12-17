@@ -9,6 +9,7 @@ export function buildMockAskConversations(
   mockUser: AuthedProfile,
   baseNowMs: number,
   baseNowIso: string,
+  sourceMeetingId?: string,
 ) {
   const askConversationsByKey = new Map<string, AskConversation[]>();
   const askMessagesByConversation = new Map<string, AskMessage[]>();
@@ -132,7 +133,7 @@ export function buildMockAskConversations(
       text: answer,
       createdAt: answerTime,
       sourceMeetingIds:
-        index % 2 === 0 ? ["voice-2#2025-12-18T02:30:00.000Z"] : undefined,
+        index % 2 === 0 && sourceMeetingId ? [sourceMeetingId] : undefined,
     });
   });
   askMessagesByConversation.set(

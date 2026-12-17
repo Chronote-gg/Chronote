@@ -104,6 +104,14 @@ test("switching servers clears the pinned target and ignores an old response", a
   const otherInputs: string[] = [];
   await mockFirstMeetingRequests(page, {
     "servers.listEligible": () => guilds,
+    "serverAccess.get": () => ({
+      revision: 0,
+      portal: { mode: "all" },
+      attendees: true,
+      channelAccess: { mode: "off" },
+    }),
+    "serverAccess.roles": () => [],
+    "serverAccess.channels": () => [],
     "meetings.firstMeeting": async (url) => {
       const input = url.searchParams.get("input") ?? "";
       if (input.includes(otherServerId)) {
@@ -137,6 +145,7 @@ test("switching servers clears the pinned target and ignores an old response", a
     await expect(
       page.getByRole("link", { name: "View recording" }),
     ).toHaveCount(0);
+    await expect(page.getByTestId("server-access")).toBeVisible();
     expect(otherInputs.every((input) => !input.includes(historyId))).toBe(true);
   } finally {
     releaseOld?.();

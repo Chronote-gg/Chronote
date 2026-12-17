@@ -633,7 +633,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     key: "meetings.sharing.policy",
     label: "Meeting sharing policy",
     description:
-      "Controls whether meeting share links can be created, and whether links can be public.",
+      "Allow signed-in links for members who can already read the meeting in the portal.",
     category: "Meetings",
     group: "Standard",
     valueType: "select",
@@ -642,7 +642,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
       global: scope(true, true, "superadmin", "select"),
       server: scope(true, false, "admin", "select"),
     },
-    ui: { type: "segmented", options: ["off", "server", "public"] },
+    ui: { type: "segmented", options: ["off", "server"] },
   },
   {
     key: "meetings.artifacts.transcriptAccess.enabled",
@@ -946,7 +946,8 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
   {
     key: "ask.sharing.policy",
     label: "Ask sharing policy",
-    description: "Default sharing policy for Ask conversations.",
+    description:
+      "Threads that use meetings require signed-in access to every source. Only threads without meetings can be public.",
     category: "Ask",
     group: "Standard",
     valueType: "select",

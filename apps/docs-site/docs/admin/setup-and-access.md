@@ -90,7 +90,7 @@ In **Server Settings** -> **Meetings**, server admins (members with **Manage Ser
 - **Transcript access** controls completed transcripts, transcript timelines, shared meeting transcripts, live transcript links, and transcript retrieval through Remote MCP.
 - **Audio recording access** controls the current viewer-facing audio delivery surfaces: recording playback and audio URLs in portal exports.
 
-Both settings apply server-wide to past and future server meetings. Turning one off blocks future retrieval of that artifact, but leaves the meeting summary and notes available. It cannot recall downloaded copies, an audio URL remains usable for up to 15 minutes after it was issued, and an already-open live transcript stream stays connected until the meeting ends or the viewer disconnects. The settings do not stop recording, transcription, summary generation, or storage, and a server admin can turn access back on later.
+Both settings apply to past and future server meetings. Turning one off blocks new requests for that artifact. Summaries and notes can remain visible. Chronote periodically rechecks open streams. Previously issued storage links can still work until they expire. Recording, transcription, summary generation and storage continue. You can turn access back on later.
 
 Chronote's automated notes generation and correction workflows can still use the stored transcript. The correction workflow does not return the transcript as an artifact, but its proposed notes change and diff can include details or wording from the transcript.
 
@@ -139,33 +139,59 @@ The portal's **Teach Chronote** workflow requires **Manage Server**. It can prop
 
 ### Web portal access
 
-The web portal uses Discord OAuth. Users land on **My Meetings** first, then can open direct meeting links or use **View servers** to browse Server Library for one server at a time. Users can read meetings through their current Discord channel permissions or the server's Attendee access setting.
+Sign in with Discord and open **Meetings**. The portal shows meetings you can read across your current servers and personal recordings. **Only meetings I attended** filters your own list. It does not change access for anyone.
 
-Current server owners and members with Discord's **Administrator** permission can also read server-owned meeting history, including meetings they did not attend and meetings whose original voice or notes channel was deleted. A restricted meeting uses its own access list. **Manage Server** or **Manage Channels** alone does not grant this access. This works independently of the Attendee access setting and applies to past and future server meetings.
+By default, all current members can browse the portal. The **Recorded attendees** setting lets them open meetings they attended, including those where they took part through the voice channel’s chat. Attendees must be able to browse. A separate voice channel reader role or a selection on the meeting can add other readers. **The server owner and Discord Administrators can always open every server meeting in the web portal**, even if a meeting has its own reader list. They still follow the transcript and audio settings.
 
-Chronote verifies current server authority on each request. If you lose ownership, Administrator or server membership, this access route ends on a later request. Your existing attendee or channel permissions may still allow access. If Discord cannot verify authority, Chronote grants no access through that check; retry if rate limited.
+**After someone leaves, Chronote denies access to saved server meetings on the next permission check.** An export already in progress can finish. If someone rejoins, current roles, retained selections and recorded attendance can qualify them again. If your server explicitly disabled attendee access, it stays disabled. Existing meetings limited to selected readers keep those selections.
+
+#### Choose the default audience
+
+The owner and members with **Administrator** or **Manage Server** can change these settings in **Server Settings** under **Server access**, or on the first-meeting guide. Manage Server allows someone to change the audience, including to a group they belong to. It gives them access to settings even if they cannot browse meetings.
+
+1. Choose **Who can browse the portal?** Allow all members, the owner and Administrators only, or people with any selected role. The owner and Administrators always qualify.
+2. Choose whether **Recorded attendees** can read meetings. Keep **Who can qualify through channel permissions?** set to **Off** for the attendee-only default. To remove other grants, clear **Voice channel reader roles** in each affected channel and check **Manage access** on the meeting.
+3. To let non-attendees qualify through Discord channel permissions, choose **Selected roles** or **All portal members**. Both options require portal access. They need **View Channel** and **Connect** on the voice channel, plus **View Channel** and **Read Message History** on the notes channel. A missing channel closes this route.
+4. Review the warning and select **Save server access**. These rules apply to past and future meetings that follow defaults. Review any separate voice channel reader roles as well.
+
+#### Give a role access to meetings in one voice channel
+
+Edit the voice channel under **Server Settings**. Choose one or more **Voice channel reader roles** and select **Save reader roles**. You can do this with automatic recording off.
+
+A member with any selected role and portal access can read **past and future** meetings held in that voice channel that follow defaults. They can qualify even if they cannot join the voice channel or read the notes channel. Deleting the original voice channel ends this route. Meetings limited to selected readers keep their own lists.
+
+Check which roles members can assign themselves. Someone who receives a role later can gain access to older meetings. Renaming a role keeps its access. Creating a new role with the same name does not.
 
 #### Restrict access to a saved meeting
 
-Server owners and Discord administrators can open a saved server meeting and select the lock icon (**Manage access**). Choose **Only selected members** to start with the people recorded in voice or meeting chat. Remove people or search by Discord username or server nickname to add them. The picker shows their profile photo and account name. A meeting can have up to 500 selected people, with up to 24 new people outside the recorded roster added per save.
+The owner or a Discord Administrator can open a saved server meeting and select the lock icon (**Manage access**).
 
-Only the selected accounts can open the restricted meeting in Chronote, even if other people can read the Discord channel. A selected account keeps access after leaving or being removed from the server. To revoke access, remove the account from the meeting's list and save.
+- **Add readers** keeps the defaults and adds the selected people or roles. To return to just the defaults, clear both selections in this mode.
+- **Limit to selected people and roles** replaces attendance, voice channel roles and channel permissions. An empty selection leaves only the owner and Administrators.
+- **Preview a member’s access** compares their current access with the draft. Check for other qualifying rules before removing a person or role. If verification fails, try again.
+- Select **Save access**. Reopen **Manage access** and select **Copy meeting link** to copy the direct URL. A person or role chosen on this meeting can open it directly without channel permissions or portal browsing. They must still sign in and belong to the server. Forwarding the link grants no access.
+- **Change server defaults** opens the server-wide settings.
 
-Choose **Use current server rules** and select **Save access** to restore the server's rules. Administrators can reopen **Manage access** from the original meeting link even when they are outside the selected list.
+Changing the mode, people or roles invalidates that meeting’s existing server share links. The direct meeting URL stays the same and checks the current rules each time. Limiting readers pauses further publication of that meeting. Switching back to **Add readers** does not repost notes by itself. A later edit, such as renaming the meeting, can restart publication to the meeting’s Discord notes channel.
 
-Restricting access invalidates existing Chronote share links. Discord posts, completed exports, downloads and media links already issued may still be accessible. An export already in progress may finish. Restoring server access does not restore revoked links or post the notes again.
+#### Understand what remains visible
 
-Restricted Remote MCP and service-account tokens cannot open restricted meetings. For other meetings they still need their current channel permissions and must stay within their channel allowlists. Personal recordings keep their existing ownership and sharing rules. Reading a meeting does not grant permission to edit it or publish it elsewhere. Archive and attended-only filters still apply.
-
-Server artifact settings are checked after meeting access. A user may be allowed to open a meeting while its transcript, audio recording, or both are unavailable.
+- **Discord posts** follow the permissions of the channel where they appear. Someone may be able to read the post even when the portal denies access. Check the posting destination before recording a private meeting.
+- **Server share links** require sign-in, portal access and permission to read the meeting. Old public server meeting links no longer open. For a reader outside the portal audience, use **Copy meeting link** in **Manage access**.
+- **Saved Ask answers** require access to every referenced meeting. Answers without recorded meeting references can be public when the server allows this.
+- Changing access cannot recall copies people already received, downloaded or exported.
+- Restricted Remote MCP clients and all service accounts need the portal audience and channel permission route. They cannot read meetings limited to selected readers. See [Remote MCP](../integrations/remote-mcp.md).
+- Personal recordings keep their own ownership and sharing rules.
 
 ## Operational recommendations
 
 ### Channel organization
 
-Use dedicated voice and text channel pairs for different meeting types. This keeps notes organized, makes auto-record rules cleaner, and improves the AI's context awareness through meeting history.
+Use dedicated voice and text channel pairs for different meeting types. Check who can read the destination before recording. Chronote can use earlier notes when generating or regenerating summaries and answering aloud. People who cannot open the earlier meeting can still learn details from it.
 
-For example:
+For example, a new teammate joins a weekly call. Chronote can mention a decision from last week’s notes during the call or in this week’s summary, even when attendance is the only way ordinary members qualify. To keep a sensitive meeting out of future automatic context, choose **Limit to selected people and roles** on that meeting before the next call. Changing access cannot remove what people have already heard or received.
+
+Give each group its own pair of channels.
 
 - `#standup-voice` + `#standup-notes`
 - `#design-review-voice` + `#design-review-notes`

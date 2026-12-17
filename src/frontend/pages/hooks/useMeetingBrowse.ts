@@ -77,7 +77,35 @@ function meetingBrowseQueryInput(
     includeArchived: search.archive !== "active",
   };
 }
-export function useMeetingBrowse(search: MeetingBrowseSearch, enabled = true) {
+function canListSource(
+  serverId: string | undefined,
+  available: ReadonlySet<string> | undefined,
+) {
+  if (!available) return true;
+  return (
+    !!serverId && (serverId.startsWith("personal:") || available.has(serverId))
+  );
+}
+
+function browseLoading(
+  ready: boolean,
+  rangeReady: boolean,
+  query: {
+    isLoading: boolean;
+    isFetching: boolean;
+    isFetchedAfterMount: boolean;
+  },
+) {
+  if (!ready) return true;
+  if (!rangeReady) return false;
+  return query.isLoading || (!query.isFetchedAfterMount && query.isFetching);
+}
+
+export function useMeetingBrowse(
+  search: MeetingBrowseSearch,
+  enabled = true,
+  available?: ReadonlySet<string>,
+) {
   const { protectedQueriesReady } = useAuth();
   const scope = meetingBrowseScope(search);
   const rangeReady = meetingDateRangeState(search) === "ready";
@@ -92,14 +120,19 @@ export function useMeetingBrowse(search: MeetingBrowseSearch, enabled = true) {
     {
       enabled: canBrowse,
       placeholderData: undefined,
+      gcTime: 0,
+      refetchOnMount: "always",
+      refetchInterval: 60_000,
       getNextPageParam: (page) => page.nextCursor ?? undefined,
       refetchOnWindowFocus: "always",
     },
   );
-  const showResults = canBrowse && !query.error;
+  const showResults = canBrowse && !query.error && query.isFetchedAfterMount;
   // Each filter input has its own query key. Never accumulate pages outside that key.
   const rows = showResults
-    ? (query.data?.pages.flatMap((page) => page.meetings) ?? [])
+    ? (query.data?.pages.flatMap((page) => page.meetings) ?? []).filter((row) =>
+        canListSource(row.serverId, available),
+      )
     : [];
   const items: MeetingListItem[] = rows.map((row) => {
     const meeting = { ...row, notes: "" };
@@ -114,7 +147,9 @@ export function useMeetingBrowse(search: MeetingBrowseSearch, enabled = true) {
       recencyLabel: formatRelativeRecencyLabel(row.timestamp),
     };
   });
-  const latest = query.data?.pages[query.data.pages.length - 1];
+  const latest = showResults
+    ? query.data?.pages[query.data.pages.length - 1]
+    : undefined;
   return {
     scope,
     rows,
@@ -124,7 +159,7 @@ export function useMeetingBrowse(search: MeetingBrowseSearch, enabled = true) {
       selectedChannel: null,
       selectedRange: "all",
     }),
-    isLoading: !protectedQueriesReady || (rangeReady && query.isLoading),
+    isLoading: browseLoading(protectedQueriesReady, rangeReady, query),
     isFetching: query.isFetching,
     error: query.error,
     hasMore: latest?.hasMore === true,

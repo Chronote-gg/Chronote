@@ -21,11 +21,19 @@ const members = [
 
 const state: MeetingAccessState = {
   manageable: true,
+  readers: { mode: "selected", roleIds: [], userIds: ["1", "2"] },
+  recorded: members,
   restricted: true,
   members: members.slice(0, 2),
   version: 1,
   serverRules: {
-    attendeeAccessEnabled: true,
+    policy: {
+      revision: 1,
+      attendees: true,
+      portal: { mode: "all" },
+      channelAccess: { mode: "off" },
+    },
+    channel: { roleIds: [], revision: 0 },
     requiresNotesChannelAccess: true,
   },
 };
@@ -56,6 +64,8 @@ const meta = {
   component: PickerStory,
   args: {
     state,
+    input: { serverId: "server", meetingId: "voice#time" },
+    roles: [{ id: "reader", name: "Team leads" }],
     matches: [],
     search: "",
     searching: false,
@@ -75,9 +85,17 @@ export const Inherited: Story = {
     state: {
       ...state,
       restricted: false,
+      members: [],
+      readers: { mode: "inherit", userIds: [], roleIds: [] },
       version: 0,
       serverRules: {
-        attendeeAccessEnabled: false,
+        policy: {
+          revision: 1,
+          attendees: false,
+          portal: { mode: "all" },
+          channelAccess: { mode: "all" },
+        },
+        channel: { revision: 1, roleIds: ["reader"] },
         requiresNotesChannelAccess: true,
       },
     },
@@ -88,7 +106,7 @@ export const SearchMobile: Story = {
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
     const picker = within(dialog).getByRole("combobox", {
-      name: "Members with access",
+      name: "Selected people",
     });
     await userEvent.type(picker, "mar");
     const match = within(dialog).getByRole("option", { name: /Marisol Chen/ });
@@ -113,7 +131,7 @@ export const Restore: Story = {
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
     await userEvent.click(
-      within(dialog).getByRole("radio", { name: "Use current server rules" }),
+      within(dialog).getByRole("radio", { name: "Add readers" }),
     );
     await expect(
       within(dialog).getByText(/won’t repost Discord notes/),

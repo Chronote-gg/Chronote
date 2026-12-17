@@ -5,9 +5,26 @@ import {
   listGuildRolesCached,
 } from "./discordCacheService";
 import { computeChannelPermissions } from "./discordPermissionsCompute";
-import type { DiscordChannel } from "../repositories/types";
+import type { DiscordChannel, DiscordRole } from "../repositories/types";
 
 export { computeChannelPermissions };
+
+type PermissionSnapshot = {
+  channels: DiscordChannel[];
+  roles: DiscordRole[];
+  roleIds: string[];
+};
+async function cachedSnapshot(
+  guildId: string,
+  userId: string,
+): Promise<PermissionSnapshot> {
+  const [channels, roles, member] = await Promise.all([
+    listGuildChannelsCached(guildId),
+    listGuildRolesCached(guildId),
+    getGuildMemberCached(guildId, userId),
+  ]);
+  return { channels, roles, roleIds: member.roles ?? [] };
+}
 
 const PERMISSION_MANAGE_CHANNELS = 1n << 4n;
 const PERMISSION_VIEW_CHANNEL = 1n << 10n;
@@ -21,6 +38,7 @@ const resolveChannel = (
   channels.find((channel) => channel.id === channelId);
 
 const ensureUserHasChannelPermissions = async (options: {
+  snapshot?: PermissionSnapshot;
   guildId: string;
   channelId: string;
   userId: string;
@@ -29,20 +47,23 @@ const ensureUserHasChannelPermissions = async (options: {
 }): Promise<boolean | null> => {
   const { guildId, channelId, userId, required, logLabel } = options;
   try {
-    const [channels, roles, member] = await Promise.all([
-      listGuildChannelsCached(guildId),
-      listGuildRolesCached(guildId),
-      getGuildMemberCached(guildId, userId),
-    ]);
+    const { channels, roles, roleIds } =
+      options.snapshot ?? (await cachedSnapshot(guildId, userId));
 
     const channel = resolveChannel(channels, channelId);
     if (!channel) return false;
+    if (
+      required & PERMISSION_CONNECT &&
+      channel.type !== 2 &&
+      channel.type !== 13
+    )
+      return false;
 
     const permissions = computeChannelPermissions({
       guildId,
       memberId: userId,
       roles,
-      memberRoleIds: member.roles ?? [],
+      memberRoleIds: roleIds,
       overwrites: channel.permission_overwrites ?? [],
     });
 
@@ -73,6 +94,7 @@ export async function ensureUserCanViewChannel(options: {
 }
 
 export async function ensureUserCanConnectChannel(options: {
+  snapshot?: PermissionSnapshot;
   guildId: string;
   channelId: string;
   userId: string;
@@ -85,6 +107,7 @@ export async function ensureUserCanConnectChannel(options: {
 }
 
 export async function ensureUserCanManageChannel(options: {
+  snapshot?: PermissionSnapshot;
   guildId: string;
   channelId: string;
   userId: string;
@@ -97,6 +120,7 @@ export async function ensureUserCanManageChannel(options: {
 }
 
 export async function ensureUserCanReadChannelHistory(options: {
+  snapshot?: PermissionSnapshot;
   guildId: string;
   channelId: string;
   userId: string;

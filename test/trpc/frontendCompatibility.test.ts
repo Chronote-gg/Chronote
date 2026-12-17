@@ -1,4 +1,18 @@
 /** @jest-environment node */
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+jest.mock("../../src/services/serverAccessPolicy", () => ({
+  ...jest.requireActual<object>("../../src/services/serverAccessPolicy"),
+  readServerAccessPolicy: async () => ({
+    revision: 0,
+    portal: { mode: "all" },
+    attendees: true,
+    channelAccess: { mode: "off" },
+  }),
+}));
+import { currentMember } from "../../src/testSupport/meetingReader";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
 import express from "express";
 import { once } from "node:events";
 import type { Server } from "node:http";
@@ -11,7 +25,6 @@ import { firstMeeting } from "../../src/trpc/routers/firstMeeting";
 import { config } from "../../src/services/configService";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { requireManageGuild } from "../../src/trpc/permissions";
-import { ensureUserInGuild } from "../../src/services/guildAccessService";
 import { getFirstMeetingState } from "../../src/services/firstMeetingService";
 import type { FirstMeetingState } from "../../src/types/firstMeeting";
 import {
@@ -59,7 +72,6 @@ jest.mock("../../src/trpc/permissions", () => ({
   requireManageGuild: jest.fn(async () => undefined),
 }));
 jest.mock("../../src/services/guildAccessService", () => ({
-  ensureUserInGuild: jest.fn(async () => true),
   ensureBotInGuild: jest.fn(async () => true),
 }));
 jest.mock("../../src/services/firstMeetingService", () => ({
@@ -114,7 +126,7 @@ beforeEach(async () => {
   });
   signedIn = true;
   jest.mocked(requireManageGuild).mockResolvedValue(undefined);
-  jest.mocked(ensureUserInGuild).mockResolvedValue(true);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
 });
 async function request(method: string, path: string, input: unknown) {
   const batch = JSON.stringify({ "0": input });
@@ -208,12 +220,12 @@ test.each(states)(
   },
 );
 test("current firstMeeting keeps member access and rejects malformed history", async () => {
-  jest.mocked(ensureUserInGuild).mockResolvedValue(false);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
   expect(
     (await request("GET", "meetings.firstMeeting", firstMeetingRequests[0]))
       .status,
   ).toBe(403);
-  jest.mocked(ensureUserInGuild).mockResolvedValue(true);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
   expect(
     (
       await request("GET", "meetings.firstMeeting", {

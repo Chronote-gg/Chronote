@@ -45,6 +45,10 @@ export const askQueryMocks = {
   },
   startingContext: { useQuery: () => askStartingContextQuery },
   searchMeetings: { useQuery: () => askSearchQuery },
+  contextAccess: {
+    useQuery: ({ meetingIds }: { meetingIds: string[] }) =>
+      buildQueryState(meetingIds),
+  },
 };
 export const setAskSettingsQuery = (
   next: Partial<QueryState<AskSettingsData>>,

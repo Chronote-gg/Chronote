@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
 import type { Meta, StoryObj } from "@storybook/react";
 import { AskComposer } from "./AskComposer";
 
@@ -38,5 +39,21 @@ export const ReadOnly: Story = {
 export const ErrorState: Story = {
   args: {
     errorMessage: "Unable to reach Chronote.",
+  },
+};
+
+export const CheckingContext: Story = {
+  args: { checkingContext: true, onAsk: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const draft = canvas.getByTestId("ask-input");
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Checking meeting access",
+    );
+    await expect(draft).toBeEnabled();
+    await expect(canvas.getByTestId("ask-send")).toBeDisabled();
+    await userEvent.click(draft);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect(args.onAsk).not.toHaveBeenCalled();
   },
 };

@@ -514,7 +514,9 @@ export interface MeetingHistory {
   ownershipScope?: MeetingOwnershipScope; // Defaults to guild for legacy records
   ownerUserId?: string; // Personal meeting owner; separate from Discord starter metadata
   accessGrants?: MeetingAccessGrant[]; // Explicit personal meeting share grants
-  restrictedUserIds?: string[]; // Guild meetings only. An empty list grants no access.
+  restrictedUserIds?: string[]; // Presence replaces inherited access, including for role-only selections.
+  additionalReaderIds?: string[];
+  readerRoleIds?: string[];
   accessVersion?: number;
   accessPublicationPaused?: true;
   meetingCreatorId?: string; // User ID that started the meeting

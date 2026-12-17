@@ -1,3 +1,4 @@
+import { isPersonalMeeting } from "../utils/meetingOwnership";
 import type { MeetingHistory } from "../types/db";
 import { verifiedMeetingChapters } from "./meetingChapters";
 import { checkpointRecordingStartOffset } from "./meetingTimelineService";
@@ -14,7 +15,13 @@ export async function projectMeetingAudio(
   const { audioAccessEnabled, transcriptAccessEnabled } = artifactAccess;
   const audioUrl =
     audioAccessEnabled && history.audioS3Key
-      ? await getSignedObjectUrl(history.audioS3Key)
+      ? isPersonalMeeting(history)
+        ? await getSignedObjectUrl(history.audioS3Key)
+        : "/api/meetings/" +
+          encodeURIComponent(history.guildId) +
+          "/" +
+          encodeURIComponent(history.channelId_timestamp) +
+          "/audio"
       : undefined;
   const chapters =
     audioUrl && transcriptAccessEnabled ? verifiedMeetingChapters(history) : [];

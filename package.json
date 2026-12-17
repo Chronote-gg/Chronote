@@ -281,6 +281,7 @@
     "@eslint/js": "^10.0.1",
     "@jest/globals": "30.5.2",
     "@playwright/test": "^1.65.1",
+    "@smithy/types": "^4.20.0",
     "@storybook/react": "^10.6.9",
     "@storybook/react-vite": "^10.6.9",
     "@storybook/test-runner": "^0.26.1",

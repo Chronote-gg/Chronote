@@ -442,7 +442,7 @@ const toolScopes = new Map<string, McpScope[]>([
   ["stop_meeting", ["meetings:stop"]],
   ["get_live_meeting_status", ["meetings:read"]],
   ["get_live_meeting_transcript", ["meetings:read", "transcripts:read"]],
-  // The repository owner-checks requestId, so polling only needs a valid token.
+  // The original command determines polling scopes after the owner check.
   ["get_meeting_control_request", []],
 ]);
 
@@ -757,12 +757,14 @@ async function callMeetingControlTool(
   }
   if (name === "get_meeting_control_request") {
     const input = meetingControlRequestSchema.parse(args);
-    return meetingControlToolResult(
-      await getMcpMeetingControlRequest({
-        userId: auth.userId,
-        requestId: input.requestId,
-      }),
-    );
+    const snapshot = await getMcpMeetingControlRequest({
+      userId: auth.userId,
+      requestId: input.requestId,
+    });
+    const required = toolScopes.get(snapshot.commandType);
+    if (!required || !hasMcpScopes(auth.scopes, required))
+      return toolError("Insufficient OAuth scope.");
+    return meetingControlToolResult(snapshot);
   }
   return undefined;
 }

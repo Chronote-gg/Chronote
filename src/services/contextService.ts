@@ -1,4 +1,4 @@
-import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
+import { canUseMeetingContext } from "../utils/meetingVisibility";
 import { CONFIG_KEYS } from "../config/keys";
 import { MeetingData } from "../types/meeting-data";
 import { MeetingHistory, type DictionaryEntry } from "../types/db";
@@ -97,7 +97,6 @@ export async function collectMeetingContext(
       contextData.channelContext = channelContext.context;
     }
 
-    // Fetch recent meetings if memory is enabled
     if (includeMemory) {
       const memoryDepth = options.memoryDepth ?? config.context.memoryDepth;
       const recentMeetings = await listRecentMeetingsForChannelService(
@@ -107,12 +106,10 @@ export async function collectMeetingContext(
         options.signal,
       );
 
-      const sharedMeetings = recentMeetings.filter(
-        (meeting) => !isRestrictedGuildMeeting(meeting),
+      const prior = recentMeetings.filter((row) =>
+        canUseMeetingContext(meeting.guildId, row),
       );
-      if (sharedMeetings.length > 0) {
-        contextData.recentMeetings = sharedMeetings;
-      }
+      if (prior.length) contextData.recentMeetings = prior;
     }
   } catch (error) {
     if (!options.strict)

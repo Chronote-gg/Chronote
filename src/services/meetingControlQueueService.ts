@@ -1,3 +1,5 @@
+import { canReadLiveMeetingChannels } from "./liveMeetingAccess";
+import { resolveServerMeetingArtifactAccess } from "./meetingArtifactAccessService";
 import crypto from "node:crypto";
 import { getActiveMeetingLeaseForGuild, isLeaseActive } from "./meetingLease";
 import { getMeetingControlCommandRepository } from "../repositories/meetingControlCommandRepository";
@@ -38,27 +40,34 @@ const nowIso = () => new Date().toISOString();
 const sleep = (durationMs: number) =>
   new Promise((resolve) => setTimeout(resolve, durationMs));
 
-async function canReplayLiveTranscript(command: MeetingControlCommand) {
+async function canDeliverResult({
+  commandType,
+  result,
+  userId,
+}: MeetingControlCommand) {
+  const transcript =
+    commandType === MEETING_CONTROL_COMMAND_TYPES.GET_LIVE_TRANSCRIPT;
   if (
-    command.commandType !== MEETING_CONTROL_COMMAND_TYPES.GET_LIVE_TRANSCRIPT ||
-    !command.result
+    !result ||
+    (!transcript &&
+      commandType !== MEETING_CONTROL_COMMAND_TYPES.GET_LIVE_STATUS)
   )
     return true;
-  if (!("events" in command.result)) return false;
-  const { meetingId, serverId } = command.result;
-  const lease = await getActiveMeetingLeaseForGuild(serverId);
-  return Boolean(
-    lease &&
-    lease.meetingId === meetingId &&
-    isLeaseActive(lease) &&
-    lease.status === MEETING_STATUS.IN_PROGRESS,
-  );
+  if ("events" in result !== transcript) return false;
+  const lease = await getActiveMeetingLeaseForGuild(result.serverId);
+  if (!lease || lease.meetingId !== result.meetingId || !isLeaseActive(lease))
+    return false;
+  if (!(await canReadLiveMeetingChannels(userId, lease))) return false;
+  if (!transcript) return true;
+  if (lease.status !== MEETING_STATUS.IN_PROGRESS) return false;
+  return (await resolveServerMeetingArtifactAccess(result.serverId))
+    .transcriptAccessEnabled;
 }
 
 async function toSnapshot(
   command: MeetingControlCommand,
 ): Promise<MeetingControlCommandSnapshot> {
-  const canReadResult = await canReplayLiveTranscript(command);
+  const canReadResult = await canDeliverResult(command);
   return {
     requestId: command.requestId,
     queueStatus: canReadResult ? command.queueStatus : "failed",
@@ -66,7 +75,9 @@ async function toSnapshot(
     createdAt: command.createdAt,
     updatedAt: command.updatedAt,
     result: canReadResult ? command.result : undefined,
-    error: canReadResult ? command.error : "Live meeting has ended.",
+    error: canReadResult
+      ? command.error
+      : "Live meeting is no longer available.",
   };
 }
 

@@ -8,6 +8,16 @@ import {
   type UnifiedScenario,
 } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 export { unifiedGuilds, unifiedUser };
+export const unconfiguredNotion = {
+  "notion.automationStatus": () => ({ configured: false }),
+  "notion.status": () => ({ configured: false, connected: false }),
+  "notion.exportStatus": () => ({
+    exported: false,
+    currentNotesVersion: 1,
+    outdated: false,
+  }),
+};
+
 export async function mockUnifiedMeetings(
   page: Page,
   options: {
@@ -40,14 +50,9 @@ export async function mockUnifiedMeetings(
       })),
     }),
     "meetings.myList": (url) => unifiedBrowse(url, options.scenario),
+    "meetings.openLink": () => ({ accessScope: "server" }),
     "meetings.detail": (url) => unifiedDetail(url, options.scenario),
-    "notion.automationStatus": () => ({ configured: false }),
-    "notion.status": () => ({ configured: false, connected: false }),
-    "notion.exportStatus": () => ({
-      exported: false,
-      currentNotesVersion: 1,
-      outdated: false,
-    }),
+    ...unconfiguredNotion,
   });
   if (options.scenario === "error")
     await page.route("**/trpc/meetings.myList*", (route) =>

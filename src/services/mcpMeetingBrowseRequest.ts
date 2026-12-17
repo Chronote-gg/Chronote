@@ -1,8 +1,9 @@
+import type { MeetingAccessContext } from "./guildReaderService";
 import { createHash } from "node:crypto";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import type { MeetingBrowseFilters } from "../types/meetingBrowse";
 import { McpMeetingAccessError } from "./mcpMeetingErrors";
-import { listMcpServersForToken } from "./mcpMeetingServers";
+import { resolveMcpServerAccess } from "./mcpMeetingServers";
 import {
   decodeMeetingBrowseCursor,
   InvalidMeetingBrowseCursorError,
@@ -316,6 +317,7 @@ function meetingBrowseSources(
   input: ListMcpMyMeetingsInput,
   browse: MeetingBrowseFilters,
   servers: ReturnType<typeof filterMcpServers>,
+  sharedGuildIds: string[],
 ) {
   const sources: MeetingBrowseSource[] = [];
   if (!input.restriction)
@@ -326,8 +328,12 @@ function meetingBrowseSources(
       (browse.scope.kind !== "guild" || browse.scope.serverId === server.id)
     )
       sources.push({ kind: "guild", id: server.id, exhausted: false });
-    if (!input.restriction && browse.scope.kind !== "guild")
-      sources.push({ kind: "guild_share", id: server.id, exhausted: false });
+  }
+  if (!input.restriction && browse.scope.kind !== "guild") {
+    for (const id of sharedGuildIds) {
+      if (!input.serverIds?.length || input.serverIds.includes(id))
+        sources.push({ kind: "guild_share", id, exhausted: false });
+    }
   }
   return sources;
 }
@@ -340,12 +346,15 @@ export async function prepareMcpMeetingBrowse(
   input = prepared.input;
   const { browse, legacyRange, filters, requestFingerprint } = prepared;
   let state = prepared.state;
-  const allServers = await listMcpServersForToken({
-    userId: input.userId,
-    restriction: input.restriction,
-  });
+  const accessContext: MeetingAccessContext = new Map();
+  const { servers: allServers, sharedGuildIds } = await resolveMcpServerAccess(
+    {
+      userId: input.userId,
+      restriction: input.restriction,
+    },
+    accessContext,
+  );
   const servers = filterMcpServers(allServers, filters.serverIds);
-  const sharedGuildIds = allServers.map((server) => server.id);
   if (!state) {
     state = {
       version: 2,
@@ -355,7 +364,7 @@ export async function prepareMcpMeetingBrowse(
       startTimestamp: legacyRange.startDate,
       endTimestamp: legacyRange.endDate,
       expiresAt: Date.now() + 3600000,
-      sources: meetingBrowseSources(input, browse, servers),
+      sources: meetingBrowseSources(input, browse, servers, sharedGuildIds),
       pending: [],
       watermark: legacyRange.cursor
         ? {
@@ -373,5 +382,13 @@ export async function prepareMcpMeetingBrowse(
         timeZoneOffsetMinutes: input.timeZoneOffsetMinutes,
       };
   }
-  return { input, browse, filters, state, sharedGuildIds, allServers };
+  return {
+    input,
+    browse,
+    filters,
+    state,
+    sharedGuildIds,
+    allServers,
+    accessContext,
+  };
 }

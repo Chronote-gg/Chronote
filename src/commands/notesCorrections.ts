@@ -1,3 +1,4 @@
+import { ensureUserCanAccessMeeting } from "../services/meetingAccessService";
 import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { updateMeeting } from "../services/meetingUpdateService";
 import { approvedCorrectionMutation } from "../services/approvedMeetingCorrection";
@@ -89,12 +90,19 @@ async function canContinueDiscordCorrection(
   guildId: string,
   meetingKey: string,
   accessVersion: number | undefined,
+  userId: string,
 ) {
   const latest = await getMeetingHistoryService(guildId, meetingKey);
   return (
     latest !== undefined &&
     !isRestrictedGuildMeeting(latest) &&
-    latest.accessVersion === accessVersion
+    latest.accessVersion === accessVersion &&
+    (await ensureUserCanAccessMeeting({
+      purpose: "browse",
+      guildId,
+      userId,
+      meeting: latest,
+    }))
   );
 }
 
@@ -307,7 +315,15 @@ async function loadDiscordCorrectionNotes(
     });
     return undefined;
   }
-  if (isRestrictedGuildMeeting(history)) {
+  if (
+    isRestrictedGuildMeeting(history) ||
+    !(await ensureUserCanAccessMeeting({
+      purpose: "browse",
+      guildId: interaction.guildId!,
+      userId: interaction.user.id,
+      meeting: history,
+    }))
+  ) {
     await interaction.editReply({ content: correctionUnavailable });
     return undefined;
   }
@@ -440,6 +456,7 @@ export async function handleNotesCorrectionModal(
       guildId,
       channelIdTimestamp,
       history.accessVersion,
+      interaction.user.id,
     );
     signal?.throwIfAborted();
     if (!canContinue) {
@@ -510,6 +527,7 @@ async function applyCorrection(
       pending.guildId,
       pending.channelIdTimestamp,
       pending.accessVersion,
+      interaction.user.id,
     ))
   )
     return { ok: false, errorMessage: correctionUnavailable };

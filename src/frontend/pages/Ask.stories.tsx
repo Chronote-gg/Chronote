@@ -26,7 +26,9 @@ export const SelectedContext: Story = {
     });
     await userEvent.click(add[0]);
     await expect(
-      canvas.getByText("Included with your next question as meeting context"),
+      await canvas.findByText(
+        "Included with your next question as meeting context",
+      ),
     ).toBeVisible();
     const input = canvas.getByTestId("ask-input");
     await expect(input).toHaveValue("");

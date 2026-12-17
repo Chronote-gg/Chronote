@@ -196,6 +196,12 @@ function ChannelOverrideRow({
       <Group justify="space-between" align="center" wrap="nowrap">
         <Stack gap={2}>
           <Text fw={600}>{label}</Text>
+          {override?.readerRoleIds?.length ? (
+            <Text size="xs" c="cyan">
+              {override.readerRoleIds.length} reader{" "}
+              {override.readerRoleIds.length === 1 ? "role" : "roles"}
+            </Text>
+          ) : null}
           <Text size="xs" c="dimmed">
             {notesSummary(override, defaultNotesChannelId, defaultNotesLabel)}
           </Text>
@@ -218,11 +224,15 @@ function ChannelOverrideRow({
         >
           <IconPencil size={16} />
         </ActionIcon>
-        {onRemove && override ? (
+        {onRemove && override && override.hasRecordingSettings !== false ? (
           <ActionIcon
             variant="subtle"
             color="red"
-            aria-label="Remove override"
+            aria-label={
+              override.readerRoleIds?.length
+                ? "Remove recording and context settings, keep reader roles"
+                : "Remove override"
+            }
             onClick={(event) => {
               event.stopPropagation();
               onRemove(override);

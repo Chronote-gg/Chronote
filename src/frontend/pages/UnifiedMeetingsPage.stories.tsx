@@ -63,6 +63,13 @@ export const FilteredEmpty: Story = {
 };
 export const RetainedSource: Story = {
   args: { path: "/portal/meetings?scope=guild&serverId=previous" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(/This source is unavailable/),
+    ).toBeVisible();
+    await expect(canvas.queryByTestId("library-meeting-row")).toBeNull();
+  },
 };
 export const DeniedSource: Story = {
   args: {
@@ -150,3 +157,27 @@ export const SourcePickerMobile: Story = {
   },
 };
 export const Light: Story = { args: { colorScheme: "light" } };
+
+export const DirectLink: Story = {
+  args: { path: "/portal/meetings/example/record-0", directAccess: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(/You can open this meeting by link/),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Choose the next review date."),
+    ).toBeVisible();
+    await expect(canvas.queryByTestId("unified-meetings-page")).toBeNull();
+  },
+};
+export const RemovedReader: Story = {
+  args: { path: "/portal/meetings/example/record-0" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", { name: "Meeting unavailable" }),
+    ).toBeVisible();
+    await expect(canvas.queryByText("Weekly review")).toBeNull();
+  },
+};

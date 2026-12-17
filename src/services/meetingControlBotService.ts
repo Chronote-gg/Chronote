@@ -1,3 +1,4 @@
+import { canReadLiveMeetingChannels } from "./liveMeetingAccess";
 import { closeMeeting } from "./meetingClose";
 import {
   PermissionFlagsBits,
@@ -156,26 +157,6 @@ const assertMemberCanUseTextChannel = (
     throw new MeetingControlExecutionError(
       "You do not have permission to use the requested text channel.",
     );
-  }
-};
-
-const assertMemberCanAccessLiveChannels = (
-  member: GuildMember | null,
-  voiceChannel: VoiceBasedChannel,
-  textChannel: TextChannel,
-) => {
-  assertGuildMember(member);
-  const voicePermissions = voiceChannel.permissionsFor(member);
-  const textPermissions = textChannel.permissionsFor(member);
-  if (
-    !voicePermissions ||
-    !voicePermissions.has(PermissionFlagsBits.ViewChannel) ||
-    !voicePermissions.has(PermissionFlagsBits.Connect) ||
-    !textPermissions ||
-    !textPermissions.has(PermissionFlagsBits.ViewChannel) ||
-    !textPermissions.has(PermissionFlagsBits.ReadMessageHistory)
-  ) {
-    throw new MeetingControlExecutionError("Meeting access required.");
   }
 };
 
@@ -368,15 +349,17 @@ const resolveLiveMeeting = async (
   if (!guildId) {
     throw new MeetingControlExecutionError("serverId is required.");
   }
-  const guild = state?.guild ?? (await getGuildOrThrow(client, guildId));
-  const member = await fetchMember(guild, userId);
   const meeting = getMeeting(guildId);
   if (meeting && (!input.meetingId || meeting.meetingId === input.meetingId)) {
-    assertMemberCanAccessLiveChannels(
-      member,
-      meeting.voiceChannel,
-      meeting.textChannel,
-    );
+    if (
+      !(await canReadLiveMeetingChannels(userId, {
+        guildId,
+        voiceChannelId: meeting.voiceChannel.id,
+        textChannelId: meeting.textChannel.id,
+      }))
+    ) {
+      throw new MeetingControlExecutionError("Meeting access required.");
+    }
     return { guildId, meeting };
   }
   const lease = await getActiveMeetingLeaseForGuild(guildId);
@@ -387,9 +370,8 @@ const resolveLiveMeeting = async (
   ) {
     throw new MeetingControlExecutionError("Meeting not found.");
   }
-  const voiceChannel = await fetchVoiceChannel(guild, lease.voiceChannelId);
-  const textChannel = await fetchTextChannel(guild, lease.textChannelId);
-  assertMemberCanAccessLiveChannels(member, voiceChannel, textChannel);
+  if (!(await canReadLiveMeetingChannels(userId, lease)))
+    throw new MeetingControlExecutionError("Meeting access required.");
   return { guildId, lease };
 };
 

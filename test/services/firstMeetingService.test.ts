@@ -1,5 +1,5 @@
-import { resolveGuildHistoryAuthority } from "../../src/services/guildHistoryAuthorityService";
 /** @jest-environment node */
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { getFirstMeetingState } from "../../src/services/firstMeetingService";
 import { getActiveMeetingLease } from "../../src/db";
 import {
@@ -11,9 +11,10 @@ import {
   ensureUserCanReadChannelHistory,
 } from "../../src/services/discordPermissionsService";
 import {
-  getSnapshotBoolean,
-  resolveConfigSnapshot,
-} from "../../src/services/unifiedConfigService";
+  currentMember,
+  channelPolicy,
+} from "../../src/testSupport/meetingReader";
+import * as accessPolicy from "../../src/services/serverAccessPolicy";
 import type { MeetingHistory } from "../../src/types/db";
 
 jest.mock("../../src/db", () => ({ getActiveMeetingLease: jest.fn() }));
@@ -25,13 +26,13 @@ jest.mock("../../src/services/discordPermissionsService", () => ({
   ensureUserCanConnectChannel: jest.fn(),
   ensureUserCanReadChannelHistory: jest.fn(),
 }));
-jest.mock("../../src/services/unifiedConfigService", () => ({
-  resolveConfigSnapshot: jest.fn(),
-  getSnapshotBoolean: jest.fn(),
+
+jest.mock("../../src/services/discordService", () => ({
+  listGuildChannels: async () => [],
 }));
 
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
-  resolveGuildHistoryAuthority: jest.fn(),
+  readGuildPrincipal: jest.fn(),
 }));
 
 const guildId = "123456789012345678";
@@ -57,17 +58,12 @@ const history = (overrides: Partial<MeetingHistory> = {}): MeetingHistory => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
-  jest
-    .mocked(resolveGuildHistoryAuthority)
-    .mockResolvedValue({ allowed: false });
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
   jest.mocked(listRecentMeetingsForGuildService).mockResolvedValue([]);
   jest.mocked(getMeetingHistoryService).mockResolvedValue(history());
-  jest.mocked(resolveConfigSnapshot).mockResolvedValue({
-    values: {},
-    experimentalEnabled: false,
-    missingRequired: [],
-  });
-  jest.mocked(getSnapshotBoolean).mockReturnValue(true);
+  jest
+    .spyOn(accessPolicy, "readServerAccessPolicy")
+    .mockResolvedValue(channelPolicy);
   jest.mocked(ensureUserCanConnectChannel).mockResolvedValue(true);
   jest.mocked(ensureUserCanReadChannelHistory).mockResolvedValue(true);
 });
@@ -133,7 +129,9 @@ test("honors_disabled_attendee_access_and_permission_unavailability", async () =
   expect(
     await getFirstMeetingState({ guildId, userId, historyId }),
   ).toHaveProperty("meeting.historyId", historyId);
-  jest.mocked(getSnapshotBoolean).mockReturnValue(false);
+  jest
+    .spyOn(accessPolicy, "readServerAccessPolicy")
+    .mockResolvedValue({ ...channelPolicy, attendees: false });
   await expect(
     getFirstMeetingState({ guildId, userId, historyId }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -141,12 +139,10 @@ test("honors_disabled_attendee_access_and_permission_unavailability", async () =
   await expect(
     getFirstMeetingState({ guildId, userId, historyId }),
   ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-  jest
-    .mocked(resolveConfigSnapshot)
-    .mockRejectedValue(new Error("config unavailable"));
+  jest.spyOn(accessPolicy, "readServerAccessPolicy").mockResolvedValue(null);
   await expect(
     getFirstMeetingState({ guildId, userId, historyId }),
-  ).rejects.toThrow("config unavailable");
+  ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
 });
 
 test("empty_recent_activity_stays_generic", async () => {
@@ -487,6 +483,7 @@ test.each([
 ])("incomplete_acknowledgment_does_not_claim_ready: %j", async (overrides) => {
   jest.mocked(getMeetingHistoryService).mockResolvedValue(
     history({
+      participants: [{ id: userId, username: "Attendee" }],
       notes: "Saved notes",
       notesChannelId: textChannelId,
       notesMessageIds: ["one", "two"],

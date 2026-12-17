@@ -3,7 +3,6 @@ import { TRPCError } from "@trpc/server";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { approvedCorrectionMutation } from "../../services/approvedMeetingCorrection";
-import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { config } from "../../services/configService";
 import {
   boundDictionaryTeachingNotesDiff,
@@ -41,10 +40,7 @@ import type { MeetingHistory, SuggestionHistoryEntry } from "../../types/db";
 import { DICTIONARY_TEACHING_TOKEN_TTL_MS } from "../../types/dictionaryTeaching";
 import type { TranscriptPayload } from "../../types/transcript";
 import { formatHunkDiff } from "../../utils/diff";
-import {
-  isPersonalMeeting,
-  resolveMeetingOwnerUserId,
-} from "../../utils/meetingOwnership";
+import { resolveMeetingOwnerUserId } from "../../utils/meetingOwnership";
 import {
   collectMentionIds,
   mergeAllowedMentions,
@@ -215,11 +211,6 @@ async function requireCorrectionAccess(
 ) {
   const channelId =
     history.channelId ?? parseChannelIdTimestamp(input.meetingId).channelId;
-  const attendeeOverrideEnabled = isPersonalMeeting(history)
-    ? true
-    : await ctx.operation.read(() =>
-        resolveAttendeeAccessEnabled(input.serverId),
-      );
   await ctx.operation.read(() =>
     ensurePortalUserCanAccessMeeting({
       accessToken: ctx.user.accessToken,
@@ -227,7 +218,6 @@ async function requireCorrectionAccess(
       meeting: history,
       session: ctx.req.session,
       userId: ctx.user.id,
-      attendeeOverrideEnabled,
     }),
   );
   return channelId;

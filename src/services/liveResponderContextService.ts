@@ -1,5 +1,5 @@
-import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
-import { MeetingData } from "../types/meeting-data";
+import { canUseMeetingContext } from "../utils/meetingVisibility";
+import type { MeetingData } from "../types/meeting-data";
 import {
   getMeetingHistoryService,
   listRecentMeetingsForGuildService,
@@ -70,7 +70,7 @@ export interface LiveResponderContext {
   variables: LiveResponderVariables;
   debug: {
     windowLines: number;
-    pastMeetings: Array<{ meetingId: string; timestamp: string }>;
+    pastMeetingCount: number;
   };
 }
 
@@ -93,7 +93,11 @@ async function listSharedResponderMeetings(meeting: MeetingData) {
       meeting.guildId,
       candidate.channelId_timestamp,
     );
-    if (history && matches(history) && !isRestrictedGuildMeeting(history))
+    if (
+      history &&
+      matches(history) &&
+      canUseMeetingContext(meeting.guildId, history)
+    )
       pastMeetings.push(history);
     if (pastMeetings.length >= maxPast) break;
   }
@@ -147,10 +151,7 @@ export async function buildLiveResponderContext(
     },
     debug: {
       windowLines: windowLines.length,
-      pastMeetings: pastMeetings.map((m) => ({
-        meetingId: m.meetingId,
-        timestamp: m.timestamp,
-      })),
+      pastMeetingCount: pastMeetings.length,
     },
   };
 }

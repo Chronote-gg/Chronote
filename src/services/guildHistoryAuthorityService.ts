@@ -11,42 +11,94 @@ export type GuildHistoryAuthorityDecision =
   | { allowed: false }
   | { allowed: null };
 
+export type GuildPrincipal = {
+  authority: "guild_owner" | "guild_administrator" | null;
+  canManage: boolean;
+  roleIds: string[];
+  roles: Awaited<ReturnType<typeof listGuildRoles>>;
+  bot: boolean;
+};
+
+function verifiedPermissions(
+  guildId: string,
+  roles: Awaited<ReturnType<typeof listGuildRoles>>,
+  assigned: string[],
+) {
+  const known = new Set(
+    roles
+      .filter((role) => /^\d+$/.test(role.permissions))
+      .map((role) => role.id),
+  );
+  if (![guildId, ...assigned].every((id) => known.has(id))) return null;
+  return computeGuildBasePermissions(guildId, roles, assigned);
+}
+
+function memberPermissions(permissions: bigint, bot: boolean) {
+  const admin = !bot && (permissions & (1n << 3n)) !== 0n;
+  const authority: GuildPrincipal["authority"] = admin
+    ? "guild_administrator"
+    : null;
+  return {
+    authority,
+    canManage: admin || (!bot && (permissions & (1n << 5n)) !== 0n),
+  };
+}
+
+async function lookupMember(guildId: string, userId: string) {
+  try {
+    return await getGuildMember(guildId, userId);
+  } catch (error) {
+    // A missing member in a verified guild is distinct from an unavailable guild or role list.
+    if (isDiscordApiError(error) && error.status === 404) return false;
+    throw error;
+  }
+}
+export async function readGuildPrincipal({
+  guildId,
+  userId,
+}: {
+  guildId: string;
+  userId: string;
+}): Promise<GuildPrincipal | false | null> {
+  try {
+    const [guild, member] = await Promise.all([
+      getGuild(guildId),
+      lookupMember(guildId, userId),
+    ]);
+    if (guild.id !== guildId || !guild.owner_id) return null;
+    if (member === false) return false;
+    if (member.user?.id !== userId || !Array.isArray(member.roles)) return null;
+    const bot = member.user.bot === true;
+    if (!bot && guild.owner_id === userId) {
+      return {
+        authority: "guild_owner",
+        canManage: true,
+        roleIds: member.roles,
+        roles: [],
+        bot,
+      };
+    }
+    const roles = await listGuildRoles(guildId);
+    const permissions = verifiedPermissions(guildId, roles, member.roles);
+    if (permissions === null) return null;
+    return {
+      ...memberPermissions(permissions, bot),
+      roles,
+      roleIds: member.roles.filter((id) => id !== guildId),
+      bot,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveGuildHistoryAuthority(options: {
   guildId: string;
   userId: string;
 }): Promise<GuildHistoryAuthorityDecision> {
-  const { guildId, userId } = options;
-  try {
-    const [guild, member] = await Promise.all([
-      getGuild(guildId),
-      getGuildMember(guildId, userId),
-    ]);
-    if (guild.id !== guildId || !guild.owner_id || member.user?.id !== userId) {
-      return { allowed: false };
-    }
-    if (guild.owner_id === userId) return { allowed: true, via: "guild_owner" };
-    if (!Array.isArray(member.roles)) return { allowed: false };
-    const roles = await listGuildRoles(guildId);
-    const requiredIds = [guildId, ...member.roles];
-    if (
-      !requiredIds.every((id) =>
-        roles.some((role) => role.id === id && /^\d+$/.test(role.permissions)),
-      )
-    ) {
-      return { allowed: false };
-    }
-    const permissions = computeGuildBasePermissions(
-      guildId,
-      roles,
-      member.roles,
-    );
-    return (permissions & (1n << 3n)) !== 0n
-      ? { allowed: true, via: "guild_administrator" }
-      : { allowed: false };
-  } catch (error) {
-    if (isDiscordApiError(error) && error.status === 429)
-      return { allowed: null };
-    console.warn("Guild history authority unavailable", { guildId, error });
-    return { allowed: false };
-  }
+  const member = await readGuildPrincipal(options);
+  if (member === null) return { allowed: null };
+  return member && member.authority
+    ? { allowed: true, via: member.authority }
+    : { allowed: false };
 }

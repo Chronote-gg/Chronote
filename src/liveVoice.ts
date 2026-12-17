@@ -231,9 +231,7 @@ async function generateReply(
 
     console.log(
       `[live-voice][responder] model=${modelChoice.model} ` +
-        `windowLines=${debug.windowLines} pastMeetings=${
-          debug.pastMeetings.map((m) => m.meetingId).join(",") || "none"
-        }`,
+        `windowLines=${debug.windowLines} pastMeetings=${debug.pastMeetingCount}`,
     );
     return content.trim();
   } catch (error) {

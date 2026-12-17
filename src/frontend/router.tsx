@@ -1,3 +1,4 @@
+import { GuildProvider } from "./contexts/GuildContext";
 import { meetingBrowseSearchSchema } from "./utils/meetingBrowseSearch";
 import {
   defaultParseSearch,
@@ -70,7 +71,11 @@ function RootLayout() {
   useEffect(() => {
     if (!/^\/(portal|admin|live)(\/|$)/.test(path)) onPublicNavigation();
   }, [path, onPublicNavigation]);
-  return <Outlet />;
+  return (
+    <GuildProvider enabled={!path.startsWith("/portal/meetings/")}>
+      <Outlet />
+    </GuildProvider>
+  );
 }
 
 const rootRoute = new RootRoute({

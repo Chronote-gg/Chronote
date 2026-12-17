@@ -7,6 +7,7 @@ const failures = [];
 const warnings = [];
 const expectedSkills = [
   "chronote-global-settings",
+  "chronote-permissions",
   "docs-authoring",
   "investigate-and-plan",
   "mcp-setup-and-debug",

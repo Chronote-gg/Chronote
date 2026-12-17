@@ -1,3 +1,4 @@
+import { ServerAccessPanel } from "../features/meetingAccess/ServerAccessPanel";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -197,6 +198,19 @@ function MeetingProgress({
   );
 }
 
+function serverLinks(server?: { id: string; canBrowse?: boolean }) {
+  if (!server)
+    return {
+      portalUrl: "/portal",
+      discordUrl: "https://discord.com/channels/@me",
+    };
+  const portalUrl =
+    server.canBrowse === false
+      ? `/portal/server/${server.id}/settings`
+      : `/portal/meetings?scope=guild&serverId=${server.id}`;
+  return { discordUrl: `https://discord.com/channels/${server.id}`, portalUrl };
+}
+
 export default function Join() {
   const { state: authState, loginUrl, loading } = useAuth();
   const { serverId, historyId } = useSearch({ from: "/marketing/join" });
@@ -211,12 +225,7 @@ export default function Join() {
     authState === "authenticated" && !servers.isLoading && !servers.error
       ? guilds.find((guild) => guild.id === serverId)
       : undefined;
-  const discordUrl = verifiedServer
-    ? `https://discord.com/channels/${verifiedServer.id}`
-    : "https://discord.com/channels/@me";
-  const portalUrl = verifiedServer
-    ? `/portal/meetings?scope=guild&serverId=${verifiedServer.id}`
-    : "/portal";
+  const { discordUrl, portalUrl } = serverLinks(verifiedServer);
 
   return (
     <Container
@@ -288,11 +297,17 @@ export default function Join() {
             emptyDescription="Check your Discord server access and try signing in again."
           />
         ) : null}
-        {verifiedServer ? (
+        {verifiedServer && verifiedServer.canBrowse !== false ? (
           <MeetingProgress
             key={verifiedServer.id}
             serverId={verifiedServer.id}
             historyId={historyId}
+          />
+        ) : null}
+        {verifiedServer?.canManage ? (
+          <ServerAccessPanel
+            key={"access-" + verifiedServer.id}
+            serverId={verifiedServer.id}
           />
         ) : null}
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">

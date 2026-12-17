@@ -13,7 +13,6 @@ it("selects intrinsic and server sources with visible names and URL-owned state"
             id: "one",
             name: "A very long server name",
             icon: "bad",
-            retainedAccess: true,
           },
         ]}
         scope={{ kind: "personal" }}

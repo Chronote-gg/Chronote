@@ -47,6 +47,7 @@ async function mockAsk(
     "ask.listConversations": {
       conversations: existingConversation ? [conversation] : [],
     },
+    "ask.contextAccess": ["planning", "team", "launch", "older"],
     "ask.startingContext": {
       coverage: {
         status: "ready",
@@ -132,7 +133,38 @@ async function mockAsk(
       ),
     });
   });
+  return {
+    revokeContext() {
+      data["ask.contextAccess"] = [];
+      data["ask.startingContext"] = {
+        coverage: { status: "ready" },
+        meetings: [],
+      };
+    },
+  };
 }
+
+test("refreshing Ask clears revoked titles and context without losing the draft", async ({
+  page,
+}) => {
+  const fixture = await mockAsk(page);
+  await page.goto("/portal/server/example/ask");
+  const draft = page.getByTestId("ask-input");
+  await draft.fill("Keep this draft");
+  await page.getByRole("button", { name: "Add to context" }).first().click();
+  const selection = page.getByText(
+    "Included with your next question as meeting context",
+  );
+  await expect(selection).toBeVisible();
+  fixture.revokeContext();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  await expect(page.getByText(/We removed a meeting/)).toBeVisible();
+  await expect(page.getByText("Product planning")).toHaveCount(0);
+  await expect(selection).toHaveCount(0);
+  await expect(draft).toHaveValue("Keep this draft");
+});
 
 test("selected Ask context does not cross browser conversation navigation", async ({
   page,
@@ -261,6 +293,9 @@ test("full meeting search adds older context while keeping the question and page
     .getByRole("button", { name: "Add to context", exact: true })
     .click();
   await page.keyboard.press("Escape");
+  await expect(
+    page.getByText("Included with your next question as meeting context"),
+  ).toBeVisible();
   await expect(page.getByTestId("ask-input")).toHaveValue("Keep this draft");
   await expect(page).toHaveURL(/\/portal\/server\/example\/ask$/);
 });

@@ -74,9 +74,7 @@ function MeetingSourcePicker({
         { value: "personal", label: "Personal recordings" },
         ...sources.map((source) => ({
           value: `guild:${source.id}`,
-          label: source.retainedAccess
-            ? `${source.name} (previous server)`
-            : source.name,
+          label: source.name,
         })),
         ...(!selectedSource && scope.kind === "guild"
           ? [
@@ -108,7 +106,7 @@ export default function UnifiedMeetingsPage() {
   );
   useFocusReturn({ opened: Boolean(search.meetingId) });
   const browse = useMeetingBrowseContext();
-  const { guilds } = useGuildContext();
+  const guilds = useGuildContext().guilds.filter((g) => g.canBrowse !== false);
   const navigate = useNavigate({ from: "/portal/meetings" });
   const scope = meetingBrowseScope(search);
   const update = (patch: Partial<MeetingBrowseSearch>) =>

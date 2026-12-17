@@ -26,7 +26,7 @@ export async function resolveServerMeetingArtifactAccess(
   guildId: string,
 ): Promise<MeetingArtifactAccess> {
   try {
-    const snapshot = await resolveConfigSnapshot({ guildId });
+    const snapshot = await resolveConfigSnapshot({ guildId }, { strict: true });
     return {
       transcriptAccessEnabled: getSnapshotBoolean(
         snapshot,

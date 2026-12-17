@@ -3,7 +3,7 @@ import {
   getMeetingShareStateForMeetingService,
   setMeetingShareVisibilityService,
 } from "../../src/services/meetingShareService";
-import { resetMockStore } from "../../src/repositories/mockStore";
+import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { firstMockMeeting } from "../fixtures/mockStoreMeeting";
 
 function shareDetails() {
@@ -115,38 +115,30 @@ describe("meetingShareService", () => {
     expect(old).toBeUndefined();
   });
 
-  it("switches visibility and rotates shareId", async () => {
+  it("rejects public issuance and replaces an old public share with a different signed-in link", async () => {
     const share = shareDetails();
-
+    await expect(
+      setMeetingShareVisibilityService({ ...share, visibility: "public" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const publicShare = await setMeetingShareVisibilityService({
+      ...share,
+      visibility: "server",
+    });
+    const store = getMockStore();
+    for (const record of store.meetingSharesByShareKey.values())
+      record.visibility = "public";
+    for (const record of store.meetingSharesByMeetingKey.values())
+      record.visibility = "public";
+    await expect(
+      getMeetingShareRecordByShareIdService({
+        guildId: share.guildId,
+        shareId: publicShare.shareId!,
+      }),
+    ).resolves.toBeUndefined();
     const serverShare = await setMeetingShareVisibilityService({
       ...share,
       visibility: "server",
     });
-
-    const publicShare = await setMeetingShareVisibilityService({
-      ...share,
-      visibility: "public",
-    });
-
-    expect(publicShare.visibility).toBe("public");
-    expect(publicShare.shareId).toBeTruthy();
-    expect(publicShare.shareId).not.toBe(serverShare.shareId);
-    expect(publicShare.rotated).toBe(true);
-  });
-
-  it("rotates shareId when switching from public to server", async () => {
-    const share = shareDetails();
-
-    const publicShare = await setMeetingShareVisibilityService({
-      ...share,
-      visibility: "public",
-    });
-
-    const serverShare = await setMeetingShareVisibilityService({
-      ...share,
-      visibility: "server",
-    });
-
     expect(serverShare.visibility).toBe("server");
     expect(serverShare.rotated).toBe(true);
     expect(serverShare.shareId).toBeTruthy();

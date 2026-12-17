@@ -284,9 +284,9 @@ const meeting = {
   timestamp: "2026-10-01T12:00:00Z",
   tags: [],
 };
-test.each([false, true])(
-  "membership removal hides old rows until canonical reauthorization, attendee=%s",
-  async (attendee) => {
+test.each(["left", "settings only"])(
+  "membership removal hides old rows after reauthorization for %s",
+  async (reason) => {
     mockGuilds = [
       { id: "guild", name: "Current server", canManage: false },
       { id: "other", name: "Other server", canManage: false },
@@ -328,7 +328,12 @@ test.each([false, true])(
           finish = resolve;
         }),
     );
-    mockGuilds = mockGuilds.filter((guild) => guild.id !== "guild");
+    mockGuilds =
+      reason === "left"
+        ? mockGuilds.filter((guild) => guild.id !== "guild")
+        : mockGuilds.map((g) =>
+            g.id === "guild" ? { ...g, canManage: true, canBrowse: false } : g,
+          );
     rerender();
     expect(result.current.items).toEqual([]);
     expect(result.current.sources.some((source) => source.id === "guild")).toBe(
@@ -338,22 +343,16 @@ test.each([false, true])(
     expect(mockFetch.mock.lastCall[0].cursor).toBeUndefined();
     await act(async () =>
       finish({
-        meetings: attendee
-          ? [{ ...meeting, serverName: "Previous server" }]
-          : [],
+        meetings: [{ ...meeting, serverName: "Previous server" }],
         hasMore: false,
         discoveryComplete: true,
       }),
     );
     await waitFor(() => expect(result.current.discoveryComplete).toBe(true));
-    expect(result.current.items).toHaveLength(attendee ? 1 : 0);
+    expect(result.current.items).toHaveLength(0);
     expect(
       result.current.sources.filter((source) => source.id === "guild"),
-    ).toEqual(
-      attendee
-        ? [{ id: "guild", name: "Previous server", retainedAccess: true }]
-        : [],
-    );
+    ).toEqual([]);
     unmount();
     client.clear();
   },

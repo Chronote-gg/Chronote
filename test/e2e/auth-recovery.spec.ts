@@ -127,6 +127,9 @@ test("auto-record rule link reopens the rule after signing in", async ({
   const editor = page.getByRole("dialog", { name: "Edit channel settings" });
   await expect(editor).toBeVisible();
   await expect(
+    editor.getByRole("combobox", { name: "Voice channel reader roles" }),
+  ).toBeEnabled();
+  await expect(
     editor.getByRole("switch", { name: "Auto-record this channel" }),
   ).toBeChecked();
   expect(session.navigations).toHaveLength(1);

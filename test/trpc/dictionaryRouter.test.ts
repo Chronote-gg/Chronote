@@ -8,10 +8,7 @@ import {
 import { getMockUser } from "../../src/repositories/mockStore";
 import { ensureManageGuildWithUserToken } from "../../src/services/guildAccessService";
 import { generateDictionaryTeachingDrafts } from "../../src/services/dictionaryTeachingService";
-import {
-  resolveServerAttendeeAccessEnabled,
-  resolveServerMeetingArtifactAccess,
-} from "../../src/services/meetingArtifactAccessService";
+import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import { checkUserMeetingAccess } from "../../src/services/meetingAccessService";
 
 describe("dictionary teaching router", () => {
@@ -216,7 +213,6 @@ describe("dictionary teaching router", () => {
       allowed: false,
       missing: ["voice_connect"],
     });
-    jest.mocked(resolveServerAttendeeAccessEnabled).mockResolvedValue(false);
 
     await expect(
       buildDictionaryCaller().dictionary.previewTeaching({
@@ -226,7 +222,7 @@ describe("dictionary teaching router", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(checkUserMeetingAccess).toHaveBeenCalledWith(
-      expect.objectContaining({ attendeeOverrideEnabled: false }),
+      expect.objectContaining({ purpose: "browse" }),
     );
     expect(generateDictionaryTeachingDrafts).not.toHaveBeenCalled();
   });

@@ -1,3 +1,4 @@
+import { getConfigOverridesRepository } from "../../src/repositories/configOverridesRepository";
 import {
   resolveMeetingArtifactAccess,
   resolveServerAttendeeAccessEnabled,
@@ -38,9 +39,10 @@ describe("meetingArtifactAccessService", () => {
       transcriptAccessEnabled: false,
       audioAccessEnabled: true,
     });
-    expect(mockedResolveConfigSnapshot).toHaveBeenCalledWith({
-      guildId: "guild-1",
-    });
+    expect(mockedResolveConfigSnapshot).toHaveBeenCalledWith(
+      { guildId: "guild-1" },
+      { strict: true },
+    );
   });
 
   test("keeps personal meeting artifacts controlled by their owner", async () => {
@@ -69,10 +71,13 @@ describe("meetingArtifactAccessService", () => {
   });
 
   test("fails closed when attendee access cannot be resolved", async () => {
-    mockedResolveConfigSnapshot.mockRejectedValueOnce(new Error("offline"));
+    const read = jest
+      .spyOn(getConfigOverridesRepository(), "get")
+      .mockRejectedValueOnce(new Error("offline"));
 
     await expect(resolveServerAttendeeAccessEnabled("guild-1")).resolves.toBe(
       false,
     );
+    read.mockRestore();
   });
 });

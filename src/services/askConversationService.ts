@@ -11,11 +11,12 @@ import { nowIso } from "../utils/time";
 import { config } from "./configService";
 import { renderAskAnswer, stripCitationTags } from "./askCitations";
 import { getMeetingHistoryService } from "./meetingHistoryService";
-import type { MeetingRef } from "../types/meetingSearch";
 import {
-  isExplicitMeetingReader,
-  isRestrictedGuildMeeting,
-} from "../utils/meetingVisibility";
+  checkUserMeetingAccess,
+  type MeetingAccessContext,
+} from "./meetingAccessService";
+import type { MeetingRef } from "../types/meetingSearch";
+import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 
 const DEFAULT_TITLE = "New question";
 
@@ -105,10 +106,57 @@ const buildShareRecord = (options: {
 const isSharedVisibility = (visibility?: AskConversationVisibility) =>
   visibility === "server" || visibility === "public";
 
-type SavedAskSourceReads = Map<
-  string,
-  ReturnType<typeof getMeetingHistoryService>
->;
+type SavedAskSourceReads = {
+  sources: Map<string, Promise<boolean>>;
+  context: MeetingAccessContext;
+};
+const sourceReads = (): SavedAskSourceReads => ({
+  sources: new Map(),
+  context: new Map(),
+});
+
+async function readableSource(
+  ref: MeetingRef,
+  viewerUserId: string,
+  context: MeetingAccessContext,
+  shared: boolean,
+) {
+  const meeting = await getMeetingHistoryService(ref.serverId, ref.id);
+  if (
+    !meeting ||
+    meeting.guildId !== ref.serverId ||
+    meeting.channelId_timestamp !== ref.id
+  )
+    return false;
+  if (shared && isRestrictedGuildMeeting(meeting)) return false;
+  const decision = await checkUserMeetingAccess({
+    purpose: "browse",
+    userId: viewerUserId,
+    guildId: ref.serverId,
+    meeting,
+    accessContext: context,
+  });
+  return decision.allowed === true;
+}
+
+export async function canReadSavedAskSourceRefs(
+  sources: MeetingRef[],
+  viewerUserId?: string,
+  reads = sourceReads(),
+  shared = false,
+) {
+  if (!viewerUserId) return sources.length === 0;
+  for (const ref of sources) {
+    const key = JSON.stringify([ref.serverId, ref.id, viewerUserId, shared]);
+    let pending = reads.sources.get(key);
+    if (!pending) {
+      pending = readableSource(ref, viewerUserId, reads.context, shared);
+      reads.sources.set(key, pending);
+    }
+    if (!(await pending)) return false;
+  }
+  return true;
+}
 
 async function filterConversationList<T>(
   list: T[],
@@ -128,47 +176,29 @@ export async function canReadSavedAskSources(
   guildId: string,
   messages: Array<Pick<AskMessage, "sourceMeetingIds" | "citations">>,
   viewerUserId?: string,
-  reads: SavedAskSourceReads = new Map(),
+  reads = sourceReads(),
+  shared = false,
 ) {
   const sources: MeetingRef[] = [];
   for (const message of messages) {
-    const refs = new Map<string, string>(
-      (message.sourceMeetingIds ?? []).map((id) => [id, guildId]),
-    );
-    for (const citation of message.citations ?? [])
-      refs.set(citation.meetingId, citation.serverId ?? guildId);
-    for (const [id, serverId] of refs) sources.push({ serverId, id });
-  }
-  return canReadSavedAskSourceRefs(sources, viewerUserId, reads);
-}
-
-export async function canReadSavedAskSourceRefs(
-  sources: MeetingRef[],
-  viewerUserId?: string,
-  reads: SavedAskSourceReads = new Map(),
-) {
-  for (const { serverId, id } of sources) {
-    const key = JSON.stringify([serverId, id]);
-    let pending = reads.get(key);
-    if (!pending) {
-      pending = getMeetingHistoryService(serverId, id);
-      reads.set(key, pending);
+    const cited = new Set<string>();
+    for (const citation of message.citations ?? []) {
+      cited.add(citation.meetingId);
+      sources.push({
+        serverId: citation.serverId ?? guildId,
+        id: citation.meetingId,
+      });
     }
-    const meeting = await pending;
-    if (
-      meeting &&
-      isRestrictedGuildMeeting(meeting) &&
-      (!viewerUserId || !isExplicitMeetingReader(meeting, viewerUserId))
-    )
-      return false;
+    for (const id of message.sourceMeetingIds ?? [])
+      if (!cited.has(id)) sources.push({ serverId: guildId, id });
   }
-  return true;
+  return canReadSavedAskSourceRefs(sources, viewerUserId, reads, shared);
 }
 
 export async function listAskConversations(userId: string, guildId: string) {
   const repo = getAskConversationRepository();
   const conversations = await repo.listConversations(userId, guildId);
-  const reads: SavedAskSourceReads = new Map();
+  const reads = sourceReads();
   const readable = await filterConversationList(
     conversations,
     async (conversation) => {
@@ -192,17 +222,24 @@ export async function listSharedAskConversations(
     (conversation) =>
       conversation.ownerUserId !== viewerUserId && !conversation.archivedAt,
   );
-  const reads: SavedAskSourceReads = new Map();
+  const reads = sourceReads();
   const shareable = await filterConversationList(
     conversations,
     async (shared) => {
-      if (!(await getShareableConversation(guildId, shared))) return false;
+      const conversation = await getShareableConversation(guildId, shared);
+      if (!conversation) return false;
       const messages = await repo.listMessageSources(
         shared.ownerUserId,
         guildId,
         shared.conversationId,
       );
-      return canReadSavedAskSources(guildId, messages, undefined, reads);
+      return canReadSavedAskSources(
+        guildId,
+        messages,
+        conversation.visibility === "server" ? viewerUserId : undefined,
+        reads,
+        true,
+      );
     },
   );
   return shareable.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -252,6 +289,7 @@ async function getShareableConversation(
 export async function getSharedConversationWithMessages(
   guildId: string,
   conversationId: string,
+  viewerUserId?: string,
 ) {
   const repo = getAskConversationRepository();
   const shared = await repo.getSharedConversation(guildId, conversationId);
@@ -263,7 +301,16 @@ export async function getSharedConversationWithMessages(
     guildId,
     conversationId,
   );
-  if (!(await canReadSavedAskSources(guildId, messages))) return;
+  if (
+    !(await canReadSavedAskSources(
+      guildId,
+      messages,
+      conversation.visibility === "server" ? viewerUserId : undefined,
+      sourceReads(),
+      true,
+    ))
+  )
+    return;
   const portalBaseUrl = resolvePortalBaseUrl();
   return {
     conversation,
@@ -351,6 +398,9 @@ export async function setAskConversationVisibility(params: {
     !(await canReadSavedAskSources(
       guildId,
       await repo.listMessageSources(userId, guildId, conversationId),
+      visibility === "server" ? userId : undefined,
+      sourceReads(),
+      true,
     ))
   )
     return undefined;
@@ -404,6 +454,23 @@ export async function setAskConversationArchived(params: {
   return visibleConversationMetadata(userId, guildId, updated);
 }
 
+async function conversationHistory(
+  userId: string,
+  guildId: string,
+  viewerUserId: string,
+  existing?: AskConversation,
+) {
+  if (!existing) return [];
+  const messages = await getAskConversationRepository().listMessages(
+    userId,
+    guildId,
+    existing.id,
+  );
+  if (!(await canReadSavedAskSources(guildId, messages, viewerUserId)))
+    throw new Error("Meeting access changed. Start a new conversation.");
+  return messages;
+}
+
 export async function askWithConversation(params: {
   userId: string;
   guildId: string;
@@ -424,16 +491,19 @@ export async function askWithConversation(params: {
     channelId,
     tags,
     scope,
-    viewerUserId,
+    viewerUserId = userId,
   } = params;
   const existing = conversationId
     ? await repo.getConversation(userId, guildId, conversationId)
     : undefined;
   const conversation =
     existing ?? buildConversation(userId, guildId, conversationId);
-  const priorMessages = existing
-    ? await repo.listMessages(userId, guildId, conversation.id)
-    : [];
+  const priorMessages = await conversationHistory(
+    userId,
+    guildId,
+    viewerUserId,
+    existing,
+  );
   if (!existing) {
     await repo.writeConversation(userId, guildId, conversation);
   }
@@ -514,7 +584,10 @@ export async function askWithConversation(params: {
     guildId,
     updatedConversation,
   );
-  if (!(await canReadSavedAskSources(guildId, [replyMessage], viewerUserId)))
+  if (
+    !visibleConversation ||
+    !(await canReadSavedAskSources(guildId, [replyMessage], viewerUserId))
+  )
     throw new Error("Meeting access changed. Ask again with current access.");
 
   return {

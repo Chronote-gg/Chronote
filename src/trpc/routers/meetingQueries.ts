@@ -1,6 +1,6 @@
+import { auditMeetingAccess } from "../../services/meetingAccessAudit";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { listGuildChannelsCached } from "../../services/discordCacheService";
 import { isDiscordApiError } from "../../services/discordService";
 import {
@@ -9,7 +9,7 @@ import {
 } from "../../services/mcpMeetingService";
 import {
   ensureUserCanAccessMeeting,
-  type MeetingAccessContext,
+  type MeetingAccessDecision,
 } from "../../services/meetingAccessService";
 import {
   resolveMeetingArtifactAccess,
@@ -47,6 +47,7 @@ import {
 import { authedProcedure, guildMemberProcedure } from "../trpc";
 import { requireBotInGuild } from "./ensureBotPresence";
 import {
+  assertPortalMeetingAccessVersion,
   ensurePortalUserCanAccessMeeting,
   getMeetingOrThrow,
   parseChannelIdTimestamp,
@@ -119,18 +120,14 @@ export const list = guildMemberProcedure
       },
     );
 
-    const attendeeOverrideEnabled = await resolveAttendeeAccessEnabled(
-      input.serverId,
-    );
-
-    const accessContext: MeetingAccessContext = new Map();
+    const accessContext = ctx.meetingAccessContext;
     const allowedMeetings: MeetingSummary[] = [];
     for (const meeting of meetings) {
       const allowed = await ensureUserCanAccessMeeting({
+        purpose: "browse",
         guildId: input.serverId,
         meeting,
         userId: ctx.user.id,
-        attendeeOverrideEnabled,
         accessContext,
       });
       if (allowed === null) {
@@ -167,6 +164,14 @@ export const list = guildMemberProcedure
 
     return {
       meetings: allowedMeetings.map((meeting) => {
+        auditMeetingAccess({
+          action: "result",
+          outcome: "allow",
+          actor: ctx.user.id,
+          guildId: input.serverId,
+          resource: meeting.channelId_timestamp,
+          version: meeting.accessVersion ?? 0,
+        });
         const channelId = resolveMeetingListChannelId(meeting);
         const resolveMentions = buildMeetingMentionReplacer(
           meeting,
@@ -320,27 +325,94 @@ async function loadMeetingDetailContent(history: MeetingHistory) {
   return { transcript, notes, summarySentence, events, audio, artifactAccess };
 }
 
-export const detail = authedProcedure
-  .input(
-    z.object({
-      serverId: z.string(),
-      meetingId: z.string(),
-    }),
-  )
+const meetingAddress = z.object({
+  serverId: z.string().min(1),
+  meetingId: z.string().min(1),
+});
+type Allowed = Extract<MeetingAccessDecision, { allowed: true }>;
+
+function recordDetail(
+  history: MeetingHistory,
+  actor: string,
+  via: Allowed["via"],
+  withTranscript: boolean,
+) {
+  if (isPersonalMeeting(history)) return;
+  const response = {
+    actor,
+    guildId: history.guildId,
+    resource: history.channelId_timestamp,
+    version: history.accessVersion ?? 0,
+    via,
+  };
+  auditMeetingAccess({ ...response, action: "detail", outcome: "allow" });
+  if (withTranscript)
+    auditMeetingAccess({ ...response, action: "transcript", outcome: "allow" });
+}
+
+export const openLink = authedProcedure
+  .input(meetingAddress)
   .query(async ({ ctx, input }) => {
     const history = await getMeetingOrThrow(input.serverId, input.meetingId);
-
-    const attendeeOverrideEnabled = isPersonalMeeting(history)
-      ? true
-      : await resolveAttendeeAccessEnabled(input.serverId);
-
-    await ensurePortalUserCanAccessMeeting({
+    const access = await ensurePortalUserCanAccessMeeting({
+      purpose: "direct",
       accessToken: ctx.user.accessToken,
       guildId: input.serverId,
       meeting: history,
       session: ctx.req.session,
       userId: ctx.user.id,
-      attendeeOverrideEnabled,
+    });
+    if (access.scope !== "meeting") return { accessScope: "server" as const };
+    const {
+      transcript,
+      notes,
+      summarySentence,
+      events,
+      audio,
+      artifactAccess,
+    } = await loadMeetingDetailContent(history);
+    await assertPortalMeetingAccessVersion(history);
+    recordDetail(
+      history,
+      ctx.user.id,
+      access.via,
+      Boolean(transcript || events.length),
+    );
+    return {
+      accessScope: "meeting" as const,
+      meeting: {
+        ...projectMeetingCapture(history),
+        title:
+          history.meetingName?.trim() ||
+          history.summaryLabel?.trim() ||
+          "Meeting",
+        timestamp: history.timestamp,
+        duration: resolveMeetingDuration(history),
+        tags: history.tags ?? [],
+        notes,
+        summarySentence,
+        transcript,
+        events,
+        transcriptAccessEnabled: artifactAccess.transcriptAccessEnabled,
+        audioUrl: audio.audioUrl,
+        audioAccessEnabled: audio.audioAccessEnabled,
+        attendees: resolveMeetingAttendees(history),
+      },
+    };
+  });
+
+export const detail = authedProcedure
+  .input(meetingAddress)
+  .query(async ({ ctx, input }) => {
+    const history = await getMeetingOrThrow(input.serverId, input.meetingId);
+
+    const access = await ensurePortalUserCanAccessMeeting({
+      purpose: "browse",
+      accessToken: ctx.user.accessToken,
+      guildId: input.serverId,
+      meeting: history,
+      session: ctx.req.session,
+      userId: ctx.user.id,
     });
 
     const channelId =
@@ -364,6 +436,13 @@ export const detail = authedProcedure
         })
       : undefined;
 
+    await assertPortalMeetingAccessVersion(history);
+    recordDetail(
+      history,
+      ctx.user.id,
+      access.via,
+      Boolean(transcript || events.length),
+    );
     return {
       meeting: {
         ...projectMeetingCapture(history),
@@ -376,6 +455,8 @@ export const detail = authedProcedure
           ? ("personal" as const)
           : ("guild" as const),
         ownerUserId: history.ownerUserId,
+        canManageMeetingAccess:
+          access.via === "guild_owner" || access.via === "guild_administrator",
         personalShareManageable:
           isPersonalMeeting(history) &&
           resolveMeetingOwnerUserId(history) === ctx.user.id,

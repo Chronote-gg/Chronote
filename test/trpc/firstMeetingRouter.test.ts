@@ -1,16 +1,17 @@
 /** @jest-environment node */
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
 import "../deployment/coldNetworkGuard.cjs";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+import { currentMember } from "../../src/testSupport/meetingReader";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
 import { getMockUser } from "../../src/repositories/mockStore";
-import {
-  ensureUserInGuild,
-  ensureBotInGuild,
-} from "../../src/services/guildAccessService";
+import { ensureBotInGuild } from "../../src/services/guildAccessService";
 import { getFirstMeetingState } from "../../src/services/firstMeetingService";
 import { buildCaller } from "../utils/trpcCaller";
 
 jest.mock("../../src/services/guildAccessService", () => ({
-  ensureUserInGuild: jest.fn(),
   ensureBotInGuild: jest.fn(),
 }));
 jest.mock("../../src/services/firstMeetingService", () => ({
@@ -22,7 +23,7 @@ describe("meetings router firstMeeting", () => {
   const historyId = "345678901234567890#2026-10-19T12:00:00.000Z";
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.mocked(ensureUserInGuild).mockResolvedValue(true);
+    jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
     jest.mocked(ensureBotInGuild).mockResolvedValue(true);
     jest.mocked(getFirstMeetingState).mockResolvedValue({ kind: "guide" });
   });
@@ -32,15 +33,15 @@ describe("meetings router firstMeeting", () => {
     await expect(
       signedOut.meetings.firstMeeting({ serverId }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    jest.mocked(ensureUserInGuild).mockResolvedValue(false);
+    jest.mocked(readGuildPrincipal).mockResolvedValue(false);
     await expect(
       buildCaller().meetings.firstMeeting({ serverId }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    jest.mocked(ensureUserInGuild).mockResolvedValue(null);
+    jest.mocked(readGuildPrincipal).mockResolvedValue(null);
     await expect(
       buildCaller().meetings.firstMeeting({ serverId }),
     ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-    jest.mocked(ensureUserInGuild).mockResolvedValue(true);
+    jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
     jest.mocked(ensureBotInGuild).mockResolvedValue(false);
     await expect(
       buildCaller().meetings.firstMeeting({ serverId }),

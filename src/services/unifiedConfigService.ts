@@ -48,12 +48,14 @@ const EMPTY_MAP = new Map<string, unknown>();
 const warnedRetired = new Set<unknown>();
 const warnedInvalidSettings = new Set<string>();
 
-// A stored retired model resolves to the default instead of failing the snapshot.
 function coerceStoredValue(
   entry: ConfigEntry,
   value: unknown,
   useDefaultForInvalid = false,
 ): unknown {
+  // Existing public policies become member-only. New writes still use the registry.
+  if (entry.key === CONFIG_KEYS.meetings.sharingPolicy && value === "public")
+    return "server";
   const coerced = coerceConfigValue(entry, value);
   if (coerced.valid) return coerced.value;
   const retired = MODEL_SELECTION_ROLES.some(

@@ -36,10 +36,7 @@ import { createDictionaryTeachingTokenStore } from "../../services/dictionaryTea
 import { resolveModelParamsForContext } from "../../services/openaiModelParams";
 import { resolveModelChoicesForContext } from "../../services/modelChoiceService";
 import { captureEvent } from "../../services/analyticsService";
-import {
-  resolveServerAttendeeAccessEnabled,
-  resolveServerMeetingArtifactAccess,
-} from "../../services/meetingArtifactAccessService";
+import { resolveServerMeetingArtifactAccess } from "../../services/meetingArtifactAccessService";
 import { getMeetingHistoryService } from "../../services/meetingHistoryService";
 import { checkUserMeetingAccess } from "../../services/meetingAccessService";
 import { createMeetingMentionReplacer } from "../../services/meetingMentionService";
@@ -410,16 +407,16 @@ const resolveTeachingContext = async (params: {
 }): Promise<DictionaryTeachingContext | undefined> => {
   let context = params.record?.context;
   if (context?.meetingId) {
-    const [meeting, attendeeOverrideEnabled] = await Promise.all([
-      getMeetingHistoryService(params.serverId, context.meetingId),
-      resolveServerAttendeeAccessEnabled(params.serverId),
-    ]);
+    const meeting = await getMeetingHistoryService(
+      params.serverId,
+      context.meetingId,
+    );
     const access = meeting
       ? await checkUserMeetingAccess({
+          purpose: "browse",
           guildId: params.serverId,
           meeting,
           userId: params.userId,
-          attendeeOverrideEnabled,
         })
       : null;
     if (!meeting || access?.allowed !== true) {

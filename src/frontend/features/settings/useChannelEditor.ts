@@ -53,6 +53,7 @@ function findChannel(
 
 function useChannelOptions({
   rulesQuery,
+  channelReadersQuery,
   channelContextsQuery,
   channelsQuery,
   configQuery,
@@ -124,6 +125,7 @@ function useChannelOptions({
     () =>
       buildChannelOverrides({
         channelRules,
+        channelReaders: channelReadersQuery.data,
         channelContexts,
         voiceChannelMap,
         textChannelMap,
@@ -131,6 +133,7 @@ function useChannelOptions({
       }),
     [
       channelRules,
+      channelReadersQuery.data,
       channelContexts,
       voiceChannelMap,
       textChannelMap,
@@ -413,6 +416,7 @@ export function useChannelEditor(data: ChannelData) {
   };
 
   return {
+    selectedGuildId,
     channels,
     access,
     channelBusy,

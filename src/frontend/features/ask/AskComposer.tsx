@@ -5,6 +5,7 @@ import type { ListMode } from "../../utils/askLinks";
 
 type AskComposerProps = {
   contextChips?: ReactNode;
+  checkingContext?: boolean;
   historyDescription?: string;
   contextAction?: ReactNode;
   onStop?: () => void;
@@ -23,6 +24,7 @@ type AskComposerProps = {
 
 export function AskComposer({
   contextChips,
+  checkingContext,
   historyDescription = "Searches accessible meeting history.",
   contextAction,
   onStop,
@@ -46,7 +48,13 @@ export function AskComposer({
     askPending;
   return (
     <Stack gap="sm">
-      {contextChips}
+      {checkingContext ? (
+        <Text size="xs" role="status">
+          Checking meeting access...
+        </Text>
+      ) : (
+        contextChips
+      )}
       <Textarea
         placeholder={
           listMode === "shared"
@@ -64,7 +72,7 @@ export function AskComposer({
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            void onAsk();
+            if (!checkingContext) void onAsk();
           }
         }}
       />
@@ -93,7 +101,7 @@ export function AskComposer({
             gradient={{ from: "brand", to: "violet" }}
             leftSection={<IconSparkles size={16} />}
             onClick={onAsk}
-            disabled={!draft.trim() || disabled}
+            disabled={!draft.trim() || disabled || checkingContext}
             loading={askPending}
             data-testid="ask-send"
           >

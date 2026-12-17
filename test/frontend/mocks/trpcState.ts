@@ -3,6 +3,7 @@ export type QueryState<T> = {
   dataUpdatedAt: number;
   data: T | null;
   isLoading: boolean;
+  isFetchedAfterMount: boolean;
   isFetching: boolean;
   error: unknown;
   refetch: jest.Mock<() => Promise<void>>;
@@ -18,6 +19,7 @@ export const buildQueryState = <T>(data: T | null): QueryState<T> => ({
   dataUpdatedAt: 0,
   data,
   isLoading: false,
+  isFetchedAfterMount: true,
   isFetching: false,
   error: null,
   refetch: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -37,6 +39,7 @@ export const resetQueryState = <T>(state: QueryState<T>, data: T | null) => {
   state.dataUpdatedAt = 0;
   state.data = data;
   state.isLoading = false;
+  state.isFetchedAfterMount = true;
   state.isFetching = false;
   state.error = null;
   state.refetch.mockReset();

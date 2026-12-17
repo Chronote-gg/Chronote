@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { refreshAccess } from "./useAskConversationQueries";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../trpc/router";
@@ -7,6 +9,64 @@ import type { AskContextMeeting } from "./AskStartingState";
 type StartingData = inferRouterOutputs<AppRouter>["ask"]["startingContext"];
 type SearchData = inferRouterOutputs<AppRouter>["ask"]["searchMeetings"];
 type Query<T> = { data?: T; isPending: boolean; isError: boolean };
+type PickerResult<T> = {
+  data?: T;
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+  error: unknown;
+  refetch: () => Promise<unknown>;
+};
+function currentPickerResult<T>(enabled: boolean, result: PickerResult<T>) {
+  const isError = enabled && Boolean(result.error);
+  const isPending =
+    enabled && !isError && (!result.isFetchedAfterMount || result.isFetching);
+  return {
+    data: enabled && !isPending && !isError ? result.data : undefined,
+    isPending,
+    isError,
+    refetch: result.refetch,
+  };
+}
+
+type SelectedContext = {
+  enabled: boolean;
+  serverId: string;
+  contextMeetings: AskContextMeeting[];
+  setContextMeetings: Dispatch<SetStateAction<AskContextMeeting[]>>;
+  onContextRemoved: () => void;
+};
+
+function useSelectedContext({
+  enabled,
+  serverId,
+  contextMeetings,
+  setContextMeetings,
+  onContextRemoved,
+}: SelectedContext) {
+  const selected = contextMeetings.length > 0;
+  const query = trpc.ask.contextAccess.useQuery(
+    { serverId, meetingIds: contextMeetings.map((item) => item.id) },
+    { enabled: enabled && selected, ...refreshAccess },
+  );
+  const current = currentPickerResult(enabled && selected, query);
+  const verifiedContext = contextMeetings.filter((item) =>
+    current.data?.includes(item.id),
+  );
+  const removed = verifiedContext.length !== contextMeetings.length;
+  useEffect(() => {
+    if (!removed || current.isPending) return;
+    setContextMeetings(verifiedContext);
+    onContextRemoved();
+  }, [
+    removed,
+    current.isPending,
+    verifiedContext,
+    setContextMeetings,
+    onContextRemoved,
+  ]);
+  return { verifiedContext, checkingContext: current.isPending || removed };
+}
+
 function pickerData(
   query: string,
   debouncedQuery: string,
@@ -70,6 +130,7 @@ export function useAskMeetingPicker({
   setMeetingQuery,
   setMeetingCursor,
   setContextMeetings,
+  onContextRemoved,
   setDraft,
   inputRef,
   pickerOpen,
@@ -87,34 +148,42 @@ export function useAskMeetingPicker({
   setMeetingQuery: (query: string) => void;
   setMeetingCursor: (cursor: string | undefined) => void;
   setContextMeetings: Dispatch<SetStateAction<AskContextMeeting[]>>;
+  onContextRemoved: () => void;
   setDraft: (draft: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   pickerOpen: boolean;
 }) {
-  const startingContextQuery = trpc.ask.startingContext.useQuery(
-    { serverId: selectedGuildId ?? "" },
-    {
-      enabled: Boolean(startingVisible && settingsReady && !messageCount),
-      staleTime: 30_000,
-    },
+  const serverId = selectedGuildId ?? "";
+  const enabled = Boolean(serverId && askAccessAllowed && settingsReady);
+  const showStarting =
+    enabled && ((startingVisible && !messageCount) || pickerOpen);
+  const showSearch =
+    enabled &&
+    pickerOpen &&
+    searchEnabled &&
+    Boolean(debouncedMeetingQuery.trim());
+  const starting = trpc.ask.startingContext.useQuery(
+    { serverId },
+    { enabled: showStarting, ...refreshAccess },
   );
-  const meetingSearchQuery = trpc.ask.searchMeetings.useQuery(
+  const search = trpc.ask.searchMeetings.useQuery(
     {
-      serverId: selectedGuildId ?? "",
+      serverId,
       query: debouncedMeetingQuery,
       cursor: meetingCursor,
       pageSize: 10,
     },
-    {
-      enabled: Boolean(
-        selectedGuildId &&
-        askAccessAllowed &&
-        searchEnabled &&
-        debouncedMeetingQuery.trim(),
-      ),
-      staleTime: 30_000,
-    },
+    { enabled: showSearch, ...refreshAccess },
   );
+  const selection = useSelectedContext({
+    enabled,
+    serverId,
+    contextMeetings,
+    setContextMeetings,
+    onContextRemoved,
+  });
+  const startingContextQuery = currentPickerResult(showStarting, starting);
+  const meetingSearchQuery = currentPickerResult(showSearch, search);
   const data = pickerData(
     meetingQuery,
     debouncedMeetingQuery,
@@ -150,5 +219,5 @@ export function useAskMeetingPicker({
       if (!pickerOpen) inputRef.current?.focus({ preventScroll: true });
     },
   };
-  return { startingContextQuery, pickerProps };
+  return { startingContextQuery, pickerProps, ...selection };
 }

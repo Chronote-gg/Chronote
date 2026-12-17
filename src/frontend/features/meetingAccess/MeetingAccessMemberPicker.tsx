@@ -114,8 +114,8 @@ export function MeetingAccessMemberPicker({
     <Stack gap="xs">
       <MultiSelect
         ref={inputRef}
-        label="Members with access"
-        description="Search this server by name or Discord username."
+        label="Selected people"
+        description="Choose from the roster or search by Discord name."
         placeholder={selected.length ? undefined : "Search server members"}
         searchable
         maxLength={100}
@@ -173,11 +173,6 @@ export function MeetingAccessMemberPicker({
       {searchFailed ? (
         <Text size="sm" c="red" role="status">
           Search is unavailable. Try a different query.
-        </Text>
-      ) : null}
-      {selected.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          No one will have access to the meeting content in Chronote.
         </Text>
       ) : null}
     </Stack>

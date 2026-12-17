@@ -119,6 +119,12 @@ export function AskPreview({
                 conversation,
                 messages,
               },
+              "ask.contextAccess": [
+                "planning",
+                "team",
+                "launch",
+                "old-planning",
+              ],
               "ask.searchMeetings": {
                 hits: [
                   {

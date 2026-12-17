@@ -3,7 +3,7 @@ title: Privacy Policy
 slug: /legal/privacy
 ---
 
-Last updated: December 14, 2026
+Last updated: December 17, 2026
 
 This policy explains what Chronote records, what we store, who else processes it, and what you can do about it. It is written to be read by the people it affects, not only by lawyers.
 
@@ -14,10 +14,11 @@ Chronote is operated by BASIC BIT LLC ("we", "us"). If you add Chronote to a Dis
 - Chronote records a voice channel only when someone starts a meeting, or in channels where an admin turned on auto-record. It does not listen when no meeting is running.
 - While a meeting runs, Chronote captures the voice audio, the text chat in the meeting channel, and who was present.
 - Recordings are transcribed and summarized using OpenAI. Your audio and text pass through their systems to produce the transcript and notes. Once speaker separation begins, the system audio track of a Chronote Desktop recording is also processed by Deepgram to tell speakers apart. That track is everything the computer plays during the recording, which is normally the other people on a call. Your microphone track is not sent to Deepgram.
-- Meeting records are visible to people in your Discord server, subject to the access rules below, and to anyone you deliberately share a public link with.
+- By default, recorded attendees, the owner and Discord Administrators can read saved server meetings in Chronote. Server settings and individual selections can change who qualifies. Discord posts have their own audience.
 - You can archive a meeting so it drops out of your library views, and an authorized requester can ask us to delete Chronote's stored meeting record.
 - Product analytics connect website and Discord actions to understand first use, buying difficulties and repeat use. They include elapsed time from capture stop to first and complete Discord notes delivery, timing availability and first-acknowledgement source, recording-limit encounters, notice delivery, introductory-offer visibility, renewal changes, payment recovery and billing outcomes without meeting content or promotion-code values; browser Do Not Track does not apply to the bot.
 - Our API writes one short-lived log line per web request so we can diagnose errors and availability problems. A line records the caller's IP address, the path requested, the user agent and the time. It stays in storage we control, and expires 30 days after it is written.
+- To investigate access concerns, Chronote logs permission checks, changes to reader settings and selected delivery events. These application logs can include the time, decision, reason and hashed identifiers for the account, server, meeting or role. They do not establish whether someone actually read or listened to a meeting. These logs expire after 365 days.
 
 ## What Chronote records, and when
 
@@ -131,10 +132,13 @@ To opt out of account-linked website and Discord analytics, email us and we will
 
 ## Who can see a meeting
 
-- **Server meetings** are visible through the web portal only after Chronote checks the viewer's current Discord access to the meeting's voice and notes channels, or an attendee exception enabled by the server. Server membership alone does not grant access to every meeting.
-- **Transcript and audio access** can be disabled independently by a server admin for all past and future server meetings. A meeting's summary and notes can remain visible while one or both source artifacts are unavailable.
-- **Personal meetings**, including uploads, are visible only to the account that owns them, plus anyone that account grants access to.
-- **Shared links** can be forwarded by anyone who receives them. A link set to "server" requires the viewer to sign in, belong to that server, and have access to the meeting's voice channel. A link set to "public" can be opened by anyone who has the URL, so treat it as published. Turning sharing off blocks future access through the link, but cannot recall content someone already copied or downloaded.
+- **Server meetings.** You must sign in and currently belong to the Discord server. By default, recorded attendees can read each meeting they attended if they can browse that server in Chronote. This applies to old and new meetings. The recorded roster can include people who took part through the voice channel’s chat. The owner and Administrators can open every saved meeting in that server through the web portal, including meetings limited to selected readers.
+- **Server settings.** The owner and members with Administrator or Manage Server can limit who browses the portal, disable attendee access, allow readers by voice channel role or allow people who meet the voice and notes channel permission checks. Voice channel reader roles and channel permissions only qualify people who can browse. Turning off channel permissions leaves separately granted roles and individual meeting selections in place. These choices can affect earlier meetings. A new member or someone who receives a role later can qualify. Manage Server alone does not grant access to all meetings.
+- **Individual meetings.** The owner and Administrators can add or limit readers by person or role. A selection on one meeting can let a current member open its direct link even if they cannot browse the server in Chronote or access its Discord channels. Leaving the server ends access on subsequent checks. Rejoining can restore it under the current rules.
+- **Transcript and audio access.** The owner and members with Administrator or Manage Server can turn either off for all past and future server meetings, including for the owner and Administrators. Summaries and notes can remain visible.
+- **Personal recordings** are visible to the owner and anyone the owner grants access to, including through a server grant.
+- **Earlier meetings as context.** Chronote can use earlier notes to generate summaries, regenerate notes or answer aloud in a later call. Someone who cannot open the original meeting may hear or read details from it. Chronote excludes meetings limited to selected readers when it gathers this context. Changing the reader list cannot remove details from existing summaries or past replies.
+- **Links and copies.** Server share links require sign-in, portal access and permission to read the meeting. Old public server meeting links no longer open. Readers of saved Ask answers must have access to every referenced meeting. Answers without recorded meeting references can still be public if the server permits it. Discord posts follow the permissions of the destination channel. An export already in progress can finish. Changes in Chronote cannot recall posts, downloads, exports or other copies already delivered.
 
 ## Your choices
 

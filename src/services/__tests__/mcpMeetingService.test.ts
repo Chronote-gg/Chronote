@@ -1,5 +1,7 @@
 /** @jest-environment node */
+import { currentMember } from "../../testSupport/meetingReader";
 import { resetMcpMeetingMocks } from "../../testSupport/mcpMeetingServiceMocks";
+import { readGuildPrincipal } from "../guildHistoryAuthorityService";
 import { createMeeting } from "../../testSupport/mcpMeetingFixture";
 import { jest } from "@jest/globals";
 import {
@@ -107,9 +109,7 @@ describe("mcpMeetingService", () => {
     jest
       .mocked(listRecentMeetingsForGuildService)
       .mockResolvedValue([createMeeting("meeting-1")]);
-    jest
-      .mocked(getGuildMemberCached)
-      .mockRejectedValue(Object.assign(new Error("missing"), { status: 404 }));
+    jest.mocked(readGuildPrincipal).mockResolvedValue(false);
 
     await expect(
       listMcpMeetings({ userId: "user-1", guildId: "guild-1" }),
@@ -144,10 +144,8 @@ describe("mcpMeetingService", () => {
       meetings: [{ meetingId: "meeting-1" }, { meetingId: "meeting-2" }],
     });
 
-    expect(getGuildMemberCached).toHaveBeenCalledTimes(1);
-    // One guild-scoped read resolves attendee access, and one resolves the two
-    // artifact controls. Neither scales with the number of meeting rows.
-    expect(resolveConfigSnapshot).toHaveBeenCalledTimes(2);
+    expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
+    expect(resolveConfigSnapshot).toHaveBeenCalledTimes(1);
     expect(checkUserMeetingAccess).toHaveBeenCalledTimes(2);
   });
 
@@ -226,6 +224,7 @@ describe("mcpMeetingService", () => {
 describe("mcpMeetingService service account channel allowlist", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
     jest.mocked(getGuildMemberCached).mockResolvedValue({ roles: [] });
     jest.mocked(listGuildChannelsCached).mockResolvedValue([
       { id: "channel-1", name: "Meeting Room", type: 2 },
@@ -309,7 +308,7 @@ describe("mcpMeetingService service account channel allowlist", () => {
     });
 
     expect(checkUserMeetingAccess).toHaveBeenCalledWith(
-      expect.objectContaining({ attendeeOverrideEnabled: false }),
+      expect.objectContaining({ purpose: "restricted" }),
     );
   });
 
@@ -321,7 +320,7 @@ describe("mcpMeetingService service account channel allowlist", () => {
     await listMcpMeetings({ userId: "user-1", guildId: "guild-1" });
 
     expect(checkUserMeetingAccess).toHaveBeenCalledWith(
-      expect.objectContaining({ attendeeOverrideEnabled: true }),
+      expect.objectContaining({ purpose: "browse" }),
     );
   });
 
@@ -345,6 +344,7 @@ describe("mcpMeetingService transcripts", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(getSnapshotBoolean).mockReturnValue(true);
+    jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
     jest.mocked(getGuildMemberCached).mockResolvedValue({ roles: [] });
     jest.mocked(listBotGuildsCached).mockResolvedValue([]);
     jest

@@ -8,7 +8,7 @@ import {
   requireManageGuild,
   PERMISSION_REASONS,
 } from "./permissions";
-import { ensureUserInGuild } from "../services/guildAccessService";
+import type { MeetingAccessContext } from "../services/guildReaderService";
 import { isSuperAdmin } from "../services/adminAccessService";
 
 const t = initTRPC.context<TrpcContext>().create({
@@ -65,25 +65,29 @@ const isGuildMember = t.middleware(
     }
     const resolvedInput = input ?? (await getRawInput());
     const guildId = requireGuildId(resolvedInput);
-    const allowed = await ensureUserInGuild(ctx.user.accessToken, guildId, {
-      session: ctx.req.session,
-      userId: ctx.user.id,
-    });
-    if (allowed === null) {
+    const { resolveGuildReader } =
+      await import("../services/guildReaderService");
+    const meetingAccessContext: MeetingAccessContext = new Map();
+    const reader = await resolveGuildReader(
+      guildId,
+      ctx.user.id,
+      meetingAccessContext,
+    );
+    if (reader === null) {
       throw new TRPCError({
         code: "TOO_MANY_REQUESTS",
         message: "Discord rate limited. Please retry.",
         cause: { reason: PERMISSION_REASONS.discordRateLimited },
       });
     }
-    if (!allowed) {
+    if (!reader || !reader.canBrowse) {
       throw new TRPCError({
         code: "FORBIDDEN",
-        message: "Guild membership required",
+        message: "Server portal access required",
         cause: { reason: PERMISSION_REASONS.guildMemberRequired },
       });
     }
-    return next();
+    return next({ ctx: { meetingAccessContext } });
   },
 );
 

@@ -216,6 +216,46 @@ describe("MCP JSON-RPC handler", () => {
     });
   });
 
+  it.each([
+    ["get_live_meeting_transcript", "meetings:read"],
+    ["get_live_meeting_transcript", "transcripts:read"],
+    ["get_live_meeting_status", "meetings:start"],
+    ["start_meeting", "meetings:read"],
+    ["stop_meeting", "meetings:start"],
+  ] as const)("refuses to poll %s with only %s", async (commandType, scope) => {
+    jest.mocked(getMcpMeetingControlRequest).mockResolvedValue({
+      requestId: "request-poll",
+      queueStatus: "completed",
+      commandType,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:01Z",
+      result: {
+        serverId: "guild-1",
+        meetingId: "private-result",
+        events: [],
+        hasMore: false,
+      },
+    });
+    const result = await handleMcpJsonRpcRequest(
+      { ...auth, scopes: [scope] },
+      {
+        jsonrpc: "2.0",
+        id: "poll",
+        method: "tools/call",
+        params: {
+          name: "get_meeting_control_request",
+          arguments: { requestId: "request-poll" },
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      result: {
+        isError: true,
+        content: [{ text: "Insufficient OAuth scope." }],
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("private-result");
+  });
   it("returns failed meeting control requests as tool errors", async () => {
     jest.mocked(getMcpMeetingControlRequest).mockResolvedValue({
       requestId: "request-3",

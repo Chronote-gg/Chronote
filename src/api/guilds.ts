@@ -1,3 +1,4 @@
+import { discoverPortalGuilds } from "../services/portalAudienceService";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { SERVER_CONTEXT_KEY_LIST, SERVER_CONTEXT_KEYS } from "../config/keys";
@@ -431,7 +432,7 @@ export function registerGuildRoutes(app: express.Express) {
     requireAuth,
     async (req, res): Promise<void> => {
       const user = req.user as AuthedUser;
-      if (!user.accessToken) {
+      if (!user.id || !user.accessToken) {
         res.status(401).json({ error: "No access token. Please re-login." });
         return;
       }
@@ -453,25 +454,15 @@ export function registerGuildRoutes(app: express.Express) {
         sessionData.botGuildIds = botGuilds.map((guild) => guild.id);
         sessionData.botGuildIdsFetchedAt = Date.now();
 
-        const MANAGE_GUILD = 1 << 5;
-        const ADMIN = 1 << 3;
-
-        const eligible = userGuilds
-          .filter((g) => botGuildIds.has(g.id))
-          .filter((g) => {
-            const perms = BigInt(g.permissions ?? "0");
-            return (
-              g.owner ||
-              (perms & BigInt(MANAGE_GUILD)) !== BigInt(0) ||
-              (perms & BigInt(ADMIN)) !== BigInt(0)
-            );
-          })
-          .map((g) => ({
-            id: g.id,
-            name: g.name,
-            icon: g.icon,
-          }));
-
+        const candidates = userGuilds.filter((g) => botGuildIds.has(g.id));
+        const current = await discoverPortalGuilds(
+          candidates,
+          user.id,
+          "settings",
+        );
+        const eligible = current
+          .filter((g) => g.canManage)
+          .map(({ id, name, icon }) => ({ id, name, icon }));
         res.json({ guilds: eligible });
       } catch (err) {
         console.error("Guild list error", err);

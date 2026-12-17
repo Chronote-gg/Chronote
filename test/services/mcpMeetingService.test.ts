@@ -1,4 +1,5 @@
-import { resolveGuildHistoryAuthority } from "../../src/services/guildHistoryAuthorityService";
+import { currentMember } from "../../src/testSupport/meetingReader";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { fetchJsonFromS3 } from "../../src/services/storageService";
 /** @jest-environment node */
 import {
@@ -46,6 +47,15 @@ jest.mock("../../src/services/configService", () => ({
   },
 }));
 
+jest.mock("../../src/services/serverAccessPolicy", () => ({
+  readServerAccessPolicy: async () => ({
+    revision: 0,
+    attendees: true,
+    portal: { mode: "all" },
+    channelAccess: { mode: "off" },
+  }),
+  audienceMatches: (audience: { mode: string }) => audience.mode === "all",
+}));
 jest.mock("../../src/services/discordService", () => ({
   isDiscordApiError: jest.fn(
     (error: unknown) => error instanceof Error && "status" in error,
@@ -101,7 +111,7 @@ jest.mock(
 );
 
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
-  resolveGuildHistoryAuthority: jest.fn(),
+  readGuildPrincipal: jest.fn(),
 }));
 jest.mock("../../src/services/discordPermissionsService", () => ({
   ensureUserCanConnectChannel: async () => false,
@@ -167,41 +177,45 @@ describe("mcpMeetingService", () => {
     });
   });
 
-  test("lists attended indexed meetings without current server membership", async () => {
+  test("keeps the restricted caller in the assigned server across read paths", async () => {
+    const request = {
+      guildId: meeting.guildId,
+      userId: "service",
+      id: meeting.channelId_timestamp,
+      restriction: { guildId: "other-server" },
+    };
+    await expect(getMcpMeetingSummary(request)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(listMcpMeetings(request)).resolves.toEqual({ meetings: [] });
+    expect(mockedGetMeetingHistory).not.toHaveBeenCalled();
+  });
+
+  test("denies both a stale index entry and a direct summary after departure", async () => {
+    mockedCheckMeetingAccess.mockImplementation(
+      jest.requireActual<
+        typeof import("../../src/services/meetingAccessService")
+      >("../../src/services/meetingAccessService").checkUserMeetingAccess,
+    );
+    jest.mocked(readGuildPrincipal).mockResolvedValue(false);
     const result = await listMcpMyMeetings({
       userId: "user-1",
       range: "custom",
       startDate: "2026-01-01T00:00:00.000Z",
       endDate: "2026-01-03T00:00:00.000Z",
     });
-
-    expect(result.meetings).toHaveLength(1);
-    expect(result.meetings[0]).toMatchObject({
-      id: meeting.channelId_timestamp,
-      serverId: meeting.guildId,
-      serverName: "Previous server",
-      portalUrl:
-        "https://app.example.com/portal/meetings/guild-old/voice-1%232026-01-02T00%3A00%3A00.000Z",
-    });
-    expect(mockedGetGuildMember).not.toHaveBeenCalled();
-  });
-
-  test("fetches an indexed meeting summary without current server membership", async () => {
-    const result = await getMcpMeetingSummary({
-      userId: "user-1",
-      guildId: meeting.guildId,
-      id: meeting.channelId_timestamp,
-    });
-
-    expect(result.meeting.id).toBe(meeting.channelId_timestamp);
-    expect(mockedGetGuildMember).not.toHaveBeenCalled();
-    expect(mockedCheckMeetingAccess).toHaveBeenCalledWith(
-      expect.objectContaining({
-        guildId: meeting.guildId,
-        meeting,
+    expect(result.meetings).toHaveLength(0);
+    await expect(
+      getMcpMeetingSummary({
         userId: "user-1",
+        guildId: meeting.guildId,
+        id: meeting.channelId_timestamp,
       }),
-    );
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(readGuildPrincipal).toHaveBeenCalledWith({
+      guildId: meeting.guildId,
+      userId: "user-1",
+    });
   });
   test("authorized MCP notes retain warning metadata without recovery identities", async () => {
     mockedGetMeetingHistory.mockResolvedValue({
@@ -263,8 +277,8 @@ describe("mcpMeetingService", () => {
         >("../../src/services/meetingAccessService").checkUserMeetingAccess,
       );
       jest
-        .mocked(resolveGuildHistoryAuthority)
-        .mockResolvedValue({ allowed: true, via: "guild_administrator" });
+        .mocked(readGuildPrincipal)
+        .mockResolvedValue(currentMember("guild_administrator"));
       mockedGetMeetingHistory.mockResolvedValue({
         ...meeting,
         participants: [],
@@ -287,7 +301,7 @@ describe("mcpMeetingService", () => {
         startDate: "2026-01-01T00:00:00Z",
       });
       expect(result.meetings).toHaveLength(2);
-      expect(resolveGuildHistoryAuthority).toHaveBeenCalledTimes(1);
+      expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
     });
     test.each([getMcpMeetingSummary, getMcpMeetingTranscript])(
       "restricted detail and transcript retain deleted-channel and allowlist denials",
@@ -304,7 +318,7 @@ describe("mcpMeetingService", () => {
             restriction: { guildId: input.guildId, channelIds: ["voice-1"] },
           }),
         ).rejects.toMatchObject({ code: "forbidden" });
-        expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+        expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
         expect(fetchJsonFromS3).not.toHaveBeenCalled();
       },
     );

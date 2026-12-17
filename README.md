@@ -27,10 +27,12 @@ of meeting completion; see [meeting lifecycle](apps/docs-site/docs/core-concepts
 ## Permissions
 
 - Discord summary/notes messages follow Discord channel permissions.
-- Portal Library, My Meetings, and Ask also follow Discord channel permissions (voice connect + notes channel history), with an attendee exception.
-- Remote MCP uses Discord OAuth and scoped consent for meeting data, live meeting start/stop controls, and live transcript access.
-- Server owners can independently disable viewer access to transcripts and audio recordings while leaving summaries available.
-- Details: `docs/meeting-access.md`
+- Past and future server meetings default to recorded attendees, the owner and Discord Administrators. Readers must still be members. Server managers can change who browses the portal and which members qualify by role or channel permissions.
+- Owners and Administrators can add or limit readers for one meeting. A signed-in direct link can open that meeting for a selected person or role outside the portal audience.
+- Server managers can independently disable transcripts and audio while keeping summaries available. Discord posts have their own audience.
+- Later summaries and live voice replies can repeat details from earlier meetings to a different audience. Limiting a meeting to selected readers excludes it from future automatic context.
+- Remote MCP uses Discord OAuth and scoped consent. Restricted integrations also need the channel permission rule enabled.
+- See the [meeting access reference](docs/meeting-access.md) for permissions and exceptions.
 
 ## Run locally
 

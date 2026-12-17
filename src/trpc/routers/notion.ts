@@ -1,6 +1,5 @@
 import type { MeetingHistory } from "../../types/db";
 import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
-import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { config } from "../../services/configService";
@@ -206,9 +205,6 @@ const requireAccessibleMeeting = async (params: {
   userId: string;
 }) => {
   const meeting = await requireMeeting(params.serverId, params.meetingId);
-  const attendeeOverrideEnabled = isPersonalMeeting(meeting)
-    ? true
-    : await resolveAttendeeAccessEnabled(params.serverId);
   const sharedGuildIds = await resolvePersonalMeetingSharedGuildIds({
     accessToken: params.accessToken,
     meeting,
@@ -222,10 +218,10 @@ const requireAccessibleMeeting = async (params: {
     });
   }
   const accessParams = {
+    purpose: "browse" as const,
     guildId: params.serverId,
     meeting,
     userId: params.userId,
-    attendeeOverrideEnabled,
     ...(sharedGuildIds ? { sharedGuildIds } : {}),
   };
   const allowed = await ensureUserCanAccessMeeting(accessParams);
@@ -368,13 +364,14 @@ export const notionRouter = router({
     .input(meetingInput)
     .mutation(async ({ ctx, input }) => {
       ensureNotionConfigured();
-      await ensureManageAutomationScope({
+      const request = {
+        ...input,
         accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
         session: ctx.req.session,
         userId: ctx.user.id,
-      });
-      const meeting = await requireMeeting(input.serverId, input.meetingId);
+      };
+      await ensureManageAutomationScope(request);
+      const meeting = await requireAccessibleMeeting(request);
       ensurePersonalAutomationOwner({ meeting, userId: ctx.user.id });
       ensureNotionPublicationAllowed(meeting);
       try {

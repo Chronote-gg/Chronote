@@ -1,3 +1,4 @@
+import { readGuildPrincipal } from "./guildHistoryAuthorityService";
 import {
   getGuild,
   getGuildMember,
@@ -5,9 +6,7 @@ import {
   isDiscordApiError,
 } from "./discordService";
 import {
-  getGuildMemberCached,
   listBotGuildsCached,
-  listGuildRolesCached,
   listUserGuildsCached,
 } from "./discordCacheService";
 import type { Session, SessionData } from "express-session";
@@ -24,24 +23,11 @@ import {
 const MANAGE_GUILD = 1n << 5n;
 const ADMIN = 1n << 3n;
 const USER_GUILD_CACHE_TTL_MS = 60_000;
-const MANAGE_GUILD_CACHE_TTL_MS = 60_000;
-
-type ManageGuildCacheEntry = {
-  allowed: boolean;
-  fetchedAt: number;
-};
-
 export type GuildSessionCache = (Session & Partial<SessionData>) & {
   guildIds?: string[];
   guildIdsFetchedAt?: number;
   userGuilds?: DiscordGuild[];
   userGuildsFetchedAt?: number;
-  manageGuildCache?: Record<string, ManageGuildCacheEntry>;
-};
-
-type EnsureManageGuildOptions = {
-  userId?: string;
-  session?: GuildSessionCache;
 };
 
 type EnsureUserGuildOptions = {
@@ -54,17 +40,6 @@ const isCacheFresh = (fetchedAt: number | undefined, ttlMs: number) =>
 
 const hasManageGuildPermissions = (permissions: bigint) =>
   (permissions & MANAGE_GUILD) !== 0n || (permissions & ADMIN) !== 0n;
-
-const resolveManageFromUserGuilds = (
-  guilds: DiscordGuild[],
-  guildId: string,
-) => {
-  const target = guilds.find((g) => g.id === guildId);
-  if (!target) return false;
-  if (target.owner) return true;
-  const perms = parsePermissions(target.permissions);
-  return hasManageGuildPermissions(perms);
-};
 
 const getCachedGuildIds = (session?: GuildSessionCache): string[] | null => {
   if (!session) return null;
@@ -121,28 +96,6 @@ const getUserGuildsWithCache = async (
   return guilds;
 };
 
-const readManageCache = (
-  session: GuildSessionCache | undefined,
-  guildId: string,
-) => {
-  if (!session?.manageGuildCache) return null;
-  const entry = session.manageGuildCache[guildId];
-  if (!entry) return null;
-  if (!isCacheFresh(entry.fetchedAt, MANAGE_GUILD_CACHE_TTL_MS)) return null;
-  return entry.allowed;
-};
-
-const writeManageCache = (
-  session: GuildSessionCache | undefined,
-  guildId: string,
-  allowed: boolean,
-) => {
-  if (!session) return;
-  const cache = session.manageGuildCache ?? {};
-  cache[guildId] = { allowed, fetchedAt: Date.now() };
-  session.manageGuildCache = cache;
-};
-
 const computePermissionsFromRoles = (
   roles: DiscordRole[],
   member: DiscordGuildMember,
@@ -172,82 +125,15 @@ export async function ensureManageGuildWithBotFresh(
     )
   );
 }
-const checkManageGuildWithBot = async (
-  guildId: string,
-  userId: string,
-): Promise<
-  | { status: "ok"; allowed: boolean }
-  | { status: "rate_limited" }
-  | { status: "unavailable" }
-> => {
-  try {
-    const [roles, member] = await Promise.all([
-      listGuildRolesCached(guildId),
-      getGuildMemberCached(guildId, userId),
-    ]);
-    const permissions = computePermissionsFromRoles(roles, member, guildId);
-    return { status: "ok", allowed: hasManageGuildPermissions(permissions) };
-  } catch (err) {
-    if (isDiscordApiError(err) && err.status === 429) {
-      console.warn("ensureManageGuildWithUserToken bot rate limited", {
-        guildId,
-        userId,
-      });
-      return { status: "rate_limited" };
-    }
-    if (isDiscordApiError(err) && (err.status === 403 || err.status === 404)) {
-      return { status: "unavailable" };
-    }
-    console.error("ensureManageGuildWithUserToken bot error", err);
-    return { status: "unavailable" };
-  }
-};
-
+// OAuth guild lists can populate navigation, but privileges must be current for each operation.
 export async function ensureManageGuildWithUserToken(
   userAccessToken: string | undefined,
   guildId: string,
-  options?: EnsureManageGuildOptions,
+  options?: EnsureUserGuildOptions,
 ): Promise<boolean | null> {
-  if (!userAccessToken) return false;
-  const session = options?.session;
-  const cachedManage = readManageCache(session, guildId);
-  if (cachedManage != null) {
-    return cachedManage;
-  }
-  const cachedUserGuilds = getCachedUserGuilds(session);
-  if (cachedUserGuilds) {
-    const allowed = resolveManageFromUserGuilds(cachedUserGuilds, guildId);
-    writeManageCache(session, guildId, allowed);
-    return allowed;
-  }
-  if (options?.userId) {
-    const botCheck = await checkManageGuildWithBot(guildId, options.userId);
-    if (botCheck.status === "rate_limited") {
-      return null;
-    }
-    if (botCheck.status === "ok") {
-      if (botCheck.allowed) {
-        writeManageCache(session, guildId, true);
-        return true;
-      }
-    }
-  }
-  try {
-    const guilds = await getUserGuildsWithCache(userAccessToken, {
-      session,
-      userId: options?.userId,
-    });
-    const allowed = resolveManageFromUserGuilds(guilds, guildId);
-    writeManageCache(session, guildId, allowed);
-    return allowed;
-  } catch (err) {
-    if (isDiscordApiError(err) && err.status === 429) {
-      console.warn("ensureManageGuildWithUserToken rate limited", { guildId });
-      return null;
-    }
-    console.error("ensureManageGuildWithUserToken error", err);
-    return false;
-  }
+  if (!userAccessToken || !options?.userId) return false;
+  const member = await readGuildPrincipal({ guildId, userId: options.userId });
+  return member && member.canManage;
 }
 
 /**
@@ -262,23 +148,9 @@ export async function ensureGuildAdministratorWithUserToken(
   guildId: string,
   options?: EnsureUserGuildOptions,
 ): Promise<boolean | null> {
-  if (!userAccessToken) return false;
-  try {
-    const guilds = await getUserGuildsWithCache(userAccessToken, options);
-    const target = guilds.find((guild) => guild.id === guildId);
-    if (!target) return false;
-    if (target.owner) return true;
-    return (parsePermissions(target.permissions) & ADMIN) !== 0n;
-  } catch (err) {
-    if (isDiscordApiError(err) && err.status === 429) {
-      console.warn("ensureGuildAdministratorWithUserToken rate limited", {
-        guildId,
-      });
-      return null;
-    }
-    console.error("ensureGuildAdministratorWithUserToken error", err);
-    return false;
-  }
+  if (!userAccessToken || !options?.userId) return false;
+  const member = await readGuildPrincipal({ guildId, userId: options.userId });
+  return member && Boolean(member.authority);
 }
 
 export async function ensureUserInGuild(

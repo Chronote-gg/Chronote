@@ -1,3 +1,4 @@
+import { ServerAccessPanel } from "../features/meetingAccess/ServerAccessPanel";
 import { useMemo } from "react";
 import { Center, Loader, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
@@ -324,6 +325,7 @@ export default function Settings({
         description="Configure how Chronote records, tags, and summarizes this server."
       />
 
+      {selectedGuildId && <ServerAccessPanel serverId={selectedGuildId} />}
       <LinkedAutoRecordRule
         channelId={ruleChannelId}
         overrides={overrides}

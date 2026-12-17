@@ -117,6 +117,7 @@ This file provides Copilot review context. AGENTS.md remains the source of truth
 - Diff output is intentionally minimal (line diff, capped length); LLM output is stripped of code fences to avoid code-block embeds.
 - Meeting duration capped at 2h (`MAXIMUM_MEETING_DURATION`).
 - Auto-record will end meeting if channel empties.
+- Use the shared meeting access decision for each server resource. Verify current membership and separate browsing, direct links, restricted clients, management and publication. Keep the [access reference](../docs/meeting-access.md) and authorization tests synchronized.
 - Server meeting transcript and audio access controls are enforced at read-time delivery boundaries. They apply retroactively to guild meetings, do not alter storage or internal notes processing, and do not apply to personal meetings.
 - Prompt fragments live in `prompts/_fragments` and are composed via `extends` in front matter. `prompts:pull` skips prompts that use `extends` unless `--force` is passed.
 - Transcription guardrails include a loudness gate (noise gate metrics, hard silence threshold, syllable rate, and logprobs) and punctuation-only suppression. ASR receives no prompt, dictionary keywords except on snippets enforced detection judged uncertain or unavailable, and a language hint only when a server pins `transcription.language`.

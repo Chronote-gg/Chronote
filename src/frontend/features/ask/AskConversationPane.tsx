@@ -19,6 +19,7 @@ type AskConversationPaneProps = {
   modeNotice?: ReactNode;
   historyDescription?: string;
   contextChips?: ReactNode;
+  checkingContext?: boolean;
   contextAction?: ReactNode;
   onStop?: () => void;
   activity?: string;
@@ -76,6 +77,7 @@ export function AskConversationPane({
   modeNotice,
   historyDescription,
   contextChips,
+  checkingContext,
   contextAction,
   onStop,
   activity,
@@ -205,6 +207,7 @@ export function AskConversationPane({
         <Divider />
         <AskComposer
           contextChips={contextChips}
+          checkingContext={checkingContext}
           historyDescription={historyDescription}
           contextAction={contextAction}
           onStop={onStop}
