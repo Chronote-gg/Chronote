@@ -23,7 +23,7 @@ New members can browse without seeing other people's meetings by default. New ro
 
 A later audience can learn details from a meeting it cannot open. Context selection does not check each future listener or reader against the original attendee list. Explain that risk alongside the reader controls. Limiting readers before reuse excludes the source from future automatic context. Existing copies remain.
 
-Keep existing meeting records in place. Honor previous attendee opt-outs and empty selections. A missing policy uses defaults. If verification fails, withhold the affected data. New membership checks add Discord reads and make provider outages visible.
+Keep existing meeting records in place. Honor previous attendee opt-outs and empty selections. Interpret a legacy public sharing policy as server sharing without rewriting the stored value. Ignore previous manager decisions when authorizing a new operation. Recheck live MCP results at delivery and require the original scopes when polling. A missing policy uses defaults. If verification fails, withhold the affected data. New membership checks add Discord reads and make provider outages visible.
 
 ## Alternatives Considered
 

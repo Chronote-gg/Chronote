@@ -1,7 +1,11 @@
 /** @jest-environment node */
 import type { MeetingHistory } from "../../src/types/db";
 import type { MeetingBrowseFilters } from "../../src/types/meetingBrowse";
-import { listMcpMyMeetings } from "../../src/services/mcpMeetingService";
+import { ensureMcpMeetingAccess } from "../../src/services/mcpMeetingAccess";
+import {
+  listMcpServersForToken,
+  listMcpMyMeetings,
+} from "../../src/services/mcpMeetingService";
 import { getMockStore } from "../../src/repositories/mockStore";
 import { getMeetingHistoryRepository } from "../../src/repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../../src/repositories/meetingUserIndexRepository";
@@ -299,6 +303,79 @@ test("personal discovery uses canonical current grants and excludes personal row
       })
     ).meetings,
   ).toEqual([]);
+});
+test("a personal server grant survives portal exclusion but ends with membership", async () => {
+  const userId = "123";
+  const personal = row("shared-independent", {
+    guildId: "personal:owner",
+    ownerUserId: "owner",
+    accessGrants: [{ targetType: "guild", guildId: "guild" }],
+  });
+  save(
+    personal,
+    row("hidden-server-meeting", {
+      participants: [{ id: userId, username: "actor" }],
+    }),
+  );
+  jest
+    .mocked(readServerAccessPolicy)
+    .mockResolvedValue({ ...channelPolicy, portal: { mode: "admins" } });
+  expect(await listMcpServersForToken({ userId })).toEqual([]);
+  expect((await list()).meetings.map((item) => item.meetingId)).toEqual([
+    "shared-independent",
+  ]);
+  expect(
+    (
+      await list({
+        browse: { ...browse, scope: { kind: "guild", serverId: "guild" } },
+      })
+    ).meetings,
+  ).toEqual([]);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  expect((await list()).meetings).toEqual([]);
+});
+test("an unrestricted member can open an independently shared personal recording with no portal rights", async () => {
+  const userId = "123";
+  const meeting = row("shared-direct", {
+    guildId: "personal:owner",
+    ownerUserId: "owner",
+    accessGrants: [{ targetType: "guild", guildId: "guild" }],
+  });
+  jest
+    .mocked(readServerAccessPolicy)
+    .mockResolvedValue({ ...channelPolicy, portal: { mode: "admins" } });
+  const request = { userId, guildId: meeting.guildId, meeting };
+  await expect(ensureMcpMeetingAccess(request)).resolves.toBeUndefined();
+  await expect(
+    ensureMcpMeetingAccess({ ...request, restricted: true }),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  await expect(ensureMcpMeetingAccess(request)).rejects.toMatchObject({
+    code: "forbidden",
+  });
+});
+test("default MCP attendance is the recorded roster, independent of how access was granted", async () => {
+  const userId = "123";
+  jest
+    .mocked(readGuildPrincipal)
+    .mockResolvedValue({ ...currentMember(), roleIds: ["reader"] });
+  save(
+    row("role-attendee", {
+      participants: [{ id: userId, username: "actor" }],
+      restrictedUserIds: [],
+      readerRoleIds: ["reader"],
+    }),
+    row("named-non-attendee", { restrictedUserIds: [userId] }),
+    row("created-only", { meetingCreatorId: userId }),
+    row("owned", { guildId: "personal:123", ownerUserId: userId }),
+    row("legacy-attendee", { attendees: ["<@123>"] }),
+  );
+  const result = await listMcpMyMeetings({ userId, range: "all" });
+  expect(result.meetings.map((m) => m.meetingId).sort()).toEqual([
+    "legacy-attendee",
+    "owned",
+    "role-attendee",
+  ]);
 });
 test("denies former members even when they attended or started a server meeting", async () => {
   jest.mocked(listBotGuildsCached).mockResolvedValue([]);

@@ -58,7 +58,10 @@ afterEach(() => {
 test("AppConfig honors poll times and keeps cached values on blank updates", async () => {
   const read = loadConfigReader();
   mockSend
-    .mockResolvedValueOnce({ Configuration: Buffer.from("  ") })
+    .mockResolvedValueOnce({
+      Configuration: Buffer.from("  "),
+      NextPollConfigurationToken: "after-blank",
+    })
     .mockResolvedValueOnce({
       Configuration: Buffer.from('{"values":{"enabled":false}}'),
     });
@@ -78,10 +81,12 @@ test("AppConfig honors poll times and keeps cached values on blank updates", asy
 
   jest.setSystemTime(3000);
   await expect(read()).resolves.toEqual({ enabled: false });
-  expect(mockSend.mock.calls[3][0].input.ConfigurationToken).toBe("next");
+  expect(mockSend.mock.calls[3][0].input.ConfigurationToken).toBe(
+    "after-blank",
+  );
 });
 
-test("AppConfig rejects invalid strict polls without advancing the cached token", async () => {
+test("AppConfig rejects invalid strict polls and starts a fresh session without reusing a consumed token", async () => {
   const read = loadConfigReader();
   const first = await read();
   jest.setSystemTime(1000);
@@ -89,13 +94,44 @@ test("AppConfig rejects invalid strict polls without advancing the cached token"
     Configuration: Buffer.from("{"),
     NextPollConfigurationToken: "invalid",
   };
-  mockSend.mockResolvedValueOnce(invalid).mockResolvedValueOnce(invalid);
+  mockSend
+    .mockResolvedValueOnce(invalid)
+    .mockResolvedValueOnce({ InitialConfigurationToken: "fresh" })
+    .mockResolvedValueOnce(invalid);
   const warn = jest.spyOn(console, "warn");
 
   await expect(read({ strict: true })).rejects.toThrow(
     "Invalid AppConfig payload",
   );
   expect(await read()).toBe(first);
-  expect(mockSend.mock.calls[3][0].input.ConfigurationToken).toBe("next");
-  expect(warn).toHaveBeenCalledTimes(2);
+  expect(mockSend.mock.calls[3][0].input.ApplicationIdentifier).toBe("app");
+  expect(mockSend.mock.calls[4][0].input.ConfigurationToken).toBe("fresh");
+  expect(warn).toHaveBeenCalled();
+});
+
+test("an unavailable cold poll never supplies a permissive default to strict reads", async () => {
+  const read = loadConfigReader();
+  mockSend.mockReset().mockRejectedValue(new Error("offline"));
+  await expect(read({ strict: true })).rejects.toThrow("offline");
+});
+test("a blank initial poll cannot verify a global policy", async () => {
+  const read = loadConfigReader();
+  mockSend
+    .mockReset()
+    .mockResolvedValueOnce({ InitialConfigurationToken: "initial" })
+    .mockResolvedValueOnce({ Configuration: Buffer.alloc(0) });
+  await expect(read({ strict: true })).rejects.toThrow("AppConfig");
+});
+test("an invalid ordinary refresh cannot renew a cached allow decision for a strict reader", async () => {
+  const read = loadConfigReader();
+  await read();
+  jest.setSystemTime(1000);
+  mockSend
+    .mockResolvedValueOnce({
+      Configuration: Buffer.from('{"values":null}'),
+      NextPollConfigurationToken: "invalid",
+    })
+    .mockRejectedValue(new Error("offline"));
+  await expect(read()).resolves.toEqual({ enabled: true });
+  await expect(read({ strict: true })).rejects.toThrow("offline");
 });

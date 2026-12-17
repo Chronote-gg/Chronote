@@ -54,7 +54,7 @@ test("includes the default role", async () => {
     via: "guild_administrator",
   });
 });
-test.each(["16", "32", "48", "0", "-1", "invalid", ""])(
+test.each(["16", "32", "48", "0"])(
   "does not grant for permissions %s",
   async (permissions) => {
     jest.mocked(listGuildRoles).mockResolvedValue([
@@ -64,31 +64,51 @@ test.each(["16", "32", "48", "0", "-1", "invalid", ""])(
     await expect(check()).resolves.toEqual({ allowed: false });
   },
 );
+test.each(["-1", "invalid", ""])(
+  "reports incomplete role permissions as unknown for %s",
+  async (permissions) => {
+    jest.mocked(listGuildRoles).mockResolvedValue([
+      { id: "guild-1", permissions: "0" },
+      { id: "role-1", permissions },
+    ]);
+    await expect(check()).resolves.toEqual({ allowed: null });
+  },
+);
+test.each([403, 404])(
+  "unavailable guild or role information is not a confirmed denial (%s)",
+  async (status) => {
+    const error = new DiscordApiError(status, "Unavailable");
+    jest.mocked(getGuild).mockRejectedValueOnce(error);
+    await expect(check()).resolves.toEqual({ allowed: null });
+    jest.mocked(listGuildRoles).mockRejectedValueOnce(error);
+    await expect(check()).resolves.toEqual({ allowed: null });
+  },
+);
 test("requires every assigned role and the default role to be known", async () => {
   jest.mocked(getGuildMember).mockResolvedValue({
     user: { id: "user-1" },
     roles: ["role-1", "missing"],
   });
-  await expect(check()).resolves.toEqual({ allowed: false });
+  await expect(check()).resolves.toEqual({ allowed: null });
   jest
     .mocked(listGuildRoles)
     .mockResolvedValue([{ id: "role-1", permissions: "8" }]);
-  await expect(check()).resolves.toEqual({ allowed: false });
+  await expect(check()).resolves.toEqual({ allowed: null });
 });
 test("requires verified guild and member identities", async () => {
   jest
     .mocked(getGuild)
     .mockResolvedValue({ id: "wrong", name: "Test", owner_id: "user-1" });
-  await expect(check()).resolves.toEqual({ allowed: false });
+  await expect(check()).resolves.toEqual({ allowed: null });
   jest.mocked(getGuild).mockResolvedValue({ id: "guild-1", name: "Test" });
-  await expect(check()).resolves.toEqual({ allowed: false });
+  await expect(check()).resolves.toEqual({ allowed: null });
   jest
     .mocked(getGuild)
     .mockResolvedValue({ id: "guild-1", name: "Test", owner_id: "user-1" });
   jest
     .mocked(getGuildMember)
     .mockResolvedValue({ user: { id: "wrong" }, roles: [] });
-  await expect(check()).resolves.toEqual({ allowed: false });
+  await expect(check()).resolves.toEqual({ allowed: null });
 });
 test.each([403, 404, 500, 429])(
   "fails closed for Discord %s",
@@ -97,7 +117,7 @@ test.each([403, 404, 500, 429])(
       .mocked(getGuildMember)
       .mockRejectedValue(new DiscordApiError(status, "Unavailable"));
     await expect(check()).resolves.toEqual({
-      allowed: status === 429 || status === 500 ? null : false,
+      allowed: status === 404 ? false : null,
     });
   },
 );

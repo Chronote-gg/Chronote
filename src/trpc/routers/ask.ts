@@ -1,3 +1,5 @@
+import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
+import { ensureUserCanAccessMeeting } from "../../services/meetingAccessService";
 import { watchGuildAccess } from "../../services/guildAccessWatch";
 import { resolveGuildReader } from "../../services/guildReaderService";
 import { isAskRunActive } from "../../types/askRun";
@@ -41,7 +43,7 @@ import { guildMemberProcedure, publicProcedure, router } from "../trpc";
 import { PERMISSION_REASONS } from "../permissions";
 
 const resolveAskSettings = async (guildId: string) => {
-  const snapshot = await resolveConfigSnapshot({ guildId });
+  const snapshot = await resolveConfigSnapshot({ guildId }, { strict: true });
   const askMembersEnabled = getSnapshotBoolean(
     snapshot,
     CONFIG_KEYS.ask.membersEnabled,
@@ -348,7 +350,37 @@ const searchFilters = z.object({
   archive: z.enum(["active", "all", "archived"]).optional(),
 });
 
+const contextAccess = guildMemberProcedure
+  .input(
+    z.object({
+      serverId: z.string().min(1),
+      meetingIds: z.array(z.string().min(1)).min(1).max(3),
+    }),
+  )
+  .query(async ({ ctx, input }) => {
+    const guildId = input.serverId;
+    await resolveAskRouteAccess(ctx, guildId);
+    const allowed: string[] = [];
+    for (const id of new Set(input.meetingIds)) {
+      const meeting = await getMeetingHistoryRepository().getStrong({
+        guildId,
+        channelId_timestamp: id,
+      });
+      if (!meeting || meeting.channelId_timestamp !== id) continue;
+      const access = await ensureUserCanAccessMeeting({
+        guildId,
+        meeting,
+        userId: ctx.user.id,
+        purpose: "browse",
+        accessContext: ctx.meetingAccessContext,
+      });
+      if (access) allowed.push(id);
+    }
+    return allowed;
+  });
+
 export const askRouter = router({
+  contextAccess,
   searchMeetings: guildMemberProcedure
     .input(
       z.object({

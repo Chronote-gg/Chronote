@@ -1,3 +1,4 @@
+import { resolveMeetingArtifactAccess } from "../../services/meetingArtifactAccessService";
 import { auditMeetingAccess } from "../../services/meetingAccessAudit";
 import { isPersonalMeeting } from "../../utils/meetingOwnership";
 import {
@@ -36,7 +37,7 @@ import {
 type MeetingSharePolicy = "off" | "server" | "public";
 
 const resolveMeetingSharePolicy = async (guildId: string) => {
-  const snapshot = await resolveConfigSnapshot({ guildId });
+  const snapshot = await resolveConfigSnapshot({ guildId }, { strict: true });
   const meetingSharingPolicy =
     getSnapshotEnum(snapshot, CONFIG_KEYS.meetings.sharingPolicy, [
       "off",
@@ -322,17 +323,28 @@ const getSharedMeeting = guildMemberProcedure
       ctx.user.id,
       new Map(),
     );
-    auditMeetingAccess({
-      action: "share_open",
+    const accessNow = await resolveMeetingArtifactAccess(current.history);
+    const meeting = accessNow.transcriptAccessEnabled
+      ? payload.meeting
+      : {
+          ...payload.meeting,
+          transcript: "",
+          events: [],
+          transcriptAccessEnabled: false,
+        };
+    const response = {
       actor: ctx.user.id,
       guildId: input.serverId,
       resource: share.meetingId,
       version: share.accessVersion ?? 0,
       outcome: "allow",
       via: access.via,
-    });
+    } as const;
+    auditMeetingAccess({ ...response, action: "share_open" });
+    if (meeting.transcript || meeting.events.length)
+      auditMeetingAccess({ ...response, action: "share_transcript" });
     return {
-      ...payload,
+      meeting,
       share: {
         shareId: share.shareId,
         visibility: share.visibility,

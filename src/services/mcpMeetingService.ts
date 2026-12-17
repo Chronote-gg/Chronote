@@ -507,7 +507,9 @@ function matchesBrowseRequest(
   if (
     !input.browse &&
     filters.mode === "attended" &&
-    !isMeetingIndexedForUser(meeting, input.userId)
+    !(isPersonalMeeting(meeting)
+      ? isMeetingIndexedForUser(meeting, input.userId)
+      : isRecordedMeetingAttendee(meeting, input.userId))
   )
     return false;
   if (

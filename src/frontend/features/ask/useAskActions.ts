@@ -25,6 +25,7 @@ import { exportAskThread } from "./askExportActions";
 
 type AskActionsOptions = {
   contextMeetingIds?: string[];
+  checkingContext?: boolean;
   onAskAccepted?: () => void;
   onNewRun?: () => void;
   selectedGuildId: string | null;
@@ -195,6 +196,7 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
   };
 
   const handleAsk = async () => {
+    if (options.checkingContext) return;
     const question = draft.trim();
     if (
       !canSubmitAsk({
@@ -513,6 +515,7 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
     draft,
     errorMessage,
     askPending: askMutation.isPending,
+    checkingContext: options.checkingContext,
     inputRef,
     onAsk: handleAsk,
     onDraftChange: setDraft,

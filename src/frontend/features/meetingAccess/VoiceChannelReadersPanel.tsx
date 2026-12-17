@@ -97,6 +97,7 @@ export function VoiceChannelReadersPanel({
       utils.serverAccess.channel.setData(input, next);
       void utils.serverAccess.channels.invalidate({ serverId });
       void utils.meetings.invalidate();
+      void utils.ask.invalidate();
       void utils.meetingAccess.invalidate();
     },
   });

@@ -305,6 +305,27 @@ describe("notionRouter", () => {
     });
   });
 
+  it.each([
+    { access: false, code: "FORBIDDEN" },
+    { access: null, code: "TOO_MANY_REQUESTS" },
+  ])(
+    "blocks a manager's manual retry when meeting access is $access",
+    async ({ access, code }) => {
+      jest.mocked(ensureUserCanAccessMeeting).mockResolvedValue(access);
+      const retry = createCaller().retryAutomationExport;
+      await expect(
+        retry({ serverId: meeting.guildId, meetingId: meetingHistoryKey }),
+      ).rejects.toMatchObject({ code });
+      expect(ensureUserCanAccessMeeting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          meeting,
+          purpose: "browse",
+          userId: "user-1",
+        }),
+      );
+      expect(retryNotionAutomationExport).not.toHaveBeenCalled();
+    },
+  );
   it("retries Notion automation export for server managers", async () => {
     jest.mocked(retryNotionAutomationExport).mockResolvedValue({
       guildId: "guild-1",

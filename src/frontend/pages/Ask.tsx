@@ -387,7 +387,16 @@ export default function Ask() {
     conversationError,
     askAccessAllowed,
   });
-  const { startingContextQuery, pickerProps } = useAskMeetingPicker({
+  const {
+    startingContextQuery,
+    pickerProps,
+    verifiedContext,
+    checkingContext,
+  } = useAskMeetingPicker({
+    onContextRemoved: () =>
+      setErrorMessage(
+        "We removed a meeting because we couldn't verify access. Review your question before sending.",
+      ),
     selectedGuildId,
     askAccessAllowed,
     searchEnabled,
@@ -515,7 +524,8 @@ export default function Ask() {
   const actions = useAskActions({
     onNewRun: askMutation.reset,
     onAskAccepted: () => setContextMeetings([]),
-    contextMeetingIds: contextMeetings.map((meeting) => meeting.id),
+    contextMeetingIds: verifiedContext.map((meeting) => meeting.id),
+    checkingContext,
     selectedGuildId,
     listMode,
     askAccessAllowed,
@@ -634,7 +644,7 @@ export default function Ask() {
           ),
           contextChips: (
             <AskContextChips
-              meetings={contextMeetings}
+              meetings={verifiedContext}
               listMode={listMode}
               isArchived={isArchived}
               pending={askMutation.isPending}

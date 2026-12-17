@@ -12,6 +12,19 @@ export async function discoverPortalGuilds(
   scope: "settings" | "browse",
   context: MeetingAccessContext = new Map(),
 ): Promise<PortalGuild[]> {
+  const memberships = await resolvePortalMemberships(guilds, userId, context);
+  return memberships.filter(
+    ({ canBrowse, canManage }) =>
+      canBrowse || (scope === "settings" && canManage),
+  );
+}
+
+// Personal grants use current membership. Never use the unfiltered list for server navigation.
+export async function resolvePortalMemberships(
+  guilds: GuildCandidate[],
+  userId: string,
+  context: MeetingAccessContext = new Map(),
+): Promise<PortalGuild[]> {
   const eligible: PortalGuild[] = [];
   const batchSize = 4;
   for (let start = 0; start < guilds.length; start += batchSize) {
@@ -24,7 +37,6 @@ export async function discoverPortalGuilds(
           canBrowse,
           member: { canManage },
         } = reader;
-        if (!canBrowse && !(scope === "settings" && canManage)) return;
         return {
           id: guild.id,
           name: guild.name,

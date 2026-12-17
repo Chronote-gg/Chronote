@@ -226,6 +226,7 @@ export function ServerAccessPanel({ serverId }: { serverId: string }) {
       utils.serverAccess.get.setData(input, policy);
       void utils.servers.listEligible.invalidate();
       void utils.meetings.invalidate();
+      void utils.ask.invalidate();
       void utils.meetingAccess.invalidate();
     },
   });

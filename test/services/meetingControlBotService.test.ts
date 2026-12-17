@@ -6,6 +6,12 @@ import {
   PermissionFlagsBits,
   PermissionsBitField,
 } from "discord.js";
+import { resolveGuildReader } from "../../src/services/guildReaderService";
+import {
+  currentMember,
+  channelPolicy,
+} from "../../src/testSupport/meetingReader";
+import { buildLiveMeetingTimelineEvents } from "../../src/services/meetingTimelineService";
 import { closeMeeting } from "../../src/services/meetingClose";
 import { resolveServerMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import { getMeeting, initializeMeeting } from "../../src/meetings";
@@ -28,6 +34,12 @@ import {
   type MeetingControlCommand,
 } from "../../src/types/meetingControl";
 
+jest.mock("../../src/services/guildReaderService", () => ({
+  resolveGuildReader: jest.fn(),
+}));
+jest.mock("../../src/services/meetingTimelineService", () => ({
+  buildLiveMeetingTimelineEvents: jest.fn(() => []),
+}));
 jest.mock("../../src/services/chronoteDemo", () => ({
   getChronoteDemo: async () => undefined,
 }));
@@ -212,6 +224,100 @@ const liveLease = (meetingId: string) =>
     voiceChannelId: fixture.voice.id,
     textChannelId: fixture.notes.id,
   }) as ActiveMeetingLease;
+
+describe("live control reads", () => {
+  const liveCommand = (
+    commandType: "get_live_meeting_status" | "get_live_meeting_transcript",
+  ) =>
+    executeMeetingControlCommand(fixture.client, { ...command(), commandType });
+  const reader = {
+    member: currentMember("guild_owner"),
+    policy: channelPolicy,
+    canBrowse: true,
+    channels: async () =>
+      [fixture.voice, fixture.notes].map(({ id, name, type }) => ({
+        id,
+        name,
+        type,
+      })),
+    voiceReaders: async () => null,
+  };
+  beforeEach(() => {
+    jest.mocked(getMeeting).mockReturnValue({
+      meetingId: "live",
+      voiceChannel: fixture.voice,
+      textChannel: fixture.notes,
+      startTime: new Date(),
+    } as MeetingData);
+    const cached = new PermissionsBitField([
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.ReadMessageHistory,
+    ]);
+    jest.spyOn(fixture.voice, "permissionsFor").mockReturnValue(cached);
+    jest.spyOn(fixture.notes, "permissionsFor").mockReturnValue(cached);
+    jest.mocked(resolveGuildReader).mockResolvedValue(reader);
+    jest.mocked(resolveServerMeetingArtifactAccess).mockResolvedValue({
+      transcriptAccessEnabled: true,
+      audioAccessEnabled: false,
+    });
+  });
+  test.each([
+    "get_live_meeting_status",
+    "get_live_meeting_transcript",
+  ] as const)(
+    "checks the current portal audience before %s even when Discord.js has cached permission",
+    async (type) => {
+      jest
+        .mocked(resolveGuildReader)
+        .mockResolvedValueOnce({
+          ...reader,
+          member: currentMember(),
+          canBrowse: false,
+        })
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(null);
+      for (let i = 0; i < 3; i++)
+        await expect(liveCommand(type)).rejects.toThrow(
+          "Meeting access required",
+        );
+      expect(buildLiveMeetingTimelineEvents).not.toHaveBeenCalled();
+      await expect(liveCommand(type)).resolves.toMatchObject({
+        meetingId: "live",
+      });
+      expect(resolveGuildReader).toHaveBeenCalledWith(
+        fixture.guild.id,
+        fixture.creator.id,
+      );
+    },
+  );
+  test("checks the portal for a leased meeting when the current worker has no local meeting", async () => {
+    jest.mocked(getMeeting).mockReturnValue(undefined);
+    jest
+      .mocked(getActiveMeetingLeaseForGuild)
+      .mockResolvedValue(liveLease("lease"));
+    fetchChannel
+      .mockResolvedValueOnce(fixture.voice)
+      .mockResolvedValueOnce(fixture.notes);
+    jest.mocked(resolveGuildReader).mockResolvedValueOnce(false);
+    await expect(liveCommand("get_live_meeting_status")).rejects.toThrow(
+      "Meeting access required",
+    );
+    await expect(liveCommand("get_live_meeting_status")).resolves.toMatchObject(
+      { meetingId: "lease" },
+    );
+  });
+  test("a disabled transcript never enters a worker result", async () => {
+    jest.mocked(resolveServerMeetingArtifactAccess).mockResolvedValueOnce({
+      transcriptAccessEnabled: false,
+      audioAccessEnabled: false,
+    });
+    await expect(liveCommand("get_live_meeting_transcript")).rejects.toThrow(
+      "Transcript access is disabled",
+    );
+    expect(buildLiveMeetingTimelineEvents).not.toHaveBeenCalled();
+  });
+});
 
 test("a stop enqueued without a meeting id is pinned to the live meeting and does not stop a newer meeting", async () => {
   jest

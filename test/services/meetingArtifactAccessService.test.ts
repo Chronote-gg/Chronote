@@ -39,9 +39,10 @@ describe("meetingArtifactAccessService", () => {
       transcriptAccessEnabled: false,
       audioAccessEnabled: true,
     });
-    expect(mockedResolveConfigSnapshot).toHaveBeenCalledWith({
-      guildId: "guild-1",
-    });
+    expect(mockedResolveConfigSnapshot).toHaveBeenCalledWith(
+      { guildId: "guild-1" },
+      { strict: true },
+    );
   });
 
   test("keeps personal meeting artifacts controlled by their owner", async () => {

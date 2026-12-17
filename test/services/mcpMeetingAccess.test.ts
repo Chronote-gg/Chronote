@@ -25,7 +25,7 @@ jest.mock("../../src/services/attendeeAccessSetting", () => ({
   resolveAttendeeAccessEnabled: async () => false,
 }));
 jest.mock("../../src/services/mcpMeetingServers", () => ({
-  listMcpServersForUser: jest.fn(),
+  resolveMcpServerAccess: jest.fn(),
 }));
 
 const meeting: MeetingHistory = {

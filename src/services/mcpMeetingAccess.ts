@@ -2,7 +2,7 @@ import type { MeetingHistory } from "../types/db";
 import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { resolveGuildReader } from "./guildReaderService";
 import { McpMeetingAccessError } from "./mcpMeetingErrors";
-import { listMcpServersForUser } from "./mcpMeetingServers";
+import { resolveMcpServerAccess } from "./mcpMeetingServers";
 import {
   checkUserMeetingAccess,
   type MeetingAccessContext,
@@ -61,12 +61,16 @@ export const ensureMcpMeetingAccess = async (options: {
     ...accessParams,
     sharedGuildIds: accessContext?.sharedGuildIds,
   });
-  if (decision.allowed === false && hasPersonalGuildGrants(meeting)) {
+  if (
+    decision.allowed === false &&
+    !accessContext?.sharedGuildIds &&
+    hasPersonalGuildGrants(meeting)
+  ) {
     decision = await checkUserMeetingAccess({
       ...accessParams,
-      sharedGuildIds: (await listMcpServersForUser(userId)).map(
-        (server) => server.id,
-      ),
+      sharedGuildIds: (
+        await resolveMcpServerAccess({ userId }, accessContext?.accessContext)
+      ).sharedGuildIds,
     });
   }
   requireAccess(decision.allowed);

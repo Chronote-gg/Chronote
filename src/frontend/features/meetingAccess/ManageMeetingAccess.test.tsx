@@ -1,16 +1,25 @@
 import { useState } from "react";
 import { MantineProvider } from "@mantine/core";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { ManageMeetingAccess } from "./ManageMeetingAccess";
 
 const mockState = jest.fn();
 const mockInvalidate = jest.fn();
 const mockMutate = jest.fn();
+const mockRefreshAsk = jest.fn();
+const mockUpdate = jest.fn();
 
 jest.mock("../../services/trpc", () => ({
   trpc: {
     useUtils: () => ({
       meetingAccess: { state: { invalidate: mockInvalidate } },
+      ask: { invalidate: mockRefreshAsk },
     }),
     serverAccess: { roles: { useQuery: () => ({ data: [] }) } },
     meetingAccess: {
@@ -18,7 +27,10 @@ jest.mock("../../services/trpc", () => ({
       state: { useQuery: (...args: unknown[]) => mockState(...args) },
       searchMembers: { useQuery: () => ({}) },
       update: {
-        useMutation: () => ({ mutate: mockMutate, reset: jest.fn() }),
+        useMutation: (options: unknown) => {
+          mockUpdate(options);
+          return { mutate: mockMutate, reset: jest.fn() };
+        },
       },
     },
   },
@@ -87,4 +99,11 @@ test("fetches access only on opening and waits for a fresh roster before editing
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(action).toHaveFocus());
+});
+
+test("a successful access edit refreshes Ask including selected and recent meetings", () => {
+  mockUpdate.mockClear();
+  render(<Frame />);
+  act(() => mockUpdate.mock.calls[0][0].onSuccess());
+  expect(mockRefreshAsk).toHaveBeenCalledTimes(1);
 });

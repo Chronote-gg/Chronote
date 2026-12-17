@@ -4,6 +4,7 @@ import {
   type GetLatestConfigurationCommandOutput,
   StartConfigurationSessionCommand,
 } from "@aws-sdk/client-appconfigdata";
+import { z } from "zod";
 import { config } from "./configService";
 
 type AppConfigCache = {
@@ -16,21 +17,19 @@ let cache: AppConfigCache | null = null;
 const isTestEnv =
   process.env.NODE_ENV === "test" || Boolean(process.env.JEST_WORKER_ID);
 
-function isAppConfigEnabled() {
-  if (isTestEnv) return false;
-  return (
-    config.appConfig.enabled &&
-    config.appConfig.applicationId.length > 0 &&
-    config.appConfig.environmentId.length > 0 &&
-    config.appConfig.profileId.length > 0
-  );
+function isAppConfigEnabled(strict?: boolean) {
+  if (isTestEnv || !config.appConfig.enabled) return false;
+  const { applicationId, environmentId, profileId } = config.appConfig;
+  const ready = Boolean(applicationId && environmentId && profileId);
+  if (!ready && strict)
+    throw new Error("AppConfig identifiers are incomplete.");
+  return ready;
 }
 
-async function ensureSessionToken(
+async function startSession(
   client: AppConfigDataClient,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (cache?.nextToken) return cache.nextToken;
   const session = await client.send(
     new StartConfigurationSessionCommand({
       ApplicationIdentifier: config.appConfig.applicationId,
@@ -43,48 +42,57 @@ async function ensureSessionToken(
   if (!session.InitialConfigurationToken) {
     throw new Error("AppConfig session token missing.");
   }
-  cache = {
-    values: cache?.values ?? {},
-    nextToken: session.InitialConfigurationToken,
-    expiresAt: 0,
-  };
   return session.InitialConfigurationToken;
 }
 
-function parsePayload(raw: string): { values: Record<string, unknown> } | null {
+const payloadSchema = z.object({ values: z.record(z.string(), z.unknown()) });
+
+function parseValues(raw: string) {
   try {
-    const parsed = JSON.parse(raw) as {
-      values?: Record<string, unknown>;
-    };
-    return { values: parsed.values ?? {} };
-  } catch (error) {
-    console.warn("Failed to parse AppConfig payload:", error);
-    return null;
+    return payloadSchema.parse(JSON.parse(raw)).values;
+  } catch {
+    throw new Error("Invalid AppConfig payload");
   }
 }
 
 function cacheFromPoll(
   response: GetLatestConfigurationCommandOutput,
-  token: string,
+  previous: Record<string, unknown> | undefined,
   now: number,
-  strict?: boolean,
 ): AppConfigCache {
-  const nextToken = response.NextPollConfigurationToken ?? token;
+  const decoded = Buffer.from(response.Configuration ?? [])
+    .toString("utf-8")
+    .trim();
+  // An empty response confirms the previous version only within its original session.
+  const values = decoded ? parseValues(decoded) : previous;
+  if (!values) throw new Error("AppConfig returned no initial configuration");
   const pollSeconds =
     response.NextPollIntervalInSeconds ??
     Math.ceil(config.appConfig.cacheTtlMs / 1000);
-  const expiresAt = now + pollSeconds * 1000;
-  let values = cache?.values ?? {};
+  return {
+    values,
+    nextToken: response.NextPollConfigurationToken,
+    expiresAt: now + pollSeconds * 1000,
+  };
+}
 
-  if (response.Configuration) {
-    const decoded = Buffer.from(response.Configuration).toString("utf-8");
-    if (decoded.trim().length > 0) {
-      const parsed = parsePayload(decoded);
-      if (parsed) values = parsed.values;
-      else if (strict) throw new Error("Invalid AppConfig payload");
-    }
-  }
-  return { values, nextToken, expiresAt };
+async function pollValues(now: number, signal?: AbortSignal) {
+  const client = new AppConfigDataClient({ region: config.storage.awsRegion });
+  const prior = cache;
+  const token = prior?.nextToken;
+  // A poll token is single-use, including when the response is malformed or the request fails.
+  if (prior) prior.nextToken = undefined;
+  const requestToken = token ?? (await startSession(client, signal));
+  const response = await client.send(
+    new GetLatestConfigurationCommand({
+      ConfigurationToken: requestToken,
+    }),
+    { abortSignal: signal },
+  );
+  signal?.throwIfAborted();
+  const next = cacheFromPoll(response, token ? prior?.values : undefined, now);
+  if (cache === prior) cache = next;
+  return cache?.values ?? next.values;
 }
 
 export async function getGlobalConfigValues(
@@ -101,25 +109,15 @@ export async function getGlobalConfigValues(
     };
   }
 
-  if (!isAppConfigEnabled()) return {};
+  if (!isAppConfigEnabled(options.strict)) return {};
 
   const now = Date.now();
   if (cache && cache.expiresAt > now) {
     return cache.values;
   }
 
-  const client = new AppConfigDataClient({ region: config.storage.awsRegion });
   try {
-    const token = await ensureSessionToken(client, options.signal);
-    const response = await client.send(
-      new GetLatestConfigurationCommand({
-        ConfigurationToken: token,
-      }),
-      { abortSignal: options.signal },
-    );
-    options.signal?.throwIfAborted();
-    cache = cacheFromPoll(response, token, now, options.strict);
-    return cache.values;
+    return await pollValues(now, options.signal);
   } catch (error) {
     if (options.strict || options.signal?.aborted) throw error;
     console.warn("AppConfig fetch failed, using cached values:", error);

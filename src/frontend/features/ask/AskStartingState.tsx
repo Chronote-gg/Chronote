@@ -68,8 +68,9 @@ function ContextCards({
   selectedIds,
   onSelect,
 }: AskStartingStateProps) {
+  if (loading || failed) return null;
   if (!meetings.length) {
-    if (loading || failed || !count) return null;
+    if (!count) return null;
     return (
       <Text size="sm" c="dimmed">
         These meetings do not have notes yet.

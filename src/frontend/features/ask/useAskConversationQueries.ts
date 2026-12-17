@@ -4,7 +4,7 @@ import type { ListMode } from "../../utils/askLinks";
 import { resolveListState } from "./askPageState";
 import { resolveAskCapabilities } from "./useAskRequest";
 
-const refreshAccess = {
+export const refreshAccess = {
   gcTime: 0,
   staleTime: 0,
   retry: false,
@@ -30,7 +30,7 @@ function useAskAccess({
 
   const settingsQuery = trpc.ask.settings.useQuery(
     { serverId: selectedGuildId ?? "" },
-    { enabled: Boolean(selectedGuildId) },
+    { enabled: Boolean(selectedGuildId), ...refreshAccess },
   );
   const { agentEnabled, searchEnabled } = resolveAskCapabilities(
     settingsQuery.data,

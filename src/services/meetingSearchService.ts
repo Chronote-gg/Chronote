@@ -19,7 +19,11 @@ import { signConsentToken, readConsentToken } from "../utils/consentToken";
 import type { TranscriptPayload } from "../types/transcript";
 import { fetchJsonFromS3 } from "./storageService";
 import { config } from "./configService";
-import { ensureMcpMeetingAccess } from "./mcpMeetingAccess";
+import { auditMeetingAccess } from "./meetingAccessAudit";
+import {
+  ensureMcpMeetingAccess,
+  type McpMeetingAccessContext,
+} from "./mcpMeetingAccess";
 import { McpMeetingAccessError } from "./mcpMeetingErrors";
 import { listMcpMyMeetings } from "./mcpMeetingService";
 import { createMeetingMentionReplacer } from "./meetingMentionService";
@@ -171,17 +175,34 @@ function matchesTokenRestriction(
     (!restriction.channelIds || restriction.channelIds.includes(voiceChannelId))
   );
 }
-async function canonical(
+function accessForPass(
   principal: MeetingSearchPrincipal,
-  ref: MeetingRef,
-  signal?: AbortSignal,
-) {
-  signal?.throwIfAborted();
-  if (principal.restriction && ref.serverId !== principal.restriction.guildId)
-    throw new MeetingSearchError("not_available", "Meeting is unavailable.");
-  let meeting: MeetingHistory | undefined;
+): McpMeetingAccessContext {
+  return {
+    restricted: Boolean(principal.restriction),
+    accessContext: new Map(),
+  };
+}
+
+// Reuse Discord and policy reads within a phase, never across ranking, response checks or pages.
+function pageReaders(principal: MeetingSearchPrincipal) {
+  return { read: accessForPass(principal), delivery: accessForPass(principal) };
+}
+type PageReaders = ReturnType<typeof pageReaders>;
+
+function auditPassage(principal: MeetingSearchPrincipal, meeting: MeetingRef) {
+  auditMeetingAccess({
+    action: "search_passage",
+    outcome: "allow",
+    actor: principal.userId,
+    guildId: meeting.serverId,
+    resource: meeting.id,
+  });
+}
+
+async function readSearchRecord(ref: MeetingRef, signal?: AbortSignal) {
   try {
-    meeting = await getMeetingHistoryRepository().getStrong(
+    return await getMeetingHistoryRepository().getStrong(
       { guildId: ref.serverId, channelId_timestamp: ref.id },
       signal,
     );
@@ -191,6 +212,19 @@ async function canonical(
       throw new MeetingSearchError("not_available", "Meeting is unavailable.");
     throw error;
   }
+}
+
+async function canonical(
+  principal: MeetingSearchPrincipal,
+  ref: MeetingRef,
+  signal?: AbortSignal,
+  accessContext?: McpMeetingAccessContext,
+) {
+  signal?.throwIfAborted();
+  if (principal.restriction && ref.serverId !== principal.restriction.guildId)
+    throw new MeetingSearchError("not_available", "Meeting is unavailable.");
+  const meeting = await readSearchRecord(ref, signal);
+  signal?.throwIfAborted();
   if (
     !meeting ||
     meeting.status === "cancelled" ||
@@ -209,6 +243,7 @@ async function canonical(
       userId: principal.userId,
       meeting,
       restricted: Boolean(principal.restriction),
+      accessContext,
     });
   } catch (error) {
     if (
@@ -218,6 +253,7 @@ async function canonical(
       throw new MeetingSearchError("not_available", "Meeting is unavailable.");
     throw error;
   }
+  signal?.throwIfAborted();
   return meeting;
 }
 export async function authorizeMeetingSearchSource(
@@ -226,8 +262,18 @@ export async function authorizeMeetingSearchSource(
   revision?: string,
   source: "notes" | "transcript" = "notes",
   signal?: AbortSignal,
+  accessContext?: McpMeetingAccessContext,
 ) {
-  const meeting = await canonical(principal, ref, signal);
+  const meeting = await canonical(principal, ref, signal, accessContext);
+  return verifiedRevision(meeting, source, revision, signal);
+}
+
+async function verifiedRevision(
+  meeting: MeetingHistory,
+  source: "transcript" | "notes",
+  revision?: string,
+  signal?: AbortSignal,
+) {
   if (
     source === "transcript" &&
     !(await resolveMeetingArtifactAccess(meeting)).transcriptAccessEnabled
@@ -258,14 +304,21 @@ export async function authorizeMeetingSearchSource(
       "source_changed",
       "Meeting changed. Read it again.",
     );
+  signal?.throwIfAborted();
   return current;
 }
 export async function readMeetingNotesForUser(
   principal: MeetingSearchPrincipal,
   input: { meeting: MeetingRef },
   signal?: AbortSignal,
+  readers?: PageReaders,
 ): Promise<MeetingSearchHit> {
-  const meeting = await canonical(principal, input.meeting, signal);
+  const meeting = await canonical(
+    principal,
+    input.meeting,
+    signal,
+    readers?.read,
+  );
   const revision = meetingSearchSourceRevision(meeting);
   const display = await createMeetingMentionReplacer(meeting);
   const artifactAccess = await resolveMeetingArtifactAccess(meeting);
@@ -275,6 +328,7 @@ export async function readMeetingNotesForUser(
     revision,
     "notes",
     signal,
+    readers?.delivery,
   );
   return {
     meeting: input.meeting,
@@ -331,8 +385,9 @@ async function loadTranscriptSnapshot(
   ref: MeetingRef,
   revision: string,
   signal?: AbortSignal,
+  accessContext?: McpMeetingAccessContext,
 ) {
-  const meeting = await canonical(principal, ref, signal);
+  const meeting = await canonical(principal, ref, signal, accessContext);
   const text = meeting.transcriptS3Key
     ? (await fetchJsonFromS3<TranscriptPayload>(meeting.transcriptS3Key))?.text
     : meeting.transcript;
@@ -378,6 +433,7 @@ export async function readTranscriptPassageForUser(
   principal: MeetingSearchPrincipal,
   input: { meeting: MeetingRef; passageRef?: string; cursor?: string },
   signal?: AbortSignal,
+  readers?: PageReaders,
 ) {
   if (input.passageRef && input.cursor)
     throw new MeetingSearchError(
@@ -390,6 +446,7 @@ export async function readTranscriptPassageForUser(
     undefined,
     "transcript",
     signal,
+    readers?.read,
   );
   const locator = input.passageRef ?? input.cursor;
   const state = readPassageLocator(input.meeting, locator, revision);
@@ -399,6 +456,7 @@ export async function readTranscriptPassageForUser(
     input.meeting,
     revision,
     signal,
+    readers?.read,
   );
   const { offset, end } = sliceStoredTranscript(
     text,
@@ -419,6 +477,7 @@ export async function readTranscriptPassageForUser(
     revision,
     "transcript",
     signal,
+    readers?.delivery,
   );
   const nextCursor =
     result.nextOffset == null
@@ -433,7 +492,7 @@ export async function readTranscriptPassageForUser(
           },
           secret(),
         );
-  return {
+  const passage = {
     meeting: input.meeting,
     revision,
     text: result.transcript,
@@ -456,6 +515,8 @@ export async function readTranscriptPassageForUser(
       ),
     nextCursor,
   };
+  if (!readers) auditPassage(principal, input.meeting);
+  return passage;
 }
 function restoreCursor(
   principal: MeetingSearchPrincipal,
@@ -534,15 +595,17 @@ async function readListedMeeting(
   principal: MeetingSearchPrincipal,
   ref: MeetingRef,
   filters: MeetingSearchFilters,
+  readers: PageReaders,
   signal?: AbortSignal,
 ) {
   try {
-    const current = await canonical(principal, ref, signal);
+    const current = await canonical(principal, ref, signal, readers.read);
     if (!matches(current, filters)) return;
     const hit = await readMeetingNotesForUser(
       principal,
       { meeting: ref },
       signal,
+      readers,
     );
     return {
       meeting: hit.meeting,
@@ -568,6 +631,7 @@ export async function listMeetingsForUser(
   const limit = pageLimit(input.pageSize);
   const state = restoreCursor(principal, input, ["list", filters, limit]);
   const meetings: Omit<MeetingSearchHit, "notes" | "notesRevision">[] = [];
+  const readers = pageReaders(principal);
   const deadline = Date.now() + 10000;
   while (meetings.length < limit && Date.now() < deadline) {
     await discover(principal, state, filters, signal);
@@ -576,7 +640,13 @@ export async function listMeetingsForUser(
       if (state.done) break;
       continue;
     }
-    const meeting = await readListedMeeting(principal, ref, filters, signal);
+    const meeting = await readListedMeeting(
+      principal,
+      ref,
+      filters,
+      readers,
+      signal,
+    );
     if (meeting) meetings.push(meeting);
   }
   return {
@@ -589,35 +659,34 @@ export async function listMeetingsForUser(
     } satisfies SearchCoverage,
   };
 }
+function skipUnavailableMeeting(error: unknown) {
+  if (error instanceof MeetingSearchError && error.code === "not_available")
+    return undefined;
+  throw error;
+}
+
 async function authorizeSearchPartition(
   principal: MeetingSearchPrincipal,
   refs: MeetingRef[],
   filters: MeetingSearchFilters,
   kind: "meeting" | "transcript",
+  deadline: number,
   signal?: AbortSignal,
 ) {
+  const context = accessForPass(principal);
   const authorized: MeetingRef[] = [];
   for (const ref of refs) {
-    try {
-      const record = await canonical(principal, ref, signal);
-      if (matches(record, filters)) {
-        if (kind === "transcript")
-          await authorizeMeetingSearchSource(
-            principal,
-            ref,
-            undefined,
-            "transcript",
-            signal,
-          );
-        authorized.push(ref);
-      }
-    } catch (error) {
-      if (error instanceof MeetingSearchError && error.code === "not_available")
-        continue;
-      throw error;
-    }
+    if (Date.now() >= deadline) return null;
+    const record = await canonical(principal, ref, signal, context).catch(
+      skipUnavailableMeeting,
+    );
+    if (Date.now() >= deadline) return null;
+    if (!record || !matches(record, filters)) continue;
+    if (kind === "transcript")
+      await verifiedRevision(record, kind, undefined, signal);
+    authorized.push(ref);
   }
-  return authorized;
+  return Date.now() < deadline ? authorized : null;
 }
 function transcriptSearchExcerpt(
   passage: Awaited<ReturnType<typeof readTranscriptPassageForUser>>,
@@ -633,6 +702,7 @@ async function hydrateSearchCandidate(
   candidate: MeetingSearchCandidate,
   kind: "meeting" | "transcript",
   query: string,
+  readers: PageReaders,
   signal?: AbortSignal,
 ) {
   try {
@@ -642,12 +712,14 @@ async function hydrateSearchCandidate(
       candidate.sourceRevision,
       "notes",
       signal,
+      readers.read,
     );
     if (kind === "meeting")
       return await readMeetingNotesForUser(
         principal,
         { meeting: candidate.meeting },
         signal,
+        readers,
       );
     else if (
       candidate.transcriptHash &&
@@ -669,6 +741,7 @@ async function hydrateSearchCandidate(
         principal,
         { meeting: candidate.meeting, passageRef },
         signal,
+        readers,
       );
       return transcriptSearchExcerpt(passage, query);
     }
@@ -688,17 +761,21 @@ async function consumeSearchCandidates(
   limit: number,
   hits: (MeetingSearchHit | TranscriptSearchHit)[],
   query: string,
+  deadline: number,
   signal?: AbortSignal,
 ) {
+  const readers = pageReaders(principal);
   const candidates = state.candidates ?? [];
   let index = state.offset;
   for (; index < candidates.length && hits.length < limit; index++) {
+    if (Date.now() >= deadline) break;
     const candidate = candidates[index];
     const hit = await hydrateSearchCandidate(
       principal,
       candidate,
       kind,
       query,
+      readers,
       signal,
     );
     if (hit) hits.push(hit);
@@ -739,6 +816,7 @@ async function prepareSearchPartition(
   kind: "meeting" | "transcript",
   query: string,
   queryVector: number[] | undefined,
+  deadline: number,
   signal?: AbortSignal,
 ) {
   const authorized = await authorizeSearchPartition(
@@ -746,8 +824,10 @@ async function prepareSearchPartition(
     refs,
     filters,
     kind,
+    deadline,
     signal,
   );
+  if (!authorized) return false;
   if (!authorized.length) {
     state.pending.splice(0, refs.length);
     state.offset = 0;
@@ -850,6 +930,7 @@ async function search(
         kind,
         input.query,
         queryVector,
+        deadline,
         signal,
       ))
     )
@@ -862,6 +943,7 @@ async function search(
         limit,
         hits,
         input.query,
+        deadline,
         signal,
       )
     )
@@ -876,11 +958,11 @@ async function search(
     ranking: "authorized_partition_order",
     windowLimited: state.windowLimited ?? false,
   };
-  return {
-    hits,
-    nextCursor: nextSearchCursor(state),
-    coverage,
-  };
+  signal?.throwIfAborted();
+  const nextCursor = nextSearchCursor(state);
+  if (kind === "transcript")
+    hits.forEach((hit) => auditPassage(principal, hit.meeting));
+  return { hits, nextCursor, coverage };
 }
 export function searchMeetingsForUser(
   principal: MeetingSearchPrincipal,

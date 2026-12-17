@@ -1,3 +1,11 @@
+import { auditMeetingAccess } from "../../src/services/meetingAccessAudit";
+import { resolveMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
+jest.mock("../../src/services/meetingAccessAudit", () => ({
+  auditMeetingAccess: jest.fn(),
+}));
+jest.mock("../../src/services/meetingArtifactAccessService", () => ({
+  resolveMeetingArtifactAccess: jest.fn(),
+}));
 import { currentMember } from "../../src/testSupport/meetingReader";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { checkUserMeetingAccess } from "../../src/services/meetingAccessService";
@@ -139,6 +147,10 @@ describe("meetingShares router", () => {
     mockedGetSnapshotEnum.mockReturnValue("public");
     mockedGetMeetingHistory.mockResolvedValue(buildMeeting());
     mockedBuildSharedPayload.mockResolvedValue(sharedPayload);
+    jest.mocked(resolveMeetingArtifactAccess).mockResolvedValue({
+      transcriptAccessEnabled: true,
+      audioAccessEnabled: false,
+    });
     mockedGetShareById.mockResolvedValue({
       pk: "GUILD#guild-1",
       sk: "SHARE#share-1",
@@ -396,6 +408,57 @@ describe("meetingShares router", () => {
     expect(mockedSetVisibility).toHaveBeenCalledWith(
       expect.objectContaining({ visibility: "private" }),
     );
+  });
+  test.each(["transcript", "timeline", "none"])(
+    "records transcript delivery separately from a share open for %s",
+    async (kind) => {
+      const transcript = kind === "transcript" ? "fixture text" : "";
+      const events: SharedMeetingPayload["meeting"]["events"] =
+        kind === "timeline"
+          ? [
+              {
+                id: "event",
+                type: "voice",
+                time: "00:00",
+                text: "fixture event",
+              },
+            ]
+          : [];
+      mockedBuildSharedPayload.mockResolvedValue({
+        meeting: { ...sharedPayload.meeting, transcript, events },
+      });
+      await buildCaller().meetingShares.getSharedMeeting({
+        serverId: "guild-1",
+        shareId: "share-1",
+      });
+      const calls = jest
+        .mocked(auditMeetingAccess)
+        .mock.calls.map(([event]) => event.action);
+      expect(calls).toEqual(
+        kind === "none" ? ["share_open"] : ["share_open", "share_transcript"],
+      );
+      expect(
+        JSON.stringify(jest.mocked(auditMeetingAccess).mock.calls),
+      ).not.toMatch(/fixture|share-1/);
+    },
+  );
+  test("a mid-read transcript opt-out removes the shared transcript and timeline before delivery", async () => {
+    jest.mocked(resolveMeetingArtifactAccess).mockResolvedValue({
+      transcriptAccessEnabled: false,
+      audioAccessEnabled: false,
+    });
+    const payload = await buildCaller().meetingShares.getSharedMeeting({
+      serverId: "guild-1",
+      shareId: "share-1",
+    });
+    expect(payload.meeting).toMatchObject({
+      transcript: "",
+      events: [],
+      transcriptAccessEnabled: false,
+    });
+    expect(
+      jest.mocked(auditMeetingAccess).mock.calls.map(([event]) => event.action),
+    ).toEqual(["share_open"]);
   });
   test("rechecks the share after loading so rotation interrupts a pending response", async () => {
     mockedBuildSharedPayload.mockImplementationOnce(async () => {

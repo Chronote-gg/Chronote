@@ -1,5 +1,5 @@
 import type { MeetingAccessContext } from "./guildReaderService";
-import { discoverPortalGuilds } from "./portalAudienceService";
+import { resolvePortalMemberships } from "./portalAudienceService";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import { buildCacheKey, cache, withCache } from "./cacheService";
 import { config } from "./configService";
@@ -68,52 +68,51 @@ const cachedMcpServersForUser = cache.define(
 const shouldFallbackMcpServerCache = (error: unknown) =>
   !(error instanceof McpMeetingAccessError);
 
-export async function listMcpServersForUser(
-  userId: string,
-  context?: MeetingAccessContext,
-) {
-  const candidates = await withCache(
+type McpActor = { userId: string; restriction?: McpTokenRestriction };
+
+async function serverCandidates({ userId, restriction }: McpActor) {
+  // Restricted tokens must not trigger a cross-server membership scan.
+  if (restriction)
+    return (await listBotGuildsCached()).filter(
+      (guild) => guild.id === restriction.guildId,
+    );
+  return withCache(
     "listMcpServersForUser",
     () => cachedMcpServersForUser({ userId }),
     () => listMcpServersForUserUncached(userId),
     shouldFallbackMcpServerCache,
   );
-  return visibleServers(candidates, userId, context);
 }
 
-async function visibleServers(
-  candidates: { id: string; name: string; icon?: string | null }[],
-  userId: string,
+export async function resolveMcpServerAccess(
+  input: McpActor,
   context?: MeetingAccessContext,
 ) {
-  const visible = await discoverPortalGuilds(
-    candidates,
-    userId,
-    "browse",
-    context,
-  );
-  return visible.map(({ id, name, icon }) => ({ id, name, icon }));
-}
-
-/**
- * Server list for one MCP caller. A restricted token resolves only its own
- * guild: validation already proved the bot is a member there, so the
- * cross-guild membership scan would add a request per guild Chronote is in and
- * let an unrelated rate limit fail a call whose answer is already known.
- */
-export async function listMcpServersForToken(
-  input: {
-    userId: string;
-    restriction?: McpTokenRestriction;
-  },
-  context?: MeetingAccessContext,
-) {
-  const { restriction } = input;
-  if (!restriction) return listMcpServersForUser(input.userId, context);
-  const guilds = await listBotGuildsCached();
-  return visibleServers(
-    guilds.filter((guild) => guild.id === restriction.guildId),
+  const memberships = await resolvePortalMemberships(
+    await serverCandidates(input),
     input.userId,
     context,
   );
+  return {
+    servers: memberships
+      .filter((member) => member.canBrowse)
+      .map(({ id, name, icon }) => ({ id, name, icon })),
+    sharedGuildIds: input.restriction
+      ? []
+      : memberships.map((member) => member.id),
+  };
+}
+
+export async function listMcpServersForToken(
+  input: McpActor,
+  context?: MeetingAccessContext,
+) {
+  return (await resolveMcpServerAccess(input, context)).servers;
+}
+
+export function listMcpServersForUser(
+  userId: string,
+  context?: MeetingAccessContext,
+) {
+  return listMcpServersForToken({ userId }, context);
 }

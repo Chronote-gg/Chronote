@@ -44,6 +44,15 @@ function memberPermissions(permissions: bigint, bot: boolean) {
   };
 }
 
+async function lookupMember(guildId: string, userId: string) {
+  try {
+    return await getGuildMember(guildId, userId);
+  } catch (error) {
+    // A missing member in a verified guild is distinct from an unavailable guild or role list.
+    if (isDiscordApiError(error) && error.status === 404) return false;
+    throw error;
+  }
+}
 export async function readGuildPrincipal({
   guildId,
   userId,
@@ -54,10 +63,11 @@ export async function readGuildPrincipal({
   try {
     const [guild, member] = await Promise.all([
       getGuild(guildId),
-      getGuildMember(guildId, userId),
+      lookupMember(guildId, userId),
     ]);
-    if (guild.id !== guildId || !guild.owner_id || member.user?.id !== userId)
-      return false;
+    if (guild.id !== guildId || !guild.owner_id) return null;
+    if (member === false) return false;
+    if (member.user?.id !== userId || !Array.isArray(member.roles)) return null;
     const bot = member.user.bot === true;
     if (!bot && guild.owner_id === userId) {
       return {
@@ -68,19 +78,16 @@ export async function readGuildPrincipal({
         bot,
       };
     }
-    if (!Array.isArray(member.roles)) return false;
     const roles = await listGuildRoles(guildId);
     const permissions = verifiedPermissions(guildId, roles, member.roles);
-    if (permissions === null) return false;
+    if (permissions === null) return null;
     return {
       ...memberPermissions(permissions, bot),
       roles,
       roleIds: member.roles.filter((id) => id !== guildId),
       bot,
     };
-  } catch (error) {
-    if (isDiscordApiError(error) && [403, 404].includes(error.status))
-      return false;
+  } catch {
     return null;
   }
 }

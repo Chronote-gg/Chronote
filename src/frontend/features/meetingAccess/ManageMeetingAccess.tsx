@@ -134,6 +134,7 @@ export function ManageMeetingAccess({
       onOpenedChange(false);
       picker.onSearch("");
       onSaved();
+      void utils.ask.invalidate();
       void utils.meetingAccess.state.invalidate(input);
     },
     onError: (error) => {

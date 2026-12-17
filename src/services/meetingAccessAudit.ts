@@ -16,6 +16,8 @@ export type AuditAction =
   | "share_rotate"
   | "share_revoke"
   | "share_open"
+  | "share_transcript"
+  | "search_passage"
   | "read_check"
   | "result"
   | "detail"

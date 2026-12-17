@@ -364,13 +364,14 @@ export const notionRouter = router({
     .input(meetingInput)
     .mutation(async ({ ctx, input }) => {
       ensureNotionConfigured();
-      await ensureManageAutomationScope({
+      const request = {
+        ...input,
         accessToken: ctx.user.accessToken,
-        serverId: input.serverId,
         session: ctx.req.session,
         userId: ctx.user.id,
-      });
-      const meeting = await requireMeeting(input.serverId, input.meetingId);
+      };
+      await ensureManageAutomationScope(request);
+      const meeting = await requireAccessibleMeeting(request);
       ensurePersonalAutomationOwner({ meeting, userId: ctx.user.id });
       ensureNotionPublicationAllowed(meeting);
       try {
