@@ -134,6 +134,48 @@ async function mockAsk(
   });
 }
 
+test.describe("touch controls with enlarged text", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
+
+  test("meeting context and the composer remain reachable when labels wrap", async ({
+    page,
+  }) => {
+    await mockAsk(page);
+    await page.goto("/portal/server/example/ask");
+    const add = page.getByRole("button", { name: "Add to context" });
+    await expect(add).toHaveCount(3);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await assertPageCanScroll(
+      page,
+      page.getByTestId("ask-conversation-scroll"),
+    );
+    const action = add.first();
+    await action.scrollIntoViewIfNeeded();
+    await expect(action).toBeInViewport({ ratio: 1 });
+    const label = action.getByText("Add to context");
+    await expect(label).toBeVisible();
+    expect(
+      await label.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.scrollHeight <= el.clientHeight,
+      ),
+    ).toBe(true);
+    await action.tap();
+    await expect(page.getByRole("button", { name: "Added" })).toBeDisabled();
+    await expect(
+      page.getByText("Product planning", { exact: true }),
+    ).toHaveCount(2);
+    await page.getByTestId("ask-input").fill("What did we decide?");
+    const send = page.getByTestId("ask-send");
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeEnabled();
+    await expect(send).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test("selected Ask context does not cross browser conversation navigation", async ({
   page,
 }) => {

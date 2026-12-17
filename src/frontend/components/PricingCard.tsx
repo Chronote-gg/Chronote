@@ -112,7 +112,7 @@ export function PricingCard({
     introOffer?.status === "available" ? { fz: 32, lh: 1.2 } : { fz: "xl" };
   return (
     <Surface
-      p="xl"
+      p="min(var(--mantine-spacing-xl), 8vw)"
       tone={computedTone}
       data-testid={testId}
       style={{

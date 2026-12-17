@@ -45,7 +45,9 @@ export function DesktopTitleBar({
           draggable={false}
         />
         <div className="titlebar-copy">
-          <strong>Chronote Desktop</strong>
+          <strong>
+            Chronote<span className="titlebar-platform"> Desktop</span>
+          </strong>
           <span>{statusLabel}</span>
         </div>
       </div>
@@ -80,7 +82,9 @@ export function DesktopTitleBar({
           title="Minimize"
           onClick={() => runWindowCommand("minimize_window")}
         >
-          <span aria-hidden="true">-</span>
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="M3 8h10" />
+          </svg>
         </button>
         <button
           type="button"
@@ -89,7 +93,9 @@ export function DesktopTitleBar({
           title="Maximize or restore"
           onClick={() => runWindowCommand("toggle_maximize_window")}
         >
-          <span aria-hidden="true">[]</span>
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <rect x="3" y="3" width="10" height="10" />
+          </svg>
         </button>
         <button
           type="button"
@@ -98,7 +104,9 @@ export function DesktopTitleBar({
           title="Close"
           onClick={() => runWindowCommand("close_window")}
         >
-          <span aria-hidden="true">x</span>
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <path d="M3 3l10 10M13 3 3 13" />
+          </svg>
         </button>
       </div>
     </header>

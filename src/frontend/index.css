@@ -1,3 +1,138 @@
+@import "@bitrate-labs/design-system/foundations.css";
+@import "@mantine/core/styles.css";
+@import "@mantine/notifications/styles.css";
+
+/* Mantine resolves explicit sizes through these variables. The default action
+   and standard form fields share a height. Toolbars can still opt into density. */
+.mantine-Button-root {
+  --button-height: var(--bl-control-lg);
+  --button-height-xs: var(--bl-control-xs);
+  --button-height-sm: var(--bl-control-sm);
+  --button-height-md: var(--bl-control-md);
+  --button-height-lg: var(--bl-control-lg);
+  --button-height-xl: var(--bl-control-xl);
+  --button-height-compact-xs: var(--bl-control-xs);
+  --button-height-compact-sm: var(--bl-control-xs);
+  --button-padding-x: var(--bl-control-padding-x);
+  --button-padding-x-xs: min(
+    4vw,
+    calc(var(--bl-control-padding-x) - var(--bl-spacing))
+  );
+  --button-padding-x-sm: var(--bl-control-padding-x);
+  --button-padding-x-md: var(--bl-control-padding-x);
+  --button-padding-x-lg: calc(var(--bl-control-padding-x) + var(--bl-spacing));
+  --button-padding-x-xl: calc(
+    var(--bl-control-padding-x) + var(--bl-control-gap)
+  );
+  font-weight: var(--bl-control-weight);
+  height: auto;
+  min-height: var(--button-height);
+  max-width: 100%;
+  align-content: center;
+}
+
+.mantine-Button-label {
+  height: auto;
+  line-height: var(--bl-text-sm--line-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: var(--bl-spacing);
+}
+
+.mantine-Button-section[data-position="left"] {
+  margin-inline-end: var(--bl-control-gap);
+}
+
+.mantine-Button-section[data-position="right"] {
+  margin-inline-start: var(--bl-control-gap);
+}
+
+.mantine-ActionIcon-root {
+  --ai-size-xs: var(--bl-control-xs);
+  --ai-size-sm: var(--bl-control-sm);
+  --ai-size-md: var(--bl-control-md);
+  --ai-size-lg: var(--bl-control-lg);
+  --ai-size-xl: var(--bl-control-xl);
+}
+
+.mantine-Input-wrapper:not([data-variant="unstyled"]) {
+  --input-height-xs: var(--bl-control-xs);
+  --input-height-sm: var(--bl-control-lg);
+  --input-height-md: var(--bl-control-lg);
+  --input-height-lg: var(--bl-control-xl);
+  --input-padding: var(--bl-field-padding-x);
+}
+
+.mantine-Input-wrapper[data-variant="default"]:not(
+    [data-error],
+    [data-success]
+  ) {
+  --input-bd: var(--chronote-input, var(--mantine-color-default-border));
+}
+
+.mantine-Input-input {
+  border-width: var(--bl-control-border-width);
+}
+
+.mantine-SegmentedControl-root {
+  --sc-transition-duration: var(--bl-duration-fast);
+  --sc-transition-timing-function: var(--bl-ease-standard);
+}
+
+.mantine-SegmentedControl-label {
+  font-weight: var(--bl-control-weight);
+}
+
+:is(
+    .mantine-Button-root,
+    .mantine-ActionIcon-root,
+    .mantine-CloseButton-root
+  ):is(:disabled, [data-disabled]):not([data-loading]) {
+  color: var(--mantine-color-text);
+  opacity: var(--bl-control-disabled-opacity);
+}
+
+html
+  :is(
+    .mantine-Button-root,
+    .mantine-ActionIcon-root,
+    .mantine-CloseButton-root,
+    .mantine-Input-input,
+    .mantine-NavLink-root
+  ):focus-visible {
+  outline: var(--bl-focus-width) solid
+    var(--chronote-focus, var(--mantine-primary-color-filled));
+  outline-offset: var(--bl-focus-offset);
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  .mantine-Button-root {
+    min-height: max(var(--button-height), var(--bl-target-touch));
+    min-width: min(100%, var(--bl-target-touch));
+  }
+
+  .mantine-ActionIcon-root {
+    min-height: max(var(--ai-size), var(--bl-target-touch));
+    min-width: max(var(--ai-size), var(--bl-target-touch));
+  }
+
+  .mantine-Input-wrapper:not([data-variant="unstyled"]) {
+    --input-height-xs: max(var(--bl-control-xs), var(--bl-target-touch));
+  }
+
+  .mantine-SegmentedControl-label,
+  .mantine-Menu-item,
+  .mantine-Combobox-option {
+    min-height: var(--bl-target-touch);
+    align-content: center;
+  }
+
+  :is(.mantine-Drawer-close, .mantine-Modal-close) {
+    min-height: var(--bl-target-touch);
+    min-width: var(--bl-target-touch);
+  }
+}
+
 body {
   margin: 0;
   background-color: var(--mantine-color-body);
@@ -7,8 +142,8 @@ body {
 }
 
 :root {
-  --color-scheme-transition-duration: 500ms;
-  --color-scheme-transition-easing: ease;
+  --color-scheme-transition-duration: var(--bl-duration-base);
+  --color-scheme-transition-easing: var(--bl-ease-standard);
 }
 
 html[data-mantine-color-scheme] body,
@@ -52,7 +187,7 @@ html[data-visual-mode="true"] [data-visual-scroll] [data-scrollbars] {
 }
 
 .ask-feedback-actions {
-  transition: opacity 120ms ease;
+  transition: opacity var(--bl-duration-fast) var(--bl-ease-standard);
 }
 
 @media (hover: hover) {

@@ -129,7 +129,7 @@ export function AskConversationPane({
 }: AskConversationPaneProps) {
   return (
     <Surface
-      p="md"
+      p={0}
       style={{
         position: "relative",
         overflow: "hidden",
@@ -147,7 +147,17 @@ export function AskConversationPane({
         overlayProps={uiOverlays.loading}
         loaderProps={{ size: "md" }}
       />
-      <Stack gap="md" style={{ height: "100%", minHeight: 0 }}>
+      <Stack
+        gap="md"
+        p="min(var(--mantine-spacing-md), 5vw)"
+        data-testid="ask-conversation-scroll"
+        style={{
+          height: "100%",
+          minHeight: 0,
+          overflowY: "auto",
+          scrollPaddingBlock: "var(--bl-control-gap)",
+        }}
+      >
         <AskConversationHeader
           listMode={listMode}
           activeConversation={activeConversation}

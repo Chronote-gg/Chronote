@@ -231,7 +231,7 @@ export function ContactFeedbackForm({
         </Text>
       </Stack>
 
-      <Surface tone="raised" p="lg">
+      <Surface tone="raised" p={{ base: "xs", sm: "lg" }}>
         <form
           data-testid="contact-feedback-form"
           onSubmit={(e) => {

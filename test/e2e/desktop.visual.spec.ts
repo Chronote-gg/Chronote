@@ -379,6 +379,53 @@ test.describe("desktop visual regression", () => {
     );
   });
 
+  test("desktop controls stay reachable by keyboard with enlarged text @visual", async ({
+    page,
+  }) => {
+    await installDesktopMock(page);
+    await page.setViewportSize({ width: 1080, height: 760 });
+    await page.goto(desktopUrl);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page
+      .getByRole("button", { name: "Sign in with Chronote" })
+      .press("Enter");
+    const record = page.getByRole("button", { name: "Record", exact: true });
+    const close = page.getByRole("button", { name: "Close window" });
+    await expect(record).toBeVisible();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 720, height: 560 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    const brand = page.locator("header strong");
+    await expect(brand).toHaveText("Chronote Desktop");
+    expect(await brand.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await record.focus();
+    await page.keyboard.press("Tab");
+    const title = page.getByLabel("Title");
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(
+      await title.evaluate(
+        (el) =>
+          el.matches(":focus-visible") &&
+          getComputedStyle(el).outlineStyle !== "none",
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    await expect(record).toBeFocused();
+    await page.keyboard.press("Enter");
+    const stop = page.getByRole("button", { name: "Stop and upload" });
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    const header = await page.locator("header").first().boundingBox();
+    const action = await stop.boundingBox();
+    expect(action!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+    await stop.press("Enter");
+    await expect(page.getByText("Upload received.")).toBeVisible();
+  });
+
   test("desktop recorder narrow layout @visual", async ({ page }) => {
     await installDesktopMock(page);
     await page.setViewportSize({ width: 390, height: 844 });

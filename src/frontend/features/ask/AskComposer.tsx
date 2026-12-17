@@ -1,6 +1,7 @@
 import { Button, Group, Stack, Text, Textarea } from "@mantine/core";
 import { IconSparkles } from "@tabler/icons-react";
 import type { RefObject, ReactNode } from "react";
+import { uiControls } from "../../uiTokens";
 import type { ListMode } from "../../utils/askLinks";
 
 type AskComposerProps = {
@@ -91,7 +92,7 @@ export function AskComposer({
           <Button
             variant="gradient"
             gradient={{ from: "brand", to: "violet" }}
-            leftSection={<IconSparkles size={16} />}
+            leftSection={<IconSparkles style={uiControls.iconSmall} />}
             onClick={onAsk}
             disabled={!draft.trim() || disabled}
             loading={askPending}

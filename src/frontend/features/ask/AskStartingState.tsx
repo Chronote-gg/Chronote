@@ -84,9 +84,13 @@ function ContextCards({
         </Text>
       ) : null}
       {meetings.map((meeting) => (
-        <Paper key={meeting.id} withBorder p="xs">
-          <Group justify="space-between" wrap="nowrap">
-            <Stack gap={0}>
+        <Paper
+          key={meeting.id}
+          withBorder
+          p="min(var(--mantine-spacing-xs), 3.2vw)"
+        >
+          <Group justify="space-between" gap="xs">
+            <Stack gap={0} miw={0} style={{ overflowWrap: "anywhere" }}>
               <Text size="sm" fw={500}>
                 {meeting.title}
               </Text>

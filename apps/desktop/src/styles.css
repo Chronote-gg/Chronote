@@ -1,4 +1,5 @@
 :root {
+  --desktop-accent: #8ed7ff;
   color: #e5eefb;
   background: #08111f;
   font-family:
@@ -42,34 +43,78 @@ textarea {
   user-select: text;
 }
 
+button:where(:not(.window-control)),
+input,
+select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--bl-control-lg);
+  border-radius: var(--bl-control-radius);
+  transition: background-color var(--bl-duration-fast) var(--bl-ease-standard);
+}
+
 button {
   border: 0;
-  border-radius: 0.6rem;
-  padding: 0.72rem 1rem;
+  padding: var(--bl-spacing) var(--bl-control-padding-x);
   color: #07111f;
-  background: #8ed7ff;
-  font-weight: 800;
+  background: var(--desktop-accent);
+  font-weight: var(--bl-control-weight);
   cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+:is(button, input, select, a):focus-visible {
+  outline: var(--bl-focus-width) solid var(--desktop-accent);
+  outline-offset: var(--bl-focus-offset);
+}
+
+.window-control:focus-visible {
+  outline-offset: calc(-1 * (var(--bl-focus-offset) + var(--bl-focus-width)));
+}
+
+@media (hover: hover) {
+  button:where(
+      :not(.window-control, .record-button, .secondary-button)
+    ):enabled:hover {
+    background: #bae6fd;
+  }
+
+  .secondary-button:enabled:hover {
+    background: rgba(148, 163, 184, 0.3);
+  }
+
+  .record-button:enabled:hover {
+    background: #1d4ed8;
+  }
+
+  .record-button.recording:enabled:hover {
+    background: #9f1239;
+  }
 }
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: var(--bl-control-disabled-opacity);
 }
 
 input,
 select {
   width: 100%;
   margin-top: 0.4rem;
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  border-radius: 0.55rem;
-  padding: 0.72rem 0.8rem;
+  border: var(--bl-control-border-width) solid rgba(148, 163, 184, 0.7);
+  padding: var(--bl-spacing) var(--bl-field-padding-x);
   color: #e5eefb;
   background: rgba(15, 23, 42, 0.82);
 }
 
+input::placeholder {
+  color: #9fb4cf;
+  opacity: 1;
+}
+
 select {
   appearance: none;
+  text-overflow: ellipsis;
   padding-right: 2.6rem;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 20 20' fill='none' stroke='%23bfdbfe' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -79,21 +124,29 @@ select {
 
 label {
   display: block;
+  min-width: 0;
   color: #bfdbfe;
   font-size: 0.92rem;
   font-weight: 700;
 }
 
 .app-shell {
+  container-type: inline-size;
   overflow: auto;
   width: 100vw;
   height: 100vh;
   padding: 0 0 1.25rem;
 }
 
+.app-shell section :is(a, button, input, select) {
+  scroll-margin-block-start: 4rem;
+}
+
 .panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 0.85rem;
+  border-radius: var(--bl-panel-radius);
   background: rgba(15, 23, 42, 0.74);
   box-shadow: 0 18px 45px rgba(0, 0, 0, 0.18);
 }
@@ -103,12 +156,12 @@ label {
   z-index: 20;
   top: 0;
   display: grid;
-  grid-template-columns: minmax(14rem, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
   align-items: center;
   gap: 0.8rem;
   min-height: 3.4rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(8, 17, 31, 0.94);
+  background: #08111f;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
   padding: 0 0.45rem 0 0.85rem;
 }
@@ -143,7 +196,7 @@ label {
   white-space: nowrap;
 }
 
-.titlebar-copy span {
+.titlebar-copy > span {
   color: #91a6c3;
   font-size: 0.74rem;
   font-weight: 700;
@@ -152,13 +205,22 @@ label {
 
 .top-actions {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 0.65rem;
 }
 
-.top-actions .secondary-button {
-  padding: 0.52rem 0.72rem;
+.desktop-titlebar .top-actions .secondary-button {
+  min-height: var(--bl-control-sm);
+  padding-inline: var(--bl-field-padding-x);
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  .desktop-titlebar .top-actions .secondary-button {
+    min-height: max(var(--bl-control-sm), var(--bl-target-touch));
+  }
 }
 
 .window-controls {
@@ -175,8 +237,21 @@ label {
   padding: 0;
   color: #dbeafe;
   background: transparent;
-  font-size: 0.9rem;
-  font-weight: 800;
+}
+.window-control svg {
+  width: var(--bl-icon-sm);
+  height: var(--bl-icon-sm);
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: none;
+  pointer-events: none;
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  .window-control {
+    min-width: var(--bl-target-touch);
+    min-height: var(--bl-target-touch);
+  }
 }
 
 .window-control:hover {
@@ -189,6 +264,7 @@ label {
 }
 
 .account-label {
+  overflow-wrap: anywhere;
   color: #cbd5e1;
   font-size: 0.9rem;
 }
@@ -227,7 +303,7 @@ h3 {
 }
 
 .panel {
-  padding: 1rem;
+  padding: var(--bl-control-padding-x);
 }
 
 .secondary-button {
@@ -272,8 +348,9 @@ h3 {
 }
 
 .record-button {
-  min-width: 9rem;
-  min-height: 5.5rem;
+  min-width: min(9rem, 100%);
+  min-height: calc(2 * var(--bl-control-lg));
+  font-weight: 800;
   color: white;
   background: #2563eb;
   font-size: 1.25rem;
@@ -392,7 +469,16 @@ h3 {
   border-top: 1px solid rgba(148, 163, 184, 0.18);
 }
 
-@media (max-width: 760px) {
+@container (width <= 47.5rem) {
+  .app-shell section :is(a, button, input, select) {
+    scroll-margin-block-start: 7rem;
+  }
+
+  .window-controls {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
   .record-layout,
   .details-grid,
   .settings-grid {
@@ -400,19 +486,19 @@ h3 {
   }
 
   .record-action-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .source-grid {
     grid-template-columns: 1fr;
   }
 
-  .desktop-titlebar,
-  .top-actions {
-    align-items: stretch;
+  .desktop-titlebar .top-actions .secondary-button {
+    padding-inline: var(--bl-control-gap);
   }
 
   .desktop-titlebar {
+    align-items: stretch;
     grid-template-columns: minmax(0, 1fr) auto;
     padding-top: 0.45rem;
     padding-bottom: 0.45rem;
@@ -421,5 +507,41 @@ h3 {
   .top-actions {
     grid-column: 1 / -1;
     width: 100%;
+    gap: var(--bl-control-gap);
+  }
+}
+
+@container (width < 23rem) {
+  .titlebar-platform {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (width < 16rem) {
+  .titlebar-icon {
+    display: none;
+  }
+}
+
+@container (width < 22rem) {
+  .source-card-header span {
+    white-space: normal;
+  }
+
+  .account-label {
+    flex-basis: 100%;
+  }
+
+  .window-control {
+    min-width: var(--bl-target-touch);
+  }
+
+  .app-shell section :is(a, button, input, select) {
+    scroll-margin-block-start: 10rem;
   }
 }

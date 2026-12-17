@@ -19,6 +19,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@bitrate-labs/design-system": "git+https://github.com/BITRATE-Labs/basic-design-system.git#semver:0.x",
     "@tauri-apps/cli": "^2.12.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

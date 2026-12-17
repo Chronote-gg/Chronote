@@ -21,6 +21,7 @@ import {
 } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { uiControls } from "../uiTokens";
 import SiteHeaderLogo from "./SiteHeaderLogo";
 import { useAuth } from "../contexts/AuthContext";
 import { resetAnalyticsIdentity } from "../services/analytics";
@@ -121,11 +122,11 @@ function LogoutButton({ authState, user, logoutUrl }: LogoutButtonProps) {
         // attributed to the previous account.
         onClick={() => resetAnalyticsIdentity()}
         variant="outline"
-        size="lg"
+        size="sm"
         aria-label="Switch account"
         data-testid="logout-cta"
       >
-        <IconSwitchHorizontal size={18} />
+        <IconSwitchHorizontal style={uiControls.icon} />
       </ActionIcon>
     </Tooltip>
   );
@@ -145,10 +146,10 @@ function GithubLink({ showGithubLink }: GithubLinkProps) {
         target="_blank"
         rel="noreferrer"
         variant="outline"
-        size="lg"
+        size="sm"
         aria-label="GitHub repository"
       >
-        <IconBrandGithub size={18} />
+        <IconBrandGithub style={uiControls.icon} />
       </ActionIcon>
     </Tooltip>
   );
@@ -164,18 +165,25 @@ function ThemeToggle({ isDark, onToggle }: ThemeToggleProps) {
     <Tooltip label={isDark ? "Switch to light mode" : "Switch to dark mode"}>
       <ActionIcon
         variant="outline"
-        size="lg"
+        size="sm"
         onClick={onToggle}
         aria-label="Toggle color scheme"
         data-testid="theme-toggle"
       >
-        {isDark ? <IconSun size={18} /> : <IconMoonStars size={18} />}
+        {isDark ? (
+          <IconSun style={uiControls.icon} />
+        ) : (
+          <IconMoonStars style={uiControls.icon} />
+        )}
       </ActionIcon>
     </Tooltip>
   );
 }
 
-const mobileActionStyle = { minWidth: 44, minHeight: 44 };
+const mobileActionStyle = {
+  minWidth: uiControls.touch,
+  minHeight: uiControls.touch,
+};
 
 type HeaderActionsProps = {
   portalLayout: boolean;
@@ -218,7 +226,7 @@ function HeaderActions({
         styles={
           portalLayout
             ? {
-                item: { minHeight: 44 },
+                item: { minHeight: uiControls.touch },
                 dropdown: { maxWidth: "calc(100vw - 16px)" },
               }
             : undefined
@@ -230,9 +238,13 @@ function HeaderActions({
             size="lg"
             aria-label="Open account menu"
             data-testid="header-menu"
-            style={portalLayout ? mobileActionStyle : undefined}
+            style={mobileActionStyle}
           >
-            {portalLayout ? <IconUser size={20} /> : <IconMenu2 size={18} />}
+            {portalLayout ? (
+              <IconUser style={uiControls.iconLarge} />
+            ) : (
+              <IconMenu2 style={uiControls.icon} />
+            )}
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
@@ -352,7 +364,7 @@ function PortalHeaderShell({
             hiddenFrom="sm"
             aria-label={navbarOpened ? "Close navigation" : "Open navigation"}
           >
-            <IconMenu2 size={18} />
+            <IconMenu2 style={uiControls.icon} />
           </ActionIcon>
         ) : null}
       </Box>
@@ -443,7 +455,16 @@ export function SiteHeader({
   return (
     <Container size="xl" h="100%">
       <Group h="100%" justify="space-between" wrap="nowrap">
-        {logo}
+        <Box
+          style={{
+            container: "portal-logo / inline-size",
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+          }}
+        >
+          {logo}
+        </Box>
         {rightControls}
       </Group>
     </Container>

@@ -133,7 +133,7 @@ export default function ServerPicker({
         return (
           <Surface
             key={guild.id}
-            p="lg"
+            p={{ base: "min(var(--mantine-spacing-xs), 3.2vw)", sm: "lg" }}
             tone="soft"
             data-testid={cardTestId}
             data-server-id={guild.id}
@@ -153,11 +153,12 @@ export default function ServerPicker({
               borderWidth: selected ? uiBorders.highlightWidth : undefined,
               borderColor: selected ? uiColors.highlightBorder : undefined,
               cursor: disabled ? "not-allowed" : "pointer",
-              transition: "transform 120ms ease, box-shadow 120ms ease",
+              transition:
+                "transform var(--bl-duration-fast) var(--bl-ease-standard), box-shadow var(--bl-duration-fast) var(--bl-ease-standard)",
             }}
           >
             <Stack gap="sm">
-              <Group justify="space-between" align="center" wrap="nowrap">
+              <Group justify="space-between" align="center" gap="xs">
                 <Group gap="sm" align="center">
                   <Avatar
                     src={iconUrl ?? undefined}
@@ -168,7 +169,9 @@ export default function ServerPicker({
                   >
                     {guild.name.slice(0, 2).toUpperCase()}
                   </Avatar>
-                  <Text fw={600}>{guild.name}</Text>
+                  <Text fw={600} style={{ overflowWrap: "anywhere" }}>
+                    {guild.name}
+                  </Text>
                 </Group>
                 <Group gap="xs" align="center">
                   {selected ? (

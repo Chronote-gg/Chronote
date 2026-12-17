@@ -54,7 +54,8 @@ function MeetingSourcePicker({
           <MeetingSourceIcon source={selectedSource} compact />
         ) : undefined
       }
-      leftSectionWidth={selectedSource ? 40 : undefined}
+      leftSectionWidth={selectedSource ? "var(--bl-control-md)" : undefined}
+      rightSectionWidth="var(--bl-target-touch)"
       leftSectionPointerEvents="none"
       renderOption={({ option }) => {
         const source = sourcesByValue.get(option.value);

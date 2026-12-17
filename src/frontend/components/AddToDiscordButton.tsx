@@ -1,5 +1,6 @@
 import { Button, type ButtonProps } from "@mantine/core";
 import { IconArrowRight } from "@tabler/icons-react";
+import { uiControls } from "../uiTokens";
 import { track } from "../services/analytics";
 import { buildInstallUrl } from "../utils/discordInvite";
 
@@ -20,10 +21,8 @@ export function AddToDiscordButton({
       component="a"
       href={buildInstallUrl({ ctaLocation: location })}
       size={size}
-      radius="md"
-      fw={600}
       data-testid={testId}
-      rightSection={<IconArrowRight size={18} />}
+      rightSection={<IconArrowRight style={uiControls.icon} />}
       onClick={() => track("add_to_discord_clicked", { location })}
     >
       Add to Discord
