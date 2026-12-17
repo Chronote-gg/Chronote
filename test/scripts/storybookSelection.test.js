@@ -1,9 +1,12 @@
 /** @jest-environment node */
+import { execFileSync, spawnSync } from "node:child_process";
+import { execPath } from "node:process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "@jest/globals";
 import { buildSync } from "esbuild";
 import picomatch from "picomatch";
 import { parse } from "yaml";
+import { bash } from "./bash.js";
 
 const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
@@ -52,6 +55,7 @@ test("always runs the affected checks when their direct inputs change", () => {
         ".github/workflows/ci.yml",
         ".github/workflows/ci-core.yml",
         "src/frontend/**",
+        "scripts/ci-install-chromium.sh",
       ]),
     );
   }
@@ -113,6 +117,77 @@ test("protects the shared utilities reached by browser code and fixtures", () =>
     expect(protectedPath("src/utils/daveLossTiming.ts")).toBe(false);
     expect(protectedPath("src/utils/opusDiagnosticDecoder.ts")).toBe(false);
   }
+});
+
+test("Linux functional checks use the same headless Chromium setup", () => {
+  const setup = "bash scripts/ci-install-chromium.sh";
+  for (const [job, command] of [
+    [core.jobs["storybook-build"], "yarn test-storybook"],
+    [core.jobs.e2e, "yarn test:e2e"],
+    [workflow("deploy-staging").jobs["e2e-tests"], "yarn test:e2e"],
+  ]) {
+    const install = job.steps.findIndex((step) => step.run === setup);
+    expect(install).toBeGreaterThan(-1);
+    expect(install).toBeLessThan(
+      job.steps.findIndex((step) => step.run?.includes(command)),
+    );
+  }
+  expect(visual.steps.some((step) => step.run === setup)).toBe(false);
+});
+
+test("the Linux E2E project can use the Chromium headless shell", () => {
+  // Load the actual device defaults without importing the mock server environment into Jest.
+  const projects = execFileSync(
+    execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import config from "./playwright.config.ts";
+       console.log(JSON.stringify(config.projects.map(p => ({...config.use, ...p.use}))));`,
+    ],
+    { encoding: "utf8", stdio: "pipe" },
+  );
+  for (const use of JSON.parse(projects)) {
+    expect(use.browserName ?? use.defaultBrowserType).toBe("chromium");
+    expect(use.channel ?? use.launchOptions?.channel).toBeUndefined();
+    expect(use.headless ?? use.launchOptions?.headless).not.toBe(false);
+  }
+});
+
+test.each([
+  ["ready", 0, 1],
+  ["download-error", 0, 1],
+  ["missing", 0, 2],
+  ["timeout", 0, 2],
+  ["broken", 1, 2],
+  ["apt-error", 17, 1],
+])("Chromium setup on a %s runner", (state, status, probes) => {
+  const script = readFileSync("scripts/ci-install-chromium.sh", "utf8");
+  const result = spawnSync(bash, ["-s"], {
+    encoding: "utf8",
+    input: `PATH=/empty
+state=${state}
+repaired=false
+yarn() {
+  if [[ "$*" == *--with-deps* ]]; then
+    echo repair
+    if [[ "$state" == apt-error ]]; then return 17; fi
+    repaired=true
+  elif [[ "$state" == download-error ]]; then
+    return 1
+  fi
+}
+timeout() {
+  [[ "$*" == "-k 5s 60s node --input-type=module -e "* ]] || exit 2
+  echo launch
+  if [[ "$state" == timeout && "$repaired" == false ]]; then return 124; fi
+  [[ "$state" == ready || ( "$state" != broken && "$repaired" == true ) ]]
+}
+${script.replaceAll("\r\n", "\n")}`,
+  });
+  expect(result.status).toBe(status);
+  expect(result.stdout.match(/^launch$/gm)).toHaveLength(probes);
+  expect(result.stdout.includes("repair")).toBe(state !== "ready");
 });
 
 test("uses an explicit skip and keeps Core CI defaults for other callers", () => {

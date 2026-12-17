@@ -3,6 +3,7 @@ import { expect, test } from "@jest/globals";
 import { readFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { parse } from "yaml";
+import { bash } from "./bash.js";
 import process from "node:process";
 
 const role =
@@ -207,7 +208,7 @@ test.each([
     const preflight = parse(
       readFileSync(".github/workflows/deploy-staging.yml", "utf8"),
     ).jobs["deploy-target-preflight"].steps[0].run;
-    const result = spawnSync("bash", ["-c", preflight], {
+    const result = spawnSync(bash, ["-c", preflight], {
       env: {
         ...process.env,
         AWS_ACCOUNT_ID: "123456789012",

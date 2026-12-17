@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "@jest/globals";
 import { parse } from "yaml";
+import { bash } from "./bash.js";
 
 const DEPLOY_SCRIPT = "node scripts/deployment/deploy.cjs";
 const SELECTED_DEPLOY_SCRIPT = 'node "scripts/deployment/$script.cjs"';
@@ -345,7 +346,7 @@ test.each([
     "scripts/deployment/install-test-ffmpeg.sh",
     "utf8",
   ).replace(/\r\n/g, "\n");
-  const result = spawnSync("bash", ["-s"], {
+  const result = spawnSync(bash, ["-s"], {
     encoding: "utf8",
     input: `PATH=/empty
 attempt=0
