@@ -1,5 +1,6 @@
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { parseFlagValue } from "../langfuse/flags";
 import { listFeedbackEntries } from "../../src/services/adminFeedbackService";
 import { listGuildRolesCached } from "../../src/services/discordCacheService";
 import { getMeetingHistoryService } from "../../src/services/meetingHistoryService";
@@ -22,14 +23,6 @@ import {
 const DEFAULT_LIMIT = 25;
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const IGNORED_OUTPUT_SUFFIX = ".harvested.json";
-
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
-  }
-  return process.argv[index + 1];
-}
 
 /**
  * Canonicalizes as much of a path as exists on disk, keeping the segments that

@@ -4,6 +4,8 @@ import BillingRenewalStatus from "../../src/frontend/components/BillingRenewalSt
 import BillingPaymentHistory from "../../src/frontend/components/BillingPaymentHistory";
 import { renderWithMantine } from "./testUtils";
 import { renewalQuote } from "../fixtures/renewal";
+import type { RenewalState } from "../../src/types/renewal";
+
 const actions = () => ({
   onConfirm: jest.fn(),
   onCheckStatus: jest.fn(),
@@ -12,23 +14,41 @@ const actions = () => ({
   busy: false,
   canManageBilling: true,
 });
-it("shows verified exclusive renewal terms and submits exactly the displayed consent", () => {
+
+function readyRenewalState(): RenewalState {
+  return {
+    kind: "off",
+    tier: "basic",
+    endsAt: renewalQuote.terms.renewsAt,
+    action: {
+      kind: "ready",
+      quoteToken: "signed-quote",
+      expiresAt: 1300000,
+      terms: renewalQuote.terms,
+    },
+  };
+}
+
+function expectStatusCheckWithoutBillingAccess(
+  state: Extract<RenewalState, { kind: "processing" | "needs_review" }>,
+) {
   const callbacks = actions();
   renderWithMantine(
     <BillingRenewalStatus
       {...callbacks}
-      state={{
-        kind: "off",
-        tier: "basic",
-        endsAt: renewalQuote.terms.renewsAt,
-        action: {
-          kind: "ready",
-          quoteToken: "signed-quote",
-          expiresAt: 1300000,
-          terms: renewalQuote.terms,
-        },
-      }}
+      canManageBilling={false}
+      state={state}
     />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  expect(callbacks.onCheckStatus).toHaveBeenCalledWith("existing-operation");
+  expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
+}
+
+it("shows verified exclusive renewal terms and submits exactly the displayed consent", () => {
+  const callbacks = actions();
+  renderWithMantine(
+    <BillingRenewalStatus {...callbacks} state={readyRenewalState()} />,
   );
   expect(screen.getByText("Renewal off")).toBeTruthy();
   expect(
@@ -72,17 +92,7 @@ it("never offers payer actions to another manager, including inconsistent ready 
     <BillingRenewalStatus
       {...callbacks}
       canManageBilling={false}
-      state={{
-        kind: "off",
-        tier: "basic",
-        endsAt: renewalQuote.terms.renewsAt,
-        action: {
-          kind: "ready",
-          quoteToken: "signed-quote",
-          expiresAt: 1300000,
-          terms: renewalQuote.terms,
-        },
-      }}
+      state={readyRenewalState()}
     />,
   );
   expect(
@@ -164,21 +174,11 @@ it("preserves readable payment summary without exposing another payer's portal",
   expect(screen.getByText(/original payer/)).toBeTruthy();
 });
 it("lets an original claimant check a pending operation while receipt permission is unavailable", () => {
-  const callbacks = actions();
-  renderWithMantine(
-    <BillingRenewalStatus
-      {...callbacks}
-      canManageBilling={false}
-      state={{
-        kind: "processing",
-        operationId: "existing-operation",
-        endsAt: renewalQuote.terms.renewsAt,
-      }}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-  expect(callbacks.onCheckStatus).toHaveBeenCalledWith("existing-operation");
-  expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
+  expectStatusCheckWithoutBillingAccess({
+    kind: "processing",
+    operationId: "existing-operation",
+    endsAt: renewalQuote.terms.renewsAt,
+  });
 });
 it("retains previous-subscription summary without granting receipt-account access", () => {
   renderWithMantine(
@@ -197,21 +197,11 @@ it("retains previous-subscription summary without granting receipt-account acces
   ).toBeNull();
 });
 it("keeps review-operation status checks available without receipt access", () => {
-  const callbacks = actions();
-  renderWithMantine(
-    <BillingRenewalStatus
-      {...callbacks}
-      canManageBilling={false}
-      state={{
-        kind: "needs_review",
-        operationId: "existing-operation",
-        knownEndsAt: renewalQuote.terms.renewsAt,
-      }}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
-  expect(callbacks.onCheckStatus).toHaveBeenCalledWith("existing-operation");
-  expect(screen.queryByRole("button", { name: "Manage billing" })).toBeNull();
+  expectStatusCheckWithoutBillingAccess({
+    kind: "needs_review",
+    operationId: "existing-operation",
+    knownEndsAt: renewalQuote.terms.renewsAt,
+  });
 });
 it.each([true, false])(
   "keeps a known payment problem visible with payer permission %s",

@@ -71,7 +71,9 @@ Open **Meetings** in the portal to browse recordings you can access across serve
 
 Check **Only meetings I attended** to show conversations you participated in. Creating a recording or receiving a shared recording does not count as attendance. Use **Load more** for older results. **Search loaded meetings** searches the recordings already loaded, and the count describes those loaded results.
 
-Open a meeting to read its notes and transcript, then close it to return to your filters. Old server Library links and direct meeting links still open the matching destination. Uploads, personal settings, Ask, billing and server settings remain available with their existing permissions.
+Use **Clear filters** to reset your search and filters while keeping the selected source. This action appears when a filter or search is active.
+
+Select a meeting to read its notes and transcript. With a keyboard, press **Tab** to move between meetings, **Enter** to open one and **Escape** to return to its row. Old server Library links and direct meeting links still open the matching destination. Uploads, personal settings, Ask, billing and server settings remain available with their existing permissions.
 
 Optional setup can wait until after your first recording. Expand **Optional setup** on the guide for `/context` and `/autorecord`, or use Server Settings to choose a default notes channel. Existing command and settings permissions still apply. `/onboard` has been retired; old wizard controls link to the portal without changing settings.
 

@@ -51,11 +51,7 @@ describe("GuildContext", () => {
       error: null,
     });
 
-    render(
-      <GuildProvider>
-        <GuildProbe onCapture={() => {}} />
-      </GuildProvider>,
-    );
+    render(guildProbe());
 
     await waitFor(() => {
       expect(screen.getByTestId("guild-state")).toHaveAttribute(
@@ -77,11 +73,7 @@ describe("GuildContext", () => {
       error: null,
     });
 
-    render(
-      <GuildProvider>
-        <GuildProbe onCapture={() => {}} />
-      </GuildProvider>,
-    );
+    render(guildProbe());
 
     await waitFor(() => {
       expect(screen.getByTestId("guild-state")).toHaveAttribute(
@@ -99,11 +91,7 @@ describe("GuildContext", () => {
       error: { data: { code: "UNAUTHORIZED" } },
     });
 
-    render(
-      <GuildProvider>
-        <GuildProbe onCapture={() => {}} />
-      </GuildProvider>,
-    );
+    render(guildProbe());
 
     await waitFor(() => {
       expect(screen.getByTestId("guild-state")).toHaveAttribute(

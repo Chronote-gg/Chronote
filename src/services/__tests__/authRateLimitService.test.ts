@@ -2,8 +2,7 @@
 
 import { describe, expect, test } from "@jest/globals";
 import express from "express";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { listenApiServer, closeServer } from "../../testSupport/apiServer";
 import { createAuthRateLimiter } from "../authRateLimitService";
 
 const AUTHENTICATED_HEADER = "x-test-authenticated";
@@ -30,15 +29,8 @@ const startServer = (options: { wasAuthenticated?: boolean }) => {
     res.status(400).json({ error: "invalid_request" });
   });
 
-  const server = app.listen(0);
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${port}` };
+  return listenApiServer(app);
 };
-
-const closeServer = async (server: http.Server) =>
-  new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
 
 const statusesFor = async (baseUrl: string, authenticated: boolean) => {
   const statuses: number[] = [];

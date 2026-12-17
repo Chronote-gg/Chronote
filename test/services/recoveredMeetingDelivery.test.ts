@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import "./meetingUpdateDeliveryRuntime";
-import { deliveryFixture } from "./meetingUpdateDelivery.fixture";
+import {
+  activeDeliveryFor,
+  deliveryFixture,
+} from "./meetingUpdateDelivery.fixture";
 import { recoveredFixture } from "./recoveredMeetingLayout.fixture";
 import {
   initializeDeliveryClock,
@@ -9,7 +12,6 @@ import {
 } from "./meetingUpdateDelivery.harness";
 import {
   meetingUpdateDeliverySchema,
-  requestMeetingUpdateDelivery,
   type MeetingUpdateMutation,
 } from "../../src/types/meetingUpdateDelivery";
 import { now } from "../types/meetingUpdateDelivery.fixture";
@@ -36,13 +38,7 @@ async function change(
     mutation,
     mutationId: crypto.randomUUID(),
     at: now,
-    nextDelivery: requestMeetingUpdateDelivery({
-      history: row,
-      mutation,
-      revision: crypto.randomUUID(),
-      now,
-      policy: { kind: "active" },
-    }),
+    nextDelivery: activeDeliveryFor(row, mutation),
   });
   expect(result.kind).toBe("committed");
 }

@@ -2,20 +2,17 @@
 import { getOfferUsageRepository } from "../../src/repositories/offerUsageRepository";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { advanceAttempt } from "../../src/repositories/purchaseAttemptRepository";
-import type { PurchaseAttempt } from "../../src/types/purchase";
+import {
+  offerPurchaseOperation,
+  offerSubscriptionPointer,
+} from "../fixtures/offerLedger";
 
 const guildId = "111111111111111111";
-const operation: PurchaseAttempt = {
-  guildId,
+const operation = offerPurchaseOperation(guildId, {
   attemptId: "op-one",
-  revision: "op-r1",
   payerId: "payer-one",
-  mode: "test",
-  fingerprint: "terms",
-  createdAt: 100,
   state: "preparing",
-  checkout: {},
-};
+});
 const monthly = {
   guildId,
   mode: "test" as const,
@@ -110,15 +107,15 @@ test("settled credit-covered monthly use does not consume the separate annual of
 test("a used offer survives replacement of the subscription, payer and purchase operation", async () => {
   expect(await write(monthly)).toBe(true);
   expect(await write(settled, monthly)).toBe(true);
-  getMockStore().subscriptions.set(guildId, {
+  getMockStore().subscriptions.set(
     guildId,
-    tier: "free",
-    status: "canceled",
-    subscriptionType: "stripe",
-    startDate: "now",
-    stripeSubscriptionId: "sub-replacement",
-    stripeSyncRevision: "new",
-  });
+    offerSubscriptionPointer(guildId, {
+      tier: "free",
+      status: "canceled",
+      stripeSubscriptionId: "sub-replacement",
+      stripeSyncRevision: "new",
+    }),
+  );
   const newOperation = {
     ...operation,
     attemptId: "op-two",
@@ -159,15 +156,15 @@ test("a stale operation cannot consume or release the current reservation", asyn
 
 test("a stale subscription revision cannot reserve or finalize use", async () => {
   const expected = pointer();
-  getMockStore().subscriptions.set(guildId, {
+  getMockStore().subscriptions.set(
     guildId,
-    tier: "basic",
-    status: "active",
-    subscriptionType: "stripe",
-    startDate: "now",
-    stripeSubscriptionId: "sub-other",
-    stripeSyncRevision: "r2",
-  });
+    offerSubscriptionPointer(guildId, {
+      tier: "basic",
+      status: "active",
+      stripeSubscriptionId: "sub-other",
+      stripeSyncRevision: "r2",
+    }),
+  );
   expect(
     await repo.compareAndWrite({
       next: monthly,
@@ -230,15 +227,15 @@ test("reads return isolated records and a different server or mode has no use", 
 });
 
 test("ordinary historical paid subscriptions have no offer usage", async () => {
-  getMockStore().subscriptions.set(guildId, {
+  getMockStore().subscriptions.set(
     guildId,
-    tier: "basic",
-    status: "canceled",
-    subscriptionType: "stripe",
-    startDate: "now",
-    stripeSubscriptionId: "sub-ordinary",
-    stripeSyncRevision: "ordinary",
-  });
+    offerSubscriptionPointer(guildId, {
+      tier: "basic",
+      status: "canceled",
+      stripeSubscriptionId: "sub-ordinary",
+      stripeSyncRevision: "ordinary",
+    }),
+  );
   expect(await repo.get(guildId, "basic_intro_v1", "test")).toBeUndefined();
   expect(
     await repo.get(guildId, "basic_annual_intro_v1", "test"),

@@ -13,6 +13,7 @@ import {
 import { useMediaQuery } from "@mantine/hooks";
 import {
   IconMenu2,
+  IconUser,
   IconMoonStars,
   IconSun,
   IconBrandGithub,
@@ -174,7 +175,10 @@ function ThemeToggle({ isDark, onToggle }: ThemeToggleProps) {
   );
 }
 
+const mobileActionStyle = { minWidth: 44, minHeight: 44 };
+
 type HeaderActionsProps = {
+  portalLayout: boolean;
   isSuperAdmin: boolean;
   showPortalCta: boolean;
   authState: AuthState;
@@ -191,6 +195,7 @@ type HeaderActionsProps = {
 };
 
 function HeaderActions({
+  portalLayout,
   isSuperAdmin,
   showPortalCta,
   authState,
@@ -207,15 +212,27 @@ function HeaderActions({
 }: HeaderActionsProps) {
   if (isMobile) {
     return (
-      <Menu position="bottom-end" withinPortal>
+      <Menu
+        position="bottom-end"
+        withinPortal
+        styles={
+          portalLayout
+            ? {
+                item: { minHeight: 44 },
+                dropdown: { maxWidth: "calc(100vw - 16px)" },
+              }
+            : undefined
+        }
+      >
         <Menu.Target>
           <ActionIcon
             variant="outline"
             size="lg"
             aria-label="Open account menu"
             data-testid="header-menu"
+            style={portalLayout ? mobileActionStyle : undefined}
           >
-            <IconMenu2 size={18} />
+            {portalLayout ? <IconUser size={20} /> : <IconMenu2 size={18} />}
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
@@ -315,7 +332,7 @@ function PortalHeaderShell({
         display: "grid",
         gridTemplateColumns: isMobile
           ? "auto minmax(0, 1fr) auto"
-          : "minmax(0, 1fr) auto minmax(0, 1fr)",
+          : "minmax(0, 1fr) minmax(40px, 12rem) minmax(max-content, 1fr)",
         alignItems: "center",
       }}
     >
@@ -325,7 +342,13 @@ function PortalHeaderShell({
             variant="subtle"
             color="gray"
             size="lg"
-            onClick={onNavbarToggle}
+            style={mobileActionStyle}
+            aria-controls="portal-navigation"
+            aria-expanded={navbarOpened}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onNavbarToggle();
+            }}
             hiddenFrom="sm"
             aria-label={navbarOpened ? "Close navigation" : "Open navigation"}
           >
@@ -333,7 +356,15 @@ function PortalHeaderShell({
           </ActionIcon>
         ) : null}
       </Box>
-      <Box style={{ justifySelf: "center" }}>{logo}</Box>
+      <Box
+        style={{
+          container: "portal-logo / inline-size",
+          display: "grid",
+          justifyItems: "center",
+        }}
+      >
+        {logo}
+      </Box>
       <Box style={{ justifySelf: "end", paddingRight: headerPaddingRight }}>
         {rightControls}
       </Box>
@@ -373,11 +404,12 @@ export function SiteHeader({
       : "/portal";
   const isSuperAdmin =
     authState === "authenticated" && Boolean(user?.isSuperAdmin);
-  const headerPaddingRight = isMobile ? theme.spacing.xs : theme.spacing.sm;
+  const headerPaddingRight = isMobile ? "0px" : theme.spacing.sm;
 
   const logo = <SiteHeaderLogo isMobile={isMobile} />;
   const rightControls = (
     <HeaderActions
+      portalLayout={isPortalLayout}
       isSuperAdmin={isSuperAdmin}
       showPortalCta={showPortalCta}
       authState={authState}

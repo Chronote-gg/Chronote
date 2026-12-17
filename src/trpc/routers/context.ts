@@ -102,144 +102,46 @@ const set = manageGuildProcedure
     await ensureBotPresence(ctx, input.serverId);
     const scope = { scope: "server", guildId: input.serverId } as const;
     const tasks: Promise<void>[] = [];
-    if (input.context !== undefined) {
-      const trimmed = input.context.trim();
-      if (trimmed.length > 0) {
-        tasks.push(
-          setConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.context,
-            trimmed,
-            ctx.user.id,
-          ),
-        );
-      } else {
-        tasks.push(
-          clearConfigOverrideForScope(scope, SERVER_CONTEXT_KEYS.context),
-        );
-      }
-    }
-    if (input.defaultNotesChannelId !== undefined) {
-      if (input.defaultNotesChannelId) {
-        tasks.push(
-          setConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.defaultNotesChannelId,
-            input.defaultNotesChannelId,
-            ctx.user.id,
-          ),
-        );
-      } else {
-        tasks.push(
-          clearConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.defaultNotesChannelId,
-          ),
-        );
-      }
-    }
+    const queueOverride = (
+      key: (typeof SERVER_CONTEXT_KEYS)[keyof typeof SERVER_CONTEXT_KEYS],
+      value: string | boolean | null | undefined,
+    ) => {
+      if (value === undefined) return;
+      tasks.push(
+        value === null || value === ""
+          ? clearConfigOverrideForScope(scope, key)
+          : setConfigOverrideForScope(scope, key, value, ctx.user.id),
+      );
+    };
+
+    queueOverride(SERVER_CONTEXT_KEYS.context, input.context?.trim());
+    queueOverride(
+      SERVER_CONTEXT_KEYS.defaultNotesChannelId,
+      input.defaultNotesChannelId,
+    );
     if (input.defaultTags !== undefined) {
-      const normalized = normalizeTags(input.defaultTags);
-      if (normalized) {
-        tasks.push(
-          setConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.defaultTags,
-            normalized.join(", "),
-            ctx.user.id,
-          ),
-        );
-      } else {
-        tasks.push(
-          clearConfigOverrideForScope(scope, SERVER_CONTEXT_KEYS.defaultTags),
-        );
-      }
-    }
-    if (input.liveVoiceEnabled !== undefined) {
-      tasks.push(
-        setConfigOverrideForScope(
-          scope,
-          SERVER_CONTEXT_KEYS.liveVoiceEnabled,
-          input.liveVoiceEnabled,
-          ctx.user.id,
-        ),
+      queueOverride(
+        SERVER_CONTEXT_KEYS.defaultTags,
+        normalizeTags(input.defaultTags)?.join(", ") ?? null,
       );
     }
-    if (input.liveVoiceCommandsEnabled !== undefined) {
-      tasks.push(
-        setConfigOverrideForScope(
-          scope,
-          SERVER_CONTEXT_KEYS.liveVoiceCommandsEnabled,
-          input.liveVoiceCommandsEnabled,
-          ctx.user.id,
-        ),
-      );
-    }
-    if (input.liveVoiceTtsVoice !== undefined) {
-      if (input.liveVoiceTtsVoice) {
-        tasks.push(
-          setConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.liveVoiceTtsVoice,
-            input.liveVoiceTtsVoice,
-            ctx.user.id,
-          ),
-        );
-      } else {
-        tasks.push(
-          clearConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.liveVoiceTtsVoice,
-          ),
-        );
-      }
-    }
-    if (input.chatTtsEnabled !== undefined) {
-      tasks.push(
-        setConfigOverrideForScope(
-          scope,
-          SERVER_CONTEXT_KEYS.chatTtsEnabled,
-          input.chatTtsEnabled,
-          ctx.user.id,
-        ),
-      );
-    }
-    if (input.chatTtsVoice !== undefined) {
-      if (input.chatTtsVoice) {
-        tasks.push(
-          setConfigOverrideForScope(
-            scope,
-            SERVER_CONTEXT_KEYS.chatTtsVoice,
-            input.chatTtsVoice,
-            ctx.user.id,
-          ),
-        );
-      } else {
-        tasks.push(
-          clearConfigOverrideForScope(scope, SERVER_CONTEXT_KEYS.chatTtsVoice),
-        );
-      }
-    }
-    if (input.askMembersEnabled !== undefined) {
-      tasks.push(
-        setConfigOverrideForScope(
-          scope,
-          SERVER_CONTEXT_KEYS.askMembersEnabled,
-          input.askMembersEnabled,
-          ctx.user.id,
-        ),
-      );
-    }
-    if (input.askSharingPolicy !== undefined) {
-      tasks.push(
-        setConfigOverrideForScope(
-          scope,
-          SERVER_CONTEXT_KEYS.askSharingPolicy,
-          input.askSharingPolicy,
-          ctx.user.id,
-        ),
-      );
-    }
+    queueOverride(SERVER_CONTEXT_KEYS.liveVoiceEnabled, input.liveVoiceEnabled);
+    queueOverride(
+      SERVER_CONTEXT_KEYS.liveVoiceCommandsEnabled,
+      input.liveVoiceCommandsEnabled,
+    );
+    queueOverride(
+      SERVER_CONTEXT_KEYS.liveVoiceTtsVoice,
+      input.liveVoiceTtsVoice,
+    );
+    queueOverride(SERVER_CONTEXT_KEYS.chatTtsEnabled, input.chatTtsEnabled);
+    queueOverride(SERVER_CONTEXT_KEYS.chatTtsVoice, input.chatTtsVoice);
+    queueOverride(
+      SERVER_CONTEXT_KEYS.askMembersEnabled,
+      input.askMembersEnabled,
+    );
+    queueOverride(SERVER_CONTEXT_KEYS.askSharingPolicy, input.askSharingPolicy);
+
     if (tasks.length === 0) {
       return { ok: true };
     }

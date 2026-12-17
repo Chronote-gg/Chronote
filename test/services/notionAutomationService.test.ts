@@ -1,11 +1,13 @@
 /** @jest-environment node */
 import { jest } from "@jest/globals";
 jest.mock("../../src/services/runtimeApiOperationService", () => ({
-  runRuntimeApiOperation: jest.requireActual("../fixtures/notionOwner")
-    .runTestNotionOperation,
+  runRuntimeApiOperation: jest.requireActual<
+    typeof import("../fixtures/notionOwner")
+  >("../fixtures/notionOwner").runTestNotionOperation,
 }));
 import { withTestNotionOwner } from "../fixtures/notionOwner";
 import type { MeetingHistory } from "../../src/types/db";
+import { makeNotionMeetings } from "../../src/testSupport/notionMeetings";
 import type {
   NotionAutomationConfig,
   NotionAutomationMeetingExport,
@@ -65,19 +67,7 @@ import {
   retryNotionAutomationExport,
 } from "../../src/services/notionAutomationService";
 
-const meeting: MeetingHistory = {
-  guildId: "guild-1",
-  channelId_timestamp: "channel-1#2026-05-08T12:00:00.000Z",
-  meetingId: "meeting-1",
-  channelId: "channel-1",
-  timestamp: "2026-05-08T12:00:00.000Z",
-  notes: "Meeting notes",
-  notesVersion: 4,
-  participants: [],
-  duration: 600,
-  transcribeMeeting: true,
-  generateNotes: true,
-};
+const { meeting, personalMeeting } = makeNotionMeetings("owner-1");
 
 const automationConfig: NotionAutomationConfig = {
   guildId: meeting.guildId,
@@ -106,16 +96,6 @@ const existingExport: NotionAutomationMeetingExport = {
   attemptCount: 2,
   lastAttemptAt: "2026-05-08T12:05:00.000Z",
   lastExportedAt: "2026-05-08T12:02:00.000Z",
-};
-
-const personalMeeting: MeetingHistory = {
-  ...meeting,
-  guildId: "personal:owner-1",
-  channelId_timestamp: "personal#2026-05-08T12:00:00.000Z",
-  channelId: "personal",
-  ownershipScope: "personal",
-  ownerUserId: "owner-1",
-  meetingCreatorId: "owner-1",
 };
 
 const personalAutomationConfig: NotionAutomationConfig = {

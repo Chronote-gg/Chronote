@@ -141,6 +141,18 @@ function alarmConsoleUrl(region, alarmName) {
   return `https://${region}.console.aws.amazon.com/cloudwatch/home?region=${region}#alarmsV2:alarm/${encoded}`;
 }
 
+function parseAlarmTrigger(trigger) {
+  return {
+    metric: trigger?.MetricName ?? "",
+    namespace: trigger?.Namespace ?? "",
+    statistic: trigger?.Statistic ?? "",
+    period: trigger?.Period,
+    evaluationPeriods: trigger?.EvaluationPeriods,
+    threshold: trigger?.Threshold,
+    comparisonOperator: trigger?.ComparisonOperator ?? "",
+  };
+}
+
 /**
  * Parse a CloudWatch Alarm SNS message into a structured object.
  * The message JSON shape is documented at:
@@ -155,13 +167,7 @@ export function parseAlarmMessage(raw) {
     oldState: msg.OldStateValue ?? "UNKNOWN",
     reason: msg.NewStateReason ?? "",
     region: resolveRegionCode(msg.Region),
-    metric: msg.Trigger?.MetricName ?? "",
-    namespace: msg.Trigger?.Namespace ?? "",
-    statistic: msg.Trigger?.Statistic ?? "",
-    period: msg.Trigger?.Period,
-    evaluationPeriods: msg.Trigger?.EvaluationPeriods,
-    threshold: msg.Trigger?.Threshold,
-    comparisonOperator: msg.Trigger?.ComparisonOperator ?? "",
+    ...parseAlarmTrigger(msg.Trigger),
     timestamp: msg.StateChangeTime ?? new Date().toISOString(),
   };
 }

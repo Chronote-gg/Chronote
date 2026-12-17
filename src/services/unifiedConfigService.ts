@@ -178,37 +178,44 @@ const resolveScopeOverrides = async (
   };
 };
 
-const resolveEntryValue = (params: {
-  entry: ConfigEntry;
+type SnapshotSources = {
   chain: ConfigScope[];
   overrides: OverrideMaps;
   globalValues: Record<string, unknown>;
   missingRequired: Set<string>;
-}): { value: unknown; source: ResolvedConfigValue["source"] } | null => {
-  const { entry, chain, overrides, globalValues, missingRequired } = params;
+};
+
+type ScopedValue = Pick<ResolvedConfigValue, "source" | "value">;
+
+function readScopeValue(
+  { globalValues, overrides }: SnapshotSources,
+  scope: ConfigScope,
+  key: string,
+): ScopedValue | null {
+  if (scope === "global") {
+    return Object.hasOwn(globalValues, key)
+      ? { value: globalValues[key], source: "appconfig" }
+      : null;
+  }
+
+  const map = overrides[scope] ?? EMPTY_MAP;
+  return map.has(key) ? { value: map.get(key), source: scope } : null;
+}
+
+function resolveEntryValue(
+  entry: ConfigEntry,
+  sources: SnapshotSources,
+): ScopedValue | null {
+  const { chain, missingRequired } = sources;
   const hasDefault = entry.defaultValue !== undefined;
 
   for (const scope of chain) {
     const scopeConfig = resolveScopeConfig(entry, scope);
     if (!scopeConfig.enabled) continue;
 
-    if (scope === "global") {
-      if (Object.hasOwn(globalValues, entry.key)) {
-        return {
-          value: (globalValues as Record<string, unknown>)[entry.key],
-          source: "appconfig",
-        };
-      }
-      if (scopeConfig.required && !hasDefault) {
-        missingRequired.add(entry.key);
-      }
-      continue;
-    }
+    const resolved = readScopeValue(sources, scope, entry.key);
+    if (resolved) return resolved;
 
-    const map = overrides[scope] ?? EMPTY_MAP;
-    if (map.has(entry.key)) {
-      return { value: map.get(entry.key), source: scope };
-    }
     if (scopeConfig.required && !hasDefault) {
       missingRequired.add(entry.key);
     }
@@ -219,7 +226,7 @@ const resolveEntryValue = (params: {
   }
 
   return null;
-};
+}
 
 export async function resolveConfigSnapshot(
   context: ConfigResolveContext,
@@ -229,18 +236,13 @@ export async function resolveConfigSnapshot(
   const globalValues = await getGlobalConfigValues(options);
   const overrides = await resolveScopeOverrides(context, options.signal);
   const missingRequired = new Set<string>();
+  const sources = { chain, overrides, globalValues, missingRequired };
 
   const values: Record<string, ResolvedConfigValue> = {};
 
   const experimentalEntry = getConfigEntry(CONFIG_KEYS.features.experimental);
   const experimentalResolved = experimentalEntry
-    ? resolveEntryValue({
-        entry: experimentalEntry,
-        chain,
-        overrides,
-        globalValues,
-        missingRequired,
-      })
+    ? resolveEntryValue(experimentalEntry, sources)
     : null;
   let experimentalEnabled = false;
   if (experimentalEntry && experimentalResolved) {
@@ -257,20 +259,9 @@ export async function resolveConfigSnapshot(
   }
 
   SNAPSHOT_CONFIG_ENTRIES.forEach((entry) => {
-    const resolved = resolveEntryValue({
-      entry,
-      chain,
-      overrides,
-      globalValues,
-      missingRequired,
-    });
-
-    const fallbackSource: ResolvedConfigValue["source"] =
-      resolved?.source ??
-      (entry.defaultValue === undefined ? "appconfig" : "default");
+    const resolved = resolveEntryValue(entry, sources);
     let value = resolved?.value ?? entry.defaultValue;
-    let source: ResolvedConfigValue["source"] = fallbackSource;
-    let gated = false;
+    let source: ResolvedConfigValue["source"] = resolved?.source ?? "appconfig";
 
     if (value !== undefined) value = coerceStoredValue(entry, value);
 
@@ -291,19 +282,12 @@ export async function resolveConfigSnapshot(
       missingRequired.delete(entry.key);
     }
 
-    if (entry.requiresExperimentalTag && !experimentalEnabled) {
-      if (entry.valueType === "boolean") {
-        value = false;
-      }
+    const gated =
+      Boolean(entry.requiresExperimentalTag && !experimentalEnabled) ||
+      !isTierAllowed(context.tier, entry.minTier);
+    if (gated) {
+      if (entry.valueType === "boolean") value = false;
       source = "gated";
-      gated = true;
-    }
-    if (!isTierAllowed(context.tier, entry.minTier)) {
-      if (entry.valueType === "boolean") {
-        value = false;
-      }
-      source = "gated";
-      gated = true;
     }
 
     values[entry.key] = {

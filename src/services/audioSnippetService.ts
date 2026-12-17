@@ -286,7 +286,7 @@ export function appendSnippetPcm(
   snippet.audioBytes = (snippet.audioBytes ?? 0) + chunk.length;
 }
 
-function getAudioDuration(audio: AudioSnippet): number {
+export function getAudioDuration(audio: AudioSnippet): number {
   return (
     getAudioBytes(audio) / (RECORD_SAMPLE_RATE * CHANNELS * BYTES_PER_SAMPLE)
   );

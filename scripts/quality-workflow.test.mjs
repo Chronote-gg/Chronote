@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const read = (name) =>
   readFileSync(new URL("../" + name, import.meta.url), "utf8");
-const release = "394f47ae323e18291ba5a3136e2e28c0e5b035fb";
+const release = "394db0993b260c864603507c87fad991512d2d63";
 
 function hasVisibleQualityExceptionHeading(template) {
   let inComment = false;
@@ -122,6 +122,13 @@ test("local and broad checks use the shared launcher and consumer contracts", ()
     assert.match(pkg.scripts[name], /test:quality/);
   }
   assert.match(read("scripts/run-shared-quality.mjs"), new RegExp(release));
+  const guide = read("docs/engineering/code-quality.md");
+  assert.ok(guide.includes(`checkout --detach ${release}`));
+  assert.ok(
+    guide.includes(
+      `https://github.com/BASIC-BIT/quality-ratchet/blob/${release}/.agents/skills/quality-refactor/SKILL.md`,
+    ),
+  );
   assert.equal(pkg.devDependencies.jscpd, undefined);
   assert.equal(pkg.devDependencies["@jscpd/tokenizer"], undefined);
   assert.equal(pkg.devDependencies["eslint-plugin-sonarjs"], undefined);

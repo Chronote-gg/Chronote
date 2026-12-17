@@ -10,6 +10,7 @@ import type { MouseEvent, ReactNode } from "react";
 import type { ConfigEntryInput } from "../types/configEntry";
 import FormSelect from "./FormSelect";
 import type { ChannelOption } from "../utils/settingsChannels";
+import type { ConfigUiControl } from "../../config/types";
 import { clampNumberValue, resolveNumberRange } from "../../config/validation";
 import { CONFIG_KEYS } from "../../config/keys";
 
@@ -61,14 +62,10 @@ const formatSelectOptionLabelForKey = (key: string, option: string) => {
   return formatOptionLabel(option);
 };
 
-const AskSharingPolicySegment: CustomRenderer = ({
-  entry,
-  value,
-  onChange,
-  onOverrideIntent,
-  disabled,
-}) => {
-  const options = entry.ui.type === "custom" ? ["off", "server", "public"] : [];
+function renderSegmentedField(
+  { entry, value, onChange, onOverrideIntent, disabled }: ConfigValueFieldProps,
+  options: string[],
+) {
   return (
     <SegmentedControl
       value={typeof value === "string" ? value : ""}
@@ -91,16 +88,34 @@ const AskSharingPolicySegment: CustomRenderer = ({
       disabled={disabled}
     />
   );
-};
+}
 
-const NotesChannelSelect: CustomRenderer = ({
-  entry,
-  value,
-  onChange,
-  onOverrideIntent,
-  disabled,
-  uiContext,
-}) => {
+const AskSharingPolicySegment: CustomRenderer = (props) =>
+  renderSegmentedField(props, ["off", "server", "public"]);
+
+function renderSearchableSelect(
+  { entry, value, onChange, onOverrideIntent, disabled }: ConfigValueFieldProps,
+  data: { value: string; label: string; disabled?: boolean }[],
+  placeholder: string,
+) {
+  return (
+    <FormSelect
+      aria-label={entry.key}
+      data={data}
+      value={typeof value === "string" ? value : null}
+      onChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+      onOptionSubmit={(next) => onOverrideIntent?.(next)}
+      searchable
+      disabled={disabled}
+      placeholder={placeholder}
+    />
+  );
+}
+
+const NotesChannelSelect: CustomRenderer = (props) => {
+  const { value, uiContext } = props;
   const textChannels = uiContext?.textChannels ?? [];
   if (textChannels.length === 0) {
     return (
@@ -116,22 +131,15 @@ const NotesChannelSelect: CustomRenderer = ({
       : undefined;
   return (
     <Stack gap={4}>
-      <FormSelect
-        aria-label={entry.key}
-        data={textChannels.map((channel) => ({
+      {renderSearchableSelect(
+        props,
+        textChannels.map((channel) => ({
           value: channel.value,
           label: channel.label,
           disabled: !channel.botAccess,
-        }))}
-        value={typeof value === "string" ? value : null}
-        onChange={(next) => {
-          if (next !== null) onChange(next);
-        }}
-        onOptionSubmit={(next) => onOverrideIntent?.(next)}
-        searchable
-        disabled={disabled}
-        placeholder="Select a text channel"
-      />
+        })),
+        "Select a text channel",
+      )}
       {!value ? (
         <Text size="xs" c="dimmed">
           Manually started meetings use the channel where the command was run.
@@ -150,15 +158,8 @@ const NotesChannelSelect: CustomRenderer = ({
   );
 };
 
-const TtsVoiceSelect: CustomRenderer = ({
-  entry,
-  value,
-  onChange,
-  onOverrideIntent,
-  disabled,
-  uiContext,
-}) => {
-  const options = uiContext?.ttsVoiceOptions ?? [];
+const TtsVoiceSelect: CustomRenderer = (props) => {
+  const options = props.uiContext?.ttsVoiceOptions ?? [];
   if (options.length === 0) {
     return (
       <Text size="sm" c="dimmed">
@@ -166,20 +167,7 @@ const TtsVoiceSelect: CustomRenderer = ({
       </Text>
     );
   }
-  return (
-    <FormSelect
-      aria-label={entry.key}
-      data={options}
-      value={typeof value === "string" ? value : null}
-      onChange={(next) => {
-        if (next !== null) onChange(next);
-      }}
-      onOptionSubmit={(next) => onOverrideIntent?.(next)}
-      searchable
-      disabled={disabled}
-      placeholder="Select a voice"
-    />
-  );
+  return renderSearchableSelect(props, options, "Select a voice");
 };
 
 const customRenderers: Record<string, CustomRenderer> = {
@@ -188,25 +176,57 @@ const customRenderers: Record<string, CustomRenderer> = {
   TtsVoiceSelect,
 };
 
-export function ConfigValueField({
-  entry,
-  value,
-  onChange,
-  onOverrideIntent,
-  disabled,
-  uiContext,
-}: ConfigValueFieldProps) {
+function renderNumberField(
+  { entry, value, onChange, disabled, uiContext }: ConfigValueFieldProps,
+  ui: Extract<ConfigUiControl, { type: "number" }>,
+) {
+  const range = resolveNumberRange(entry, uiContext?.resolvedValues);
+  const showLimitSources = uiContext?.showLimitSources ?? true;
+  const limitParts: string[] = [];
+  if (range.min !== undefined) {
+    limitParts.push(
+      `Min ${range.min}${
+        showLimitSources && ui.minKey ? ` (from ${ui.minKey})` : ""
+      }`,
+    );
+  }
+  if (range.max !== undefined) {
+    limitParts.push(
+      `Max ${range.max}${
+        showLimitSources && ui.maxKey ? ` (from ${ui.maxKey})` : ""
+      }`,
+    );
+  }
+  return (
+    <Stack gap={4}>
+      <NumberInput
+        aria-label={entry.key}
+        value={typeof value === "number" ? value : undefined}
+        onChange={(next) => {
+          if (typeof next === "number") {
+            onChange(clampNumberValue(next, range));
+          }
+        }}
+        min={range.min}
+        max={range.max}
+        step={ui.step}
+        disabled={disabled}
+      />
+      {limitParts.length > 0 ? (
+        <Text size="xs" c="dimmed">
+          Limits: {limitParts.join(" · ")}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
+
+export function ConfigValueField(props: ConfigValueFieldProps) {
+  const { entry, value, onChange, onOverrideIntent, disabled } = props;
   if (entry.ui.type === "custom") {
     const renderer = customRenderers[entry.ui.renderer];
     if (renderer) {
-      return renderer({
-        entry,
-        value,
-        onChange,
-        onOverrideIntent,
-        disabled,
-        uiContext,
-      });
+      return renderer(props);
     }
     return (
       <Text size="sm" c="dimmed">
@@ -240,49 +260,7 @@ export function ConfigValueField({
   }
 
   if (entry.ui.type === "number") {
-    const range = resolveNumberRange(entry, uiContext?.resolvedValues);
-    const showLimitSources = uiContext?.showLimitSources ?? true;
-    const limitParts: string[] = [];
-    if (range.min !== undefined) {
-      limitParts.push(
-        `Min ${range.min}${
-          showLimitSources && entry.ui.minKey
-            ? ` (from ${entry.ui.minKey})`
-            : ""
-        }`,
-      );
-    }
-    if (range.max !== undefined) {
-      limitParts.push(
-        `Max ${range.max}${
-          showLimitSources && entry.ui.maxKey
-            ? ` (from ${entry.ui.maxKey})`
-            : ""
-        }`,
-      );
-    }
-    return (
-      <Stack gap={4}>
-        <NumberInput
-          aria-label={entry.key}
-          value={typeof value === "number" ? value : undefined}
-          onChange={(next) => {
-            if (typeof next === "number") {
-              onChange(clampNumberValue(next, range));
-            }
-          }}
-          min={range.min}
-          max={range.max}
-          step={entry.ui.step}
-          disabled={disabled}
-        />
-        {limitParts.length > 0 ? (
-          <Text size="xs" c="dimmed">
-            Limits: {limitParts.join(" · ")}
-          </Text>
-        ) : null}
-      </Stack>
-    );
+    return renderNumberField(props, entry.ui);
   }
 
   if (entry.ui.type === "select") {
@@ -305,28 +283,7 @@ export function ConfigValueField({
   }
 
   if (entry.ui.type === "segmented") {
-    return (
-      <SegmentedControl
-        value={typeof value === "string" ? value : ""}
-        onChange={(next) => onChange(next)}
-        onClickCapture={(event) => {
-          if (disabled) return;
-          const clicked =
-            resolveSegmentedClickValue(event) ??
-            (typeof value === "string" ? value : undefined);
-          if (clicked !== undefined) {
-            onOverrideIntent?.(clicked);
-          }
-        }}
-        data={(entry.ui.options ?? []).map((option) => ({
-          value: option,
-          label: formatOptionLabel(option),
-        }))}
-        fullWidth
-        aria-label={entry.key}
-        disabled={disabled}
-      />
-    );
+    return renderSegmentedField(props, entry.ui.options ?? []);
   }
 
   if (entry.ui.type === "text") {

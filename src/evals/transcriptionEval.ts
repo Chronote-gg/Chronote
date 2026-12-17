@@ -291,14 +291,7 @@ function resolveBedrockConfig(): BedrockEvalConfig {
   };
 }
 
-function parseOptions(): EvalOptions {
-  if (hasFlag("--help") || hasFlag("-h")) {
-    console.log(HELP_TEXT);
-    process.exit(0);
-  }
-
-  const file = readFlagValue("--file") ?? readFlagValue("-f") ?? undefined;
-
+function readRunOptions() {
   const runs = Number(readFlagValue("--runs") ?? "5");
   if (!Number.isFinite(runs) || runs <= 0) {
     throw new Error("--runs must be a positive number.");
@@ -319,17 +312,17 @@ function parseOptions(): EvalOptions {
     throw new Error("--delay-ms must be a non-negative number.");
   }
 
-  const prompt = readFlagValue("--prompt");
-  const promptFile = readFlagValue("--prompt-file");
-  const glossaryFile = readFlagValue("--glossary-file");
-  const reference = readFlagValue("--reference");
-  const referenceFile = readFlagValue("--reference-file");
+  return { runs, model, language, temperature, delayMs };
+}
 
-  const providerRaw = (readFlagValue("--provider") ?? "openai").toLowerCase();
-  if (providerRaw !== "openai" && providerRaw !== "bedrock") {
+function readProviderOptions(): Pick<
+  EvalOptions,
+  "provider" | "compareNoPrompt"
+> {
+  const provider = (readFlagValue("--provider") ?? "openai").toLowerCase();
+  if (provider !== "openai" && provider !== "bedrock") {
     throw new Error("Only --provider openai or bedrock is supported for now.");
   }
-  const provider = providerRaw as ProviderName;
   const compareNoPrompt = hasFlag("--compare-no-prompt");
   if (compareNoPrompt && provider !== "openai") {
     throw new Error(
@@ -337,6 +330,10 @@ function parseOptions(): EvalOptions {
     );
   }
 
+  return { provider, compareNoPrompt };
+}
+
+function readDatasetOptions(file: string | undefined) {
   const datasetFlag =
     readFlagValue("--langfuse-dataset") ?? readFlagValue("--dataset");
   const experimentFlag =
@@ -351,27 +348,38 @@ function parseOptions(): EvalOptions {
     throw new Error("Missing required --file argument.");
   }
 
+  return { langfuseDataset, langfuseExperiment, useDataset };
+}
+
+function parseOptions(): EvalOptions {
+  if (hasFlag("--help") || hasFlag("-h")) {
+    console.log(HELP_TEXT);
+    process.exit(0);
+  }
+
+  const file = readFlagValue("--file") ?? readFlagValue("-f") ?? undefined;
+
+  const run = readRunOptions();
+  const prompt = readFlagValue("--prompt");
+  const promptFile = readFlagValue("--prompt-file");
+  const glossaryFile = readFlagValue("--glossary-file");
+  const reference = readFlagValue("--reference");
+  const referenceFile = readFlagValue("--reference-file");
+
   return {
     file,
-    runs,
-    model,
-    language,
-    temperature,
+    ...run,
     prompt,
     promptFile,
     glossaryFile,
-    delayMs,
     trace: hasFlag("--trace"),
     dropPromptLike: hasFlag("--drop-prompt-like"),
     output: readFlagValue("--output"),
     quiet: hasFlag("--quiet"),
     reference,
     referenceFile,
-    provider,
-    langfuseDataset,
-    langfuseExperiment,
-    useDataset,
-    compareNoPrompt,
+    ...readProviderOptions(),
+    ...readDatasetOptions(file),
   };
 }
 
@@ -544,6 +552,29 @@ async function transcribeWithBedrock(
   return extractTranscriptFromBda(payload);
 }
 
+function evaluateTranscript(
+  rawText: string,
+  inputs: BatchInputs,
+  run: number,
+  durationMs: number,
+): EvalResult {
+  const normalized = normalize(rawText);
+  const promptLike = Boolean(
+    (inputs.prompt || inputs.glossary) &&
+    isTranscriptionLikelyPrompt(normalized, inputs.prompt, inputs.glossary),
+  );
+
+  const finalText = inputs.dropPromptLike && promptLike ? "" : normalized;
+
+  return {
+    run,
+    text: finalText,
+    promptLike,
+    trivialText: getTranscriptionTextQuality(finalText).trivial,
+    durationMs,
+  };
+}
+
 async function runTranscriptionBatch(inputs: BatchInputs): Promise<EvalOutput> {
   const results: EvalResult[] = [];
   const counts = new Map<string, number>();
@@ -557,37 +588,16 @@ async function runTranscriptionBatch(inputs: BatchInputs): Promise<EvalOutput> {
     const durationMs = Date.now() - start;
     totalDurationMs += durationMs;
 
-    const normalized = normalize(rawText);
-    const promptLike = Boolean(
-      (inputs.prompt || inputs.glossary) &&
-      isTranscriptionLikelyPrompt(normalized, inputs.prompt, inputs.glossary),
-    );
-
-    const finalText = inputs.dropPromptLike && promptLike ? "" : normalized;
-
-    if (promptLike) {
-      promptLikeCount += 1;
-    }
-
-    const trivialText = getTranscriptionTextQuality(finalText).trivial;
-    if (trivialText) {
-      trivialTextCount += 1;
-    }
-
-    const distributionKey = finalText.length > 0 ? finalText : "[empty]";
+    const result = evaluateTranscript(rawText, inputs, i + 1, durationMs);
+    results.push(result);
+    if (result.promptLike) promptLikeCount += 1;
+    if (result.trivialText) trivialTextCount += 1;
+    const distributionKey = result.text || "[empty]";
     counts.set(distributionKey, (counts.get(distributionKey) ?? 0) + 1);
-
-    results.push({
-      run: i + 1,
-      text: finalText,
-      promptLike: Boolean(promptLike),
-      trivialText,
-      durationMs,
-    });
 
     if (!inputs.quiet) {
       console.log(
-        `[${i + 1}/${inputs.runs}] ${durationMs}ms ${promptLike ? "[prompt-like] " : ""}${finalText}`,
+        `[${i + 1}/${inputs.runs}] ${durationMs}ms ${result.promptLike ? "[prompt-like] " : ""}${result.text}`,
       );
     }
 

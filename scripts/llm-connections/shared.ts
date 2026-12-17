@@ -400,6 +400,10 @@ export function formatConnectionFile(options: {
     environments: existing?.environments,
   };
 
+  return stringify(compactConnectionFields(file)).trimEnd() + "\n";
+}
+
+function compactConnectionFields(file: Record<string, unknown>) {
   const cleaned: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(file)) {
     if (value === undefined) continue;
@@ -408,7 +412,7 @@ export function formatConnectionFile(options: {
     cleaned[key] = value;
   }
 
-  return stringify(cleaned).trimEnd() + "\n";
+  return cleaned;
 }
 
 export function normalizeRemoteConnection(

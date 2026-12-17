@@ -49,6 +49,43 @@ function AccessDeadline({
     </Stack>
   );
 }
+
+function RenewalNotice({ view, payable }: { view: Details; payable: boolean }) {
+  if (payable)
+    return (
+      <>
+        <Text fw={600}>Renewal payment needed</Text>
+        <Text size="sm">
+          {view.scheduledChange
+            ? `We couldn't collect payment for your scheduled change to ${planName(view.selectedTier)}.`
+            : `We couldn't collect your ${planName(view.selectedTier)} renewal payment.`}
+        </Text>
+        {view.amountDue !== null && view.currency ? (
+          <Text fw={600} size="sm">
+            {formatCurrency(view.amountDue, view.currency)} due
+          </Text>
+        ) : null}
+      </>
+    );
+  if (view.status === "canceled")
+    return (
+      <>
+        <Text fw={600}>Renewal canceled</Text>
+        <Text size="sm">You can choose another plan now.</Text>
+      </>
+    );
+  return (
+    <>
+      <Text fw={600}>Updating your billing</Text>
+      <Text size="sm">
+        {view.status === "settlement_pending"
+          ? "Your payment is still being settled. Please check back shortly."
+          : "We're updating your billing. You can choose a new plan once this finishes."}
+      </Text>
+    </>
+  );
+}
+
 export default function BillingRenewalGrace({
   recovery,
   serverName,
@@ -78,12 +115,6 @@ export default function BillingRenewalGrace({
   if (view.status === "none") return null;
   const expired = Boolean(view.endsAt && now >= Date.parse(view.endsAt));
   const payable = view.status === "grace" && !expired;
-  const title =
-    view.status === "canceled"
-      ? "Renewal canceled"
-      : payable
-        ? "Renewal payment needed"
-        : "Updating your billing";
   const cancel = async () => {
     setConfirming(false);
     await recovery.cancel();
@@ -92,29 +123,7 @@ export default function BillingRenewalGrace({
     <>
       <Surface p="lg" data-testid="billing-renewal-grace">
         <Stack gap="sm" role="status" aria-live="polite">
-          <Text fw={600}>{title}</Text>
-          {payable ? (
-            <>
-              <Text size="sm">
-                {view.scheduledChange
-                  ? `We couldn't collect payment for your scheduled change to ${planName(view.selectedTier)}.`
-                  : `We couldn't collect your ${planName(view.selectedTier)} renewal payment.`}
-              </Text>
-              {view.amountDue !== null && view.currency ? (
-                <Text fw={600} size="sm">
-                  {formatCurrency(view.amountDue, view.currency)} due
-                </Text>
-              ) : null}
-            </>
-          ) : view.status === "canceled" ? (
-            <Text size="sm">You can choose another plan now.</Text>
-          ) : (
-            <Text size="sm">
-              {view.status === "settlement_pending"
-                ? "Your payment is still being settled. Please check back shortly."
-                : "We're updating your billing. You can choose a new plan once this finishes."}
-            </Text>
-          )}
+          <RenewalNotice view={view} payable={payable} />
           <AccessDeadline view={view} expired={expired} grantTier={grantTier} />
           {recovery.error ? <Text size="sm">{recovery.error}</Text> : null}
           <Group gap="sm">

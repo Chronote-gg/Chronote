@@ -2,30 +2,14 @@ import { getLangfuseClient } from "../langfuse/client";
 import {
   compareStringArrays,
   listConnectionFiles,
+  type LlmConnectionResolved,
   normalizeRemoteConnection,
   readConnectionFile,
   resolveConnectionForCheck,
 } from "./shared";
+import { parseFlagValue } from "../langfuse/flags";
 
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
-  }
-  return process.argv[index + 1];
-}
-
-async function main() {
-  const dir = parseFlagValue("--dir") ?? "langfuse/llm-connections";
-  const envFilter =
-    parseFlagValue("--env") ?? process.env.LLM_CONNECTIONS_ENV ?? undefined;
-
-  const files = await listConnectionFiles(dir);
-  if (files.length === 0) {
-    console.log(`No LLM connection files found in ${dir}.`);
-    return;
-  }
-
+async function listRemoteConnections() {
   const client = getLangfuseClient();
   const limit = 100;
   const remoteConnections = await client.api.llmConnections.list({
@@ -44,6 +28,70 @@ async function main() {
     totalPages = response.meta.totalPages;
   }
 
+  return remoteMap;
+}
+
+function formatList(values: string[]) {
+  return values.join(", ") || "(none)";
+}
+
+function compareConnection(
+  local: LlmConnectionResolved,
+  remote: LlmConnectionResolved,
+) {
+  const issues: string[] = [];
+
+  if (local.adapter !== remote.adapter) {
+    issues.push(
+      `adapter mismatch (local ${local.adapter}, remote ${remote.adapter})`,
+    );
+  }
+
+  if ((local.baseURL ?? "") !== (remote.baseURL ?? "")) {
+    issues.push(
+      `baseURL mismatch (local ${local.baseURL ?? "(empty)"}, remote ${remote.baseURL ?? "(empty)"})`,
+    );
+  }
+
+  if (local.withDefaultModels !== remote.withDefaultModels) {
+    issues.push(
+      `withDefaultModels mismatch (local ${local.withDefaultModels}, remote ${remote.withDefaultModels})`,
+    );
+  }
+
+  if (!compareStringArrays(local.customModels, remote.customModels)) {
+    issues.push(
+      `customModels mismatch (local ${formatList(local.customModels)}, remote ${formatList(remote.customModels)})`,
+    );
+  }
+
+  if (!compareStringArrays(local.extraHeaderKeys, remote.extraHeaderKeys)) {
+    issues.push(
+      `extra headers mismatch (local ${formatList(local.extraHeaderKeys)}, remote ${formatList(remote.extraHeaderKeys)})`,
+    );
+  }
+
+  if (
+    JSON.stringify(local.config ?? {}) !== JSON.stringify(remote.config ?? {})
+  ) {
+    issues.push("config mismatch");
+  }
+
+  return issues;
+}
+
+async function main() {
+  const dir = parseFlagValue("--dir") ?? "langfuse/llm-connections";
+  const envFilter =
+    parseFlagValue("--env") ?? process.env.LLM_CONNECTIONS_ENV ?? undefined;
+
+  const files = await listConnectionFiles(dir);
+  if (files.length === 0) {
+    console.log(`No LLM connection files found in ${dir}.`);
+    return;
+  }
+
+  const remoteMap = await listRemoteConnections();
   let hasDiff = false;
 
   for (const filePath of files) {
@@ -61,51 +109,7 @@ async function main() {
     }
 
     const normalizedRemote = normalizeRemoteConnection(remote);
-    const issues: string[] = [];
-
-    if (local.adapter !== normalizedRemote.adapter) {
-      issues.push(
-        `adapter mismatch (local ${local.adapter}, remote ${normalizedRemote.adapter})`,
-      );
-    }
-
-    if ((local.baseURL ?? "") !== (normalizedRemote.baseURL ?? "")) {
-      issues.push(
-        `baseURL mismatch (local ${local.baseURL ?? "(empty)"}, remote ${normalizedRemote.baseURL ?? "(empty)"})`,
-      );
-    }
-
-    if (local.withDefaultModels !== normalizedRemote.withDefaultModels) {
-      issues.push(
-        `withDefaultModels mismatch (local ${local.withDefaultModels}, remote ${normalizedRemote.withDefaultModels})`,
-      );
-    }
-
-    if (
-      !compareStringArrays(local.customModels, normalizedRemote.customModels)
-    ) {
-      issues.push(
-        `customModels mismatch (local ${local.customModels.join(", ") || "(none)"}, remote ${normalizedRemote.customModels.join(", ") || "(none)"})`,
-      );
-    }
-
-    if (
-      !compareStringArrays(
-        local.extraHeaderKeys,
-        normalizedRemote.extraHeaderKeys,
-      )
-    ) {
-      issues.push(
-        `extra headers mismatch (local ${local.extraHeaderKeys.join(", ") || "(none)"}, remote ${normalizedRemote.extraHeaderKeys.join(", ") || "(none)"})`,
-      );
-    }
-
-    if (
-      JSON.stringify(local.config ?? {}) !==
-      JSON.stringify(normalizedRemote.config ?? {})
-    ) {
-      issues.push("config mismatch");
-    }
+    const issues = compareConnection(local, normalizedRemote);
 
     if (issues.length > 0) {
       hasDiff = true;

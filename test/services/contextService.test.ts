@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, jest } from "@jest/globals";
-import type { DictionaryEntry, MeetingHistory } from "../../src/types/db";
+import type { DictionaryEntry } from "../../src/types/db";
+import { buildPromptHistory } from "../fixtures/promptHistory";
 import type { MeetingRuntimeConfig } from "../../src/config/types";
 import type { MeetingData } from "../../src/types/meeting-data";
 import { CONFIG_KEYS } from "../../src/config/keys";
@@ -140,21 +141,6 @@ const dictionaryFixture = () => ({
   },
 });
 
-const buildHistory = (
-  overrides: Partial<MeetingHistory> = {},
-): MeetingHistory => ({
-  guildId: "guild-1",
-  channelId_timestamp: "voice-1#2025-01-01T00:00:00.000Z",
-  meetingId: "meeting-1",
-  channelId: "voice-1",
-  timestamp: "2025-01-01T00:00:00.000Z",
-  participants: [],
-  duration: 60,
-  transcribeMeeting: true,
-  generateNotes: true,
-  ...overrides,
-});
-
 const buildMeeting = (overrides: Partial<MeetingData> = {}): MeetingData =>
   ({
     guildId: "guild-1",
@@ -189,7 +175,7 @@ describe("contextService", () => {
       updatedAt: "2025-01-01T00:00:00.000Z",
       updatedBy: "user-1",
     });
-    mockedListRecentMeetings.mockResolvedValue([buildHistory()]);
+    mockedListRecentMeetings.mockResolvedValue([buildPromptHistory()]);
 
     const meeting = buildMeeting();
     const result = await buildMeetingContext(meeting, true);
@@ -235,7 +221,7 @@ describe("contextService", () => {
       meetingContext: "Meeting context",
       ...dictionaryFixture(),
       recentMeetings: [
-        buildHistory({
+        buildPromptHistory({
           notes: "Recap with decisions",
           context: "Prior context",
         }),

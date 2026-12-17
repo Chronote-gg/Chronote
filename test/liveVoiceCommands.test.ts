@@ -214,12 +214,13 @@ test("does not start confirmation when user lacks permission", async () => {
   expect(meeting.ttsQueue?.enqueue).not.toHaveBeenCalled();
 });
 
-test("confirms and ends meeting for the requester", async () => {
-  const { maybeRespondLive } = await setupLiveVoice(['{"decision":"confirm"}']);
-
+function meetingWithPendingEnd({
+  creatorId = "user-1",
+  members = [{ id: "user-1", canEnd: true }],
+}: { creatorId?: string; members?: MemberSpec[] } = {}) {
   const meeting = makeMeeting({
-    creatorId: "user-1",
-    members: [{ id: "user-1", canEnd: true }],
+    creatorId,
+    members,
     liveVoiceCommandsEnabled: true,
   });
   meeting.liveVoiceCommandPending = {
@@ -228,6 +229,13 @@ test("confirms and ends meeting for the requester", async () => {
     requestedAt: Date.now(),
     expiresAt: Date.now() + 10_000,
   };
+  return meeting;
+}
+
+test("confirms and ends meeting for the requester", async () => {
+  const { maybeRespondLive } = await setupLiveVoice(['{"decision":"confirm"}']);
+
+  const meeting = meetingWithPendingEnd();
   meeting.onEndMeeting = jest.fn().mockResolvedValue(undefined);
 
   await maybeRespondLive(meeting, makeSegment("user-1", "yes"));
@@ -239,17 +247,10 @@ test("confirms and ends meeting for the requester", async () => {
 test("blocks confirmation when requester lacks permission", async () => {
   const { maybeRespondLive } = await setupLiveVoice(['{"decision":"confirm"}']);
 
-  const meeting = makeMeeting({
+  const meeting = meetingWithPendingEnd({
     creatorId: "owner-1",
     members: [{ id: "user-1", canEnd: false }],
-    liveVoiceCommandsEnabled: true,
   });
-  meeting.liveVoiceCommandPending = {
-    type: "end_meeting",
-    userId: "user-1",
-    requestedAt: Date.now(),
-    expiresAt: Date.now() + 10_000,
-  };
   meeting.onEndMeeting = jest.fn().mockResolvedValue(undefined);
 
   await maybeRespondLive(meeting, makeSegment("user-1", "yes"));
@@ -261,17 +262,7 @@ test("blocks confirmation when requester lacks permission", async () => {
 test("denial clears pending and enqueues the denial cue", async () => {
   const { maybeRespondLive } = await setupLiveVoice(['{"decision":"deny"}']);
 
-  const meeting = makeMeeting({
-    creatorId: "user-1",
-    members: [{ id: "user-1", canEnd: true }],
-    liveVoiceCommandsEnabled: true,
-  });
-  meeting.liveVoiceCommandPending = {
-    type: "end_meeting",
-    userId: "user-1",
-    requestedAt: Date.now(),
-    expiresAt: Date.now() + 10_000,
-  };
+  const meeting = meetingWithPendingEnd();
 
   await maybeRespondLive(meeting, makeSegment("user-1", "no"));
 
@@ -287,17 +278,7 @@ test("denial clears pending and enqueues the denial cue", async () => {
 test("unclear confirmation keeps pending", async () => {
   const { maybeRespondLive } = await setupLiveVoice(['{"decision":"unclear"}']);
 
-  const meeting = makeMeeting({
-    creatorId: "user-1",
-    members: [{ id: "user-1", canEnd: true }],
-    liveVoiceCommandsEnabled: true,
-  });
-  meeting.liveVoiceCommandPending = {
-    type: "end_meeting",
-    userId: "user-1",
-    requestedAt: Date.now(),
-    expiresAt: Date.now() + 10_000,
-  };
+  const meeting = meetingWithPendingEnd();
 
   await maybeRespondLive(meeting, makeSegment("user-1", "maybe"));
 
@@ -309,20 +290,12 @@ test("unclear confirmation keeps pending", async () => {
 test("other user speech does not trigger confirmation handling", async () => {
   const { maybeRespondLive, mockCreate } = await setupLiveVoice([]);
 
-  const meeting = makeMeeting({
-    creatorId: "user-1",
+  const meeting = meetingWithPendingEnd({
     members: [
       { id: "user-1", canEnd: true },
       { id: "user-2", canEnd: false },
     ],
-    liveVoiceCommandsEnabled: true,
   });
-  meeting.liveVoiceCommandPending = {
-    type: "end_meeting",
-    userId: "user-1",
-    requestedAt: Date.now(),
-    expiresAt: Date.now() + 10_000,
-  };
 
   await maybeRespondLive(meeting, makeSegment("user-2", "Chronote hello"));
 

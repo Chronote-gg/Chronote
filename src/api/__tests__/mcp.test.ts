@@ -37,6 +37,26 @@ const captureMcpPostHandler = () => {
   return postHandler;
 };
 
+const postStartMeeting = async (bearer: string) => {
+  const postHandler = captureMcpPostHandler();
+  const response = createResponse();
+
+  await postHandler(
+    {
+      headers: { authorization: `Bearer ${bearer}` },
+      body: {
+        jsonrpc: "2.0",
+        id: "start-scope",
+        method: "tools/call",
+        params: { name: "start_meeting", arguments: {} },
+      },
+    } as never,
+    response as never,
+    jest.fn(),
+  );
+  return response;
+};
+
 const captureMcpGetHandler = () => {
   let getHandler: RequestHandler | undefined;
   const app = {
@@ -722,22 +742,7 @@ describe("MCP JSON-RPC handler", () => {
 
   it("returns a step-up OAuth challenge for single-tool insufficient scope", async () => {
     jest.mocked(validateMcpAccessToken).mockResolvedValue(auth);
-    const postHandler = captureMcpPostHandler();
-    const response = createResponse();
-
-    await postHandler(
-      {
-        headers: { authorization: "Bearer token" },
-        body: {
-          jsonrpc: "2.0",
-          id: "start-scope",
-          method: "tools/call",
-          params: { name: "start_meeting", arguments: {} },
-        },
-      } as never,
-      response as never,
-      jest.fn(),
-    );
+    const response = await postStartMeeting("token");
 
     expect(response.statusCode).toBe(403);
     expect(response.body).toEqual({ error: "insufficient_scope" });
@@ -945,22 +950,7 @@ describe("MCP service account restrictions", () => {
     jest
       .mocked(validateMcpServiceAccountToken)
       .mockResolvedValue({ ...guildOnlyAuth, scopes: ["meetings:read"] });
-    const postHandler = captureMcpPostHandler();
-    const response = createResponse();
-
-    await postHandler(
-      {
-        headers: { authorization: "Bearer cnsa_token" },
-        body: {
-          jsonrpc: "2.0",
-          id: "start-scope",
-          method: "tools/call",
-          params: { name: "start_meeting", arguments: {} },
-        },
-      } as never,
-      response as never,
-      jest.fn(),
-    );
+    const response = await postStartMeeting("cnsa_token");
 
     expect(response.statusCode).toBe(403);
     expect(validateMcpAccessToken).not.toHaveBeenCalled();

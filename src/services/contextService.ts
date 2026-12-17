@@ -172,6 +172,29 @@ function formatAuthoringContext(
   return authoringContext;
 }
 
+function formatPreviousMeeting(
+  meeting: MeetingHistory,
+  spacePerMeeting: number,
+): string {
+  const meetingDate = new Date(meeting.timestamp).toLocaleDateString();
+  let meetingInfo = `\n- Meeting on ${meetingDate}`;
+
+  if (meeting.context) {
+    meetingInfo += ` (Context: ${meeting.context})`;
+  }
+
+  if (meeting.notes) {
+    // Use available space intelligently
+    const availableSpace = spacePerMeeting - meetingInfo.length - 10;
+    const truncatedNotes =
+      meeting.notes.length > availableSpace
+        ? meeting.notes.substring(0, availableSpace) + "..."
+        : meeting.notes;
+    meetingInfo += `:\n  ${truncatedNotes}`;
+  }
+  return meetingInfo;
+}
+
 /**
  * Format context data for inclusion in AI prompts
  * @param context The context data to format
@@ -217,24 +240,7 @@ export function formatContextForPrompt(
     );
 
     for (const meeting of context.recentMeetings) {
-      const meetingDate = new Date(meeting.timestamp).toLocaleDateString();
-      let meetingInfo = `\n- Meeting on ${meetingDate}`;
-
-      if (meeting.context) {
-        meetingInfo += ` (Context: ${meeting.context})`;
-      }
-
-      if (meeting.notes) {
-        // Use available space intelligently
-        const availableSpace = spacePerMeeting - meetingInfo.length - 10;
-        const truncatedNotes =
-          meeting.notes.length > availableSpace
-            ? meeting.notes.substring(0, availableSpace) + "..."
-            : meeting.notes;
-        meetingInfo += `:\n  ${truncatedNotes}`;
-      }
-
-      formattedContext += meetingInfo;
+      formattedContext += formatPreviousMeeting(meeting, spacePerMeeting);
     }
   }
 

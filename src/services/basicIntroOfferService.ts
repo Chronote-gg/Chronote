@@ -1,10 +1,7 @@
-import { readChangedAnnualPayment } from "./billingChangePaymentHistory";
-import { resolveSubscriptionCancellationAt } from "../utils/stripeCancellation";
 import { providerModeSchema } from "../types/offerUsage";
 import { readIntroOfferDecision } from "./introOfferEligibility";
 import { readLedgerWriterRuntime } from "./ledgerWriterRuntime";
 import type { IntroOfferAuthority } from "../types/introOfferAuthority";
-import { readSubscriptionPaymentProgress } from "./subscriptionPaymentProgress";
 import {
   BASIC_ANNUAL_INTRO_OFFER_ID,
   BASIC_INTRO_TERMS,
@@ -32,14 +29,19 @@ import { z } from "zod";
 import type {
   BasicIntroOffer,
   BillingInterval,
-  FirstYearPayment,
   ExpectedIntroOffer,
   IntroOfferChoice,
   PaidPlan,
-  ProviderSubscriptionDetails,
 } from "../types/pricing";
 import type { StripeClient } from "../types/stripe";
 import { config } from "./configService";
+
+export { getAnnualIntroFirstYearPayment } from "./basicIntroAnnualPayment";
+export {
+  activeBasicIntroDiscount,
+  getProviderSubscriptionDetails,
+  SUBSCRIPTION_DISCOUNT_EXPANSIONS,
+} from "./basicIntroSubscriptionDetails";
 
 const CHECKOUT_LIFETIME_SECONDS = 3600;
 export async function verifyBasicIntroPortalConfiguration(
@@ -480,6 +482,24 @@ function acceptIntroQuote(
   return applies;
 }
 
+function hasManualPromotion(
+  checkout: Stripe.Checkout.SessionCreateParams,
+): boolean {
+  return Boolean(
+    checkout.discounts?.some((discount) => discount.promotion_code) ||
+    checkout.metadata?.promo_code,
+  );
+}
+
+function introSettingsSnapshot(): string {
+  return JSON.stringify({
+    settings: config.stripe.basicIntroOffer,
+    enabled: config.stripe.introOfferLedgerEnabled,
+    mode: config.subscription.stripeMode,
+    forceTier: config.subscription.forceTier,
+  });
+}
+
 export async function prepareBasicIntroCheckoutWithAuthority(params: {
   stripe: StripeClient;
   guildId: string;
@@ -495,10 +515,7 @@ export async function prepareBasicIntroCheckoutWithAuthority(params: {
   authority?: IntroOfferAuthority;
 }> {
   const choice = params.offerChoice ?? "automatic";
-  const manualPromotion = Boolean(
-    params.checkout.discounts?.some((discount) => discount.promotion_code) ||
-    params.checkout.metadata?.promo_code,
-  );
+  const manualPromotion = hasManualPromotion(params.checkout);
   const current = params.current;
   if (current) {
     const frozen = frozenIntroOffer(current);
@@ -523,12 +540,7 @@ export async function prepareBasicIntroCheckoutWithAuthority(params: {
       "Enter a promotion code before choosing a promotion.",
       "discount_choice_required",
     );
-  const settingsBeforeVerification = JSON.stringify({
-    settings: config.stripe.basicIntroOffer,
-    enabled: config.stripe.introOfferLedgerEnabled,
-    mode: config.subscription.stripeMode,
-    forceTier: config.subscription.forceTier,
-  });
+  const settingsBeforeVerification = introSettingsSnapshot();
   const selectedPrice = params.checkout.line_items?.[0]?.price;
   const quoted = await freshIntroQuote(params, choice, selectedPrice);
   const { eligible, authority } = quoted;
@@ -539,14 +551,7 @@ export async function prepareBasicIntroCheckoutWithAuthority(params: {
     Date.now() >= Date.parse(offer.enrollmentEndsAt)
   )
     offer = { status: "expired" };
-  if (
-    JSON.stringify({
-      settings: config.stripe.basicIntroOffer,
-      enabled: config.stripe.introOfferLedgerEnabled,
-      mode: config.subscription.stripeMode,
-      forceTier: config.subscription.forceTier,
-    }) !== settingsBeforeVerification
-  )
+  if (introSettingsSnapshot() !== settingsBeforeVerification)
     throw unavailableOffer();
   const applies = acceptIntroQuote(
     choice,
@@ -562,54 +567,59 @@ export async function prepareBasicIntroCheckoutWithAuthority(params: {
   };
 }
 
+function automaticIntroEnabled(choice: IntroOfferChoice): boolean {
+  return (
+    choice === "automatic" &&
+    config.stripe.introOfferLedgerEnabled &&
+    !config.subscription.forceTier &&
+    Object.values(config.stripe.basicIntroOffer).some(Boolean)
+  );
+}
+
 async function freshIntroQuote(
   params: Parameters<typeof prepareBasicIntroCheckoutWithAuthority>[0],
   choice: IntroOfferChoice,
   selectedPrice: string | undefined,
 ) {
-  let eligible = false;
-  let authority: IntroOfferAuthority | undefined;
-  let offer: BasicIntroOffer = { status: "inactive" };
-  if (
-    choice === "automatic" &&
-    config.stripe.introOfferLedgerEnabled &&
-    !config.subscription.forceTier &&
-    Object.values(config.stripe.basicIntroOffer).some(Boolean)
-  ) {
-    const interval = await selectedPriceInterval(params.stripe, selectedPrice);
-    if (interval && !introIntervalIsUnconfigured(interval)) {
-      let decision;
-      try {
-        decision = await selectedOfferDecision(
-          params.stripe,
-          params.guildId,
-          interval,
-          params.releasing,
-        );
-      } catch {
-        throw unavailableOffer();
-      }
-      if (decision.state === "reserved" || decision.state === "unresolved")
-        throw unavailableOffer();
-      if (decision.state === "unused") {
-        eligible = true;
-        authority = decision.authority;
-        try {
-          offer = await getBasicIntroOffer({
-            stripe: params.stripe,
-            plans: await getPaidPlans(params.stripe),
-            interval,
-          });
-        } catch {
-          throw unavailableOffer();
-        }
-        if (offer.status === "unavailable") throw unavailableOffer();
-        if (offer.status === "available" && offer.priceId !== selectedPrice)
-          throw changedTerms();
-      }
-    }
+  const inactive = {
+    eligible: false,
+    authority: undefined,
+    offer: { status: "inactive" as const },
+  };
+  if (!automaticIntroEnabled(choice)) return inactive;
+  const interval = await selectedPriceInterval(params.stripe, selectedPrice);
+  if (!interval || introIntervalIsUnconfigured(interval)) return inactive;
+
+  let decision;
+  try {
+    decision = await selectedOfferDecision(
+      params.stripe,
+      params.guildId,
+      interval,
+      params.releasing,
+    );
+  } catch {
+    throw unavailableOffer();
   }
-  return { eligible, authority, offer };
+  if (decision.state === "reserved" || decision.state === "unresolved")
+    throw unavailableOffer();
+  if (decision.state !== "unused") return inactive;
+
+  const authority = decision.authority;
+  let offer: BasicIntroOffer;
+  try {
+    offer = await getBasicIntroOffer({
+      stripe: params.stripe,
+      plans: await getPaidPlans(params.stripe),
+      interval,
+    });
+  } catch {
+    throw unavailableOffer();
+  }
+  if (offer.status === "unavailable") throw unavailableOffer();
+  if (offer.status === "available" && offer.priceId !== selectedPrice)
+    throw changedTerms();
+  return { eligible: true, authority, offer };
 }
 
 export async function prepareBasicIntroCheckout(
@@ -617,457 +627,3 @@ export async function prepareBasicIntroCheckout(
 ) {
   return (await prepareBasicIntroCheckoutWithAuthority(params)).checkout;
 }
-
-export function activeBasicIntroDiscount(
-  subscription: Stripe.Subscription,
-): Stripe.Discount | null {
-  const couponIds = [
-    subscription.metadata.intro_offer_coupon_id,
-    subscription.metadata.chronote_change_coupon_id,
-    config.stripe.basicIntroOffer.couponId,
-    config.stripe.basicIntroOffer.annualCouponId,
-  ].filter(Boolean);
-  const discounts = [
-    ...(subscription.discounts ?? []),
-    ...subscription.items.data.flatMap((item) => item.discounts ?? []),
-  ];
-  for (const discount of discounts) {
-    if (typeof discount === "string")
-      throw new Error("Stripe did not expand subscription discounts");
-    const coupon = discount.source.coupon;
-    const actualCouponId = typeof coupon === "string" ? coupon : coupon?.id;
-    if (
-      actualCouponId &&
-      couponIds.includes(actualCouponId) &&
-      !discount.promotion_code &&
-      (discount.end === null || discount.end > Date.now() / 1000)
-    )
-      return discount;
-  }
-  return null;
-}
-
-// Pure evidence predicate: preserve the short-circuit order of the full native
-// first-year invoice contract. Retrieval and display classification stay outside.
-function hasUnsupportedAnnualPaymentEvidence(
-  invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription,
-  referenceId: string,
-  discount: Stripe.Discount | Stripe.DeletedDiscount,
-  coupon: Stripe.Coupon | Stripe.DeletedCoupon | null,
-  expectedLivemode: boolean,
-): boolean {
-  const item = subscription.items.data[0];
-  const invoiceSubscription =
-    invoice.parent?.subscription_details?.subscription;
-  const owner =
-    typeof invoice.customer === "string"
-      ? invoice.customer
-      : invoice.customer?.id;
-  const subscriptionOwner =
-    typeof subscription.customer === "string"
-      ? subscription.customer
-      : subscription.customer.id;
-  const line = invoice.lines.data[0];
-  const lineParent = line?.parent?.subscription_item_details;
-  const priceReference = line?.pricing?.price_details?.price;
-  const priceId =
-    typeof priceReference === "string" ? priceReference : priceReference?.id;
-  const lineDiscount = line?.discount_amounts?.[0];
-  const invoiceDiscount = invoice.total_discount_amounts?.[0];
-  const lineDiscountId =
-    typeof lineDiscount?.discount === "string"
-      ? lineDiscount.discount
-      : lineDiscount?.discount.id;
-  const invoiceDiscountId =
-    typeof invoiceDiscount?.discount === "string"
-      ? invoiceDiscount.discount
-      : invoiceDiscount?.discount.id;
-  const termDays = line ? (line.period.end - line.period.start) / 86400 : 0;
-  return Boolean(
-    invoice.id !== referenceId ||
-    (typeof invoiceSubscription === "string"
-      ? invoiceSubscription
-      : invoiceSubscription?.id) !== subscription.id ||
-    owner !== subscriptionOwner ||
-    invoice.livemode !== subscription.livemode ||
-    invoice.livemode !== expectedLivemode ||
-    invoice.status !== "paid" ||
-    invoice.billing_reason !== "subscription_create" ||
-    invoice.currency !== "usd" ||
-    invoice.subtotal !== BASIC_ANNUAL_INTRO_TERMS.regularUnitAmount ||
-    invoice.total_excluding_tax !==
-      BASIC_ANNUAL_INTRO_TERMS.discountedUnitAmount ||
-    !Number.isSafeInteger(invoice.amount_paid) ||
-    invoice.amount_paid < BASIC_ANNUAL_INTRO_TERMS.discountedUnitAmount ||
-    invoice.amount_paid !== invoice.total ||
-    invoice.amount_remaining !== 0 ||
-    invoice.starting_balance !== 0 ||
-    invoice.ending_balance !== 0 ||
-    invoice.pre_payment_credit_notes_amount !== 0 ||
-    invoice.post_payment_credit_notes_amount !== 0 ||
-    invoice.lines.has_more ||
-    invoice.lines.data.length !== 1 ||
-    !line ||
-    line.invoice !== invoice.id ||
-    line.currency !== "usd" ||
-    line.livemode !== invoice.livemode ||
-    line.subtotal !== BASIC_ANNUAL_INTRO_TERMS.regularUnitAmount ||
-    line.quantity !== 1 ||
-    lineParent?.subscription !== subscription.id ||
-    lineParent.subscription_item !== item.id ||
-    lineParent.proration !== false ||
-    priceId !== item.price.id ||
-    item.quantity !== 1 ||
-    item.price.currency !== "usd" ||
-    item.price.unit_amount !== BASIC_ANNUAL_INTRO_TERMS.regularUnitAmount ||
-    item.price.type !== "recurring" ||
-    item.price.billing_scheme !== "per_unit" ||
-    item.price.transform_quantity ||
-    item.price.recurring?.interval !== "year" ||
-    item.price.recurring.interval_count !== 1 ||
-    item.price.recurring.usage_type !== "licensed" ||
-    ![365, 366].includes(termDays) ||
-    line.period.start !== item.current_period_start ||
-    line.period.end !== item.current_period_end ||
-    invoice.discounts.length !== 1 ||
-    !coupon ||
-    coupon.deleted ||
-    coupon.id !== subscription.metadata.intro_offer_coupon_id ||
-    coupon.duration !== "once" ||
-    coupon.duration_in_months !== null ||
-    coupon.percent_off !== BASIC_ANNUAL_INTRO_TERMS.percentOff ||
-    coupon.amount_off !== null ||
-    coupon.currency !== null ||
-    coupon.livemode !== invoice.livemode ||
-    discount.promotion_code ||
-    line.discount_amounts?.length !== 1 ||
-    lineDiscount?.amount !==
-      BASIC_ANNUAL_INTRO_TERMS.regularUnitAmount -
-        BASIC_ANNUAL_INTRO_TERMS.discountedUnitAmount ||
-    lineDiscountId !== discount.id ||
-    invoice.total_discount_amounts?.length !== 1 ||
-    invoiceDiscount?.amount !==
-      BASIC_ANNUAL_INTRO_TERMS.regularUnitAmount -
-        BASIC_ANNUAL_INTRO_TERMS.discountedUnitAmount ||
-    invoiceDiscountId !== discount.id ||
-    line.pretax_credit_amounts?.some((credit) => credit.type !== "discount"),
-  );
-}
-
-function stripeReferenceId(
-  reference: string | { id: string } | null | undefined,
-): string | undefined {
-  return typeof reference === "string" ? reference : reference?.id;
-}
-function matchesCurrentInvoiceAssociation(
-  invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription,
-  referenceId: string,
-): boolean {
-  return (
-    invoice.id === referenceId &&
-    stripeReferenceId(invoice.customer) ===
-      stripeReferenceId(subscription.customer) &&
-    stripeReferenceId(invoice.parent?.subscription_details?.subscription) ===
-      subscription.id &&
-    invoice.livemode === subscription.livemode &&
-    invoice.livemode === (config.subscription.stripeMode === "live")
-  );
-}
-function matchesCurrentInvoiceLine(
-  invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription,
-): boolean {
-  const line = invoice.lines.data[0];
-  const item = subscription.items.data[0];
-  if (!line || invoice.lines.has_more || invoice.lines.data.length !== 1)
-    return false;
-  const parent = line.parent?.subscription_item_details;
-  return (
-    line.invoice === invoice.id &&
-    line.currency === item.price.currency &&
-    line.livemode === subscription.livemode &&
-    stripeReferenceId(line.pricing?.price_details?.price) === item.price.id &&
-    parent?.subscription === subscription.id &&
-    parent.subscription_item === item.id &&
-    parent.proration === false
-  );
-}
-function hasUndiscountedCurrentTerm(
-  invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription,
-): boolean {
-  const line = invoice.lines.data[0];
-  const item = subscription.items.data[0];
-  return (
-    item.quantity === 1 &&
-    line.quantity === 1 &&
-    item.price.unit_amount !== null &&
-    line.subtotal === item.price.unit_amount &&
-    invoice.subtotal === line.subtotal &&
-    !line.discount_amounts?.length &&
-    line.period.start === item.current_period_start &&
-    line.period.end === item.current_period_end
-  );
-}
-function isVerifiedRegularRenewal(
-  invoice: Stripe.Invoice,
-  subscription: Stripe.Subscription,
-  referenceId: string,
-): boolean {
-  if (
-    invoice.billing_reason !== "subscription_cycle" ||
-    invoice.status !== "paid" ||
-    invoice.discounts.length ||
-    invoice.total_discount_amounts?.length
-  )
-    return false;
-  return (
-    matchesCurrentInvoiceAssociation(invoice, subscription, referenceId) &&
-    matchesCurrentInvoiceLine(invoice, subscription) &&
-    hasUndiscountedCurrentTerm(invoice, subscription)
-  );
-}
-
-// A consumed once discount remains on its invoice, not on subscription.discounts.
-export async function getAnnualIntroFirstYearPayment(
-  stripe: StripeClient,
-  subscription: Stripe.Subscription,
-): Promise<FirstYearPayment | null> {
-  try {
-    const changed = await readChangedAnnualPayment(stripe, subscription);
-    if (changed !== undefined) return changed;
-  } catch {
-    return { status: "unavailable" };
-  }
-  if (subscription.metadata.intro_offer_id !== BASIC_ANNUAL_INTRO_OFFER_ID)
-    return null;
-  try {
-    const reference = subscription.latest_invoice;
-    if (!reference || subscription.items.data.length !== 1)
-      return { status: "unavailable" };
-    const invoice = await stripe.invoices.retrieve(
-      typeof reference === "string" ? reference : reference.id,
-      { expand: ["discounts.source.coupon"] },
-    );
-    if (
-      isVerifiedRegularRenewal(
-        invoice,
-        subscription,
-        typeof reference === "string" ? reference : reference.id,
-      )
-    )
-      return null;
-    const discount = invoice.discounts[0];
-    if (!discount || typeof discount === "string")
-      return { status: "unavailable" };
-    const couponReference = discount.source.coupon;
-    const coupon =
-      typeof couponReference === "string"
-        ? await stripe.coupons.retrieve(couponReference)
-        : couponReference;
-    if (
-      hasUnsupportedAnnualPaymentEvidence(
-        invoice,
-        subscription,
-        typeof reference === "string" ? reference : reference.id,
-        discount,
-        coupon,
-        config.subscription.stripeMode === "live",
-      )
-    )
-      return { status: "unavailable" };
-    const line = invoice.lines.data[0];
-    return {
-      status: "available",
-      currency: "usd",
-      discountedSubtotal: BASIC_ANNUAL_INTRO_TERMS.discountedUnitAmount,
-      amountPaid: invoice.amount_paid,
-      periodStartsAt: new Date(line.period.start * 1000).toISOString(),
-      periodEndsAt: new Date(line.period.end * 1000).toISOString(),
-    };
-  } catch {
-    return { status: "unavailable" };
-  }
-}
-
-async function scopedSubscriptionCoupon(
-  stripe: StripeClient,
-  discount: Stripe.Discount,
-  price: Stripe.Price,
-): Promise<Stripe.Coupon | null> {
-  const source = discount.source.coupon;
-  let coupon = typeof source === "string" ? null : source;
-  const couponId = typeof source === "string" ? source : source?.id;
-  if (coupon?.deleted) return null;
-  if (!coupon || !coupon.applies_to) {
-    if (!couponId) return null;
-    try {
-      // applies_to is expandable, and omission on the subscription expansion
-      // cannot prove that the coupon is unrestricted.
-      coupon = await stripe.coupons.retrieve(couponId, {
-        expand: ["applies_to"],
-      });
-    } catch {
-      return null;
-    }
-  }
-  if (!coupon || coupon.id !== couponId) return null;
-  const productId =
-    typeof price.product === "string" ? price.product : price.product?.id;
-  if (coupon.applies_to && !productId) return null;
-  return coupon;
-}
-
-function availableSubscriptionDiscounts(
-  subscription: Stripe.Subscription,
-  item: Stripe.SubscriptionItem,
-): (Stripe.Discount | string)[] | null {
-  const discounts = [
-    ...(subscription.discounts ?? []),
-    ...(item.discounts ?? []),
-  ].filter(
-    (value) =>
-      typeof value === "string" ||
-      value.end === null ||
-      value.end > Date.now() / 1000,
-  );
-  if (
-    discounts.length > 1 ||
-    discounts.some((value) => typeof value === "string")
-  )
-    return null;
-  return discounts;
-}
-
-function couponAppliesToProduct(
-  coupon: Stripe.Coupon,
-  productId: string | undefined,
-): boolean {
-  return (
-    !coupon.applies_to ||
-    Boolean(productId && coupon.applies_to.products.includes(productId))
-  );
-}
-
-async function subscriptionDiscountDetails(
-  stripe: StripeClient,
-  subscription: Stripe.Subscription,
-  item: Stripe.SubscriptionItem,
-  unitAmount: number,
-): Promise<
-  | { status: "unavailable" }
-  | {
-      status: "available";
-      intro: Stripe.Discount | null;
-      discountDetails: Extract<
-        ProviderSubscriptionDetails,
-        { status: "available" }
-      >["discount"];
-      discountedUnitAmount: number | null;
-    }
-> {
-  const price = item.price;
-  const intro = activeBasicIntroDiscount(subscription);
-  const discounts = availableSubscriptionDiscounts(subscription, item);
-  if (!discounts) return { status: "unavailable" };
-  const discount = discounts[0];
-  let discountDetails: Extract<
-    ProviderSubscriptionDetails,
-    { status: "available" }
-  >["discount"] = null;
-  let discountedUnitAmount: number | null = null;
-  if (discount && typeof discount !== "string") {
-    const coupon = await scopedSubscriptionCoupon(stripe, discount, price);
-    if (!coupon) return { status: "unavailable" };
-    const productId =
-      typeof price.product === "string" ? price.product : price.product?.id;
-    if (couponAppliesToProduct(coupon, productId)) {
-      if (coupon.amount_off !== null && coupon.currency !== price.currency)
-        return { status: "unavailable" };
-      discountDetails = {
-        percentOff: coupon.percent_off,
-        amountOff: coupon.amount_off,
-        durationMonths: coupon.duration_in_months,
-        endsAt:
-          discount.end === null
-            ? null
-            : new Date(discount.end * 1000).toISOString(),
-        introductory: discount.id === intro?.id,
-      };
-      discountedUnitAmount = Math.max(
-        0,
-        Math.round(
-          unitAmount * (1 - (coupon.percent_off ?? 0) / 100) -
-            (coupon.amount_off ?? 0),
-        ),
-      );
-    }
-  }
-  return {
-    status: "available" as const,
-    intro,
-    discountDetails,
-    discountedUnitAmount,
-  };
-}
-
-export async function getProviderSubscriptionDetails(
-  stripe: StripeClient,
-  subscription: Stripe.Subscription,
-): Promise<ProviderSubscriptionDetails> {
-  const item = subscription.items.data[0];
-  if (
-    subscription.items.data.length !== 1 ||
-    item.quantity !== 1 ||
-    item.price.recurring?.interval_count !== 1 ||
-    !["month", "year"].includes(item.price.recurring?.interval ?? "")
-  )
-    return { status: "unavailable" };
-  const cancellationAt = resolveSubscriptionCancellationAt(subscription);
-  if (![null, item.current_period_end].includes(cancellationAt))
-    return { status: "unavailable" };
-  const price = item.price;
-  const unitAmount = price.unit_amount;
-  if (unitAmount === null) return { status: "unavailable" };
-  const interval = price.recurring?.interval;
-  if (interval !== "month" && interval !== "year")
-    return { status: "unavailable" };
-  const result = await subscriptionDiscountDetails(
-    stripe,
-    subscription,
-    item,
-    unitAmount,
-  );
-  if (result.status === "unavailable") return { status: "unavailable" };
-  const { discountDetails, discountedUnitAmount } = result;
-  return {
-    status: "available",
-    priceId: price.id,
-    currency: price.currency,
-    unitAmount: unitAmount,
-    discountedUnitAmount,
-    interval: interval === "month" ? "month" : "year",
-    renewalAt: ["canceled", "incomplete_expired"].includes(subscription.status)
-      ? null
-      : new Date(item.current_period_end * 1000).toISOString(),
-    cancelAtPeriodEnd: cancellationAt !== null,
-    discount: discountDetails,
-    firstYearPayment: await getAnnualIntroFirstYearPayment(
-      stripe,
-      subscription,
-    ),
-    paymentProgress: await readSubscriptionPaymentProgress(
-      stripe,
-      subscription,
-    ),
-    planChangesRestricted: false,
-    planChangeRestrictionEndsAt: null,
-  };
-}
-
-export const SUBSCRIPTION_DISCOUNT_EXPANSIONS = [
-  "discounts.source.coupon",
-  "items.data.discounts",
-];

@@ -1,23 +1,21 @@
-import { createServer, type ServerResponse } from "node:http";
+import {
+  interruptedCapture,
+  mockMeetingOutcome,
+  trpcPaths,
+} from "./recordingOutcomeFixtures";
+import { startMeetingStream } from "./meetingStream";
 import { expect, test } from "./fixtures";
 import { mockGuilds } from "./mockData";
 import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
 test.beforeEach(async ({ page }) => {
   await applyVisualDefaults(page);
 });
-const capture = {
-  kind: "interrupted",
-  startedAt: "2026-01-01T00:00:00Z",
-  detectedAt: "2026-01-01T00:30:00Z",
-  endedAt: null,
-};
+const capture = interruptedCapture("2026-01-01T00:30:00Z");
 test("My Meetings shows unknown duration and terminal empty recovery before direct detail entry", async ({
   page,
 }) => {
   await page.route("**/trpc/*", async (route) => {
-    const paths =
-      new URL(route.request().url()).pathname.split("/").at(-1)?.split(",") ??
-      [];
+    const paths = trpcPaths(route);
     if (!paths.includes("meetings.myList")) {
       await route.continue();
       return;
@@ -105,48 +103,25 @@ test("detail unavailable survives unchanged history, rechecks and displays the r
 }) => {
   let reads = 0,
     connections = 0;
-  await page.route("**/trpc/*", async (route) => {
-    const paths =
-      new URL(route.request().url()).pathname.split("/").at(-1)?.split(",") ??
-      [];
-    if (
-      !paths.some(
-        (path) => path === "meetings.list" || path === "meetings.detail",
-      )
-    ) {
-      await route.continue();
-      return;
-    }
-    const response = await route.fetch();
-    const payload = await response.json();
-    for (const entry of payload) {
-      const data = entry.result?.data;
-      if (data?.meeting) reads += 1;
-      for (const meeting of data?.meetings ??
-        (data?.meeting ? [data.meeting] : []))
-        Object.assign(meeting, {
-          status: "in_progress",
-          meetingName: "Generated owner recheck",
-          notes: "",
-          summarySentence: "",
-          transcriptAccessEnabled: true,
-          audioAccessEnabled: false,
-          attendees: [],
-          events: [],
-        });
-    }
-    await route.fulfill({ response, json: payload });
+  await mockMeetingOutcome(page, {
+    procedures: ["meetings.list", "meetings.detail"],
+    fields: {
+      status: "in_progress",
+      meetingName: "Generated owner recheck",
+      notes: "",
+      summarySentence: "",
+      transcriptAccessEnabled: true,
+      audioAccessEnabled: false,
+      attendees: [],
+      events: [],
+    },
+    onDetail: () => {
+      reads += 1;
+    },
   });
-  const responses = new Set<ServerResponse>();
-  const stream = createServer((_request, response) => {
+  const stream = await startMeetingStream((response) => {
     connections += 1;
     const status = connections === 1 ? "unavailable" : "in_progress";
-    response.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      "Access-Control-Allow-Origin": "http://127.0.0.1:5173",
-      "Access-Control-Allow-Credentials": "true",
-    });
     response.write(
       "event: init\ndata: " +
         JSON.stringify({
@@ -164,20 +139,14 @@ test("detail unavailable survives unchanged history, rechecks and displays the r
         }) +
         "\n\n",
     );
-    responses.add(response);
-    response.on("close", () => responses.delete(response));
     if (status === "unavailable") response.end();
   });
-  await new Promise<void>((resolve) => stream.listen(0, "127.0.0.1", resolve));
-  const address = stream.address();
-  if (!address || typeof address === "string")
-    throw new Error("Generated SSE fixture needs a loopback port");
-  await page.route("**/api/live/*/*/stream", (route) =>
-    route.continue({
-      url: "http://127.0.0.1:" + address.port + "/generated-stream",
-    }),
-  );
   try {
+    await page.route("**/api/live/*/*/stream", (route) =>
+      route.continue({
+        url: `${stream.origin}/generated-stream`,
+      }),
+    );
     await serverSelectPage.goto();
     await serverSelectPage.openServerByName(mockGuilds.ddm.name);
     await nav.goToLibrary();
@@ -240,9 +209,6 @@ test("detail unavailable survives unchanged history, rechecks and displays the r
       fullPage: true,
     });
   } finally {
-    for (const response of responses) response.end();
-    await new Promise<void>((resolve, reject) =>
-      stream.close((error) => (error ? reject(error) : resolve())),
-    );
+    await stream.close();
   }
 });

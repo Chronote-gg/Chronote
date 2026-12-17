@@ -22,14 +22,18 @@ export type SummaryUpgradeMeeting = Pick<
   | "endTime"
 >;
 
-function hasReadyRecordedNotes(meeting: SummaryUpgradeMeeting): boolean {
+function isSummaryUpgradeCandidate(
+  meeting: SummaryUpgradeMeeting,
+): meeting is SummaryUpgradeMeeting & { endTime: Date } {
   return (
+    !meeting.cancelled &&
     meeting.transcribeMeeting &&
     meeting.generateNotes &&
     Boolean(meeting.notesText?.trim()) &&
     meeting.processing?.notes === "generated" &&
     meeting.processing.transcription === "ready" &&
-    meeting.processing.summary !== "failed"
+    meeting.processing.summary !== "failed" &&
+    Boolean(meeting.endTime)
   );
 }
 
@@ -65,9 +69,7 @@ async function prepareSummaryUpgrade(
   signal: AbortSignal,
 ): Promise<{ url: string; recordedSeconds: number } | undefined> {
   if (
-    meeting.cancelled ||
-    !hasReadyRecordedNotes(meeting) ||
-    !meeting.endTime ||
+    !isSummaryUpgradeCandidate(meeting) ||
     !config.stripe.secretKey ||
     config.subscription.stripeMode === "disabled"
   ) {

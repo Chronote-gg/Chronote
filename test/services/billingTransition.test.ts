@@ -8,8 +8,9 @@ import {
   jest,
 } from "@jest/globals";
 jest.mock("../../src/services/runtimeApiOperationService", () => ({
-  runRuntimeApiOperation: jest.requireActual("../fixtures/runtimeApiOperation")
-    .runTestApiOperation,
+  runRuntimeApiOperation: jest.requireActual<
+    typeof import("../fixtures/runtimeApiOperation")
+  >("../fixtures/runtimeApiOperation").runTestApiOperation,
 }));
 import { config } from "../../src/services/configService";
 import {
@@ -32,6 +33,35 @@ afterAll(() => {
   config.stripe.basicIntroOffer.portalConfigurationId = originalPortal;
 });
 
+function checkoutRequest(
+  stripe: StripeClient,
+  priceId: "price_basic" | "price_pro",
+) {
+  return { stripe, user, guildId, priceId };
+}
+
+function checkoutSession(customer: string, url: string) {
+  return {
+    metadata: {
+      guild_id: guildId,
+      purchase_attempt_id:
+        getMockStore().purchaseAttempts.get(guildId)?.attemptId,
+    },
+    customer,
+    livemode: false,
+    id: "cs_new",
+    status: "open",
+    url,
+  };
+}
+
+type CheckoutCreate = (
+  ...args: Parameters<StripeClient["checkout"]["sessions"]["create"]>
+) => Promise<ReturnType<typeof checkoutSession>>;
+type PortalCreate = (
+  ...args: Parameters<StripeClient["billingPortal"]["sessions"]["create"]>
+) => Promise<{ url: string }>;
+
 function fixture() {
   const subscription = {
     id: "sub_existing",
@@ -49,7 +79,11 @@ function fixture() {
       list: jest.fn(async () => ({ data: [subscription], has_more: false })),
     },
     customers: {
-      retrieve: jest.fn(async () => ({
+      retrieve: jest.fn<
+        (
+          customerId: string,
+        ) => Promise<{ id: string; metadata: { discord_id: string } }>
+      >(async () => ({
         id: "cus_existing",
         metadata: { discord_id: user.id },
       })),
@@ -63,20 +97,13 @@ function fixture() {
     },
     checkout: {
       sessions: {
-        create: jest.fn(async () => ({
-          metadata: {
-            guild_id: guildId,
-            purchase_attempt_id:
-              getMockStore().purchaseAttempts.get(guildId)?.attemptId,
-          },
-          customer:
+        create: jest.fn<CheckoutCreate>(async () =>
+          checkoutSession(
             getMockStore().purchaseAttempts.get(guildId)?.customerId ??
-            "cus_new",
-          livemode: false,
-          id: "cs_new",
-          status: "open",
-          url: "https://checkout.stripe.com/new",
-        })),
+              "cus_new",
+            "https://checkout.stripe.com/new",
+          ),
+        ),
       },
     },
     billingPortal: {
@@ -93,13 +120,18 @@ function fixture() {
         })),
       },
       sessions: {
-        create: jest.fn(async () => ({
+        create: jest.fn<PortalCreate>(async () => ({
           url: "https://billing.stripe.com/confirm",
         })),
       },
     },
   };
   return { subscription, stripe, client: stripe as unknown as StripeClient };
+}
+
+function expectNoHostedSessions(stripe: ReturnType<typeof fixture>["stripe"]) {
+  expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
@@ -123,12 +155,7 @@ describe("existing server subscription checkout", () => {
     config.stripe.subscriptionTransitionsEnabled = false;
     const { stripe, client } = fixture();
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_pro")),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
       message:
@@ -138,8 +165,7 @@ describe("existing server subscription checkout", () => {
     expect(stripe.customers.retrieve).not.toHaveBeenCalled();
     expect(stripe.customers.list).not.toHaveBeenCalled();
     expect(stripe.customers.create).not.toHaveBeenCalled();
-    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expectNoHostedSessions(stripe);
     expect(getMockStore().subscriptions.get(guildId)?.tier).toBe("basic");
   });
 
@@ -149,10 +175,7 @@ describe("existing server subscription checkout", () => {
     const { stripe, client } = fixture();
     await expect(
       createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_basic",
+        ...checkoutRequest(client, "price_basic"),
         source: "discord_summary",
         tier: "basic",
         interval: "year",
@@ -197,12 +220,7 @@ describe("existing server subscription checkout", () => {
     stripe.customers.list.mockResolvedValue({
       data: [{ id: "cus_existing", metadata: { discord_id: user.id } }],
     });
-    await createCheckoutSession({
-      stripe: client,
-      user,
-      guildId,
-      priceId: "price_basic",
-    });
+    await createCheckoutSession(checkoutRequest(client, "price_basic"));
     expect(stripe.customers.create).not.toHaveBeenCalled();
     expect(stripe.customers.retrieve).toHaveBeenCalledWith("cus_existing");
     expect(stripe.checkout.sessions.create).toHaveBeenCalledWith(
@@ -221,10 +239,7 @@ describe("existing server subscription checkout", () => {
     getMockStore().subscriptions.delete(guildId);
     const { stripe, client } = fixture();
     await createCheckoutSession({
-      stripe: client,
-      user,
-      guildId,
-      priceId: "price_basic",
+      ...checkoutRequest(client, "price_basic"),
       analyticsAllowed: false,
     });
     expect(captureEvent).not.toHaveBeenCalled();
@@ -241,25 +256,11 @@ describe("existing server subscription checkout", () => {
   it("does not count a checkout when the provider returns no URL", async () => {
     getMockStore().subscriptions.delete(guildId);
     const { stripe, client } = fixture();
-    stripe.checkout.sessions.create.mockImplementation(async () => ({
-      metadata: {
-        guild_id: guildId,
-        purchase_attempt_id:
-          getMockStore().purchaseAttempts.get(guildId)?.attemptId,
-      },
-      customer: "cus_new",
-      livemode: false,
-      id: "cs_new",
-      status: "open",
-      url: "",
-    }));
+    stripe.checkout.sessions.create.mockImplementation(async () =>
+      checkoutSession("cus_new", ""),
+    );
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_basic",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_basic")),
     ).rejects.toMatchObject({ cause: { code: "BAD_REQUEST" } });
     expect(captureEvent).not.toHaveBeenCalled();
   });
@@ -267,9 +268,12 @@ describe("existing server subscription checkout", () => {
   it("does not count a resumed Checkout URL as another created checkout", async () => {
     getMockStore().subscriptions.delete(guildId);
     const { stripe, client } = fixture();
-    const request = { stripe: client, user, guildId, priceId: "price_basic" };
+    const request = checkoutRequest(client, "price_basic");
     await createCheckoutSession(request);
-    const session = await stripe.checkout.sessions.create.mock.results[0].value;
+    const created = stripe.checkout.sessions.create.mock.results[0];
+    if (created.type !== "return")
+      throw new Error("Checkout creation did not return");
+    const session = await created.value;
     Object.assign(stripe.checkout.sessions, {
       retrieve: jest.fn(async () => session),
     });
@@ -306,10 +310,7 @@ describe("existing server subscription checkout", () => {
   it("routes an existing subscription to its server review without creating a hosted update or Checkout", async () => {
     const { stripe, client } = fixture();
     const url = await createCheckoutSession({
-      stripe: client,
-      user,
-      guildId,
-      priceId: "price_pro",
+      ...checkoutRequest(client, "price_pro"),
       tier: "pro",
       interval: "year",
     });
@@ -324,12 +325,7 @@ describe("existing server subscription checkout", () => {
   it("never falls through to Checkout when a target selection is missing", async () => {
     const { stripe, client } = fixture();
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_pro")),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
@@ -338,25 +334,17 @@ describe("existing server subscription checkout", () => {
     const { subscription, stripe, client } = fixture();
     subscription.metadata.guild_id = "another-server";
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_pro")),
     ).rejects.toThrow();
-    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expectNoHostedSessions(stripe);
   });
 
   it("does not let another server manager modify the payer's subscription", async () => {
     const { stripe, client } = fixture();
     await expect(
       createCheckoutSession({
-        stripe: client,
+        ...checkoutRequest(client, "price_pro"),
         user: { id: "other-manager" },
-        guildId,
-        priceId: "price_pro",
       }),
     ).rejects.toThrow();
     expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
@@ -369,12 +357,7 @@ describe("existing server subscription checkout", () => {
       const { subscription, stripe, client } = fixture();
       subscription.status = status;
       await expect(
-        createCheckoutSession({
-          stripe: client,
-          user,
-          guildId,
-          priceId: "price_pro",
-        }),
+        createCheckoutSession(checkoutRequest(client, "price_pro")),
       ).rejects.toThrow();
       expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
     },
@@ -384,12 +367,7 @@ describe("existing server subscription checkout", () => {
     getMockStore().subscriptions.delete(guildId);
     const { stripe, client } = fixture();
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_basic",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_basic")),
     ).resolves.toBe("https://checkout.stripe.com/new");
     expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
   });
@@ -400,12 +378,7 @@ describe("existing server subscription checkout", () => {
       const { subscription, stripe, client } = fixture();
       subscription.status = status;
       await expect(
-        createCheckoutSession({
-          stripe: client,
-          user,
-          guildId,
-          priceId: "price_pro",
-        }),
+        createCheckoutSession(checkoutRequest(client, "price_pro")),
       ).resolves.toBe("https://checkout.stripe.com/new");
       expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
     },
@@ -418,12 +391,7 @@ describe("existing server subscription checkout", () => {
       const { subscription, stripe, client } = fixture();
       subscription.status = status;
       await expect(
-        createCheckoutSession({
-          stripe: client,
-          user,
-          guildId,
-          priceId: "price_pro",
-        }),
+        createCheckoutSession(checkoutRequest(client, "price_pro")),
       ).resolves.toBe("https://checkout.stripe.com/new");
       expect(stripe.subscriptions.retrieve).toHaveBeenCalled();
       expect(stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
@@ -445,15 +413,9 @@ describe("existing server subscription checkout", () => {
         subscription.metadata.guild_id = "other-server";
       else subscription.customer = "cus_other";
       await expect(
-        createCheckoutSession({
-          stripe: client,
-          user,
-          guildId,
-          priceId: "price_pro",
-        }),
+        createCheckoutSession(checkoutRequest(client, "price_pro")),
       ).rejects.toThrow();
-      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-      expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+      expectNoHostedSessions(stripe);
     },
   );
 
@@ -461,17 +423,13 @@ describe("existing server subscription checkout", () => {
     const { stripe, client } = fixture();
     await expect(
       createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
+        ...checkoutRequest(client, "price_pro"),
         tier: "pro",
         interval: "month",
         promotionCodeId: "promo_upgrade",
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expectNoHostedSessions(stripe);
   });
 
   it("repeated requests never create a second subscription", async () => {
@@ -479,17 +437,13 @@ describe("existing server subscription checkout", () => {
     await Promise.all(
       [1, 2].map(() =>
         createCheckoutSession({
-          stripe: client,
-          user,
-          guildId,
-          priceId: "price_pro",
+          ...checkoutRequest(client, "price_pro"),
           tier: "pro",
           interval: "month",
         }),
       ),
     );
-    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expectNoHostedSessions(stripe);
   });
 
   it("fails closed when a stored subscription cannot be retrieved", async () => {
@@ -498,12 +452,7 @@ describe("existing server subscription checkout", () => {
       new Error("Stripe unavailable"),
     );
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_pro")),
     ).rejects.toThrow("Stripe unavailable");
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
@@ -517,15 +466,9 @@ describe("existing server subscription checkout", () => {
     const { subscription, stripe, client } = fixture();
     Object.assign(subscription, state);
     await expect(
-      createCheckoutSession({
-        stripe: client,
-        user,
-        guildId,
-        priceId: "price_pro",
-      }),
+      createCheckoutSession(checkoutRequest(client, "price_pro")),
     ).rejects.toThrow();
-    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expectNoHostedSessions(stripe);
   });
 
   it("does not expose a payer's general portal to another guild manager", async () => {

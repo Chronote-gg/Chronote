@@ -1,0 +1,6 @@
+@container portal-logo (width < 11rem) {
+  .logo :global(.mantine-Text-root) {
+    /* Wordmark sets its display inline for every size. */
+    display: none !important;
+  }
+}

@@ -88,16 +88,7 @@ export async function importHistoricalOffers(input: {
     ["basic_intro_v1", assessment.monthly],
     ["basic_annual_intro_v1", assessment.annual],
   ] as const) {
-    const outcome = await importOffer(
-      input,
-      batch.scope,
-      batch.runId,
-      batch.enumeration,
-      batch.catchUp,
-      boundary,
-      offerId,
-      result,
-    );
+    const outcome = await importOffer(input, batch, boundary, offerId, result);
     outcomes.push(outcome);
   }
   return {
@@ -119,14 +110,12 @@ export async function importHistoricalOffers(input: {
 }
 async function importOffer(
   input: { apply?: boolean },
-  scope: HistoricalOfferScope,
-  runId: string,
-  enumeration: "complete" | "incomplete",
-  catchUp: "complete" | "pending",
+  batch: HistoricalOfferBatch,
   boundary: HistoryWriterBoundary | undefined,
   offerId: IntroOfferId,
   result: HistoricalOfferAssessment,
 ): Promise<HistoricalImportOutcome> {
+  const { scope, runId, enumeration, catchUp } = batch;
   const usageRepo = getOfferUsageRepository();
   const repo = getHistoricalOfferImportRepository();
   const [usageExpected, expected, operation, pointer] = await Promise.all([
@@ -140,9 +129,10 @@ async function importOffer(
     boundaryRevision: boundary?.revision,
     usageRevision: usageExpected?.revision,
   };
-  if (usageExpected?.state === "used")
+  const usageState = usageExpected?.state;
+  if (usageState === "used")
     return { offerId, coverage, state: "already_used", write: "unchanged" };
-  if (usageExpected?.state === "reserved")
+  if (usageState === "reserved")
     return {
       offerId,
       coverage,
@@ -151,17 +141,12 @@ async function importOffer(
     };
   const state = result.kind;
   const verifiedAt = Date.now();
-  const revision = createHash("sha256")
-    .update(
-      JSON.stringify({
-        scope,
-        offerId,
-        state,
-        invoiceId: result.kind === "used" ? result.evidence.invoiceId : null,
-        boundary: boundary?.revision,
-      }),
-    )
-    .digest("hex");
+  const revision = importRevision(
+    scope,
+    offerId,
+    result,
+    coverage.boundaryRevision,
+  );
   coverage.proposedRevision = revision;
   if (expected?.revision === revision)
     return { offerId, coverage, state, write: "unchanged" };
@@ -175,7 +160,7 @@ async function importOffer(
     catchUp,
     state,
     ...(state === "unused"
-      ? { writerBoundaryRevision: boundary?.revision }
+      ? { writerBoundaryRevision: coverage.boundaryRevision }
       : {}),
     ...(result.kind === "used"
       ? { sourceInvoiceId: result.evidence.invoiceId }
@@ -205,6 +190,25 @@ async function importOffer(
     write: input.apply ? "applied" : "dry_run",
   };
 }
+function importRevision(
+  scope: HistoricalOfferScope,
+  offerId: IntroOfferId,
+  result: HistoricalOfferAssessment,
+  boundary: string | undefined,
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        scope,
+        offerId,
+        state: result.kind,
+        invoiceId: result.kind === "used" ? result.evidence.invoiceId : null,
+        boundary,
+      }),
+    )
+    .digest("hex");
+}
+
 function importedUsage(
   scope: HistoricalOfferScope,
   offerId: IntroOfferId,

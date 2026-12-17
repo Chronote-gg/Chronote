@@ -16,6 +16,56 @@ import {
 import { setRouteSearch } from "./mocks/routerState";
 import * as askRun from "../../src/frontend/features/ask/useAskRun";
 import Ask from "../../src/frontend/pages/Ask";
+import type { AskConversation, AskMessage } from "../../src/types/ask";
+
+function renderConversation(
+  details: Pick<AskConversation, "title" | "summary" | "visibility">,
+  messages: AskMessage[],
+) {
+  const conversation = {
+    id: "c1",
+    ...details,
+    createdAt: "2025-12-01T00:00:00.000Z",
+    updatedAt: "2025-12-02T00:00:00.000Z",
+  };
+  setAskListQuery({ data: { conversations: [{ ...conversation }] } });
+  setAskConversationQuery({ data: { conversation, messages } });
+  renderWithMantine(<Ask />);
+}
+
+function renderWeeklySync() {
+  guildState.selectedGuildId = "g1";
+  setRouteSearch({ conversationId: "c1" });
+  renderConversation({ title: "Weekly sync", summary: "Team updates" }, [
+    {
+      id: "m1",
+      role: "user",
+      text: "What did we decide?",
+      createdAt: "2025-12-02T12:00:00.000Z",
+    },
+    {
+      id: "m2",
+      role: "chronote",
+      text: "You decided to ship next week.",
+      createdAt: "2025-12-02T12:01:00.000Z",
+    },
+  ]);
+}
+
+async function openShareModal(
+  askSharingPolicy: "public" | "server",
+  title: string,
+  summary: string,
+) {
+  guildState.selectedGuildId = "g1";
+  setRouteSearch({ conversationId: "c1" });
+  setAskSettingsQuery({ data: { askMembersEnabled: true, askSharingPolicy } });
+  renderConversation({ title, summary, visibility: "public" }, []);
+  await waitFor(() => {
+    expect(screen.getByTestId("ask-share")).toBeEnabled();
+  });
+  fireEvent.click(screen.getByTestId("ask-share"));
+}
 
 describe("Ask page", () => {
   beforeEach(() => {
@@ -33,48 +83,7 @@ describe("Ask page", () => {
   });
 
   test("renders conversation messages for selected server", async () => {
-    guildState.selectedGuildId = "g1";
-    setRouteSearch({ conversationId: "c1" });
-    setAskListQuery({
-      data: {
-        conversations: [
-          {
-            id: "c1",
-            title: "Weekly sync",
-            summary: "Team updates",
-            createdAt: "2025-12-01T00:00:00.000Z",
-            updatedAt: "2025-12-02T00:00:00.000Z",
-          },
-        ],
-      },
-    });
-    setAskConversationQuery({
-      data: {
-        conversation: {
-          id: "c1",
-          title: "Weekly sync",
-          summary: "Team updates",
-          createdAt: "2025-12-01T00:00:00.000Z",
-          updatedAt: "2025-12-02T00:00:00.000Z",
-        },
-        messages: [
-          {
-            id: "m1",
-            role: "user",
-            text: "What did we decide?",
-            createdAt: "2025-12-02T12:00:00.000Z",
-          },
-          {
-            id: "m2",
-            role: "chronote",
-            text: "You decided to ship next week.",
-            createdAt: "2025-12-02T12:01:00.000Z",
-          },
-        ],
-      },
-    });
-
-    renderWithMantine(<Ask />);
+    renderWeeklySync();
 
     await waitFor(() => {
       expect(screen.getAllByTestId("ask-message").length).toBeGreaterThan(0);
@@ -84,48 +93,7 @@ describe("Ask page", () => {
   });
 
   test("submits feedback for an Ask answer", async () => {
-    guildState.selectedGuildId = "g1";
-    setRouteSearch({ conversationId: "c1" });
-    setAskListQuery({
-      data: {
-        conversations: [
-          {
-            id: "c1",
-            title: "Weekly sync",
-            summary: "Team updates",
-            createdAt: "2025-12-01T00:00:00.000Z",
-            updatedAt: "2025-12-02T00:00:00.000Z",
-          },
-        ],
-      },
-    });
-    setAskConversationQuery({
-      data: {
-        conversation: {
-          id: "c1",
-          title: "Weekly sync",
-          summary: "Team updates",
-          createdAt: "2025-12-01T00:00:00.000Z",
-          updatedAt: "2025-12-02T00:00:00.000Z",
-        },
-        messages: [
-          {
-            id: "m1",
-            role: "user",
-            text: "What did we decide?",
-            createdAt: "2025-12-02T12:00:00.000Z",
-          },
-          {
-            id: "m2",
-            role: "chronote",
-            text: "You decided to ship next week.",
-            createdAt: "2025-12-02T12:01:00.000Z",
-          },
-        ],
-      },
-    });
-
-    renderWithMantine(<Ask />);
+    renderWeeklySync();
 
     await waitFor(() => {
       expect(screen.getByText(/ship next week/i)).toBeInTheDocument();
@@ -154,45 +122,7 @@ describe("Ask page", () => {
   });
 
   test("shows public share link when public sharing is enabled", async () => {
-    guildState.selectedGuildId = "g1";
-    setRouteSearch({ conversationId: "c1" });
-    setAskSettingsQuery({
-      data: { askMembersEnabled: true, askSharingPolicy: "public" },
-    });
-    setAskListQuery({
-      data: {
-        conversations: [
-          {
-            id: "c1",
-            title: "Design notes",
-            summary: "Design sync",
-            createdAt: "2025-12-01T00:00:00.000Z",
-            updatedAt: "2025-12-02T00:00:00.000Z",
-            visibility: "public",
-          },
-        ],
-      },
-    });
-    setAskConversationQuery({
-      data: {
-        conversation: {
-          id: "c1",
-          title: "Design notes",
-          summary: "Design sync",
-          createdAt: "2025-12-01T00:00:00.000Z",
-          updatedAt: "2025-12-02T00:00:00.000Z",
-          visibility: "public",
-        },
-        messages: [],
-      },
-    });
-
-    renderWithMantine(<Ask />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("ask-share")).toBeEnabled();
-    });
-    fireEvent.click(screen.getByTestId("ask-share"));
+    await openShareModal("public", "Design notes", "Design sync");
 
     const linkInput = (await screen.findByLabelText(
       "Public link",
@@ -202,45 +132,7 @@ describe("Ask page", () => {
   });
 
   test("falls back to server share when public sharing is disabled", async () => {
-    guildState.selectedGuildId = "g1";
-    setRouteSearch({ conversationId: "c1" });
-    setAskSettingsQuery({
-      data: { askMembersEnabled: true, askSharingPolicy: "server" },
-    });
-    setAskListQuery({
-      data: {
-        conversations: [
-          {
-            id: "c1",
-            title: "Launch plan",
-            summary: "Launch notes",
-            createdAt: "2025-12-01T00:00:00.000Z",
-            updatedAt: "2025-12-02T00:00:00.000Z",
-            visibility: "public",
-          },
-        ],
-      },
-    });
-    setAskConversationQuery({
-      data: {
-        conversation: {
-          id: "c1",
-          title: "Launch plan",
-          summary: "Launch notes",
-          createdAt: "2025-12-01T00:00:00.000Z",
-          updatedAt: "2025-12-02T00:00:00.000Z",
-          visibility: "public",
-        },
-        messages: [],
-      },
-    });
-
-    renderWithMantine(<Ask />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("ask-share")).toBeEnabled();
-    });
-    fireEvent.click(screen.getByTestId("ask-share"));
+    await openShareModal("server", "Launch plan", "Launch notes");
 
     const linkInput = (await screen.findByLabelText(
       "Shared link",

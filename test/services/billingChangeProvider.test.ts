@@ -34,14 +34,18 @@ afterEach(() => {
   config.mock.enabled = previousMock;
   jest.restoreAllMocks();
 });
-it("binds paid service and original payer while excluding later account balances from source identity", async () => {
-  const f = fixture();
-  const first = await readBillingChangeSource({
+function currentPeriodSourceInput(f: ReturnType<typeof fixture>) {
+  return {
     stripe: f.stripe,
     guildId: renewalGuildId,
     payerId: renewalPayerId,
     at: f.provider.items.data[0].current_period_start + 100,
-  });
+  };
+}
+
+it("binds paid service and original payer while excluding later account balances from source identity", async () => {
+  const f = fixture();
+  const first = await readBillingChangeSource(currentPeriodSourceInput(f));
   f.customer.mockImplementationOnce(async () => {
     const original = await f.customer.mock.results[0].value;
     if (original.deleted) throw new Error("Expected customer");
@@ -242,23 +246,13 @@ it("allows paid service with a future-payment SetupIntent after a zero applicati
   const f = fixture();
   f.provider = { ...f.provider, pending_setup_intent: "seti_future_payment" };
   await expect(
-    readBillingChangeSource({
-      stripe: f.stripe,
-      guildId: renewalGuildId,
-      payerId: renewalPayerId,
-      at: f.provider.items.data[0].current_period_start + 100,
-    }),
+    readBillingChangeSource(currentPeriodSourceInput(f)),
   ).resolves.toMatchObject({ source: { tier: "basic" } });
   f.invoice.mockResolvedValue(
     response({ ...fundedInvoice, status: "open", amount_remaining: 1000 }),
   );
   await expect(
-    readBillingChangeSource({
-      stripe: f.stripe,
-      guildId: renewalGuildId,
-      payerId: renewalPayerId,
-      at: f.provider.items.data[0].current_period_start + 100,
-    }),
+    readBillingChangeSource(currentPeriodSourceInput(f)),
   ).rejects.toMatchObject({ reason: "purchase_pending" });
 });
 
@@ -271,12 +265,7 @@ it.each([
     const f = fixture();
     f.invoice.mockResolvedValue(response({ ...fundedInvoice, [field]: 100 }));
     await expect(
-      readBillingChangeSource({
-        stripe: f.stripe,
-        guildId: renewalGuildId,
-        payerId: renewalPayerId,
-        at: f.provider.items.data[0].current_period_start + 100,
-      }),
+      readBillingChangeSource(currentPeriodSourceInput(f)),
     ).rejects.toMatchObject({ reason: "purchase_pending" });
   },
 );

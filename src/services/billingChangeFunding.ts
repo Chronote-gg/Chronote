@@ -82,84 +82,82 @@ async function completeFundingDraft(
 ) {
   const { stripe, operation } = input;
   const write: StripeEffect = input.effect ?? ((run) => run());
-  if (invoice.status === "draft") {
-    const parts = [
-      {
-        role: "target-service",
-        amount: operation.quote.planCharge - operation.quote.offerSavings,
-        description: operation.quote.chargeLabel,
-        productId: operation.target.productId,
-        taxBehavior: operation.target.taxBehavior,
-      },
-      {
-        role: "unused-service",
-        amount: -operation.quote.unusedCredit,
-        description: operation.quote.creditLabel,
-        productId: operation.source.productId,
-        taxBehavior: operation.source.taxBehavior,
-      },
-    ].filter((part) => part.amount !== 0);
-    for (const part of parts) {
-      const existing = invoice.lines.data.filter(
-        (line) => line.metadata?.chronote_change_part === part.role,
-      );
-      if (
-        existing.length > 1 ||
-        existing.some((line) => line.amount !== part.amount)
-      )
-        throw changeUnavailable();
-      let taxCode: string | undefined;
-      if (part.amount < 0 && input.subscription.automatic_tax.enabled) {
-        const product = await stripe.products.retrieve(
-          part.productId ?? operation.source.productId,
-        );
-        if (product.deleted) throw changeUnavailable();
-        taxCode = stripeId(product.tax_code);
-      }
-      if (!existing.length)
-        await write(() =>
-          stripe.invoiceItems.create(
-            {
-              customer: operation.source.customerId,
-              invoice: invoice.id,
-              ...(part.amount < 0
-                ? {
-                    amount: part.amount,
-                    currency: operation.target.currency,
-                    tax_behavior: part.taxBehavior,
-                    ...(taxCode ? { tax_code: taxCode } : {}),
-                  }
-                : {
-                    price_data: {
-                      currency: operation.target.currency,
-                      product: part.productId ?? operation.source.productId,
-                      unit_amount: part.amount,
-                      tax_behavior: part.taxBehavior,
-                    },
-                  }),
-              ...(input.subscription.automatic_tax.enabled
-                ? {}
-                : { tax_rates: operation.source.taxRateIds }),
-              discountable: false,
-              description: part.description,
-              metadata: {
-                ...changeMetadata(operation),
-                chronote_change_part: part.role,
-              },
-            },
-            changeIdempotency(operation, `funding-${part.role}`),
-          ),
-        );
-    }
-    invoice = await write(() =>
-      stripe.invoices.finalizeInvoice(
-        invoice.id,
-        { auto_advance: false },
-        changeIdempotency(operation, "funding-finalize"),
-      ),
+  if (invoice.status !== "draft") return invoice;
+  const parts = [
+    {
+      role: "target-service",
+      amount: operation.quote.planCharge - operation.quote.offerSavings,
+      description: operation.quote.chargeLabel,
+      productId: operation.target.productId,
+      taxBehavior: operation.target.taxBehavior,
+    },
+    {
+      role: "unused-service",
+      amount: -operation.quote.unusedCredit,
+      description: operation.quote.creditLabel,
+      productId: operation.source.productId,
+      taxBehavior: operation.source.taxBehavior,
+    },
+  ].filter((part) => part.amount !== 0);
+  for (const part of parts) {
+    const existing = invoice.lines.data.filter(
+      (line) => line.metadata?.chronote_change_part === part.role,
     );
+    if (
+      existing.length > 1 ||
+      existing.some((line) => line.amount !== part.amount)
+    )
+      throw changeUnavailable();
+    let taxCode: string | undefined;
+    if (part.amount < 0 && input.subscription.automatic_tax.enabled) {
+      const product = await stripe.products.retrieve(
+        part.productId ?? operation.source.productId,
+      );
+      if (product.deleted) throw changeUnavailable();
+      taxCode = stripeId(product.tax_code);
+    }
+    if (!existing.length)
+      await write(() =>
+        stripe.invoiceItems.create(
+          {
+            customer: operation.source.customerId,
+            invoice: invoice.id,
+            ...(part.amount < 0
+              ? {
+                  amount: part.amount,
+                  currency: operation.target.currency,
+                  tax_behavior: part.taxBehavior,
+                  ...(taxCode ? { tax_code: taxCode } : {}),
+                }
+              : {
+                  price_data: {
+                    currency: operation.target.currency,
+                    product: part.productId ?? operation.source.productId,
+                    unit_amount: part.amount,
+                    tax_behavior: part.taxBehavior,
+                  },
+                }),
+            ...(input.subscription.automatic_tax.enabled
+              ? {}
+              : { tax_rates: operation.source.taxRateIds }),
+            discountable: false,
+            description: part.description,
+            metadata: {
+              ...changeMetadata(operation),
+              chronote_change_part: part.role,
+            },
+          },
+          changeIdempotency(operation, `funding-${part.role}`),
+        ),
+      );
   }
-  return invoice;
+  return await write(() =>
+    stripe.invoices.finalizeInvoice(
+      invoice.id,
+      { auto_advance: false },
+      changeIdempotency(operation, "funding-finalize"),
+    ),
+  );
 }
 
 export async function finalizeChangeFunding(input: {

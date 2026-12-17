@@ -305,6 +305,43 @@ export function createRecordingCheckpointCapture(input: Input) {
     if (!reserveCheckpointPcm(chunk.length)) return "shared_budget";
     return undefined;
   }
+  function unconfirmedSourceBytes(sourceId: string): number {
+    return (
+      (open.get(sourceId)?.bytes ?? 0) +
+      closed
+        .filter((item) => item.artifact.sourceId === sourceId)
+        .reduce((total, item) => total + item.artifact.bytes.byteLength, 0)
+    );
+  }
+
+  function pieceForChunk(
+    sourceId: string,
+    chunkBytes: number,
+    at: number,
+  ): Piece | undefined {
+    const current = open.get(sourceId);
+    if (current) {
+      if (current.bytes + chunkBytes <= RATE * 30) return current;
+      close(sourceId);
+      if (stopped) return undefined;
+    }
+    const sequence = sequences.get(sourceId) ?? 0;
+    sequences.set(sourceId, sequence + 1);
+    const piece: Piece = {
+      sourceId,
+      sequence,
+      intervals: [],
+      observedFirstOffsetMs: at - input.startedAt,
+      observedLastOffsetMs: at - input.startedAt,
+      maxCursorAdjustmentMs: 0,
+      receivedAt: Date.now(),
+      bytes: 0,
+      chunks: [],
+    };
+    open.set(sourceId, piece);
+    return piece;
+  }
+
   function push(
     sourceId: string,
     chunk: Buffer,
@@ -313,11 +350,7 @@ export function createRecordingCheckpointCapture(input: Input) {
     rtp?: VoicePacketTiming,
   ): boolean {
     if (stopped || intakeStopped || signal.aborted) return false;
-    const sourceBytes =
-      (open.get(sourceId)?.bytes ?? 0) +
-      closed
-        .filter((item) => item.artifact.sourceId === sourceId)
-        .reduce((total, item) => total + item.artifact.bytes.byteLength, 0);
+    const sourceBytes = unconfirmedSourceBytes(sourceId);
     if (chunk.length === 0) return true;
     const previousReservedBytes = getCheckpointPcmBudget().reservedBytes;
     const refused = refusalCause(sourceBytes, chunk, at);
@@ -325,30 +358,10 @@ export function createRecordingCheckpointCapture(input: Input) {
       interrupt(refused, chunk.length);
       return false;
     }
-    let piece = open.get(sourceId);
-    if (piece && piece.bytes + chunk.length > RATE * 30) {
-      close(sourceId);
-      piece = undefined;
-      if (stopped) {
-        releaseCheckpointPcm(chunk.length);
-        return false;
-      }
-    }
+    const piece = pieceForChunk(sourceId, chunk.length, at);
     if (!piece) {
-      const sequence = sequences.get(sourceId) ?? 0;
-      sequences.set(sourceId, sequence + 1);
-      piece = {
-        sourceId,
-        sequence,
-        intervals: [],
-        observedFirstOffsetMs: at - input.startedAt,
-        observedLastOffsetMs: at - input.startedAt,
-        maxCursorAdjustmentMs: 0,
-        receivedAt: Date.now(),
-        bytes: 0,
-        chunks: [],
-      };
-      open.set(sourceId, piece);
+      releaseCheckpointPcm(chunk.length);
+      return false;
     }
     timing.append(piece, at, chunk.length / PCM_BYTES_PER_SAMPLE_FRAME, rtp);
     const startByte = piece.bytes;

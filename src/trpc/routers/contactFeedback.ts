@@ -145,27 +145,16 @@ const submit = publicProcedure
     }
 
     // Validate images before uploading to avoid orphaned S3 objects
-    const imagesToUpload: {
-      buffer: Buffer;
-      contentType: string;
-      fileName: string;
-    }[] = [];
-    if (input.images && input.images.length > 0) {
-      for (const image of input.images) {
-        const buffer = Buffer.from(image.data, "base64");
-        if (buffer.byteLength > CONTACT_FEEDBACK_MAX_IMAGE_BYTES) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Image "${image.fileName}" exceeds the ${CONTACT_FEEDBACK_MAX_IMAGE_BYTES / (1024 * 1024)}MB size limit`,
-          });
-        }
-        imagesToUpload.push({
-          buffer,
-          contentType: image.contentType,
-          fileName: image.fileName,
+    const imagesToUpload = (input.images ?? []).map((image) => {
+      const buffer = Buffer.from(image.data, "base64");
+      if (buffer.byteLength > CONTACT_FEEDBACK_MAX_IMAGE_BYTES) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Image "${image.fileName}" exceeds the ${CONTACT_FEEDBACK_MAX_IMAGE_BYTES / (1024 * 1024)}MB size limit`,
         });
       }
-    }
+      return { buffer, contentType: image.contentType };
+    });
 
     // Upload validated base64 images to S3
     const allImageS3Keys: string[] = [];
@@ -183,12 +172,10 @@ const submit = publicProcedure
     }
 
     // Merge presigned-upload keys (validated by signed token, capped at max total)
-    if (input.imageS3Uploads) {
-      for (const upload of input.imageS3Uploads) {
-        if (allImageS3Keys.length >= CONTACT_FEEDBACK_MAX_IMAGES) break;
-        if (verifyUploadToken(upload)) {
-          allImageS3Keys.push(upload.key);
-        }
+    for (const upload of input.imageS3Uploads ?? []) {
+      if (allImageS3Keys.length >= CONTACT_FEEDBACK_MAX_IMAGES) break;
+      if (verifyUploadToken(upload)) {
+        allImageS3Keys.push(upload.key);
       }
     }
 

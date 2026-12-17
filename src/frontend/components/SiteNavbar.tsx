@@ -30,6 +30,7 @@ import {
   selectMeetingSource,
 } from "../utils/meetingBrowseSearch";
 import { uiRadii } from "../uiTokens";
+import classes from "./SiteNavbar.module.css";
 
 type SiteNavbarProps = {
   onClose?: () => void;
@@ -176,18 +177,28 @@ export function SiteNavbarView({
     if (item.requiresManage && !canManage) return "Requires Manage Server";
     return undefined;
   };
+  const resolveDestination = (item: NavItem) => {
+    if (
+      (item.requiresAuth && !isAuthenticated) ||
+      (!item.to && !canAsk) ||
+      (item.requiresManage && !canManage)
+    )
+      return undefined;
+    return item.to ?? resolveServerPath(item.value);
+  };
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
     const isActive = item.to
       ? pathname === item.to || pathname.startsWith(`${item.to}/`)
       : isServerNavActive(item.value);
-    const disabled =
-      (item.requiresAuth && !isAuthenticated) ||
-      (!item.to && !canAsk) ||
-      (item.requiresManage && !canManage);
+    const destination = resolveDestination(item);
+    const disabled = destination === undefined;
     return (
       <NavLink
         key={item.value}
+        href={destination}
+        aria-disabled={disabled || undefined}
+        aria-current={isActive ? "page" : undefined}
         ref={isActive ? activeLinkRef : undefined}
         label={item.label}
         description={resolveItemDescription(item)}
@@ -206,8 +217,17 @@ export function SiteNavbarView({
         onClick={
           disabled
             ? undefined
-            : () => {
-                onNavigate(item.to ?? resolveServerPath(item.value));
+            : (event) => {
+                if (
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                )
+                  return;
+                event.preventDefault();
+                onNavigate(destination);
                 onClose?.();
               }
         }
@@ -220,6 +240,7 @@ export function SiteNavbarView({
 
   return (
     <ScrollArea
+      className={classes.navigation}
       h="100%"
       viewportRef={viewportRef}
       offsetScrollbars
@@ -252,6 +273,7 @@ export function SiteNavbarView({
 
         <NavSection label="Help">
           <NavLink
+            component="button"
             label="Support"
             description="Email support"
             data-testid="nav-support"

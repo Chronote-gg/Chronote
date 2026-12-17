@@ -1,3 +1,4 @@
+import { sameSubscriptionPointer } from "../utils/subscriptionPointer";
 import { historicalOfferImportKey } from "../types/historicalOfferImport";
 import { historyWriterBoundaryKey } from "../types/historyWriterBoundary";
 import type { IntroOfferAuthority } from "../types/introOfferAuthority";
@@ -37,9 +38,7 @@ export const getOfferUsageRepository = () => ({
       operation?.revision !== input.operation.revision ||
       operation?.attemptId !== input.operation.attemptId ||
       operation?.mode !== next.mode ||
-      Boolean(pointer) !== Boolean(input.pointer) ||
-      pointer?.stripeSubscriptionId !== input.pointer?.stripeSubscriptionId ||
-      pointer?.stripeSyncRevision !== input.pointer?.stripeSyncRevision
+      !sameSubscriptionPointer(pointer, input.pointer)
     )
       return false;
     if (authority && !matchesMockOfferAuthority(authority)) return false;

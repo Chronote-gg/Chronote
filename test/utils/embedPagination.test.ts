@@ -1,46 +1,5 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
-import { TextDecoder, TextEncoder } from "util";
-import {
-  ReadableStream as WebReadableStream,
-  TransformStream as WebTransformStream,
-  WritableStream as WebWritableStream,
-} from "node:stream/web";
-
-// Ensure encoders/streams/fetch globals for discord.js expectations
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const g = global as any;
-g.TextEncoder = g.TextEncoder || TextEncoder;
-g.TextDecoder = g.TextDecoder || TextDecoder;
-g.ReadableStream = g.ReadableStream || WebReadableStream;
-g.WritableStream = g.WritableStream || WebWritableStream;
-g.TransformStream = g.TransformStream || WebTransformStream;
-
-// Load undici after polyfilling encoders so its internals see them.
-
-const {
-  Headers,
-  Request,
-  Response,
-  ReadableStream,
-  TransformStream,
-  WritableStream,
-  fetch,
-} = require("undici");
-
-g.ReadableStream = g.ReadableStream || ReadableStream;
-g.WritableStream = g.WritableStream || WritableStream;
-g.TransformStream = g.TransformStream || TransformStream;
-g.fetch = g.fetch || fetch;
-g.Headers = g.Headers || Headers;
-g.Request = g.Request || Request;
-g.Response = g.Response || Response;
-
-// Load the module under test after env polyfills are in place so discord.js
-// (which expects fetch/streams globals) can initialize safely.
-
-const {
-  buildPaginatedEmbeds,
-}: typeof import("../../src/utils/embedPagination") = require("../../src/utils/embedPagination");
+import "../fixtures/discordEmbedEnvironment";
+import { buildPaginatedEmbeds } from "../../src/utils/embedPagination";
 
 function toDescriptions(embeds: ReturnType<typeof buildPaginatedEmbeds>) {
   return embeds.map((e) => e.toJSON().description);

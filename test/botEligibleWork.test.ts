@@ -90,4 +90,33 @@ test("eligible bot work starts the control poller, registers commands and re-eva
       ],
     }),
   );
+  const destinationOptions = [
+    expect.objectContaining({
+      name: "text-channel",
+      required: true,
+      channel_types: [ChannelType.GuildText],
+    }),
+    expect.objectContaining({ name: "tags", required: false, max_length: 500 }),
+  ];
+  expect(
+    body.find((command) => command.name === "autorecord")?.options,
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: "enable",
+        options: [
+          expect.objectContaining({
+            name: "voice-channel",
+            required: true,
+            channel_types: [ChannelType.GuildVoice],
+          }),
+          ...destinationOptions,
+        ],
+      }),
+      expect.objectContaining({
+        name: "enable-all",
+        options: destinationOptions,
+      }),
+    ]),
+  );
 });

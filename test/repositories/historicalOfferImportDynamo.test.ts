@@ -1,10 +1,11 @@
 /** @jest-environment node */
-import { historyWriterBoundaryFixture } from "../fixtures/historyWriterBoundary";
+import { mockOfferDynamo } from "../fixtures/offerDynamo";
 import {
-  DynamoDBClient,
-  TransactWriteItemsCommand,
-  GetItemCommand,
-} from "@aws-sdk/client-dynamodb";
+  historicalPaidOffer,
+  offerSubscriptionPointer,
+} from "../fixtures/offerLedger";
+import { historyWriterBoundaryFixture } from "../fixtures/historyWriterBoundary";
+import { GetItemCommand } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import {
   compareAndWriteHistoricalOfferImport,
@@ -25,28 +26,24 @@ const record = {
   state: "unused",
   writerBoundaryRevision: "boundary-r1",
 };
-const send = jest.spyOn(DynamoDBClient.prototype, "send");
-beforeEach(() => {
-  send.mockReset();
-  send.mockResolvedValue({} as never);
-});
-afterAll(() => send.mockRestore());
+function unusedCoverageWrite() {
+  return {
+    next: { ...record },
+    expected: undefined,
+    usageNext: undefined,
+    usageExpected: undefined,
+    pointer: undefined,
+    operation: undefined,
+    boundary: historyWriterBoundaryFixture(),
+  };
+}
+
+const { send, rejectNext, transactionItems } = mockOfferDynamo();
 test("unused coverage is atomic with absent usage, operation and pointer fences", async () => {
   expect(
-    await compareAndWriteHistoricalOfferImport({
-      next: record,
-      expected: undefined,
-      usageNext: undefined,
-      usageExpected: undefined,
-      pointer: undefined,
-      operation: undefined,
-      boundary: historyWriterBoundaryFixture(),
-    }),
+    await compareAndWriteHistoricalOfferImport(unusedCoverageWrite()),
   ).toBe(true);
-  const command = send.mock.calls[0][0];
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  const items = command.input.TransactItems!;
+  const items = transactionItems();
   expect(items).toHaveLength(5);
   expect(
     items
@@ -116,15 +113,10 @@ test("used import writes usage and coverage with existing control fences", async
     state: "open" as const,
     checkout: {},
   };
-  const pointer = {
-    guildId,
-    tier: "basic",
-    status: "active",
-    subscriptionType: "stripe",
-    startDate: "now",
+  const pointer = offerSubscriptionPointer(guildId, {
     stripeSubscriptionId: "current-sub",
     stripeSyncRevision: "sub-r1",
-  };
+  });
   const old = {
     guildId,
     mode: "test",
@@ -138,36 +130,11 @@ test("used import writes usage and coverage with existing control fences", async
       verifiedAt: 100,
     },
   };
-  const used = {
-    guildId,
-    mode: "test",
-    offerId: "basic_intro_v1",
+  const used = historicalPaidOffer(guildId, {
     revision: "used-r1",
-    state: "used",
-    operationId: "original",
-    reservedAt: 100,
-    usedAt: 200,
-    terms: {
-      priceId: "price",
-      couponId: "coupon",
-      currency: "usd",
-      interval: "month",
-      regularUnitAmount: 1000,
-      discountedUnitAmount: 600,
-      durationMonths: 3,
-    },
-    settlement: {
-      customerId: "old-customer",
-      subscriptionId: "old-sub",
-      subscriptionItemId: "item",
-      invoiceId: "invoice",
-      priceId: "price",
-      status: "paid",
-      amountPaid: 0,
-      amountRemaining: 0,
-      settledAt: 200,
-    },
-  };
+    customerId: "old-customer",
+    subscriptionId: "old-sub",
+  });
   expect(
     await compareAndWriteHistoricalOfferImport({
       next: { ...record, state: "used", sourceInvoiceId: "invoice" },
@@ -178,10 +145,7 @@ test("used import writes usage and coverage with existing control fences", async
       operation,
     }),
   ).toBe(true);
-  const command = send.mock.calls[0][0];
-  if (!(command instanceof TransactWriteItemsCommand))
-    throw new Error("Wrong command");
-  const items = command.input.TransactItems!;
+  const items = transactionItems();
   expect(
     unmarshall(items[0].ConditionCheck!.ExpressionAttributeValues!),
   ).toEqual({
@@ -202,7 +166,7 @@ test.each(["ConditionalCheckFailed", "TransactionConflict"])(
   async (code) => {
     const { TransactionCanceledException } =
       await import("@aws-sdk/client-dynamodb");
-    send.mockRejectedValueOnce(
+    rejectNext(
       new TransactionCanceledException({
         message: "race",
         $metadata: {},
@@ -210,29 +174,13 @@ test.each(["ConditionalCheckFailed", "TransactionConflict"])(
       }),
     );
     expect(
-      await compareAndWriteHistoricalOfferImport({
-        next: record,
-        expected: undefined,
-        usageNext: undefined,
-        usageExpected: undefined,
-        pointer: undefined,
-        operation: undefined,
-        boundary: historyWriterBoundaryFixture(),
-      }),
+      await compareAndWriteHistoricalOfferImport(unusedCoverageWrite()),
     ).toBe(false);
   },
 );
 test("permissions and unclassified failure propagate rather than claiming an import conflict", async () => {
-  send.mockRejectedValueOnce(new Error("AccessDenied"));
+  rejectNext(new Error("AccessDenied"));
   await expect(
-    compareAndWriteHistoricalOfferImport({
-      next: record,
-      expected: undefined,
-      usageNext: undefined,
-      usageExpected: undefined,
-      pointer: undefined,
-      operation: undefined,
-      boundary: historyWriterBoundaryFixture(),
-    }),
+    compareAndWriteHistoricalOfferImport(unusedCoverageWrite()),
   ).rejects.toThrow("AccessDenied");
 });

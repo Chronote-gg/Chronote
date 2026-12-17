@@ -177,6 +177,39 @@ export function meetingTranscriptObject(
   };
 }
 
+async function uploadChatArtifacts(
+  meeting: MeetingData,
+  folder: string,
+  chatFilePath: string,
+  result: UploadMeetingArtifactsResult,
+) {
+  try {
+    const chatText = await fs.readFile(chatFilePath, "utf-8");
+    const chatTxtKey = `${folder}chat.txt`;
+    const chatJsonKey = `${folder}chat.json`;
+
+    const txtUploaded = await uploadMeetingArtifact(
+      meeting,
+      chatTxtKey,
+      chatText,
+      "text/plain; charset=utf-8",
+    );
+    const jsonUploaded = await uploadMeetingArtifact(
+      meeting,
+      chatJsonKey,
+      JSON.stringify(chatEntriesToJson(meeting.chatLog), null, 2),
+      "application/json",
+    );
+
+    if (txtUploaded && jsonUploaded) {
+      meeting.chatS3Key = jsonUploaded;
+      result.chatS3Key = jsonUploaded;
+    }
+  } catch (error) {
+    console.error("Failed to upload chat artifacts", error);
+  }
+}
+
 export async function uploadMeetingArtifacts(
   meeting: MeetingData,
   opts: UploadArtifactsOptions,
@@ -218,33 +251,8 @@ export async function uploadMeetingArtifacts(
     }
   }
 
-  // Chat
   if (opts.chatFilePath) {
-    try {
-      const chatText = await fs.readFile(opts.chatFilePath, "utf-8");
-      const chatTxtKey = `${folder}chat.txt`;
-      const chatJsonKey = `${folder}chat.json`;
-
-      const txtUploaded = await uploadMeetingArtifact(
-        meeting,
-        chatTxtKey,
-        chatText,
-        "text/plain; charset=utf-8",
-      );
-      const jsonUploaded = await uploadMeetingArtifact(
-        meeting,
-        chatJsonKey,
-        JSON.stringify(chatEntriesToJson(meeting.chatLog), null, 2),
-        "application/json",
-      );
-
-      if (txtUploaded && jsonUploaded) {
-        meeting.chatS3Key = jsonUploaded;
-        result.chatS3Key = jsonUploaded;
-      }
-    } catch (error) {
-      console.error("Failed to upload chat artifacts", error);
-    }
+    await uploadChatArtifacts(meeting, folder, opts.chatFilePath, result);
   }
 
   // Transcript

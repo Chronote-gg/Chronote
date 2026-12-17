@@ -7,6 +7,18 @@ import { useBillingRenewal } from "../../src/frontend/hooks/useBillingRenewal";
 import type { RenewalResult } from "../../src/types/renewal";
 import { renewalQuote } from "../fixtures/renewal";
 
+function renderBillingRenewal() {
+  const onBillingChanged = jest
+    .fn<() => Promise<void>>()
+    .mockResolvedValue(undefined);
+  const { result, rerender } = renderHook(
+    ({ serverId }) =>
+      useBillingRenewal({ serverId, active: true, onBillingChanged }),
+    { initialProps: { serverId: "g1" } },
+  );
+  return { result, rerender, onBillingChanged };
+}
+
 beforeEach(() => {
   resetFrontendMocks();
   billingRenewalQuery.data = {
@@ -34,14 +46,7 @@ it.each(["processing", "needs_review"] as const)(
       kind,
       operationId: "existing-operation",
     });
-    const onBillingChanged = jest
-      .fn<() => Promise<void>>()
-      .mockResolvedValue(undefined);
-    const { result, rerender } = renderHook(
-      ({ serverId }) =>
-        useBillingRenewal({ serverId, active: true, onBillingChanged }),
-      { initialProps: { serverId: "g1" } },
-    );
+    const { result, rerender } = renderBillingRenewal();
     await act(async () => {
       await result.current.onConfirm("signed-consent");
     });
@@ -85,14 +90,7 @@ it("retains the original server operation when its mutation finishes after switc
   });
   billingRenewalMutation.mutateAsync.mockReturnValue(deferred);
   const originalView = billingRenewalQuery.data;
-  const onBillingChanged = jest
-    .fn<() => Promise<void>>()
-    .mockResolvedValue(undefined);
-  const { result, rerender } = renderHook(
-    ({ serverId }) =>
-      useBillingRenewal({ serverId, active: true, onBillingChanged }),
-    { initialProps: { serverId: "g1" } },
-  );
+  const { result, rerender, onBillingChanged } = renderBillingRenewal();
   let submitted = Promise.resolve();
   act(() => {
     submitted = result.current.onConfirm("signed-consent");
@@ -125,14 +123,7 @@ it("keeps independent pending operations for each server", async () => {
   billingRenewalMutation.mutateAsync
     .mockResolvedValueOnce({ kind: "processing", operationId: "operation-g1" })
     .mockResolvedValueOnce({ kind: "processing", operationId: "operation-g2" });
-  const onBillingChanged = jest
-    .fn<() => Promise<void>>()
-    .mockResolvedValue(undefined);
-  const { result, rerender } = renderHook(
-    ({ serverId }) =>
-      useBillingRenewal({ serverId, active: true, onBillingChanged }),
-    { initialProps: { serverId: "g1" } },
-  );
+  const { result, rerender } = renderBillingRenewal();
   await act(async () => {
     await result.current.onConfirm("signed-consent");
   });

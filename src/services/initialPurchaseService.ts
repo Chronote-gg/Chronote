@@ -1,3 +1,4 @@
+import { sameSubscriptionPointer } from "../utils/subscriptionPointer";
 import type { StripeEffect } from "../types/stripe";
 import {
   runBillingOperation,
@@ -474,24 +475,32 @@ async function checkCheckoutReplayWindow(
   }
 }
 
+function checkoutPlanAnalytics(
+  metadata: PurchaseAttempt["checkout"]["metadata"],
+) {
+  const tier = metadata?.purchase_tier;
+  const interval = metadata?.purchase_interval;
+  return {
+    tier: tier === "basic" || tier === "pro" ? tier : undefined,
+    interval:
+      interval === "month" || interval === "year" ? interval : undefined,
+    source: resolvePurchaseSource(
+      String(metadata?.purchase_source ?? "direct"),
+    ),
+  };
+}
+
 function captureNewCheckout(input: PurchaseInput, attempt: PurchaseAttempt) {
   if (
     input.checkout.metadata?.analytics_opt_out !== "true" &&
     !attempt.analyticsOptOut
   ) {
     const metadata = attempt.checkout.metadata;
-    const tier = metadata?.purchase_tier;
-    const interval = metadata?.purchase_interval;
     captureEvent("billing_checkout_created", {
       userId: input.user.id,
       guildId: input.guildId,
       properties: {
-        tier: tier === "basic" || tier === "pro" ? tier : undefined,
-        interval:
-          interval === "month" || interval === "year" ? interval : undefined,
-        source: resolvePurchaseSource(
-          String(metadata?.purchase_source ?? "direct"),
-        ),
+        ...checkoutPlanAnalytics(metadata),
         promo_present:
           metadata?.purchase_promo_present === "true" ||
           Boolean(metadata?.promo_code),
@@ -703,17 +712,6 @@ async function freezeCustomerOperation(
   }
 
   return attempt;
-}
-
-function sameSubscriptionPointer(
-  left: GuildSubscription | undefined,
-  right: GuildSubscription | undefined,
-) {
-  return (
-    Boolean(left) === Boolean(right) &&
-    left?.stripeSubscriptionId === right?.stripeSubscriptionId &&
-    left?.stripeSyncRevision === right?.stripeSyncRevision
-  );
 }
 
 async function finishCheckoutSession(

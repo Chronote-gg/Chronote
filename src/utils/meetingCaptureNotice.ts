@@ -27,19 +27,22 @@ export type MeetingCapturePresentation = CaptureNoticeInput & {
   recoveryNotice?: string;
 };
 
+function projectCaptureCoverage(
+  coverage: CaptureCoverageSummary,
+): CaptureCoverageSummary {
+  if (coverage.kind !== "verified") return { kind: "unknown" };
+  return {
+    kind: "verified",
+    savedDurationMs: coverage.savedDurationMs,
+    lastConfirmedCaptureAt: coverage.lastConfirmedCaptureAt,
+    ...(coverage.stoppedAt ? { stoppedAt: coverage.stoppedAt } : {}),
+  };
+}
+
 export function summarizeCaptureCoverage(
   coverage: CaptureCoverage,
 ): CaptureCoverageSummary {
-  return captureCoverageSummarySchema.parse(
-    coverage.kind === "verified"
-      ? {
-          kind: coverage.kind,
-          savedDurationMs: coverage.savedDurationMs,
-          lastConfirmedCaptureAt: coverage.lastConfirmedCaptureAt,
-          ...(coverage.stoppedAt ? { stoppedAt: coverage.stoppedAt } : {}),
-        }
-      : { kind: "unknown" },
-  );
+  return captureCoverageSummarySchema.parse(projectCaptureCoverage(coverage));
 }
 
 export function resolveCaptureStatus(
@@ -68,20 +71,23 @@ export function resolveCaptureStatus(
   }
 }
 
+function formatTranscriptionNotice(input: CaptureNoticeInput) {
+  const transcription = input.processing?.transcription;
+  if (transcription === "partial") return PARTIAL_TRANSCRIPT_NOTICE;
+  if (transcription === "failed") {
+    return input.notes?.trim()
+      ? PARTIAL_TRANSCRIPT_NOTICE
+      : "Audio could not be transcribed, so no notes were generated.";
+  }
+}
+
 export function formatMeetingCaptureNotice(
   input: CaptureNoticeInput,
 ): string | undefined {
   const interrupted =
     input.capture?.kind === "interrupted" ||
     input.status === MEETING_STATUS.INTERRUPTED;
-  if (!interrupted)
-    return input.processing?.transcription === "partial"
-      ? PARTIAL_TRANSCRIPT_NOTICE
-      : input.processing?.transcription === "failed"
-        ? input.notes?.trim()
-          ? PARTIAL_TRANSCRIPT_NOTICE
-          : "Audio could not be transcribed, so no notes were generated."
-        : undefined;
+  if (!interrupted) return formatTranscriptionNotice(input);
   const coverage = input.captureCoverage;
   const saved =
     coverage?.kind === "verified"
@@ -123,6 +129,31 @@ export function formatRecoveryNotice(
   }
 }
 
+function projectCapture(
+  capture: CaptureNoticeInput["capture"],
+): CaptureNoticeInput["capture"] {
+  if (!capture) return undefined;
+  switch (capture.kind) {
+    case "complete":
+      return {
+        kind: "complete",
+        startedAt: capture.startedAt,
+        endedAt: capture.endedAt,
+      };
+    case "interrupted":
+      return {
+        kind: "interrupted",
+        startedAt: capture.startedAt,
+        endedAt: capture.endedAt,
+        detectedAt: capture.detectedAt,
+      };
+    case "capturing":
+      return { kind: "capturing", startedAt: capture.startedAt };
+    default:
+      return { kind: capture.kind };
+  }
+}
+
 /** Only scalar presentation data leaves the protected history record. */
 export function projectMeetingCapture(
   input: CaptureNoticeInput & Pick<MeetingHistory, "recovery">,
@@ -141,39 +172,10 @@ export function projectMeetingCapture(
           }
         : undefined;
   return {
-    capture:
-      input.capture?.kind === "complete"
-        ? {
-            kind: "complete",
-            startedAt: input.capture.startedAt,
-            endedAt: input.capture.endedAt,
-          }
-        : input.capture?.kind === "interrupted"
-          ? {
-              kind: "interrupted",
-              startedAt: input.capture.startedAt,
-              endedAt: input.capture.endedAt,
-              detectedAt: input.capture.detectedAt,
-            }
-          : input.capture?.kind === "capturing"
-            ? { kind: "capturing", startedAt: input.capture.startedAt }
-            : input.capture
-              ? { kind: input.capture.kind }
-              : undefined,
-    captureCoverage:
-      input.captureCoverage?.kind === "verified"
-        ? {
-            kind: "verified",
-            savedDurationMs: input.captureCoverage.savedDurationMs,
-            lastConfirmedCaptureAt:
-              input.captureCoverage.lastConfirmedCaptureAt,
-            ...(input.captureCoverage.stoppedAt
-              ? { stoppedAt: input.captureCoverage.stoppedAt }
-              : {}),
-          }
-        : input.captureCoverage
-          ? { kind: "unknown" }
-          : undefined,
+    capture: projectCapture(input.capture),
+    captureCoverage: input.captureCoverage
+      ? projectCaptureCoverage(input.captureCoverage)
+      : undefined,
     captureNotice: formatMeetingCaptureNotice(input),
     recovery,
     recoveryNotice: formatRecoveryNotice(input.recovery),

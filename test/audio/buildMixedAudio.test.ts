@@ -8,26 +8,15 @@ import { ensureMeetingTempDir } from "../../src/services/tempFileService";
 import type { MeetingData } from "../../src/types/meeting-data";
 
 jest.mock("fluent-ffmpeg", () => {
-  const fs = jest.requireActual<typeof import("node:fs")>("node:fs");
+  const { successfulAudioEncoder } = jest.requireActual<
+    typeof import("../fixtures/audioEncoder")
+  >("../fixtures/audioEncoder");
   const ffmpegMock = jest.fn(() => {
-    const handlers = new Map<string, () => void>();
-    const chain = {
-      input: jest.fn(() => chain),
-      inputOptions: jest.fn(() => chain),
-      audioCodec: jest.fn(() => chain),
-      outputOptions: jest.fn(() => chain),
-      toFormat: jest.fn(() => chain),
-      on: jest.fn((event: string, callback: () => void) => {
-        handlers.set(event, callback);
-        return chain;
-      }),
-      save: jest.fn((outputPath: string) => {
-        fs.writeFileSync(outputPath, Buffer.alloc(8));
-        handlers.get("end")?.();
-        return chain;
-      }),
-    };
-    return chain;
+    const command = successfulAudioEncoder(8);
+    return Object.assign(command, {
+      input: jest.fn(() => command),
+      inputOptions: jest.fn(() => command),
+    });
   });
   return { __esModule: true, default: ffmpegMock };
 });

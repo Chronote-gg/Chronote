@@ -2,7 +2,11 @@ import type { MeetingUpdateDeliveryRepository } from "../../src/repositories/mee
 import { createMockMeetingUpdateDeliveryRepository } from "../../src/repositories/mockMeetingUpdateDeliveryRepository";
 import { fixture, message } from "./meetingUpdatePlan.fixture";
 import { now, key } from "../types/meetingUpdateDelivery.fixture";
-import { requestMeetingUpdateDelivery } from "../../src/types/meetingUpdateDelivery";
+import {
+  requestMeetingUpdateDelivery,
+  type MeetingUpdateMutation,
+  type PreparedMeetingUpdateAttempt,
+} from "../../src/types/meetingUpdateDelivery";
 import { discordEditorMessageSchema } from "../../src/services/discordMessageEditor";
 import type { MeetingHistory } from "../../src/types/db";
 
@@ -15,6 +19,20 @@ export function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+export function activeDeliveryFor(
+  history: MeetingHistory,
+  mutation: MeetingUpdateMutation,
+) {
+  return requestMeetingUpdateDelivery({
+    history,
+    mutation,
+    revision: crypto.randomUUID(),
+    now,
+    policy: { kind: "active" },
+  });
+}
+
 export function deliveryFixture(before = "Old notes", after = "Edited notes") {
   const input = fixture(before, after);
   const histories = new Map<string, MeetingHistory[]>([
@@ -72,18 +90,19 @@ export function deliveryFixture(before = "Old notes", after = "Edited notes") {
     if (!row?.updateDelivery) throw new Error("Expected durable delivery");
     return { ...row, updateDelivery: row.updateDelivery };
   };
+  const claimAsPreviousOwner = (attempt: PreparedMeetingUpdateAttempt) =>
+    repository.claim({
+      key,
+      expectedContentRevision: 1,
+      expectedDeliveryRevision: input.history.updateDelivery.revision,
+      attempt,
+      ownerInstanceId: "old",
+      now,
+    });
   const save = async (notes = "Newer notes") => {
     const row = await read();
-    const mutation = { kind: "notes", notes } satisfies Parameters<
-      typeof requestMeetingUpdateDelivery
-    >[0]["mutation"];
-    const nextDelivery = requestMeetingUpdateDelivery({
-      history: row,
-      mutation,
-      revision: crypto.randomUUID(),
-      now,
-      policy: { kind: "active" },
-    });
+    const mutation = { kind: "notes", notes } satisfies MeetingUpdateMutation;
+    const nextDelivery = activeDeliveryFor(row, mutation);
     const result = await repository.updateContentAndDelivery({
       key,
       expectedContentRevision: row.contentRevision ?? 0,
@@ -109,6 +128,7 @@ export function deliveryFixture(before = "Old notes", after = "Edited notes") {
     fetchImpl,
     read,
     save,
+    claimAsPreviousOwner,
     intercept: (run: typeof intercept) => {
       intercept = run;
     },

@@ -1,6 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
+import {
+  applyVisualDefaults,
+  visualContext,
+  waitForVisualReady,
+} from "./visualUtils";
 
 const runVisual = process.env.PW_VISUAL === "true";
 const desktopUrl = "http://127.0.0.1:1420";
@@ -305,14 +309,7 @@ const installDesktopMock = async (
 test.describe("desktop visual regression", () => {
   test.skip(!runVisual, "Visual regression disabled");
 
-  test.use({
-    viewport: { width: 1280, height: 800 },
-    deviceScaleFactor: 1,
-    timezoneId: "UTC",
-    contextOptions: {
-      reducedMotion: "reduce",
-    },
-  });
+  test.use(visualContext({ width: 1280, height: 800 }));
 
   test.beforeEach(async ({ page }) => {
     await applyVisualDefaults(page);

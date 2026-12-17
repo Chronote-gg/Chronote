@@ -135,6 +135,34 @@ async function getBillingUsage(guildId: string) {
   };
 }
 
+function snapshotSubscription(
+  billing: Awaited<ReturnType<typeof getBillingUsage>>,
+  cancellationAt: string | null,
+) {
+  const { subscription, resolvedSubscription, hasStripeBilling } = billing;
+  return {
+    cancellationAt:
+      resolvedSubscription.billingSource === "stripe" ? cancellationAt : null,
+    tier: resolvedSubscription.tier,
+    status: resolvedSubscription.status,
+    stripeStatus: subscription?.stripeSubscriptionId
+      ? subscription.status
+      : null,
+    billingSource: resolvedSubscription.billingSource,
+    stripeTier: resolvedSubscription.stripeTier,
+    grantTier: resolvedSubscription.grantTier,
+    activeGrant: resolvedSubscription.activeGrant,
+    nextBillingDate:
+      resolvedSubscription.billingSource === "stripe" && !cancellationAt
+        ? subscription?.nextBillingDate || null
+        : null,
+    subscriptionId: subscription?.stripeSubscriptionId || null,
+    customerId: subscription?.stripeCustomerId || null,
+    hasStripeBilling,
+    canManageBillingPortal: hasStripeBilling,
+  };
+}
+
 export async function getBillingSnapshot(params: {
   stripe: StripeClient | null;
   guildId: string;
@@ -146,14 +174,8 @@ export async function getBillingSnapshot(params: {
   }
   // Before the subscription read, so a reconciled completion shows in this snapshot.
   await releaseExpiredPurchaseAttempt({ stripe, guildId });
-  const {
-    subscription,
-    resolvedSubscription,
-    usage,
-    usedMinutes,
-    limitMinutes,
-    hasStripeBilling,
-  } = await getBillingUsage(guildId);
+  const billing = await getBillingUsage(guildId);
+  const { subscription, usage, usedMinutes, limitMinutes } = billing;
 
   const [introOffer, annualIntroOffer, providerState, renewalRecovery] =
     await Promise.all([
@@ -177,28 +199,7 @@ export async function getBillingSnapshot(params: {
     introOffer,
     annualIntroOffer,
     subscriptionDetails: providerState.details,
-    cancellationAt:
-      resolvedSubscription.billingSource === "stripe"
-        ? providerState.cancellationAt
-        : null,
-    tier: resolvedSubscription.tier,
-    status: resolvedSubscription.status,
-    stripeStatus: subscription?.stripeSubscriptionId
-      ? subscription.status
-      : null,
-    billingSource: resolvedSubscription.billingSource,
-    stripeTier: resolvedSubscription.stripeTier,
-    grantTier: resolvedSubscription.grantTier,
-    activeGrant: resolvedSubscription.activeGrant,
-    nextBillingDate:
-      resolvedSubscription.billingSource === "stripe" &&
-      !providerState.cancellationAt
-        ? subscription?.nextBillingDate || null
-        : null,
-    subscriptionId: subscription?.stripeSubscriptionId || null,
-    customerId: subscription?.stripeCustomerId || null,
-    hasStripeBilling,
-    canManageBillingPortal: hasStripeBilling,
+    ...snapshotSubscription(billing, providerState.cancellationAt),
     upgradeUrl: config.stripe.billingLandingUrl || null,
     portalUrl: null,
     billingEnabled: true,
@@ -215,42 +216,15 @@ export async function getBillingSnapshot(params: {
 export async function getMockBillingSnapshot(
   guildId: string,
 ): Promise<BillingSnapshot> {
-  const {
-    subscription,
-    resolvedSubscription,
-    usage,
-    usedMinutes,
-    limitMinutes,
-    hasStripeBilling,
-  } = await getBillingUsage(guildId);
+  const billing = await getBillingUsage(guildId);
+  const { subscription, usage, usedMinutes, limitMinutes } = billing;
 
   return {
     renewalRecovery: { status: "none" },
     introOffer: { status: "inactive" },
     annualIntroOffer: { status: "inactive" },
     subscriptionDetails: null,
-    cancellationAt:
-      resolvedSubscription.billingSource === "stripe"
-        ? (subscription?.cancellationAt ?? null)
-        : null,
-    tier: resolvedSubscription.tier,
-    status: resolvedSubscription.status,
-    stripeStatus: subscription?.stripeSubscriptionId
-      ? subscription.status
-      : null,
-    billingSource: resolvedSubscription.billingSource,
-    stripeTier: resolvedSubscription.stripeTier,
-    grantTier: resolvedSubscription.grantTier,
-    activeGrant: resolvedSubscription.activeGrant,
-    nextBillingDate:
-      resolvedSubscription.billingSource === "stripe" &&
-      !subscription?.cancellationAt
-        ? subscription?.nextBillingDate || null
-        : null,
-    subscriptionId: subscription?.stripeSubscriptionId || null,
-    customerId: subscription?.stripeCustomerId || null,
-    hasStripeBilling,
-    canManageBillingPortal: hasStripeBilling,
+    ...snapshotSubscription(billing, subscription?.cancellationAt ?? null),
     upgradeUrl: `/portal/server/${guildId}/billing?mock=checkout`,
     portalUrl: null,
     billingEnabled: true,
@@ -542,71 +516,71 @@ async function createExistingSubscriptionConfirmation(params: {
 }): Promise<string | null> {
   const { stripe, user, guildId } = params;
   const existing = await getSubscriptionRepository().get(guildId);
-  if (existing?.stripeSubscriptionId) {
-    const subscription = await stripe.subscriptions.retrieve(
-      existing.stripeSubscriptionId,
-      { expand: SUBSCRIPTION_DISCOUNT_EXPANSIONS },
-    );
-    const customerId =
-      typeof subscription.customer === "string"
-        ? subscription.customer
-        : subscription.customer.id;
-    if (
-      subscription.metadata.guild_id !== guildId ||
-      (existing.stripeCustomerId && existing.stripeCustomerId !== customerId)
-    ) {
+  if (!existing?.stripeSubscriptionId) {
+    if (existing?.stripeCustomerId) {
       throw new BillingActionError(
         "BAD_REQUEST",
-        "Server billing information does not match Stripe; contact support",
+        "Server subscription information is missing; contact support before purchasing again",
       );
     }
-    const recovered = await recoverAcceptedPurchase({
-      stripe,
-      guildId,
-      payerId: user.id,
-      subscription,
-      owner: params.owner,
-    });
-    if (recovered) return recovered;
-    // Only provider-confirmed terminal subscriptions can start a new purchase.
-    // A failed read or unsupported state must never fall through to Checkout.
-    if (
-      subscription.status !== "canceled" &&
-      subscription.status !== "incomplete_expired"
-    ) {
-      if (!config.stripe.subscriptionTransitionsEnabled) {
-        throw new BillingActionError(
-          "BAD_REQUEST",
-          "Plan changes are not available yet. Your current subscription is unchanged; contact support for help.",
-        );
-      }
-      await assertStripePayer({ stripe, customerId, payerId: user.id });
-      if (!params.targetTier || !params.targetInterval)
-        throw new BillingActionError(
-          "BAD_REQUEST",
-          "Choose a plan and billing interval before continuing.",
-        );
-      if (params.promotionCodeId)
-        throw new BillingActionError(
-          "BAD_REQUEST",
-          "Review plan changes at the listed price. Promotion codes cannot be carried into this change.",
-        );
-      const review = new URL(
-        `/portal/server/${encodeURIComponent(guildId)}/billing`,
-        config.frontend.siteUrl,
-      );
-      review.search = new URL(params.cancelUrl).search;
-      review.searchParams.set("plan", params.targetTier);
-      review.searchParams.set("interval", params.targetInterval);
-      return review.toString();
-    }
-  } else if (existing?.stripeCustomerId) {
+    return null;
+  }
+
+  const subscription = await stripe.subscriptions.retrieve(
+    existing.stripeSubscriptionId,
+    { expand: SUBSCRIPTION_DISCOUNT_EXPANSIONS },
+  );
+  const customerId = providerCustomerId(subscription);
+  if (
+    subscription.metadata.guild_id !== guildId ||
+    (existing.stripeCustomerId && existing.stripeCustomerId !== customerId)
+  ) {
     throw new BillingActionError(
       "BAD_REQUEST",
-      "Server subscription information is missing; contact support before purchasing again",
+      "Server billing information does not match Stripe; contact support",
     );
   }
-  return null;
+  const recovered = await recoverAcceptedPurchase({
+    stripe,
+    guildId,
+    payerId: user.id,
+    subscription,
+    owner: params.owner,
+  });
+  if (recovered) return recovered;
+  // Only provider-confirmed terminal subscriptions can start a new purchase.
+  // A failed read or unsupported state must never fall through to Checkout.
+  if (
+    subscription.status === "canceled" ||
+    subscription.status === "incomplete_expired"
+  )
+    return null;
+
+  if (!config.stripe.subscriptionTransitionsEnabled) {
+    throw new BillingActionError(
+      "BAD_REQUEST",
+      "Plan changes are not available yet. Your current subscription is unchanged; contact support for help.",
+    );
+  }
+  await assertStripePayer({ stripe, customerId, payerId: user.id });
+  if (!params.targetTier || !params.targetInterval)
+    throw new BillingActionError(
+      "BAD_REQUEST",
+      "Choose a plan and billing interval before continuing.",
+    );
+  if (params.promotionCodeId)
+    throw new BillingActionError(
+      "BAD_REQUEST",
+      "Review plan changes at the listed price. Promotion codes cannot be carried into this change.",
+    );
+  const review = new URL(
+    `/portal/server/${encodeURIComponent(guildId)}/billing`,
+    config.frontend.siteUrl,
+  );
+  review.search = new URL(params.cancelUrl).search;
+  review.searchParams.set("plan", params.targetTier);
+  review.searchParams.set("interval", params.targetInterval);
+  return review.toString();
 }
 
 function providerCustomerId(subscription: StripeSubscription): string {

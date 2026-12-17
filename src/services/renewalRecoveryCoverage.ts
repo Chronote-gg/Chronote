@@ -175,6 +175,41 @@ function initialReport(input: Input): RenewalCoverageReport {
     coverageReady: false,
   };
 }
+async function scanCoveragePage(
+  input: Input,
+  report: RenewalCoverageReport,
+  outcomes: Map<string, z.infer<typeof outcomeSchema>>,
+  witnesses: RenewalRecovery[],
+): Promise<void> {
+  const result = await scanGuildSubscriptionPage(report.cursor);
+  for (const guildId of result.guildIds) {
+    try {
+      outcomes.set(guildId, await inspectGuild(input, guildId, witnesses));
+    } catch {
+      outcomes.set(guildId, {
+        guildId,
+        state: "unresolved",
+        reason: "provider_or_source_unverified",
+      });
+    }
+  }
+  const sample = witnesses.find(
+    (record) =>
+      record.writerVersion === RENEWAL_RECOVERY_WRITER_VERSION &&
+      record.writerRuntime?.imageDigest ===
+        input.deployment?.target.imageDigest,
+  );
+  if (sample) report.writerSampleGuildId = sample.guildId;
+  report.pages++;
+  report.cursor = result.cursor;
+  if (!result.cursor) {
+    if (report.phase === 1) {
+      report.phase = 2;
+      witnesses.length = 0;
+    } else report.enumeration = "complete";
+  }
+}
+
 export async function auditRenewalCoverage(
   input: Input,
 ): Promise<RenewalCoverageReport> {
@@ -203,33 +238,7 @@ export async function auditRenewalCoverage(
     page++
   ) {
     try {
-      const result = await scanGuildSubscriptionPage(report.cursor);
-      for (const guildId of result.guildIds) {
-        try {
-          outcomes.set(guildId, await inspectGuild(input, guildId, witnesses));
-        } catch {
-          outcomes.set(guildId, {
-            guildId,
-            state: "unresolved",
-            reason: "provider_or_source_unverified",
-          });
-        }
-      }
-      const sample = witnesses.find(
-        (record) =>
-          record.writerVersion === RENEWAL_RECOVERY_WRITER_VERSION &&
-          record.writerRuntime?.imageDigest ===
-            input.deployment?.target.imageDigest,
-      );
-      if (sample) report.writerSampleGuildId = sample.guildId;
-      report.pages++;
-      report.cursor = result.cursor;
-      if (!result.cursor) {
-        if (report.phase === 1) {
-          report.phase = 2;
-          witnesses.length = 0;
-        } else report.enumeration = "complete";
-      }
+      await scanCoveragePage(input, report, outcomes, witnesses);
     } catch {
       report.error = "subscription_scan_incomplete";
       break;

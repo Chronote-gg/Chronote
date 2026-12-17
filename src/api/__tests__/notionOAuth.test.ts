@@ -97,6 +97,50 @@ const createSession = (): MockSession => ({
   save: jest.fn((callback: (err?: Error) => void) => callback()),
 });
 
+type CallbackInput = {
+  query: { state: string; code?: string; error?: string };
+  authenticated: boolean;
+  user?: { id: string };
+};
+
+const runCallback = async ({ query, authenticated, user }: CallbackInput) => {
+  const { callback } = captureRoutes();
+  const session = createSession();
+  session.notionOAuth = {
+    state: "expected-state",
+    returnTo: "http://localhost:5173/library",
+    createdAt: Date.now(),
+  };
+  const response = createResponse();
+  await callback(
+    {
+      query,
+      session,
+      ...(user ? { user } : {}),
+      isAuthenticated: () => authenticated,
+    } as never,
+    response as never,
+    jest.fn(),
+  );
+  return { session, response };
+};
+
+const signedInCallback = (): CallbackInput => ({
+  query: { state: "expected-state", code: "oauth-code" },
+  authenticated: true,
+  user: { id: "user-1" },
+});
+
+const expectCallbackError = async (input: CallbackInput, error: string) => {
+  const { session, response } = await runCallback(input);
+  expect(saveNotionConnectionFromCode).not.toHaveBeenCalled();
+  expect(session.notionOAuth).toBeUndefined();
+  expect(session.save).toHaveBeenCalledTimes(1);
+  expect(response.redirectUrl).toBe(
+    `http://localhost:5173/library?notion_error=${error}`,
+  );
+};
+
 describe("Notion OAuth routes", () => {
   beforeEach(() => {
     mockNotionEnabled = true;
@@ -135,52 +179,17 @@ describe("Notion OAuth routes", () => {
   });
 
   it("rejects callbacks with invalid state", async () => {
-    const { callback } = captureRoutes();
-    const session = createSession();
-    session.notionOAuth = {
-      state: "expected-state",
-      returnTo: "http://localhost:5173/library",
-      createdAt: Date.now(),
-    };
-    const response = createResponse();
-
-    await callback(
+    await expectCallbackError(
       {
         query: { state: "wrong-state", code: "oauth-code" },
-        session,
-        isAuthenticated: () => true,
-      } as never,
-      response as never,
-      jest.fn(),
-    );
-
-    expect(saveNotionConnectionFromCode).not.toHaveBeenCalled();
-    expect(session.save).toHaveBeenCalledTimes(1);
-    expect(response.redirectUrl).toBe(
-      "http://localhost:5173/library?notion_error=invalid_state",
+        authenticated: true,
+      },
+      "invalid_state",
     );
   });
 
   it("saves a Notion connection after a valid callback", async () => {
-    const { callback } = captureRoutes();
-    const session = createSession();
-    session.notionOAuth = {
-      state: "expected-state",
-      returnTo: "http://localhost:5173/library",
-      createdAt: Date.now(),
-    };
-    const response = createResponse();
-
-    await callback(
-      {
-        query: { state: "expected-state", code: "oauth-code" },
-        session,
-        user: { id: "user-1" },
-        isAuthenticated: () => true,
-      } as never,
-      response as never,
-      jest.fn(),
-    );
+    const { session, response } = await runCallback(signedInCallback());
 
     expect(saveNotionConnectionFromCode).toHaveBeenCalledWith({
       userId: "user-1",
@@ -194,89 +203,47 @@ describe("Notion OAuth routes", () => {
 
   it("rejects callbacks when Notion is not configured", async () => {
     mockNotionEnabled = false;
-    const { callback } = captureRoutes();
-    const session = createSession();
-    session.notionOAuth = {
-      state: "expected-state",
-      returnTo: "http://localhost:5173/library",
-      createdAt: Date.now(),
-    };
-    const response = createResponse();
-
-    await callback(
-      {
-        query: { state: "expected-state", code: "oauth-code" },
-        session,
-        user: { id: "user-1" },
-        isAuthenticated: () => true,
-      } as never,
-      response as never,
-      jest.fn(),
-    );
-
-    expect(saveNotionConnectionFromCode).not.toHaveBeenCalled();
-    expect(session.notionOAuth).toBeUndefined();
-    expect(session.save).toHaveBeenCalledTimes(1);
-    expect(response.redirectUrl).toBe(
-      "http://localhost:5173/library?notion_error=not_configured",
-    );
+    await expectCallbackError(signedInCallback(), "not_configured");
   });
 
   it("clears callback state when Discord OAuth is not available", async () => {
     mockModeEnabled = false;
     mockDiscordOAuthEnabled = false;
-    const { callback } = captureRoutes();
-    const session = createSession();
-    session.notionOAuth = {
-      state: "expected-state",
-      returnTo: "http://localhost:5173/library",
-      createdAt: Date.now(),
-    };
-    const response = createResponse();
-
-    await callback(
-      {
-        query: { state: "expected-state", code: "oauth-code" },
-        session,
-        user: { id: "user-1" },
-        isAuthenticated: () => true,
-      } as never,
-      response as never,
-      jest.fn(),
-    );
-
-    expect(saveNotionConnectionFromCode).not.toHaveBeenCalled();
-    expect(session.notionOAuth).toBeUndefined();
-    expect(session.save).toHaveBeenCalledTimes(1);
-    expect(response.redirectUrl).toBe(
-      "http://localhost:5173/library?notion_error=oauth_disabled",
-    );
+    await expectCallbackError(signedInCallback(), "oauth_disabled");
   });
 
   it("reports expired authentication separately from missing code", async () => {
-    const { callback } = captureRoutes();
-    const session = createSession();
-    session.notionOAuth = {
-      state: "expected-state",
-      returnTo: "http://localhost:5173/library",
-      createdAt: Date.now(),
-    };
-    const response = createResponse();
-
-    await callback(
+    await expectCallbackError(
       {
         query: { state: "expected-state", code: "oauth-code" },
-        session,
-        isAuthenticated: () => false,
-      } as never,
-      response as never,
-      jest.fn(),
+        authenticated: false,
+      },
+      "auth_required",
     );
+  });
 
-    expect(saveNotionConnectionFromCode).not.toHaveBeenCalled();
-    expect(session.save).toHaveBeenCalledTimes(1);
-    expect(response.redirectUrl).toBe(
-      "http://localhost:5173/library?notion_error=auth_required",
-    );
+  it.each([
+    {
+      name: "checks state before reporting provider errors",
+      query: { state: "wrong-state", error: "access_denied" },
+      error: "invalid_state",
+    },
+    {
+      name: "returns the provider error before checking for a code",
+      query: { state: "expected-state", error: "access_denied" },
+      error: "access_denied",
+    },
+    {
+      name: "preserves an empty provider error",
+      query: { state: "expected-state", error: "" },
+      error: "",
+    },
+    {
+      name: "reports a missing code before checking authentication",
+      query: { state: "expected-state" },
+      error: "missing_code",
+    },
+  ])("$name", async ({ query, error }) => {
+    await expectCallbackError({ query, authenticated: false }, error);
   });
 });

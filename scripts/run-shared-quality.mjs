@@ -3,12 +3,12 @@ import { existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const release = "394f47ae323e18291ba5a3136e2e28c0e5b035fb";
+const release = "394db0993b260c864603507c87fad991512d2d63";
 const repo = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const setup =
   "Set QUALITY_RATCHET_HOME to a clean quality-ratchet checkout at " +
   release +
-  ". See docs/engineering/code-quality.md for setup.";
+  ". Use Git 2.32 or newer. See docs/engineering/code-quality.md for setup.";
 
 function toolInspectionEnvironment() {
   const result = spawnSync("git", ["rev-parse", "--local-env-vars"], {
@@ -64,7 +64,7 @@ function run() {
     throw new Error("Shared tool entry point is unavailable. " + setup);
   const result = spawnSync(
     process.execPath,
-    [entry, "--repo", repo, ...process.argv.slice(2)],
+    [entry, ...process.argv.slice(2), "--repo", repo],
     { stdio: "inherit" },
   );
   if (result.error || result.signal || result.status === null)

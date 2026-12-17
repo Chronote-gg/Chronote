@@ -55,6 +55,13 @@ jest.mock("../../src/services/langfusePromptService", () => ({
 jest.mock("../../src/services/openaiTextService", () => ({
   generateOpenAIText: jest.fn(),
 }));
+const signedInRequest = () => ({
+  guildId: "g",
+  channelId: "v",
+  question: "Decision?",
+  viewerUserId: "user",
+});
+
 const recent = {
   guildId: "g",
   channelId_timestamp: "v#2026-10-01T00:00:00.000Z",
@@ -95,12 +102,7 @@ test("requires acting identity before browsing retained content", async () => {
   expect(listRecentMeetingsForGuildService).not.toHaveBeenCalled();
 });
 test("uses the same operational25-candidate limit, current access, full notes, mentions and citations", async () => {
-  const answer = await answerLegacyAskQuestion({
-    guildId: "g",
-    channelId: "v",
-    question: "Decision?",
-    viewerUserId: "user",
-  });
+  const answer = await answerLegacyAskQuestion(signedInRequest());
   expect(listRecentMeetingsForGuildService).toHaveBeenCalledWith(
     "g",
     25,
@@ -127,10 +129,7 @@ test("loads selected older context before recent candidates and excludes inacces
       meeting.channelId_timestamp === older.channelId_timestamp,
   );
   const answer = await answerLegacyAskQuestion({
-    guildId: "g",
-    channelId: "v",
-    question: "Decision?",
-    viewerUserId: "user",
+    ...signedInRequest(),
     contextMeetingIds: [older.channelId_timestamp],
   });
   expect(answer.sourceMeetingIds).toEqual([older.channelId_timestamp]);
@@ -147,20 +146,12 @@ test("loads selected older context before recent candidates and excludes inacces
 });
 test("does not generate from denied notes or replay assistant history without provenance", async () => {
   (ensureUserCanAccessMeeting as jest.Mock).mockResolvedValue(false);
-  const answer = await answerLegacyAskQuestion({
-    guildId: "g",
-    channelId: "v",
-    question: "Decision?",
-    viewerUserId: "user",
-  });
+  const answer = await answerLegacyAskQuestion(signedInRequest());
   expect(answer.sourceMeetingIds).toEqual([]);
   expect(generateOpenAIText).not.toHaveBeenCalled();
   (ensureUserCanAccessMeeting as jest.Mock).mockResolvedValue(true);
   await answerLegacyAskQuestion({
-    guildId: "g",
-    channelId: "v",
-    question: "Decision?",
-    viewerUserId: "user",
+    ...signedInRequest(),
     history: [{ role: "chronote", text: "Revoked private content" }],
   });
   expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
@@ -180,24 +171,14 @@ test("withholds an answer when a source changes access during generation", async
     return "Private result without a citation.";
   });
 
-  await expect(
-    answerLegacyAskQuestion({
-      guildId: "g",
-      channelId: "v",
-      question: "Decision?",
-      viewerUserId: "user",
-    }),
-  ).rejects.toThrow("Meeting access changed");
+  await expect(answerLegacyAskQuestion(signedInRequest())).rejects.toThrow(
+    "Meeting access changed",
+  );
 });
 
 test("reports an oversized complete record instead of truncating notes or generating an unsupported answer", async () => {
   getStrong.mockResolvedValueOnce({ ...recent, notes: "x".repeat(90_000) });
-  const answer = await answerLegacyAskQuestion({
-    guildId: "g",
-    channelId: "v",
-    question: "Decision?",
-    viewerUserId: "user",
-  });
+  const answer = await answerLegacyAskQuestion(signedInRequest());
   expect(answer.answer).toContain(
     "complete meeting record exceeds the context budget",
   );
@@ -207,14 +188,9 @@ test("reports an oversized complete record instead of truncating notes or genera
 
 test("preserves the retryable access failure instead of treating unknown access as denied", async () => {
   (ensureUserCanAccessMeeting as jest.Mock).mockResolvedValueOnce(null);
-  await expect(
-    answerLegacyAskQuestion({
-      guildId: "g",
-      channelId: "v",
-      question: "Decision?",
-      viewerUserId: "user",
-    }),
-  ).rejects.toThrow("rate limit");
+  await expect(answerLegacyAskQuestion(signedInRequest())).rejects.toThrow(
+    "rate limit",
+  );
   expect(generateOpenAIText).not.toHaveBeenCalled();
 });
 
@@ -228,10 +204,7 @@ test.each(["missing", "denied", "outside-channel"])(
       getStrong.mockResolvedValueOnce({ ...older, channelId: "private-voice" });
     await expect(
       answerLegacyAskQuestion({
-        guildId: "g",
-        channelId: "v",
-        question: "Decision?",
-        viewerUserId: "user",
+        ...signedInRequest(),
         scope: "channel",
         contextMeetingIds: [older.channelId_timestamp],
       }),

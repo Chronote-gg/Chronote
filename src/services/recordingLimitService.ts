@@ -363,6 +363,35 @@ export function notifyRecordingLimit(
   const run = () => notifyOwnedRecordingLimit(input, channel, state, meeting);
   return meeting ? runMeetingProcessingEffect(meeting, run) : run();
 }
+
+// A weekly notice can reuse the duration message or be covered by it entirely.
+function prepareRecordingLimitNotice(
+  notice: RecordingLimitNotice,
+  state?: RecordingLimitState,
+  meeting?: MeetingData,
+): { suppressed: true; message?: NoticeMessage } | { suppressed: false } {
+  const { input } = notice;
+  if (state?.deliveryUnknown) {
+    if (meeting)
+      throw new Error("Earlier recording limit notice outcome is unknown");
+    noticeResult(notice, "suppressed", "suppress", "previous_delivery_unknown");
+    return { suppressed: true };
+  }
+  if (
+    input.outcome === "near_limit" &&
+    state?.durationContent &&
+    state.message
+  ) {
+    noticeResult(notice, "suppressed", "suppress", "covered_by_duration");
+    return { suppressed: true, message: state.message };
+  }
+  if (input.limitType === "meeting_duration" && state)
+    state.durationContent = input.message;
+  if (input.limitType === "weekly_recording" && state?.durationContent)
+    notice.payload.content = `${state.durationContent}\n\n${notice.payload.content}`;
+  return { suppressed: false };
+}
+
 async function notifyOwnedRecordingLimit(
   input: RecordingLimitInput,
   channel: NoticeChannel,
@@ -375,32 +404,42 @@ async function notifyOwnedRecordingLimit(
   if (input.limitType === "weekly_recording" && state?.pending)
     await state.pending;
   signal?.throwIfAborted();
-  if (state?.deliveryUnknown) {
-    if (meeting)
-      throw new Error("Earlier recording limit notice outcome is unknown");
-    noticeResult(notice, "suppressed", "suppress", "previous_delivery_unknown");
-    return undefined;
-  }
-  if (
-    input.outcome === "near_limit" &&
-    state?.durationContent &&
-    state.message
-  ) {
-    noticeResult(notice, "suppressed", "suppress", "covered_by_duration");
-    return state.message;
-  }
-  if (input.limitType === "meeting_duration" && state)
-    state.durationContent = input.message;
-  if (input.limitType === "weekly_recording" && state?.durationContent)
-    notice.payload.content = `${state.durationContent}\n\n${notice.payload.content}`;
+  const decision = prepareRecordingLimitNotice(notice, state, meeting);
+  if (decision.suppressed) return decision.message;
+
   const receipt = await claimAutoNotice(notice);
   signal?.throwIfAborted();
   if (receipt === false) {
     noticeResult(notice, "suppressed", "suppress", "cooldown");
     return undefined;
   }
+  return deliverClaimedRecordingLimitNotice({
+    notice,
+    channel,
+    receipt,
+    state,
+    meeting,
+    signal,
+  });
+}
+
+async function deliverClaimedRecordingLimitNotice({
+  notice,
+  channel,
+  receipt,
+  state,
+  meeting,
+  signal,
+}: {
+  notice: RecordingLimitNotice;
+  channel: NoticeChannel;
+  receipt?: InteractionReceipt;
+  state?: RecordingLimitState;
+  meeting?: MeetingData;
+  signal?: AbortSignal;
+}): Promise<NoticeMessage | undefined> {
   const existing = state?.message;
-  if (existing) {
+  if (state && existing) {
     const result = await deliverRecordingLimitNotice(
       notice,
       () => existing.edit(notice.payload),
@@ -409,9 +448,9 @@ async function notifyOwnedRecordingLimit(
     );
     signal?.throwIfAborted();
     if (result.delivery === "delivered") return existing;
-    if (state) state.deliveryUnknown = !result.definite;
+    state.deliveryUnknown = !result.definite;
     if (!result.messageMissing) return undefined;
-    if (state) state.message = undefined;
+    state.message = undefined;
   }
   signal?.throwIfAborted();
   const result = await deliverRecordingLimitNotice(

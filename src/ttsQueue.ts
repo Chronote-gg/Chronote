@@ -1,4 +1,7 @@
-import type { PcmSpan } from "./types/transcriptCorrespondence";
+import type {
+  PcmSpan,
+  TranscriptCorrespondence,
+} from "./types/transcriptCorrespondence";
 import { appendPcmSpan } from "./utils/transcriptCorrespondence";
 import { markCaptureIncomplete } from "./utils/captureIncomplete";
 import {
@@ -150,6 +153,59 @@ async function closePlaybackStreams(streams: Readable[]): Promise<void> {
   await Promise.all(completion);
 }
 
+function createTtsPlaybackCapture(
+  meeting: MeetingData,
+  player: AudioPlayer,
+  item: TtsQueueTtsItem,
+) {
+  const consumedSpans: PcmSpan[] = [];
+  let mappedPlayback = true;
+  const playbackTextOnly = meeting.recordBotAudio === false;
+  const tap = playbackTextOnly
+    ? undefined
+    : createCheckpointPlaybackTap({
+        push: (chunk, observedAt) => {
+          if (
+            meeting.recordBotAudio === false ||
+            meeting.ownershipSignal?.aborted
+          )
+            return false;
+          let receivedSpan = false;
+          if (
+            meeting.recordingCapture &&
+            !meeting.recordingCapture.push(
+              `bot:${item.userId}`,
+              chunk,
+              observedAt,
+              (span) => {
+                receivedSpan = true;
+                appendPcmSpan(consumedSpans, span);
+              },
+            )
+          )
+            return false;
+          if (chunk.length && !receivedSpan) mappedPlayback = false;
+          meeting.audioData.audioPassThrough?.write(chunk, (error) => {
+            if (error) markCaptureIncomplete(meeting, "bot-audio-write-failed");
+          });
+          return true;
+        },
+        stop: () => {
+          meeting.recordingCapture?.interrupt();
+          player.stop(true);
+        },
+      });
+
+  function correspondence(
+    fullyPlayed: boolean,
+  ): TranscriptCorrespondence | undefined {
+    if (!fullyPlayed) return undefined;
+    if (playbackTextOnly) return { kind: "text_only" };
+    if (mappedPlayback) return { kind: "pcm", spans: consumedSpans };
+  }
+  return { tap, correspondence };
+}
+
 async function playTtsItem(
   meeting: MeetingData,
   player: AudioPlayer,
@@ -215,49 +271,12 @@ async function playTtsItem(
   const resampledPcm = command.pipe() as Readable;
 
   const ownedStreams = [resampledPcm, pcm24Stream];
-  let tap: ReturnType<typeof createCheckpointPlaybackTap> | undefined;
+  let capture: ReturnType<typeof createTtsPlaybackCapture> | undefined;
   const start = Date.now();
   let fullyPlayed: boolean;
-  const consumedSpans: PcmSpan[] = [];
-  let mappedPlayback = true;
-  const playbackTextOnly = meeting.recordBotAudio === false;
   try {
-    tap =
-      meeting.recordBotAudio === false
-        ? undefined
-        : createCheckpointPlaybackTap({
-            push: (chunk, observedAt) => {
-              if (
-                meeting.recordBotAudio === false ||
-                meeting.ownershipSignal?.aborted
-              )
-                return false;
-              let receivedSpan = false;
-              if (
-                meeting.recordingCapture &&
-                !meeting.recordingCapture.push(
-                  `bot:${item.userId}`,
-                  chunk,
-                  observedAt,
-                  (span) => {
-                    receivedSpan = true;
-                    appendPcmSpan(consumedSpans, span);
-                  },
-                )
-              )
-                return false;
-              if (chunk.length && !receivedSpan) mappedPlayback = false;
-              meeting.audioData.audioPassThrough?.write(chunk, (error) => {
-                if (error)
-                  markCaptureIncomplete(meeting, "bot-audio-write-failed");
-              });
-              return true;
-            },
-            stop: () => {
-              meeting.recordingCapture?.interrupt();
-              player.stop(true);
-            },
-          });
+    capture = createTtsPlaybackCapture(meeting, player, item);
+    const { tap } = capture;
     const resource = createOpusResource(
       tap ? resampledPcm.pipe(tap.stream) : resampledPcm,
       ownedStreams,
@@ -273,24 +292,34 @@ async function playTtsItem(
     await waitForIdle(player);
     fullyPlayed = isCurrent() && (tap?.complete() ?? true);
   } finally {
-    tap?.dispose();
+    capture?.tap?.dispose();
     const streamsClosed = closePlaybackStreams(ownedStreams);
     command.kill("SIGTERM");
     onPlaybackEnd();
     await Promise.all([encoderTermination, streamsClosed]);
   }
 
+  recordTtsPlayback(
+    meeting,
+    item,
+    start,
+    fullyPlayed,
+    capture.correspondence(fullyPlayed),
+  );
+}
+
+function recordTtsPlayback(
+  meeting: MeetingData,
+  item: TtsQueueTtsItem,
+  start: number,
+  fullyPlayed: boolean,
+  transcriptCorrespondence: TranscriptCorrespondence | undefined,
+) {
   const entry: AudioFileData = {
     userId: item.userId,
     timestamp: start,
     transcript: fullyPlayed ? item.text : undefined,
-    transcriptCorrespondence: !fullyPlayed
-      ? undefined
-      : playbackTextOnly
-        ? { kind: "text_only" }
-        : mappedPlayback
-          ? { kind: "pcm", spans: consumedSpans }
-          : undefined,
+    transcriptCorrespondence,
     processing: false,
     audioOnlyProcessing: false,
     source: item.source === "chat_tts" ? "chat_tts" : "bot",

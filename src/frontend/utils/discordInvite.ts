@@ -93,16 +93,10 @@ function sanitizeCategory(
   return category && allowedValues.has(category) ? category : undefined;
 }
 
-export function buildInstallUrl({
-  ctaLocation,
-  currentUrl = typeof window === "undefined" ? undefined : window.location.href,
-  referrer = typeof document === "undefined" ? undefined : document.referrer,
-  doNotTrack = isDoNotTrackEnabled(),
-}: InstallLinkOptions): string {
-  if (doNotTrack) return `${buildApiUrl("/auth/discord/install")}?dnt=1`;
-  const page = readUrl(currentUrl);
-  const referringPage = readUrl(referrer);
-  const referrerDomain = sanitizeDomain(referringPage?.hostname);
+function resolveAttribution(
+  page: URL | undefined,
+  referrerDomain: string | undefined,
+) {
   const source =
     sanitizeSource(page?.searchParams.get("utm_source")) ||
     referrerDomain ||
@@ -119,6 +113,23 @@ export function buildInstallUrl({
   const pagePath = page?.pathname.toLowerCase();
   const landingPath =
     pagePath && PUBLIC_LANDING_PATHS.has(pagePath) ? pagePath : "other";
+  return { source, medium, campaign, landingPath };
+}
+
+export function buildInstallUrl({
+  ctaLocation,
+  currentUrl = typeof window === "undefined" ? undefined : window.location.href,
+  referrer = typeof document === "undefined" ? undefined : document.referrer,
+  doNotTrack = isDoNotTrackEnabled(),
+}: InstallLinkOptions): string {
+  if (doNotTrack) return `${buildApiUrl("/auth/discord/install")}?dnt=1`;
+  const page = readUrl(currentUrl);
+  const referringPage = readUrl(referrer);
+  const referrerDomain = sanitizeDomain(referringPage?.hostname);
+  const { source, medium, campaign, landingPath } = resolveAttribution(
+    page,
+    referrerDomain,
+  );
   const params = new URLSearchParams({
     source,
     medium,

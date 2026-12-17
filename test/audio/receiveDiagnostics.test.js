@@ -67,6 +67,15 @@ test.each([
   },
 );
 
+function readyReceiver(dave) {
+  const connection = new EventEmitter();
+  connection.state = {
+    status: "ready",
+    networking: { state: { code: 4, dave } },
+  };
+  return { connection, receiver: new VoiceReceiver(connection) };
+}
+
 test("preserves legitimate silence and drops a failed native decrypt without logging content", () => {
   const input = Buffer.alloc(16, 0xff);
   const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
@@ -76,12 +85,7 @@ test("preserves legitimate silence and drops a failed native decrypt without log
       throw new Error("synthetic failure");
     },
   };
-  const connection = new EventEmitter();
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
-  };
-  const receiver = new VoiceReceiver(connection);
+  const { connection, receiver } = readyReceiver(dave);
   receiver.decrypt = () => input;
   const onDrop = jest.fn();
   const stream = receiver.subscribe("synthetic-user");
@@ -156,7 +160,6 @@ test("classifies an unaccepted cryptor without passing through the native error"
 });
 
 test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async () => {
-  const connection = new EventEmitter();
   const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
   const failure = Buffer.alloc(16, 0xff);
   const silence = Buffer.from([0xf8, 0xff, 0xfe]);
@@ -167,11 +170,7 @@ test("attaches RTP timing to real decoded PCM and to a DAVE rejection", async ()
       throw new Error("synthetic failure");
     },
   };
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
-  };
-  const receiver = new VoiceReceiver(connection);
+  const { receiver } = readyReceiver(dave);
   const onDecoded = jest.fn();
   const onDrop = jest.fn();
   const onPending = jest.fn();
@@ -407,12 +406,7 @@ test("queued real decoder failure retains receive-time reset scalars after mutat
 test("formats known no-attempt, missing instrumentation and clock rollback distinctly", () => {
   const clock = jest.spyOn(Date, "now").mockReturnValue(100);
   const dave = new DAVESession(0, controls.MY_USER_ID, controls.CHANNEL_ID, {});
-  const connection = new EventEmitter();
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
-  };
-  const receiver = new VoiceReceiver(connection);
+  const { receiver } = readyReceiver(dave);
   receiver.decrypt = () => Buffer.alloc(32, 0xff);
   const decoder = new OpusDiagnosticDecoder(receiver, {
     rate: 48000,
@@ -543,12 +537,7 @@ test("CJS and ESM retain equivalent native recovery episodes and reply gates", (
 test("reports receive-time state when a real Opus decode fails after state changes", async () => {
   const dave = new DAVESession(1, "synthetic-user", "synthetic-channel", {});
   dave.session = { ready: false, decrypt: () => Buffer.alloc(32, 0xff) };
-  const connection = new EventEmitter();
-  connection.state = {
-    status: "ready",
-    networking: { state: { code: 4, dave } },
-  };
-  const receiver = new VoiceReceiver(connection);
+  const { connection, receiver } = readyReceiver(dave);
   receiver.decrypt = () => Buffer.alloc(32, 0xff);
   const packet = receiver.parsePacket(
     Buffer.alloc(16),

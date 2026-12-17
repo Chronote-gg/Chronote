@@ -1,4 +1,6 @@
 import { AppShell, Container } from "@mantine/core";
+import { useFocusReturn } from "@mantine/hooks";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import SiteNavbar from "../components/SiteNavbar";
@@ -9,7 +11,6 @@ import {
   shellHeights,
 } from "../uiTokens";
 
-import type { ComponentProps, ReactNode } from "react";
 import { usePortalShellStyles } from "./portalShellStyles";
 type PortalShellProps = {
   children: ReactNode;
@@ -23,6 +24,34 @@ type PortalShellProps = {
   onNavbarClose: () => void;
   headerContext: ComponentProps<typeof SiteHeader>["context"];
 };
+function useNavigationOverlay(
+  desktop: boolean,
+  opened: boolean,
+  onClose: () => void,
+) {
+  const coversPage = !desktop && opened;
+  const shellRef = useRef<HTMLDivElement>(null);
+  useFocusReturn({ opened: coversPage });
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!coversPage || !shell) return;
+    // A blank tap can focus the body. Check for menus before document handlers
+    // dismiss them, even when WebKit has left focus on the body.
+    const body = shell.ownerDocument.body;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target !== body && !event.composedPath().includes(shell))
+        return;
+      if (shell.querySelector('[aria-haspopup="menu"][aria-expanded="true"]'))
+        return;
+      onClose();
+    };
+    body.addEventListener("keydown", onEscape);
+    return () => body.removeEventListener("keydown", onEscape);
+  }, [coversPage, onClose]);
+  return { shellRef, coversPage, hidden: !desktop && !opened };
+}
+
 export default function PortalShell({
   children,
   pathname,
@@ -36,14 +65,20 @@ export default function PortalShell({
   headerContext,
 }: PortalShellProps) {
   const meetingsPage = pathname === "/portal/meetings";
-  const { style, styles } = usePortalShellStyles(
+  const { desktopNavbar, style, styles } = usePortalShellStyles(
     visualMode,
     layoutNavbar,
     useInnerScroll,
     meetingsPage,
   );
+  const overlay = useNavigationOverlay(
+    desktopNavbar,
+    showNavbar && navbarOpened,
+    onNavbarClose,
+  );
   return (
     <AppShell
+      ref={overlay.shellRef}
       padding={0}
       header={{ height: shellHeights.header }}
       footer={meetingsPage ? undefined : { height: shellHeights.footer }}
@@ -51,7 +86,7 @@ export default function PortalShell({
       navbar={
         showNavbar
           ? {
-              width: 300,
+              width: "min(18.75rem, 40vw)",
               breakpoint: "sm",
               collapsed: { mobile: !navbarOpened },
             }
@@ -68,11 +103,12 @@ export default function PortalShell({
         />
       </AppShell.Header>
       {showNavbar ? (
-        <AppShell.Navbar p={0}>
+        <AppShell.Navbar p={0} id="portal-navigation" inert={overlay.hidden}>
           <SiteNavbar onClose={onNavbarClose} pathname={pathname} />
         </AppShell.Navbar>
       ) : null}
       <AppShell.Main
+        inert={overlay.coversPage}
         data-testid={
           pathname === "/portal/meetings" ? "meeting-browse-scroll" : undefined
         }
@@ -99,7 +135,7 @@ export default function PortalShell({
         {meetingsPage ? <SiteFooter variant="compact" /> : null}
       </AppShell.Main>
       {meetingsPage ? null : (
-        <AppShell.Footer>
+        <AppShell.Footer inert={overlay.coversPage}>
           <SiteFooter variant="compact" />
         </AppShell.Footer>
       )}

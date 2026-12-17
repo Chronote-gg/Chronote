@@ -100,6 +100,30 @@ export class OpusDiagnosticDecoder extends prism.opus.Decoder {
   formatFailureDiagnostics(): string {
     const input = this.failedInput;
     const receiver = input?.receiver;
-    return `opusPacketBytes=${input?.opusPacketBytes ?? "none"} daveFooterCandidate=${input?.daveFooterCandidate ?? "none"} connectionStatus=${receiver?.connectionStatus ?? "UNKNOWN"} networkingCode=${receiver?.networkingCode ?? "UNKNOWN"} daveSessionPresent=${receiver?.daveSessionPresent ?? "UNKNOWN"} daveNativeSessionPresent=${receiver?.daveNativeSessionPresent ?? "UNKNOWN"} daveReady=${receiver?.daveReady ?? "UNKNOWN"} daveProtocolVersion=${receiver?.daveProtocolVersion ?? "UNKNOWN"} daveDecryptDecision=${receiver?.daveDecryptDecision ?? "UNKNOWN"} daveTransitionAgoMs=${receiver ? (receiver.daveTransitionAgoMs ?? "none") : "UNKNOWN"} daveResetReason=${receiver?.daveResetReason ?? "UNKNOWN"} daveResetAgoMs=${receiver?.daveResetReason === "none" ? "none" : (receiver?.daveResetAgoMs ?? "UNKNOWN")} daveKeyPackageDisposition=${receiver?.daveKeyPackageDisposition ?? "UNKNOWN"} daveInvalidationDisposition=${receiver?.daveInvalidationDisposition ?? "UNKNOWN"}`;
+    const field = (key: keyof VoiceReceiverDiagnostics) =>
+      `${key}=${receiver?.[key] ?? "UNKNOWN"}`;
+    const transitionAgoMs = receiver
+      ? (receiver.daveTransitionAgoMs ?? "none")
+      : "UNKNOWN";
+    const resetAgoMs =
+      receiver?.daveResetReason === "none"
+        ? "none"
+        : (receiver?.daveResetAgoMs ?? "UNKNOWN");
+    return [
+      `opusPacketBytes=${input?.opusPacketBytes ?? "none"}`,
+      `daveFooterCandidate=${input?.daveFooterCandidate ?? "none"}`,
+      field("connectionStatus"),
+      field("networkingCode"),
+      field("daveSessionPresent"),
+      field("daveNativeSessionPresent"),
+      field("daveReady"),
+      field("daveProtocolVersion"),
+      field("daveDecryptDecision"),
+      `daveTransitionAgoMs=${transitionAgoMs}`,
+      field("daveResetReason"),
+      `daveResetAgoMs=${resetAgoMs}`,
+      field("daveKeyPackageDisposition"),
+      field("daveInvalidationDisposition"),
+    ].join(" ");
   }
 }

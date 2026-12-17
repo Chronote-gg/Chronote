@@ -314,6 +314,75 @@ async function loadDiscordCorrectionNotes(
   return { history, notes: history.notes };
 }
 
+function buildDiscordSuggestion(
+  interaction: ModalSubmitInteraction,
+  history: MeetingHistory,
+) {
+  const suggestion = interaction.fields.getTextInputValue(
+    "correction_suggestion",
+  );
+
+  const memberDisplayName =
+    (interaction.member as GuildMember | null)?.displayName ||
+    interaction.user.globalName ||
+    interaction.user.username;
+
+  const correctionId = uuidv4();
+  const baseNotesVersion = history.notesVersion ?? 1;
+  return {
+    correctionId,
+    userId: interaction.user.id,
+    userTag: interaction.user.tag,
+    displayName: memberDisplayName,
+    text: suggestion,
+    createdAt: new Date().toISOString(),
+    source: "discord",
+    baseNotesVersion,
+  } satisfies SuggestionHistoryEntry;
+}
+
+function showCorrectionDiff(
+  interaction: ModalSubmitInteraction,
+  token: string,
+  diff: string,
+  isAutoRecording: boolean | undefined,
+  signal?: AbortSignal,
+) {
+  const accept = new ButtonBuilder()
+    .setCustomId(`${CORRECTION_ACCEPT_PREFIX}:${token}`)
+    .setLabel("Accept & update")
+    .setStyle(ButtonStyle.Success);
+
+  const reject = new ButtonBuilder()
+    .setCustomId(`${CORRECTION_REJECT_PREFIX}:${token}`)
+    .setLabel("Reject")
+    .setStyle(ButtonStyle.Secondary);
+
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    accept,
+    reject,
+  );
+
+  signal?.throwIfAborted();
+  return interaction.editReply({
+    content: `Proposed changes:\n\`\`\`diff\n${diff}\n\`\`\`\nOnly the meeting starter${
+      isAutoRecording ? " or a server context manager" : ""
+    } can accept.`,
+    components: [row],
+    // The diff quotes notes that can contain mentions. The code fence
+    // already suppresses them, this makes it explicit rather than relying
+    // on that rendering detail.
+    allowedMentions: { parse: [] },
+  });
+}
+
+function correctionChannelId(
+  channelId: string | undefined,
+  channelIdTimestamp: string,
+) {
+  return channelId ?? channelIdTimestamp.split("#")[0];
+}
+
 export async function handleNotesCorrectionModal(
   interaction: ModalSubmitInteraction,
   signal?: AbortSignal,
@@ -343,32 +412,11 @@ export async function handleNotesCorrectionModal(
     );
     if (!correction) return;
     const { history, notes } = correction;
-    const suggestion = interaction.fields.getTextInputValue(
-      "correction_suggestion",
-    );
-
-    const memberDisplayName =
-      (interaction.member as GuildMember | null)?.displayName ||
-      interaction.user.globalName ||
-      interaction.user.username;
-
-    const correctionId = uuidv4();
-    const baseNotesVersion = history.notesVersion ?? 1;
-    const suggestionEntry: SuggestionHistoryEntry = {
-      correctionId,
-      userId: interaction.user.id,
-      userTag: interaction.user.tag,
-      displayName: memberDisplayName,
-      text: suggestion,
-      createdAt: new Date().toISOString(),
-      source: "discord",
-      baseNotesVersion,
-    };
-
+    const suggestionEntry = buildDiscordSuggestion(interaction, history);
     const transcript = await resolveTranscript(history);
     const modelContext = {
       guildId,
-      channelId: history.channelId ?? channelIdTimestamp.split("#")[0],
+      channelId: correctionChannelId(history.channelId, channelIdTimestamp),
       userId: interaction.user.id,
     };
     const modelParams = await resolveModelParamsForContext(modelContext);
@@ -378,7 +426,7 @@ export async function handleNotesCorrectionModal(
     const newNotes = await generateCorrectedNotes({
       currentNotes: notes,
       transcript,
-      suggestion,
+      suggestion: suggestionEntry.text,
       requesterTag: interaction.user.tag,
       meeting: history,
       previousSuggestions: history.suggestionsHistory,
@@ -426,38 +474,19 @@ export async function handleNotesCorrectionModal(
       summaryLabel: history.summaryLabel,
       originalNotes: notes,
       newNotes,
-      notesVersion: baseNotesVersion,
+      notesVersion: suggestionEntry.baseNotesVersion,
       accessVersion: history.accessVersion,
       requesterId: interaction.user.id,
       suggestion: suggestionEntry,
     });
 
-    const accept = new ButtonBuilder()
-      .setCustomId(`${CORRECTION_ACCEPT_PREFIX}:${token}`)
-      .setLabel("Accept & update")
-      .setStyle(ButtonStyle.Success);
-
-    const reject = new ButtonBuilder()
-      .setCustomId(`${CORRECTION_REJECT_PREFIX}:${token}`)
-      .setLabel("Reject")
-      .setStyle(ButtonStyle.Secondary);
-
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      accept,
-      reject,
+    await showCorrectionDiff(
+      interaction,
+      token,
+      diff,
+      history.isAutoRecording,
+      signal,
     );
-
-    signal?.throwIfAborted();
-    await interaction.editReply({
-      content: `Proposed changes:\n\`\`\`diff\n${diff}\n\`\`\`\nOnly the meeting starter${
-        history.isAutoRecording ? " or a server context manager" : ""
-      } can accept.`,
-      components: [row],
-      // The diff quotes notes that can contain mentions. The code fence
-      // already suppresses them, this makes it explicit rather than relying
-      // on that rendering detail.
-      allowedMentions: { parse: [] },
-    });
   } catch (error) {
     if (error instanceof UnresolvedNotionMutation) throw error;
     if (signal?.aborted) return;
@@ -548,20 +577,18 @@ async function buildCorrectionSummaries(
   signal?: AbortSignal,
 ): Promise<CorrectionSummariesResult> {
   const serverName = interaction.guild?.name ?? "Unknown server";
-  const channelName = resolveChannelName(
-    interaction,
-    pending.channelId ?? pending.channelIdTimestamp.split("#")[0],
+  const channelId = correctionChannelId(
+    pending.channelId,
+    pending.channelIdTimestamp,
   );
-  const modelParams = await resolveModelParamsForContext({
+  const channelName = resolveChannelName(interaction, channelId);
+  const modelContext = {
     guildId: pending.guildId,
-    channelId: pending.channelId ?? pending.channelIdTimestamp.split("#")[0],
+    channelId,
     userId: interaction.user.id,
-  });
-  const modelChoices = await resolveModelChoicesForContext({
-    guildId: pending.guildId,
-    channelId: pending.channelId ?? pending.channelIdTimestamp.split("#")[0],
-    userId: interaction.user.id,
-  });
+  };
+  const modelParams = await resolveModelParamsForContext(modelContext);
+  const modelChoices = await resolveModelChoicesForContext(modelContext);
   const [, timestamp] = pending.channelIdTimestamp.split("#");
   const meetingDate = timestamp ? new Date(timestamp) : new Date();
   signal?.throwIfAborted();

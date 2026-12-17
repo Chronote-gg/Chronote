@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { parseFlagValue } from "../langfuse/flags";
 import { z } from "zod";
 import { getLangfuseClient } from "../langfuse/client";
 
@@ -19,12 +20,6 @@ const CaseSchema = z.object({
   id: z.string().min(1).max(MAX_ITEM_ID_LENGTH).optional(),
 });
 const CasesSchema = z.array(CaseSchema).min(1);
-
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) return undefined;
-  return process.argv[index + 1];
-}
 
 /**
  * Dataset items upsert on id, so a stable id keeps re-uploads idempotent.

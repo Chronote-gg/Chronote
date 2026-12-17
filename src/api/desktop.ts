@@ -372,6 +372,30 @@ const getDesktopUser = (req: DesktopRequest) => {
   return auth;
 };
 
+const consumeDesktopConsent = (req: Request) => {
+  const token =
+    typeof req.body?.consent_token === "string"
+      ? req.body.consent_token
+      : undefined;
+  const consent = token
+    ? readConsentToken(token, getDesktopAuthSecret(), isDesktopConsentRequest)
+    : undefined;
+  const nonceMatched = consent
+    ? consumeConsentNonce(req, consent.nonce)
+    : false;
+  const user = req.user as Pick<Profile, "id" | "username" | "avatar">;
+  if (
+    !req.isAuthenticated?.() ||
+    !user ||
+    !consent ||
+    !nonceMatched ||
+    user.id !== consent.userId
+  ) {
+    return undefined;
+  }
+  return { consent, user };
+};
+
 export function registerDesktopRoutes(app: Express) {
   const rateLimiter = createAuthRateLimiter({
     enabled: true,
@@ -495,27 +519,12 @@ export function registerDesktopRoutes(app: Express) {
   });
 
   app.post(DESKTOP_CONSENT_PATH, rateLimiter, async (req, res) => {
-    const token =
-      typeof req.body?.consent_token === "string"
-        ? req.body.consent_token
-        : undefined;
-    const consent = token
-      ? readConsentToken(token, getDesktopAuthSecret(), isDesktopConsentRequest)
-      : undefined;
-    const nonceMatched = consent
-      ? consumeConsentNonce(req, consent.nonce)
-      : false;
-    const user = req.user as Pick<Profile, "id" | "username" | "avatar">;
-    if (
-      !req.isAuthenticated?.() ||
-      !user ||
-      !consent ||
-      !nonceMatched ||
-      user.id !== consent.userId
-    ) {
+    const verifiedConsent = consumeDesktopConsent(req);
+    if (!verifiedConsent) {
       res.status(400).json({ error: "invalid_request" });
       return;
     }
+    const { consent, user } = verifiedConsent;
 
     if (req.body?.decision !== "approve") {
       redirectWithError(res, {

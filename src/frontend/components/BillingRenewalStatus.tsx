@@ -12,9 +12,26 @@ export type BillingRenewalProps = {
   onRetry: () => void;
   onPortal: () => void;
 };
+
+function KnownEndDate({ endsAt }: { endsAt: string | null }) {
+  return endsAt ? (
+    <Text size="sm">Your plan currently ends {date(endsAt)}.</Text>
+  ) : null;
+}
+
 export default function BillingRenewalStatus(props: BillingRenewalProps) {
   const { state, canManageBilling, busy, onCheckStatus, onRetry, onPortal } =
     props;
+  const manageBilling = canManageBilling ? (
+    <Button variant="light" w="fit-content" disabled={busy} onClick={onPortal}>
+      Manage billing
+    </Button>
+  ) : null;
+  const manageBillingInGroup = canManageBilling ? (
+    <Button variant="subtle" disabled={busy} onClick={onPortal}>
+      Manage billing
+    </Button>
+  ) : null;
   switch (state.kind) {
     case "off":
       return <BillingRenewalOff {...props} state={state} />;
@@ -25,16 +42,7 @@ export default function BillingRenewalStatus(props: BillingRenewalProps) {
             Renews {date(state.terms.renewsAt)} at {rate(state.terms)}.
           </Text>
           <DiscountTerms terms={state.terms} />
-          {canManageBilling ? (
-            <Button
-              variant="light"
-              w="fit-content"
-              disabled={busy}
-              onClick={onPortal}
-            >
-              Manage billing
-            </Button>
-          ) : null}
+          {manageBilling}
         </Stack>
       );
     case "payment_problem":
@@ -46,16 +54,7 @@ export default function BillingRenewalStatus(props: BillingRenewalProps) {
               ? "Review your payment in Stripe."
               : "The original payer can review this subscription's payment in Stripe."}
           </Text>
-          {canManageBilling ? (
-            <Button
-              variant="light"
-              w="fit-content"
-              disabled={busy}
-              onClick={onPortal}
-            >
-              Manage billing
-            </Button>
-          ) : null}
+          {manageBilling}
         </Stack>
       );
     case "processing":
@@ -82,11 +81,7 @@ export default function BillingRenewalStatus(props: BillingRenewalProps) {
       return (
         <Stack gap="sm">
           <Text fw={600}>Renewal needs review</Text>
-          {state.knownEndsAt ? (
-            <Text size="sm">
-              Your plan currently ends {date(state.knownEndsAt)}.
-            </Text>
-          ) : null}
+          <KnownEndDate endsAt={state.knownEndsAt} />
           <Text size="sm" c="dimmed">
             We couldn't confirm the approved renewal terms. Review the
             subscription in Stripe or contact support.
@@ -99,11 +94,7 @@ export default function BillingRenewalStatus(props: BillingRenewalProps) {
             >
               Check status
             </Button>
-            {canManageBilling ? (
-              <Button variant="subtle" disabled={busy} onClick={onPortal}>
-                Manage billing
-              </Button>
-            ) : null}
+            {manageBillingInGroup}
           </Group>
         </Stack>
       );
@@ -111,20 +102,12 @@ export default function BillingRenewalStatus(props: BillingRenewalProps) {
       return (
         <Stack gap="sm">
           <Text size="sm">Renewal details aren't available right now.</Text>
-          {state.knownEndsAt ? (
-            <Text size="sm">
-              Your plan currently ends {date(state.knownEndsAt)}.
-            </Text>
-          ) : null}
+          <KnownEndDate endsAt={state.knownEndsAt} />
           <Group gap="sm">
             <Button variant="light" disabled={busy} onClick={onRetry}>
               Try again
             </Button>
-            {canManageBilling ? (
-              <Button variant="subtle" disabled={busy} onClick={onPortal}>
-                Manage billing
-              </Button>
-            ) : null}
+            {manageBillingInGroup}
           </Group>
         </Stack>
       );

@@ -272,6 +272,8 @@ class ConfigService {
     notesFinishFunction: process.env.NOTES_FINISH_FUNCTION || "",
     transcriptBucket: process.env.TRANSCRIPTS_BUCKET,
     transcriptPrefix: process.env.TRANSCRIPTS_PREFIX || "",
+    compressCheckpointManifests:
+      process.env.COMPRESS_CHECKPOINT_MANIFESTS === "true",
     awsRegion: process.env.AWS_REGION || "us-east-1",
     endpoint: process.env.STORAGE_ENDPOINT,
     forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true",

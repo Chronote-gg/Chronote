@@ -52,6 +52,8 @@ export function UnifiedMeetingControls({
         <Group>
           <TextInput
             label="From"
+            miw={0}
+            maw="100%"
             type="datetime-local"
             value={formatLocalMeetingDate(search.startDate)}
             onChange={(event) => {
@@ -62,6 +64,8 @@ export function UnifiedMeetingControls({
           />
           <TextInput
             label="Until"
+            miw={0}
+            maw="100%"
             type="datetime-local"
             value={formatLocalMeetingDate(search.endDate)}
             onChange={(event) => {

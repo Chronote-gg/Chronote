@@ -9,22 +9,20 @@ import Billing from "../../src/frontend/pages/Billing";
 import UpgradeServerSelect from "../../src/frontend/pages/UpgradeServerSelect";
 import {
   authState,
-  guildState,
   renderWithMantine,
   resetFrontendMocks,
   setRouteParams,
   setRouteSearch,
 } from "./testUtils";
+import { billingCheckoutMutation, setBillingQuery } from "./mocks/trpc";
 import {
-  billingCheckoutMutation,
-  setBillingQuery,
-  setPricingQuery,
-} from "./mocks/trpc";
+  mockMonthlyCheckoutRejection,
+  selectManagedBillingGuild,
+} from "./billingPageFixtures";
 
 function prepare(status: string) {
   authState.state = "authenticated";
-  guildState.selectedGuildId = "g1";
-  guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
+  selectManagedBillingGuild();
   setRouteParams({ serverId: "g1" });
   setRouteSearch({ serverId: "g1" });
   setBillingQuery({
@@ -38,29 +36,7 @@ function prepare(status: string) {
       usage: null,
     },
   });
-  setPricingQuery({
-    data: {
-      plans: [
-        {
-          tier: "basic",
-          interval: "month",
-          priceId: "basic",
-          unitAmount: 1000,
-          currency: "usd",
-        },
-        {
-          tier: "pro",
-          interval: "month",
-          priceId: "pro",
-          unitAmount: 2400,
-          currency: "usd",
-        },
-      ],
-    },
-  });
-  billingCheckoutMutation.mutateAsync.mockRejectedValue(
-    new Error("Controlled provider rejection"),
-  );
+  mockMonthlyCheckoutRejection();
 }
 describe.each([
   {

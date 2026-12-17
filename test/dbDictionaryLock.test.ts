@@ -4,30 +4,29 @@ import type { DictionaryEntry } from "../src/types/db";
 const sendMock = jest.fn();
 
 jest.mock("@aws-sdk/client-dynamodb", () => {
-  const command = (name: string) =>
-    class {
-      input: unknown;
-      constructor(input: unknown) {
-        this.input = input;
-      }
-      static get name() {
-        return name;
-      }
-    };
+  class DictionaryCommand {
+    constructor(readonly input: unknown) {}
+  }
+
+  class GetItemCommand extends DictionaryCommand {}
+  class PutItemCommand extends DictionaryCommand {}
+  class DeleteItemCommand extends DictionaryCommand {}
+  class QueryCommand extends DictionaryCommand {}
+  class ScanCommand extends DictionaryCommand {}
+  class UpdateItemCommand extends DictionaryCommand {}
 
   class DynamoDBClient {
     send = sendMock;
-    constructor() {}
   }
 
   return {
     DynamoDBClient,
-    GetItemCommand: command("GetItemCommand"),
-    PutItemCommand: command("PutItemCommand"),
-    DeleteItemCommand: command("DeleteItemCommand"),
-    QueryCommand: command("QueryCommand"),
-    ScanCommand: command("ScanCommand"),
-    UpdateItemCommand: command("UpdateItemCommand"),
+    GetItemCommand,
+    PutItemCommand,
+    DeleteItemCommand,
+    QueryCommand,
+    ScanCommand,
+    UpdateItemCommand,
   };
 });
 
@@ -45,17 +44,46 @@ const entry: DictionaryEntry = {
   updatedBy: "user-1",
 };
 
+function mockLockAndRevision(revision: number) {
+  return sendMock.mockResolvedValueOnce({}).mockResolvedValueOnce({
+    Item: marshall({ sid: "dictionaryRevision#guild-1", revision }),
+  });
+}
+
+function mockRenewedLock(revision: number) {
+  return mockLockAndRevision(revision).mockResolvedValueOnce({});
+}
+
+function mockExhaustedReadback(mutationError: Error) {
+  mockRenewedLock(0)
+    .mockRejectedValueOnce(mutationError)
+    .mockRejectedValueOnce(new Error("read 1 failed"))
+    .mockRejectedValueOnce(new Error("read 2 failed"))
+    .mockRejectedValueOnce(new Error("read 3 failed"));
+}
+
+function mockRevisionAdvanceAndRelease() {
+  sendMock.mockResolvedValueOnce({}).mockResolvedValueOnce({});
+}
+
+function revisionWrites() {
+  return sendMock.mock.calls.filter(
+    ([command]) =>
+      command.input.UpdateExpression === "SET #revision = :nextRevision",
+  );
+}
+
 describe("dictionary write lock", () => {
   beforeEach(() => {
     sendMock.mockReset();
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   test("does not put an entry after ownership is lost before commit", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
+    mockLockAndRevision(0)
       .mockRejectedValueOnce(conditionalFailure())
       .mockResolvedValueOnce({});
     const { writeDictionaryEntry } = await import("../src/db");
@@ -68,12 +96,7 @@ describe("dictionary write lock", () => {
   });
 
   test("does not advance the revision when a conditional put is rejected", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 4 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(4)
       .mockRejectedValueOnce(conditionalFailure())
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
@@ -81,21 +104,11 @@ describe("dictionary write lock", () => {
 
     await expect(writeDictionaryEntry(entry, null, 4)).resolves.toBe(false);
 
-    expect(
-      sendMock.mock.calls.some(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toBe(false);
+    expect(revisionWrites()).toHaveLength(0);
   });
 
   test("reconciles an ambiguous revision response after persisting an entry", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new Error("response lost"))
       .mockResolvedValueOnce({
@@ -111,64 +124,33 @@ describe("dictionary write lock", () => {
     ).toContain("PutItemCommand");
   });
 
-  test("reconciles an ambiguous put response when the entry was persisted", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error("put response lost"))
-      .mockResolvedValueOnce({ Item: marshall(entry) })
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({});
+  test.each([
+    {
+      name: "reconciles an ambiguous put response when the entry was persisted",
+      putError: () => new Error("put response lost"),
+    },
+    {
+      name: "reconciles a conditional retry failure when the first put persisted",
+      putError: conditionalFailure,
+    },
+  ])("$name", async ({ putError }) => {
+    mockRenewedLock(0)
+      .mockRejectedValueOnce(putError())
+      .mockResolvedValueOnce({ Item: marshall(entry) });
+    mockRevisionAdvanceAndRelease();
     const { writeDictionaryEntry } = await import("../src/db");
 
     await expect(writeDictionaryEntry(entry, null, 0)).resolves.toBe(true);
 
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
-  });
-
-  test("reconciles a conditional retry failure when the first put persisted", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(conditionalFailure())
-      .mockResolvedValueOnce({ Item: marshall(entry) })
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({});
-    const { writeDictionaryEntry } = await import("../src/db");
-
-    await expect(writeDictionaryEntry(entry, null, 0)).resolves.toBe(true);
-
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("retries a transient ambiguous put readback before reconciling", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockRejectedValueOnce(conditionalFailure())
       .mockRejectedValueOnce(new Error("read temporarily unavailable"))
-      .mockResolvedValueOnce({ Item: marshall(entry) })
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({});
+      .mockResolvedValueOnce({ Item: marshall(entry) });
+    mockRevisionAdvanceAndRelease();
     const { writeDictionaryEntry } = await import("../src/db");
 
     await expect(writeDictionaryEntry(entry, null, 0)).resolves.toBe(true);
@@ -182,38 +164,18 @@ describe("dictionary write lock", () => {
 
   test("advances the revision when every ambiguous put readback fails", async () => {
     const putError = new Error("put outcome unknown");
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(putError)
-      .mockRejectedValueOnce(new Error("read 1 failed"))
-      .mockRejectedValueOnce(new Error("read 2 failed"))
-      .mockRejectedValueOnce(new Error("read 3 failed"))
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({});
+    mockExhaustedReadback(putError);
+    mockRevisionAdvanceAndRelease();
     const { writeDictionaryEntry } = await import("../src/db");
 
     await expect(writeDictionaryEntry(entry, null, 0)).rejects.toBe(putError);
 
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("does not advance the revision when an ambiguous put did not land", async () => {
     const putError = new Error("put failed before commit");
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockRejectedValueOnce(putError)
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
@@ -221,51 +183,29 @@ describe("dictionary write lock", () => {
 
     await expect(writeDictionaryEntry(entry, null, 0)).rejects.toBe(putError);
 
-    expect(
-      sendMock.mock.calls.some(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toBe(false);
+    expect(revisionWrites()).toHaveLength(0);
   });
 
   test("reconciles an ambiguous delete response when the entry was removed", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockRejectedValueOnce(new Error("delete response lost"))
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
+    mockRevisionAdvanceAndRelease();
     const { deleteDictionaryEntry } = await import("../src/db");
 
     await expect(
       deleteDictionaryEntry("guild-1", entry.termKey),
     ).resolves.toBeUndefined();
 
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("retries a transient ambiguous delete readback before reconciling", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockRejectedValueOnce(new Error("delete response lost"))
       .mockRejectedValueOnce(new Error("read temporarily unavailable"))
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
+    mockRevisionAdvanceAndRelease();
     const { deleteDictionaryEntry } = await import("../src/db");
 
     await expect(
@@ -281,40 +221,20 @@ describe("dictionary write lock", () => {
 
   test("advances the revision when every ambiguous delete readback fails", async () => {
     const deleteError = new Error("delete outcome unknown");
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(deleteError)
-      .mockRejectedValueOnce(new Error("read 1 failed"))
-      .mockRejectedValueOnce(new Error("read 2 failed"))
-      .mockRejectedValueOnce(new Error("read 3 failed"))
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({});
+    mockExhaustedReadback(deleteError);
+    mockRevisionAdvanceAndRelease();
     const { deleteDictionaryEntry } = await import("../src/db");
 
     await expect(deleteDictionaryEntry("guild-1", entry.termKey)).rejects.toBe(
       deleteError,
     );
 
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("does not advance the revision when an ambiguous delete did not land", async () => {
     const deleteError = new Error("delete failed before commit");
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 0 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(0)
       .mockRejectedValueOnce(deleteError)
       .mockResolvedValueOnce({ Item: marshall(entry) })
       .mockResolvedValueOnce({});
@@ -324,21 +244,11 @@ describe("dictionary write lock", () => {
       deleteError,
     );
 
-    expect(
-      sendMock.mock.calls.some(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toBe(false);
+    expect(revisionWrites()).toHaveLength(0);
   });
 
   test("clears a populated dictionary under one lock and revision advance", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 2 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(2)
       .mockResolvedValueOnce({
         Items: [
           marshall(entry),
@@ -346,9 +256,8 @@ describe("dictionary write lock", () => {
         ],
       })
       .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
+    mockRevisionAdvanceAndRelease();
     const { clearDictionaryEntries } = await import("../src/db");
 
     await expect(clearDictionaryEntries("guild-1")).resolves.toBeUndefined();
@@ -359,36 +268,20 @@ describe("dictionary write lock", () => {
     expect(
       commandNames.filter((name) => name === "DeleteItemCommand"),
     ).toHaveLength(2);
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("reconciles an ambiguous first delete while clearing entries", async () => {
-    sendMock
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({
-        Item: marshall({ sid: "dictionaryRevision#guild-1", revision: 2 }),
-      })
-      .mockResolvedValueOnce({})
+    mockRenewedLock(2)
       .mockResolvedValueOnce({ Items: [marshall(entry)] })
       .mockRejectedValueOnce(new Error("delete response lost"))
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
+    mockRevisionAdvanceAndRelease();
     const { clearDictionaryEntries } = await import("../src/db");
 
     await expect(clearDictionaryEntries("guild-1")).resolves.toBeUndefined();
 
-    expect(
-      sendMock.mock.calls.filter(
-        ([command]) =>
-          command.input.UpdateExpression === "SET #revision = :nextRevision",
-      ),
-    ).toHaveLength(1);
+    expect(revisionWrites()).toHaveLength(1);
   });
 
   test("treats release failures as best effort", async () => {

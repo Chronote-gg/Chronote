@@ -15,6 +15,24 @@ import {
 } from "./mocks/trpc";
 import userEvent from "@testing-library/user-event";
 import Billing from "../../src/frontend/pages/Billing";
+import {
+  mockMonthlyCheckoutRejection,
+  selectManagedBillingGuild,
+} from "./billingPageFixtures";
+
+function selectCanceledBillingHistory() {
+  selectManagedBillingGuild();
+  setBillingQuery({
+    data: {
+      billingEnabled: true,
+      tier: "free",
+      status: "canceled",
+      hasStripeBilling: true,
+      canManageBillingPortal: true,
+      usage: null,
+    },
+  });
+}
 
 describe("Billing page", () => {
   beforeEach(() => {
@@ -38,18 +56,7 @@ describe("Billing page", () => {
   });
 
   test("a Free server with existing Stripe billing retains its management action", () => {
-    guildState.selectedGuildId = "g1";
-    guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
-    setBillingQuery({
-      data: {
-        billingEnabled: true,
-        tier: "free",
-        status: "canceled",
-        hasStripeBilling: true,
-        canManageBillingPortal: true,
-        usage: null,
-      },
-    });
+    selectCanceledBillingHistory();
     renderWithMantine(<Billing />);
     expect(
       screen.getByRole("button", { name: "View invoices and receipts" }),
@@ -73,41 +80,8 @@ describe("Billing page", () => {
   test.each(["basic", "pro"] as const)(
     "canceled paid history keeps the %s purchase request available",
     async (tier) => {
-      guildState.selectedGuildId = "g1";
-      guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
-      setBillingQuery({
-        data: {
-          billingEnabled: true,
-          tier: "free",
-          status: "canceled",
-          hasStripeBilling: true,
-          canManageBillingPortal: true,
-          usage: null,
-        },
-      });
-      setPricingQuery({
-        data: {
-          plans: [
-            {
-              tier: "basic",
-              interval: "month",
-              priceId: "basic",
-              unitAmount: 1000,
-              currency: "usd",
-            },
-            {
-              tier: "pro",
-              interval: "month",
-              priceId: "pro",
-              unitAmount: 2400,
-              currency: "usd",
-            },
-          ],
-        },
-      });
-      billingCheckoutMutation.mutateAsync.mockRejectedValue(
-        new Error("Controlled provider rejection"),
-      );
+      selectCanceledBillingHistory();
+      mockMonthlyCheckoutRejection();
       renderWithMantine(<Billing />);
       const button = screen.getByRole("button", {
         name: tier === "basic" ? "Get Basic again" : "Upgrade to Pro",
@@ -124,8 +98,7 @@ describe("Billing page", () => {
   );
 
   test("renders disabled billing state", () => {
-    guildState.selectedGuildId = "g1";
-    guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
+    selectManagedBillingGuild();
     setBillingQuery({
       data: {
         billingEnabled: false,
@@ -140,8 +113,7 @@ describe("Billing page", () => {
   });
 
   test("renders paid plan status line", () => {
-    guildState.selectedGuildId = "g1";
-    guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
+    selectManagedBillingGuild();
     setBillingQuery({
       data: {
         billingEnabled: true,
@@ -184,8 +156,7 @@ describe("Billing page", () => {
   ])(
     "renders comped plan copy with $label without Stripe management",
     ({ plans, copy, canStart }) => {
-      guildState.selectedGuildId = "g1";
-      guildState.guilds = [{ id: "g1", name: "Guild One", canManage: true }];
+      selectManagedBillingGuild();
       setBillingQuery({
         data: {
           billingEnabled: true,

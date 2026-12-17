@@ -11,18 +11,7 @@ import {
   ChatMessage,
   normalizeLabels,
 } from "./shared";
-
-function parseFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag);
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined;
-  }
-  return process.argv[index + 1];
-}
-
-function hasFlag(flag: string): boolean {
-  return process.argv.includes(flag);
-}
+import { hasFlag, parseFlagValue } from "../langfuse/flags";
 
 function resolveLabels(prompt: PromptFile, override?: string): string[] {
   if (override) return [override];
@@ -47,13 +36,7 @@ type PromptComparable = Pick<
 
 function isPromptEqual(
   local: PromptComparable,
-  remote: {
-    prompt: string | ChatMessage[];
-    type: string;
-    labels: string[];
-    tags: string[];
-    config: unknown;
-  },
+  remote: PromptComparable,
 ): boolean {
   if (local.type !== remote.type) return false;
   if (!compareLabelArrays(local.labels, remote.labels)) return false;
@@ -98,16 +81,43 @@ function logTextDiff(localText: string, remoteText: string): void {
   console.log(patch.trimEnd());
 }
 
+function logMessageDiff(
+  localMessages: ChatMessage[],
+  remoteMessages: ChatMessage[],
+) {
+  if (localMessages.length !== remoteMessages.length) {
+    console.log(
+      `Message count local=${localMessages.length} remote=${remoteMessages.length}`,
+    );
+  }
+  const max = Math.max(localMessages.length, remoteMessages.length);
+  for (let i = 0; i < max; i += 1) {
+    const left = localMessages[i];
+    const right = remoteMessages[i];
+    if (!left) {
+      console.log(`Missing local message ${i} (${right?.role ?? "unknown"}).`);
+      continue;
+    }
+    if (!right) {
+      console.log(`Missing remote message ${i} (${left.role}).`);
+      continue;
+    }
+    if (left.role !== right.role) {
+      console.log(`Message ${i} role local=${left.role} remote=${right.role}`);
+    }
+    const localContent = normalizePromptText(left.content);
+    const remoteContent = normalizePromptText(right.content);
+    if (localContent !== remoteContent) {
+      console.log(`Message ${i} content diff:`);
+      logTextDiff(localContent, remoteContent);
+    }
+  }
+}
+
 function logPromptDiff(
   name: string,
   local: PromptComparable,
-  remote: {
-    prompt: string | ChatMessage[];
-    type: string;
-    labels: string[];
-    tags: string[];
-    config: unknown;
-  },
+  remote: PromptComparable,
 ): void {
   console.log(`Diff for ${name}:`);
   if (local.type !== remote.type) {
@@ -141,37 +151,7 @@ function logPromptDiff(
   if (local.type === "chat") {
     const localMessages = local.prompt as ChatMessage[];
     const remoteMessages = remote.prompt as ChatMessage[];
-    if (localMessages.length !== remoteMessages.length) {
-      console.log(
-        `Message count local=${localMessages.length} remote=${remoteMessages.length}`,
-      );
-    }
-    const max = Math.max(localMessages.length, remoteMessages.length);
-    for (let i = 0; i < max; i += 1) {
-      const left = localMessages[i];
-      const right = remoteMessages[i];
-      if (!left) {
-        console.log(
-          `Missing local message ${i} (${right?.role ?? "unknown"}).`,
-        );
-        continue;
-      }
-      if (!right) {
-        console.log(`Missing remote message ${i} (${left.role}).`);
-        continue;
-      }
-      if (left.role !== right.role) {
-        console.log(
-          `Message ${i} role local=${left.role} remote=${right.role}`,
-        );
-      }
-      const localContent = normalizePromptText(left.content);
-      const remoteContent = normalizePromptText(right.content);
-      if (localContent !== remoteContent) {
-        console.log(`Message ${i} content diff:`);
-        logTextDiff(localContent, remoteContent);
-      }
-    }
+    logMessageDiff(localMessages, remoteMessages);
     return;
   }
 
@@ -182,13 +162,70 @@ function logPromptDiff(
   }
 }
 
+type PushOptions = {
+  labelOverride?: string;
+  commitOverride?: string;
+  debugDiff: boolean;
+  dryRun: boolean;
+};
+
+async function promptIsCurrent(
+  prompt: PromptComparable & { name: string },
+  debugDiff: boolean,
+) {
+  const { name, labels } = prompt;
+  try {
+    const remote = await tryGetPrompt({ name, label: labels[0] });
+    if (!remote) {
+      console.log(
+        `Prompt ${name} not found in Langfuse (${labels[0]}), creating.`,
+      );
+      return false;
+    }
+    const matches = isPromptEqual(prompt, remote);
+    if (!matches && debugDiff) logPromptDiff(name, prompt, remote);
+    return matches;
+  } catch (error) {
+    console.warn(`Could not compare ${name}, pushing anyway.`);
+    console.warn(error);
+    return false;
+  }
+}
+
+async function syncPrompt(prompt: PromptFile, options: PushOptions) {
+  const payload = {
+    name: prompt.name,
+    type: prompt.type,
+    prompt: prompt.prompt,
+    config: prompt.config ?? {},
+    labels: resolveLabels(prompt, options.labelOverride),
+    tags: prompt.tags,
+    commitMessage: resolveCommitMessage(prompt, options.commitOverride),
+  };
+  if (await promptIsCurrent(payload, options.debugDiff)) {
+    console.log(`Skip ${prompt.name}, no changes.`);
+    return;
+  }
+  if (options.dryRun) {
+    console.log(`Would push ${prompt.name} (${prompt.type}).`);
+    return;
+  }
+
+  const created = await createPrompt(payload);
+  console.log(
+    `Pushed ${created.name} v${created.version ?? "?"} (${created.type}).`,
+  );
+}
+
 async function main() {
   const dir = parseFlagValue("--dir") ?? "prompts";
-  const labelOverride = parseFlagValue("--label");
-  const commitOverride = parseFlagValue("--commit");
   const nameFilter = parseFlagValue("--name");
-  const dryRun = hasFlag("--dry-run");
-  const debugDiff = hasFlag("--debug-diff");
+  const options = {
+    labelOverride: parseFlagValue("--label"),
+    commitOverride: parseFlagValue("--commit"),
+    dryRun: hasFlag("--dry-run"),
+    debugDiff: hasFlag("--debug-diff"),
+  };
 
   const files = await listPromptFiles(dir);
   if (files.length === 0) {
@@ -205,61 +242,7 @@ async function main() {
     }
     if (nameFilter && prompt.name !== nameFilter) continue;
     matchedPromptCount += 1;
-    const labels = resolveLabels(prompt, labelOverride);
-    const tags = prompt.tags;
-    const config = prompt.config ?? {};
-    const commitMessage = resolveCommitMessage(prompt, commitOverride);
-
-    try {
-      const remote = await tryGetPrompt({
-        name: prompt.name,
-        label: labels[0],
-      });
-      if (!remote) {
-        console.log(
-          `Prompt ${prompt.name} not found in Langfuse (${labels[0]}), creating.`,
-        );
-      } else {
-        const comparable: PromptComparable = {
-          type: prompt.type,
-          labels,
-          tags,
-          config,
-          prompt: prompt.prompt,
-        };
-        const matches = isPromptEqual(comparable, remote);
-        if (!matches && debugDiff) {
-          logPromptDiff(prompt.name, comparable, remote);
-        }
-        if (matches) {
-          console.log(`Skip ${prompt.name}, no changes.`);
-          continue;
-        }
-      }
-    } catch (error) {
-      console.warn(`Could not compare ${prompt.name}, pushing anyway.`);
-      console.warn(error);
-    }
-
-    const payload = {
-      name: prompt.name,
-      type: prompt.type,
-      prompt: prompt.prompt,
-      config,
-      labels,
-      tags,
-      commitMessage,
-    };
-
-    if (dryRun) {
-      console.log(`Would push ${prompt.name} (${prompt.type}).`);
-      continue;
-    }
-
-    const created = await createPrompt(payload);
-    console.log(
-      `Pushed ${created.name} v${created.version ?? "?"} (${created.type}).`,
-    );
+    await syncPrompt(prompt, options);
   }
 
   if (nameFilter && matchedPromptCount === 0) {

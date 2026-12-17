@@ -332,6 +332,46 @@ export function registerMcpOAuthStatelessRoutes(
   });
 }
 
+const readAuthorizeParameters = (
+  req: Request,
+  redirectUri: string | undefined,
+) => {
+  const clientId = getString(req.query.client_id);
+  const resource = getString(req.query.resource);
+  const codeChallenge = getString(req.query.code_challenge);
+  const codeChallengeMethod = getString(req.query.code_challenge_method);
+  if (!clientId || !redirectUri || !resource || !codeChallenge) {
+    throw new McpOAuthError(
+      "invalid_request",
+      "Missing required authorization parameter.",
+    );
+  }
+  return {
+    clientId,
+    redirectUri,
+    resource,
+    codeChallenge,
+    codeChallengeMethod,
+  };
+};
+
+const redirectToDiscord = (req: Request, res: Response) => {
+  if (!stashMcpAuthorizeRedirect(req, buildAuthorizeUrl(req))) {
+    throw new McpOAuthError(
+      "server_error",
+      "Unable to start authorization.",
+      500,
+    );
+  }
+  req.session.save((error) => {
+    if (error) {
+      sendOAuthError(res, error);
+      return;
+    }
+    res.redirect("/auth/discord");
+  });
+};
+
 export function registerMcpOAuthSessionRoutes(
   app: Express,
   rateLimiter: RequestHandler = createMcpOAuthRateLimiter(),
@@ -373,20 +413,17 @@ export function registerMcpOAuthSessionRoutes(
   });
 
   app.get("/oauth/authorize", rateLimiter, async (req, res) => {
-    const redirectUri = getString(req.query.redirect_uri);
+    const requestedRedirectUri = getString(req.query.redirect_uri);
     const state = getString(req.query.state);
     let verifiedRedirectUri: string | undefined;
     try {
-      const clientId = getString(req.query.client_id);
-      const resource = getString(req.query.resource);
-      const codeChallenge = getString(req.query.code_challenge);
-      const codeChallengeMethod = getString(req.query.code_challenge_method);
-      if (!clientId || !redirectUri || !resource || !codeChallenge) {
-        throw new McpOAuthError(
-          "invalid_request",
-          "Missing required authorization parameter.",
-        );
-      }
+      const {
+        clientId,
+        redirectUri,
+        resource,
+        codeChallenge,
+        codeChallengeMethod,
+      } = readAuthorizeParameters(req, requestedRedirectUri);
       const client = await getMcpOAuthClient(clientId);
       if (!client)
         throw new McpOAuthError("invalid_client", "Unknown MCP client.");
@@ -409,20 +446,7 @@ export function registerMcpOAuthSessionRoutes(
       const scope = formatMcpScope(parseMcpScopes(getString(req.query.scope)));
 
       if (!req.isAuthenticated?.()) {
-        if (!stashMcpAuthorizeRedirect(req, buildAuthorizeUrl(req))) {
-          throw new McpOAuthError(
-            "server_error",
-            "Unable to start authorization.",
-            500,
-          );
-        }
-        req.session.save((error) => {
-          if (error) {
-            sendOAuthError(res, error);
-            return;
-          }
-          res.redirect("/auth/discord");
-        });
+        redirectToDiscord(req, res);
         return;
       }
 

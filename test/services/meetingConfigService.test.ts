@@ -15,6 +15,20 @@ const resolve = () =>
     userId: "user-1",
   });
 
+function storeServerSetting(
+  configKey: string,
+  value: unknown,
+  updatedAt = "2026-11-01T00:00:00.000Z",
+) {
+  return getConfigOverridesRepository().write({
+    scopeId: "server#guild-1",
+    configKey,
+    value,
+    updatedAt,
+    updatedBy: "admin",
+  });
+}
+
 beforeEach(() => {
   resetMockStore();
   jest.mocked(getGlobalConfigValues).mockResolvedValue({});
@@ -46,13 +60,11 @@ it("enables fast finalization by default for new meetings", async () => {
 });
 
 it("honors a server opting out of fast finalization", async () => {
-  await getConfigOverridesRepository().write({
-    scopeId: "server#guild-1",
-    configKey: "transcription.fastFinalization.enabled",
-    value: false,
-    updatedAt: "2026-12-04T00:00:00.000Z",
-    updatedBy: "admin",
-  });
+  await storeServerSetting(
+    "transcription.fastFinalization.enabled",
+    false,
+    "2026-12-04T00:00:00.000Z",
+  );
   const { transcription } = await resolve();
   expect(transcription.fastFinalizationEnabled).toBe(false);
 });
@@ -63,13 +75,7 @@ it("defaults the transcription language to auto detection", async () => {
 });
 
 it("keeps a server's stored transcription language override", async () => {
-  await getConfigOverridesRepository().write({
-    scopeId: "server#guild-1",
-    configKey: "transcription.language",
-    value: "ja",
-    updatedAt: "2026-11-01T00:00:00.000Z",
-    updatedBy: "admin",
-  });
+  await storeServerSetting("transcription.language", "ja");
   const resolved = await resolve();
   expect(resolved.transcription).toHaveProperty("language", "ja");
 });
@@ -83,13 +89,7 @@ it("ignores stored global and server values for settings that were removed", asy
   };
   jest.mocked(getGlobalConfigValues).mockResolvedValue(removed);
   for (const [configKey, value] of Object.entries(removed))
-    await getConfigOverridesRepository().write({
-      scopeId: "server#guild-1",
-      configKey,
-      value,
-      updatedAt: "2026-11-01T00:00:00.000Z",
-      updatedBy: "admin",
-    });
+    await storeServerSetting(configKey, value);
   const resolved = await resolve();
   for (const key of ["promptEchoEnabled", "voteEnabled", "finalPassEnabled"])
     expect(resolved.transcription).not.toHaveProperty(key);

@@ -1,6 +1,7 @@
 import {
   AppConfigDataClient,
   GetLatestConfigurationCommand,
+  type GetLatestConfigurationCommandOutput,
   StartConfigurationSessionCommand,
 } from "@aws-sdk/client-appconfigdata";
 import { config } from "./configService";
@@ -62,6 +63,30 @@ function parsePayload(raw: string): { values: Record<string, unknown> } | null {
   }
 }
 
+function cacheFromPoll(
+  response: GetLatestConfigurationCommandOutput,
+  token: string,
+  now: number,
+  strict?: boolean,
+): AppConfigCache {
+  const nextToken = response.NextPollConfigurationToken ?? token;
+  const pollSeconds =
+    response.NextPollIntervalInSeconds ??
+    Math.ceil(config.appConfig.cacheTtlMs / 1000);
+  const expiresAt = now + pollSeconds * 1000;
+  let values = cache?.values ?? {};
+
+  if (response.Configuration) {
+    const decoded = Buffer.from(response.Configuration).toString("utf-8");
+    if (decoded.trim().length > 0) {
+      const parsed = parsePayload(decoded);
+      if (parsed) values = parsed.values;
+      else if (strict) throw new Error("Invalid AppConfig payload");
+    }
+  }
+  return { values, nextToken, expiresAt };
+}
+
 export async function getGlobalConfigValues(
   options: { signal?: AbortSignal; strict?: boolean } = {},
 ): Promise<Record<string, unknown>> {
@@ -93,29 +118,8 @@ export async function getGlobalConfigValues(
       { abortSignal: options.signal },
     );
     options.signal?.throwIfAborted();
-    const nextToken = response.NextPollConfigurationToken ?? token;
-    const pollSeconds =
-      response.NextPollIntervalInSeconds ??
-      Math.ceil(config.appConfig.cacheTtlMs / 1000);
-    const expiresAt = now + pollSeconds * 1000;
-
-    let values = cache?.values ?? {};
-    if (response.Configuration) {
-      const decoded = Buffer.from(response.Configuration).toString("utf-8");
-      if (decoded.trim().length > 0) {
-        const parsed = parsePayload(decoded);
-        if (parsed) {
-          values = parsed.values;
-        } else if (options.strict) throw new Error("Invalid AppConfig payload");
-      }
-    }
-
-    cache = {
-      values,
-      nextToken,
-      expiresAt,
-    };
-    return values;
+    cache = cacheFromPoll(response, token, now, options.strict);
+    return cache.values;
   } catch (error) {
     if (options.strict || options.signal?.aborted) throw error;
     console.warn("AppConfig fetch failed, using cached values:", error);

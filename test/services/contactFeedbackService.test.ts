@@ -1,30 +1,15 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-  jest,
-} from "@jest/globals";
+import { describe, expect, test, jest } from "@jest/globals";
 import {
   submitContactFeedback,
   listContactFeedbackEntries,
   verifyRecaptcha,
 } from "../../src/services/contactFeedbackService";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
+import { useMockStoreClock } from "../fixtures/mockStoreClock";
+import { getMockStore } from "../../src/repositories/mockStore";
 import { CONTACT_FEEDBACK_MAX_MESSAGE_LENGTH } from "../../src/constants";
 
 describe("contactFeedbackService", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
-    resetMockStore();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
-  });
+  useMockStoreClock("2025-01-01T00:00:00.000Z");
 
   test("submitContactFeedback creates a record in the mock store", async () => {
     const result = await submitContactFeedback({

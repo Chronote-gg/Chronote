@@ -95,18 +95,12 @@ test.each(["manual_command", "mcp"] as const)(
   },
 );
 test("a control fenced during held limits cannot enter meeting initialization", async () => {
-  let release!: () => void;
-  let enter!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const started = new Promise<void>((resolve) => {
-    enter = resolve;
-  });
+  const held = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
   const limits = await getGuildLimits(guild.id);
   jest.mocked(getGuildLimits).mockImplementationOnce(async () => {
-    enter();
-    await held;
+    started.resolve();
+    await held.promise;
     return {
       ...limits,
       limits: { ...limits.limits, maxMeetingMinutesRolling: 0 },
@@ -126,9 +120,9 @@ test("a control fenced during held limits cannot enter meeting initialization", 
     startSignal: controller.signal,
     assertStartAllowed: async () => controller.signal.throwIfAborted(),
   });
-  await started;
+  await started.promise;
   controller.abort(new Error("control claim lost"));
-  release();
+  held.resolve();
   await expect(starting).rejects.toThrow("control claim lost");
   expect(initializeMeeting).not.toHaveBeenCalled();
   expect(textChannel.send).not.toHaveBeenCalled();

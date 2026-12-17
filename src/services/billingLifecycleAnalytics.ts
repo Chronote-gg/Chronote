@@ -27,16 +27,14 @@ export function buildBillingLifecycleState(
   const end = resolveSubscriptionCancellationAt(provider);
   const price = provider.items.data[0]?.price;
   const interval = price?.recurring?.interval;
+  const scheduledEnd = end != null ? new Date(end * 1000).toISOString() : null;
   return {
     state: terminal
       ? "ended"
-      : end !== null && end !== undefined
+      : scheduledEnd !== null
         ? "renewal_off"
         : "renewal_on",
-    scheduledEnd:
-      end !== null && end !== undefined
-        ? new Date(end * 1000).toISOString()
-        : null,
+    scheduledEnd,
     tier: terminal
       ? "free"
       : (resolveTierFromPrice({
@@ -110,14 +108,7 @@ export async function publishBillingLifecycleTransition({
         tier: after.tier,
         previous_tier: before.tier,
         interval: after.interval,
-        cause:
-          after.state === "ended"
-            ? provider.cancellation_details?.reason === "payment_failed"
-              ? "payment_failure"
-              : before.state === "renewal_off"
-                ? "voluntary"
-                : "unknown"
-            : "unknown",
+        cause: lifecycleCause(before, after, provider),
         ...billingBoundary(after.scheduledEnd, observedAt),
       },
     });
@@ -125,6 +116,17 @@ export async function publishBillingLifecycleTransition({
     console.warn("Billing lifecycle analytics unavailable");
   }
 }
+function lifecycleCause(
+  before: BillingLifecycleState,
+  after: BillingLifecycleState,
+  provider: StripeSubscription,
+) {
+  if (after.state !== "ended") return "unknown";
+  if (provider.cancellation_details?.reason === "payment_failed")
+    return "payment_failure";
+  return before.state === "renewal_off" ? "voluntary" : "unknown";
+}
+
 function lifecycleChange(
   before: BillingLifecycleState,
   after: BillingLifecycleState,

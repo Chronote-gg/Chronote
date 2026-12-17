@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import { buildPausedDesktopDraftMarker } from "../../src/testSupport/personalMediaUploadFixtures";
+import {
+  buildPausedDesktopDraftMarker,
+  buildQueuedWavUpload,
+} from "../../src/testSupport/personalMediaUploadFixtures";
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
 const mockSend = jest.fn();
 jest.mock("@aws-sdk/client-dynamodb", () => ({
@@ -16,20 +19,29 @@ import {
 import { config } from "../../src/services/configService";
 import type { PersonalMediaUploadJobRecord } from "../../src/types/db";
 const job: PersonalMediaUploadJobRecord = {
-  uploadId: "synthetic",
+  ...buildQueuedWavUpload("synthetic"),
   ownerUserId: "owner",
   status: "processing",
   processingClaimId: "claim",
   processingOwnerInstanceId: "old",
   attempts: 1,
   claimExpiresAt: 200,
-  mediaKind: "audio",
   sourceS3Key: "source",
-  contentType: "audio/wav",
-  fileSize: 10,
-  createdAt: "now",
-  updatedAt: "now",
 };
+
+function sameClaim() {
+  return {
+    uploadId: job.uploadId,
+    instanceId: "old",
+    nowEpochSeconds: 100,
+    claimExpiresAt: 200,
+    updatedAt: "now",
+    maxAttempts: 3,
+    claimId: "claim",
+    expectedAttempts: 1,
+  };
+}
+
 beforeEach(() => {
   config.mock.enabled = false;
   mockSend.mockReset();
@@ -47,18 +59,7 @@ test("same-claim shortcut refuses a malformed pause record", async () => {
         recordType: "foreign",
       }),
     });
-  await expect(
-    claimPersonalMediaUploadJob({
-      uploadId: job.uploadId,
-      instanceId: "old",
-      nowEpochSeconds: 100,
-      claimExpiresAt: 200,
-      updatedAt: "now",
-      maxAttempts: 3,
-      claimId: "claim",
-      expectedAttempts: 1,
-    }),
-  ).rejects.toThrow();
+  await expect(claimPersonalMediaUploadJob(sameClaim())).rejects.toThrow();
 });
 test.each(["paused", "owner mismatch", "read unavailable", "unpaused"])(
   "same-claim shortcut: %s",
@@ -74,16 +75,7 @@ test.each(["paused", "owner mismatch", "read unavailable", "unpaused"])(
       mockSend.mockResolvedValueOnce(
         scenario === "unpaused" ? {} : { Item: marshall(marker) },
       );
-    const claimed = claimPersonalMediaUploadJob({
-      uploadId: job.uploadId,
-      instanceId: "old",
-      nowEpochSeconds: 100,
-      claimExpiresAt: 200,
-      updatedAt: "now",
-      maxAttempts: 3,
-      claimId: "claim",
-      expectedAttempts: 1,
-    });
+    const claimed = claimPersonalMediaUploadJob(sameClaim());
     if (scenario === "unpaused") expect(await claimed).toEqual(job);
     else if (scenario === "paused")
       await expect(claimed).rejects.toMatchObject({ code: "paused" });
@@ -192,14 +184,9 @@ test.each([
       .mockRejectedValueOnce(failure);
     await expect(
       claimPersonalMediaUploadJob({
-        uploadId: job.uploadId,
-        instanceId: "old",
-        nowEpochSeconds: 100,
-        claimExpiresAt: 200,
+        ...sameClaim(),
         updatedAt: "later",
-        maxAttempts: 3,
         claimId: "new-claim",
-        expectedAttempts: 1,
       }),
     ).rejects.toBe(failure);
     expect(mockSend.mock.calls.at(-1)?.[0].input.TransactItems).toHaveLength(2);

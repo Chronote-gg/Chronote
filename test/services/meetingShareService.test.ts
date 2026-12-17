@@ -3,7 +3,18 @@ import {
   getMeetingShareStateForMeetingService,
   setMeetingShareVisibilityService,
 } from "../../src/services/meetingShareService";
-import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
+import { resetMockStore } from "../../src/repositories/mockStore";
+import { firstMockMeeting } from "../fixtures/mockStoreMeeting";
+
+function shareDetails() {
+  const { guildId, meeting, userId } = firstMockMeeting();
+  return {
+    guildId,
+    meetingId: meeting.channelId_timestamp,
+    sharedByUserId: userId,
+    sharedByTag: "MockUser#0001",
+  };
+}
 
 describe("meetingShareService", () => {
   beforeEach(() => {
@@ -11,11 +22,7 @@ describe("meetingShareService", () => {
   });
 
   it("returns private when meeting is not shared", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const { guildId, meeting } = firstMockMeeting();
 
     const state = await getMeetingShareStateForMeetingService({
       guildId,
@@ -27,29 +34,19 @@ describe("meetingShareService", () => {
   });
 
   it("creates a server share and reuses shareId for same visibility", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const share = shareDetails();
 
     const first = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
     expect(first.visibility).toBe("server");
     expect(first.shareId).toBeTruthy();
     expect(first.rotated).toBe(false);
 
     const second = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
     expect(second.visibility).toBe("server");
     expect(second.shareId).toBe(first.shareId);
@@ -57,14 +54,12 @@ describe("meetingShareService", () => {
   });
 
   it("reissues a revoked share after restore without letting stale saves replace it", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)![0];
+    const { guildId, meeting, userId } = firstMockMeeting();
     const input = {
       guildId,
       meetingId: meeting.channelId_timestamp,
       visibility: "server" as const,
-      sharedByUserId: store.user.id,
+      sharedByUserId: userId,
     };
     const legacy = await setMeetingShareVisibilityService(input);
     expect(legacy.shareId).toBeDefined();
@@ -95,26 +90,16 @@ describe("meetingShareService", () => {
   });
 
   it("rotates shareId when forceRotate is true", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const share = shareDetails();
 
     const first = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
 
     const rotated = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
       forceRotate: true,
     });
 
@@ -124,33 +109,23 @@ describe("meetingShareService", () => {
     expect(rotated.rotated).toBe(true);
 
     const old = await getMeetingShareRecordByShareIdService({
-      guildId,
+      guildId: share.guildId,
       shareId: first.shareId ?? "",
     });
     expect(old).toBeUndefined();
   });
 
   it("switches visibility and rotates shareId", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const share = shareDetails();
 
     const serverShare = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
 
     const publicShare = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "public",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
 
     expect(publicShare.visibility).toBe("public");
@@ -160,26 +135,16 @@ describe("meetingShareService", () => {
   });
 
   it("rotates shareId when switching from public to server", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const share = shareDetails();
 
     const publicShare = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "public",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
 
     const serverShare = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
 
     expect(serverShare.visibility).toBe("server");
@@ -188,40 +153,30 @@ describe("meetingShareService", () => {
     expect(serverShare.shareId).not.toBe(publicShare.shareId);
 
     const previous = await getMeetingShareRecordByShareIdService({
-      guildId,
+      guildId: share.guildId,
       shareId: publicShare.shareId ?? "",
     });
     expect(previous).toBeUndefined();
   });
 
   it("turns off sharing and deletes share records", async () => {
-    const store = getMockStore();
-    const guildId = store.userGuilds[0].id;
-    const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
-    expect(meeting).toBeDefined();
-    if (!meeting) return;
+    const share = shareDetails();
 
     const shared = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "server",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
     expect(shared.shareId).toBeTruthy();
 
     const off = await setMeetingShareVisibilityService({
-      guildId,
-      meetingId: meeting.channelId_timestamp,
+      ...share,
       visibility: "private",
-      sharedByUserId: store.user.id,
-      sharedByTag: "MockUser#0001",
     });
     expect(off.visibility).toBe("private");
     expect(off.shareId).toBeUndefined();
 
     const check = await getMeetingShareRecordByShareIdService({
-      guildId,
+      guildId: share.guildId,
       shareId: shared.shareId ?? "",
     });
     expect(check).toBeUndefined();

@@ -1,7 +1,58 @@
+import type { FeedbackRecord } from "../../src/types/db";
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { getFeedbackRepository } from "../../src/repositories/feedbackRepository";
 import { resetMockStore } from "../../src/repositories/mockStore";
 import { listFeedbackEntries } from "../../src/services/adminFeedbackService";
+
+function askFeedback({
+  messageId,
+  rating,
+  createdAt,
+  userId = "u1",
+  source = "web",
+}: {
+  messageId: string;
+  rating: FeedbackRecord["rating"];
+  createdAt: string;
+  userId?: string;
+  source?: FeedbackRecord["source"];
+}): FeedbackRecord {
+  const targetId = `conv-1#${messageId}`;
+  return {
+    pk: `TARGET#ask_answer#${targetId}`,
+    sk: `USER#${userId}`,
+    type: "feedback",
+    targetType: "ask_answer",
+    targetId,
+    guildId: "g1",
+    conversationId: "conv-1",
+    messageId,
+    rating,
+    source,
+    createdAt,
+    updatedAt: createdAt,
+    userId,
+  };
+}
+
+async function seedFeedbackPages() {
+  const repo = getFeedbackRepository();
+  await repo.write(
+    askFeedback({
+      messageId: "msg-2",
+      rating: "up",
+      createdAt: "2025-01-04T00:00:00.000Z",
+    }),
+  );
+  await repo.write(
+    askFeedback({
+      messageId: "msg-1",
+      userId: "u2",
+      rating: "down",
+      createdAt: "2025-01-03T00:00:00.000Z",
+    }),
+  );
+}
 
 describe("listFeedbackEntries", () => {
   beforeEach(() => {
@@ -23,21 +74,15 @@ describe("listFeedbackEntries", () => {
       updatedAt: "2025-01-02T00:00:00.000Z",
       userId: "u1",
     });
-    await repo.write({
-      pk: "TARGET#ask_answer#conv-1#msg-1",
-      sk: "USER#u2",
-      type: "feedback",
-      targetType: "ask_answer",
-      targetId: "conv-1#msg-1",
-      guildId: "g1",
-      conversationId: "conv-1",
-      messageId: "msg-1",
-      rating: "down",
-      source: "discord",
-      createdAt: "2025-01-03T00:00:00.000Z",
-      updatedAt: "2025-01-03T00:00:00.000Z",
-      userId: "u2",
-    });
+    await repo.write(
+      askFeedback({
+        messageId: "msg-1",
+        rating: "down",
+        userId: "u2",
+        source: "discord",
+        createdAt: "2025-01-03T00:00:00.000Z",
+      }),
+    );
 
     const result = await listFeedbackEntries({
       targetType: "ask_answer",
@@ -50,37 +95,7 @@ describe("listFeedbackEntries", () => {
   });
 
   it("paginates with a cursor", async () => {
-    const repo = getFeedbackRepository();
-    await repo.write({
-      pk: "TARGET#ask_answer#conv-1#msg-2",
-      sk: "USER#u1",
-      type: "feedback",
-      targetType: "ask_answer",
-      targetId: "conv-1#msg-2",
-      guildId: "g1",
-      conversationId: "conv-1",
-      messageId: "msg-2",
-      rating: "up",
-      source: "web",
-      createdAt: "2025-01-04T00:00:00.000Z",
-      updatedAt: "2025-01-04T00:00:00.000Z",
-      userId: "u1",
-    });
-    await repo.write({
-      pk: "TARGET#ask_answer#conv-1#msg-1",
-      sk: "USER#u2",
-      type: "feedback",
-      targetType: "ask_answer",
-      targetId: "conv-1#msg-1",
-      guildId: "g1",
-      conversationId: "conv-1",
-      messageId: "msg-1",
-      rating: "down",
-      source: "web",
-      createdAt: "2025-01-03T00:00:00.000Z",
-      updatedAt: "2025-01-03T00:00:00.000Z",
-      userId: "u2",
-    });
+    await seedFeedbackPages();
 
     const firstPage = await listFeedbackEntries({
       targetType: "ask_answer",
@@ -102,37 +117,7 @@ describe("listFeedbackEntries", () => {
   });
 
   it("excludes the cursor timestamp when paginating", async () => {
-    const repo = getFeedbackRepository();
-    await repo.write({
-      pk: "TARGET#ask_answer#conv-1#msg-2",
-      sk: "USER#u1",
-      type: "feedback",
-      targetType: "ask_answer",
-      targetId: "conv-1#msg-2",
-      guildId: "g1",
-      conversationId: "conv-1",
-      messageId: "msg-2",
-      rating: "up",
-      source: "web",
-      createdAt: "2025-01-04T00:00:00.000Z",
-      updatedAt: "2025-01-04T00:00:00.000Z",
-      userId: "u1",
-    });
-    await repo.write({
-      pk: "TARGET#ask_answer#conv-1#msg-1",
-      sk: "USER#u2",
-      type: "feedback",
-      targetType: "ask_answer",
-      targetId: "conv-1#msg-1",
-      guildId: "g1",
-      conversationId: "conv-1",
-      messageId: "msg-1",
-      rating: "down",
-      source: "web",
-      createdAt: "2025-01-03T00:00:00.000Z",
-      updatedAt: "2025-01-03T00:00:00.000Z",
-      userId: "u2",
-    });
+    await seedFeedbackPages();
 
     const page = await listFeedbackEntries({
       targetType: "ask_answer",
@@ -184,21 +169,7 @@ describe("listFeedbackEntries", () => {
     ];
 
     for (const record of records) {
-      await repo.write({
-        pk: `TARGET#ask_answer#conv-1#${record.messageId}`,
-        sk: "USER#u1",
-        type: "feedback",
-        targetType: "ask_answer",
-        targetId: `conv-1#${record.messageId}`,
-        guildId: "g1",
-        conversationId: "conv-1",
-        messageId: record.messageId,
-        rating: record.rating,
-        source: "web",
-        createdAt: record.createdAt,
-        updatedAt: record.createdAt,
-        userId: "u1",
-      });
+      await repo.write(askFeedback(record));
     }
 
     const page = await listFeedbackEntries({

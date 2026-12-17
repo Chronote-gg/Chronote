@@ -147,19 +147,26 @@ function validateImportRevision(
   )
     throw new Error("Invalid historical import revision");
 }
+function validateUsageScope(
+  next: HistoricalOfferImport,
+  usage: OfferUsage | undefined,
+) {
+  if (
+    usage &&
+    (usage.guildId !== next.guildId ||
+      usage.mode !== next.mode ||
+      usage.offerId !== next.offerId)
+  )
+    throw new Error("Historical import offer scope mismatch");
+}
+
 function validateImportUsages(
   next: HistoricalOfferImport,
   usageNext: OfferUsage | undefined,
   usageExpected: OfferUsage | undefined,
 ) {
-  for (const usage of [usageNext, usageExpected])
-    if (
-      usage &&
-      (usage.guildId !== next.guildId ||
-        usage.mode !== next.mode ||
-        usage.offerId !== next.offerId)
-    )
-      throw new Error("Historical import offer scope mismatch");
+  validateUsageScope(next, usageNext);
+  validateUsageScope(next, usageExpected);
   if (usageExpected?.state === "reserved")
     throw new Error(
       "Historical reservation requires original operation recovery",

@@ -67,10 +67,32 @@ const makeInteraction = (
     reply: jest.fn().mockResolvedValue(undefined),
   }) as unknown as MockInteraction;
 
-const expectedStartOptions = {
-  deferredEphemeralReply: true,
-  ephemeralErrors: true,
-};
+function targetMemberInVoice(voiceChannelId: string | null) {
+  return makeInteraction("user-2", "user-1", {
+    "user-1": makeMember("voice-1"),
+    "user-2": makeMember(voiceChannelId),
+    "bot-1": makeMember(null),
+  });
+}
+
+function expectMeetingStarted(interaction: MockInteraction) {
+  expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
+  expect(mockedHandleRequestStartMeeting).toHaveBeenCalledWith(interaction, {
+    deferredEphemeralReply: true,
+    ephemeralErrors: true,
+  });
+  expect(interaction.reply).not.toHaveBeenCalled();
+}
+
+function expectExplanationByDm(interaction: MockInteraction, reason: string) {
+  expect(mockedHandleRequestStartMeeting).not.toHaveBeenCalled();
+  expect(interaction.user.send).toHaveBeenCalledWith(reason);
+  expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
+  expect(interaction.editReply).toHaveBeenCalledWith({
+    content: "I sent you a DM with why Start meeting did not run.",
+  });
+  expect(interaction.reply).not.toHaveBeenCalled();
+}
 
 describe("start meeting context menu", () => {
   let consoleLogSpy: jest.SpiedFunction<typeof console.log>;
@@ -107,12 +129,7 @@ describe("start meeting context menu", () => {
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(mockedHandleRequestStartMeeting).toHaveBeenCalledWith(
-      interaction,
-      expectedStartOptions,
-    );
-    expect(interaction.reply).not.toHaveBeenCalled();
+    expectMeetingStarted(interaction);
   });
 
   it("starts a meeting when invoked on yourself", async () => {
@@ -120,12 +137,7 @@ describe("start meeting context menu", () => {
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(mockedHandleRequestStartMeeting).toHaveBeenCalledWith(
-      interaction,
-      expectedStartOptions,
-    );
-    expect(interaction.reply).not.toHaveBeenCalled();
+    expectMeetingStarted(interaction);
   });
 
   it("waits for shared admission and propagates its failure without a second start", async () => {
@@ -155,68 +167,37 @@ describe("start meeting context menu", () => {
   });
 
   it("starts a meeting when invoked on someone in the same voice channel", async () => {
-    const interaction = makeInteraction("user-2", "user-1", {
-      "user-1": makeMember("voice-1"),
-      "user-2": makeMember("voice-1"),
-      "bot-1": makeMember(null),
-    });
+    const interaction = targetMemberInVoice("voice-1");
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(mockedHandleRequestStartMeeting).toHaveBeenCalledWith(
-      interaction,
-      expectedStartOptions,
-    );
-    expect(interaction.reply).not.toHaveBeenCalled();
+    expectMeetingStarted(interaction);
   });
 
   it("DMs when invoked on someone in a different voice channel", async () => {
-    const interaction = makeInteraction("user-2", "user-1", {
-      "user-1": makeMember("voice-1"),
-      "user-2": makeMember("voice-2"),
-      "bot-1": makeMember(null),
-    });
+    const interaction = targetMemberInVoice("voice-2");
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(mockedHandleRequestStartMeeting).not.toHaveBeenCalled();
-    expect(interaction.user.send).toHaveBeenCalledWith(
+    expectExplanationByDm(
+      interaction,
       "I did not start a meeting because the selected user is in a different voice channel. Use Start meeting on yourself, Chronote, or someone in your current voice channel.",
     );
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(interaction.editReply).toHaveBeenCalledWith({
-      content: "I sent you a DM with why Start meeting did not run.",
-    });
-    expect(interaction.reply).not.toHaveBeenCalled();
   });
 
   it("DMs when invoked on someone outside voice", async () => {
-    const interaction = makeInteraction("user-2", "user-1", {
-      "user-1": makeMember("voice-1"),
-      "user-2": makeMember(null),
-      "bot-1": makeMember(null),
-    });
+    const interaction = targetMemberInVoice(null);
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(mockedHandleRequestStartMeeting).not.toHaveBeenCalled();
-    expect(interaction.user.send).toHaveBeenCalledWith(
+    expectExplanationByDm(
+      interaction,
       "I did not start a meeting because the selected user is not in a voice channel. Use Start meeting on yourself, Chronote, or someone in your current voice channel.",
     );
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(interaction.editReply).toHaveBeenCalledWith({
-      content: "I sent you a DM with why Start meeting did not run.",
-    });
-    expect(interaction.reply).not.toHaveBeenCalled();
   });
 
   it("falls back to an ephemeral reply when the DM fails", async () => {
-    const interaction = makeInteraction("user-2", "user-1", {
-      "user-1": makeMember("voice-1"),
-      "user-2": makeMember("voice-2"),
-      "bot-1": makeMember(null),
-    });
+    const interaction = targetMemberInVoice("voice-2");
     interaction.user.send.mockRejectedValue(new Error("DM disabled"));
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
@@ -238,15 +219,10 @@ describe("start meeting context menu", () => {
 
     await handleStartMeetingContextCommand(makeClient("bot-1"), interaction);
 
-    expect(mockedHandleRequestStartMeeting).not.toHaveBeenCalled();
-    expect(interaction.user.send).toHaveBeenCalledWith(
+    expectExplanationByDm(
+      interaction,
       "Join a voice channel, then use Start meeting on yourself, Chronote, or someone in that voice channel.",
     );
-    expect(interaction.deferReply).toHaveBeenCalledWith({ ephemeral: true });
-    expect(interaction.editReply).toHaveBeenCalledWith({
-      content: "I sent you a DM with why Start meeting did not run.",
-    });
-    expect(interaction.reply).not.toHaveBeenCalled();
   });
 
   it("blocks while the bot user is unavailable", async () => {

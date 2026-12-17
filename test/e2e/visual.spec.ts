@@ -2,7 +2,11 @@ import type { Page } from "@playwright/test";
 import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { mockGuilds, mockLibrary, mockSettings } from "./mockData";
-import { applyVisualDefaults, waitForVisualReady } from "./visualUtils";
+import {
+  applyVisualDefaults,
+  visualContext,
+  waitForVisualReady,
+} from "./visualUtils";
 import { registerNotesRoutingVisualTests } from "./notesRoutingVisuals";
 
 const runVisual = process.env.PW_VISUAL === "true";
@@ -138,14 +142,7 @@ const installNotionVisualState = async (
 test.describe("visual regression", () => {
   test.skip(!runVisual, "Visual regression disabled");
 
-  test.use({
-    viewport: { width: 1280, height: 720 },
-    deviceScaleFactor: 1,
-    timezoneId: "UTC",
-    contextOptions: {
-      reducedMotion: "reduce",
-    },
-  });
+  test.use(visualContext({ width: 1280, height: 720 }));
 
   test.beforeEach(async ({ page }) => {
     await applyVisualDefaults(page);

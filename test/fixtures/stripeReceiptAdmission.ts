@@ -1,3 +1,4 @@
+import type { StripeReceiptAdmission } from "../../src/types/stripeWebhookReceipt";
 import { config } from "../../src/services/configService";
 import type { RuntimeIdentity } from "../../src/types/deploymentControl";
 
@@ -10,6 +11,19 @@ export const receiptRuntime: RuntimeIdentity = {
   candidateId: "old",
   protocolVersion: 1,
 };
+
+/** A failed attempt admitted by the former deployment authority. */
+export function legacyReceiptAdmission(
+  attemptId: string,
+): StripeReceiptAdmission {
+  return {
+    attemptId,
+    leaseToken: "token",
+    runtime: receiptRuntime,
+    generation: 7,
+    admittedAt: 100,
+  };
+}
 
 /** The admission a receipt records when that runtime admits it under lease "token". */
 export const expectedAdmission = (attemptId: string) => ({
