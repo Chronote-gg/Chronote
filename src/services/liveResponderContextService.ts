@@ -1,7 +1,14 @@
+import { canUseMeetingContext } from "../utils/meetingVisibility";
 import type { MeetingData } from "../types/meeting-data";
+import {
+  getMeetingHistoryService,
+  listRecentMeetingsForGuildService,
+} from "./meetingHistoryService";
+import type { MeetingHistory } from "../types/db";
 import { config } from "./configService";
+import { normalizeTags } from "../utils/tags";
 import { formatParticipantLabel } from "../utils/participants";
-import { toIsoString } from "../utils/time";
+import { formatLongDate, toIsoString } from "../utils/time";
 
 type Line = { ts: number; speaker: string; text: string };
 export type LatestUtterance = {
@@ -9,6 +16,11 @@ export type LatestUtterance = {
   text: string;
   timestamp: number;
 };
+
+function truncate(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return text.slice(0, maxLen).trimEnd() + "...";
+}
 
 function formatLine(line: Line): string {
   const time = toIsoString(line.ts);
@@ -58,19 +70,70 @@ export interface LiveResponderContext {
   variables: LiveResponderVariables;
   debug: {
     windowLines: number;
+    pastMeetingCount: number;
   };
 }
 
-export function buildLiveResponderContext(
+async function listSharedResponderMeetings(meeting: MeetingData) {
+  const maxPast = config.liveVoice.pastMeetingsMax;
+  if (!maxPast) return [];
+  const tags = normalizeTags(meeting.tags || []) ?? [];
+  const matches = (history: MeetingHistory) =>
+    !history.archivedAt &&
+    history.status !== "cancelled" &&
+    (!meeting.channelId || history.channelId === meeting.channelId) &&
+    (!tags.length || history.tags?.some((tag) => tags.includes(tag)));
+  const candidates = await listRecentMeetingsForGuildService(
+    meeting.guildId,
+    maxPast * 2,
+  );
+  const pastMeetings: MeetingHistory[] = [];
+  for (const candidate of candidates.filter(matches)) {
+    const history = await getMeetingHistoryService(
+      meeting.guildId,
+      candidate.channelId_timestamp,
+    );
+    if (
+      history &&
+      matches(history) &&
+      canUseMeetingContext(meeting.guildId, history)
+    )
+      pastMeetings.push(history);
+    if (pastMeetings.length >= maxPast) break;
+  }
+  return pastMeetings;
+}
+
+export async function buildLiveResponderContext(
   meeting: MeetingData,
   latest: LatestUtterance,
-): LiveResponderContext {
+): Promise<LiveResponderContext> {
   const windowLines = collectWindowLines(meeting);
+
+  const pastMeetings = await listSharedResponderMeetings(meeting);
+
+  const pastBlocks = pastMeetings.map((m) => {
+    const date = formatLongDate(m.timestamp);
+    const tagText = m.tags?.length ? `Tags: ${m.tags.join(", ")}` : "";
+    const summary =
+      m.summarySentence?.trim() ||
+      truncate((m.notes || "").trim(), config.liveVoice.pastMeetingsMaxChars) ||
+      "(no notes)";
+    const name = m.meetingName?.trim() || m.summaryLabel?.trim();
+    const tagLine = tagText ? `  ${tagText}\n` : "";
+    const nameLine = name ? `  Name: ${name}\n` : "";
+    return `- Meeting ${date}\n${tagLine}${nameLine}  Summary: ${summary}`;
+  });
 
   const windowBlock =
     windowLines.length > 0
       ? windowLines.map(formatLine).join("\n")
       : "(no recent transcript lines)";
+
+  const pastBlock =
+    pastBlocks.length > 0
+      ? pastBlocks.join("\n\n")
+      : "(no past meetings pulled into context)";
 
   return {
     variables: {
@@ -80,8 +143,7 @@ export function buildLiveResponderContext(
         text: latest.text,
       }),
       recentTranscript: windowBlock,
-      // The prompt expects this field, but a shared call cannot prove access for every listener.
-      pastMeetings: "(no past meetings pulled into context)",
+      pastMeetings: pastBlock,
       serverName: meeting.guild.name,
       channelName: meeting.voiceChannel.name,
       windowLines: config.liveVoice.windowLines,
@@ -89,6 +151,7 @@ export function buildLiveResponderContext(
     },
     debug: {
       windowLines: windowLines.length,
+      pastMeetingCount: pastMeetings.length,
     },
   };
 }

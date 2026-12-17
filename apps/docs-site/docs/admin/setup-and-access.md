@@ -187,9 +187,11 @@ Changing the mode, people or roles invalidates that meeting’s existing server 
 
 ### Channel organization
 
-Use dedicated voice and text channel pairs for different meeting types. Check who can read the destination before recording. New notes and live voice replies do not automatically draw on earlier server meetings.
+Use dedicated voice and text channel pairs for different meeting types. Check who can read the destination before recording. Chronote can use earlier notes when generating or regenerating summaries and answering aloud. People who cannot open the earlier meeting can still learn details from it.
 
-For example:
+For example, a new teammate joins a weekly call. Chronote can mention a decision from last week’s notes during the call or in this week’s summary, even with **Attendees only** enabled. To keep a sensitive meeting out of future automatic context, choose **Limit to selected people and roles** on that meeting before the next call. Changing access cannot remove what people have already heard or received.
+
+Give each group its own pair of channels.
 
 - `#standup-voice` + `#standup-notes`
 - `#design-review-voice` + `#design-review-notes`

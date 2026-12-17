@@ -206,6 +206,11 @@ function AudienceNotice({
           won’t repost Discord notes or restore previous share links.
         </Text>
       )}
+      <Text size="sm">
+        {selected
+          ? "Limiting readers keeps these notes out of later summaries and live voice replies. Existing copies can remain."
+          : "Later summaries and live voice replies can repeat details from this meeting to a different audience."}
+      </Text>
       <Text size="sm" c="dimmed">
         Saving changes invalidates existing share links. Discord notes already
         posted, exports and downloads may still be available. A Notion export

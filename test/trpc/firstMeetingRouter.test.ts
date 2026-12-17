@@ -1,11 +1,11 @@
 /** @jest-environment node */
+import { beforeEach, describe, expect, test, jest } from "@jest/globals";
+import "../deployment/coldNetworkGuard.cjs";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { currentMember } from "../../src/testSupport/meetingReader";
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
   readGuildPrincipal: jest.fn(),
 }));
-import { beforeEach, describe, expect, test, jest } from "@jest/globals";
-import "../deployment/coldNetworkGuard.cjs";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { ensureBotInGuild } from "../../src/services/guildAccessService";
 import { getFirstMeetingState } from "../../src/services/firstMeetingService";

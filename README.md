@@ -30,6 +30,7 @@ of meeting completion; see [meeting lifecycle](apps/docs-site/docs/core-concepts
 - Past and future server meetings default to recorded attendees, the owner and Discord Administrators. Readers must still be members. Server managers can change who browses the portal and which members qualify by role or channel permissions.
 - Owners and Administrators can add or limit readers for one meeting. A signed-in direct link can open that meeting for a selected person or role outside the portal audience.
 - Server managers can independently disable transcripts and audio while keeping summaries available. Discord posts have their own audience.
+- Later summaries and live voice replies can repeat details from earlier meetings to a different audience. Limiting a meeting to selected readers excludes it from future automatic context.
 - Remote MCP uses Discord OAuth and scoped consent. Restricted integrations also need the channel permission rule enabled.
 - See the [meeting access reference](docs/meeting-access.md) for permissions and exceptions.
 

@@ -14,6 +14,18 @@ export function isRestrictedGuildMeeting(meeting: MeetingVisibilityRecord) {
   return !isPersonalMeeting(meeting) && meeting.restrictedUserIds !== undefined;
 }
 
+// Automatic context follows the source meeting's selection, independent of the next audience.
+export function canUseMeetingContext(
+  guildId: string,
+  source: MeetingVisibilityRecord,
+) {
+  return (
+    source.guildId === guildId &&
+    isPersonalMeeting(source) === isPersonalMeeting({ guildId }) &&
+    !isRestrictedGuildMeeting(source)
+  );
+}
+
 export function isExplicitMeetingReader(
   meeting: MeetingVisibilityRecord,
   userId: string,

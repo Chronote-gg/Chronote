@@ -94,14 +94,17 @@ const meetingAt = (at: string, notes: string): MeetingHistory => ({
   notes,
 });
 
-test("builds the notes input from current server settings without importing other meetings", async () => {
-  jest
-    .mocked(listRecentMeetingsForChannelService)
-    .mockResolvedValue([
-      meetingAt("2026-10-23T12:00:00.000Z", "Later synthetic notes"),
-      meetingAt(timestamp, "This synthetic meeting"),
-      meetingAt("2026-10-21T12:00:00.000Z", "Earlier synthetic notes"),
-    ]);
+test("builds the notes input from current server settings and only earlier meetings", async () => {
+  jest.mocked(listRecentMeetingsForChannelService).mockResolvedValue([
+    meetingAt("2026-10-23T12:00:00.000Z", "Later synthetic notes"),
+    meetingAt(timestamp, "This synthetic meeting"),
+    meetingAt("2026-10-21T12:00:00.000Z", "Earlier synthetic notes"),
+    {
+      ...meetingAt("2026-10-20T12:00:00.000Z", "Selected meeting"),
+      restrictedUserIds: [],
+      readerRoleIds: ["role"],
+    },
+  ]);
   jest.mocked(fetchJsonFromS3).mockResolvedValue([
     {
       type: "message",
@@ -123,8 +126,7 @@ test("builds the notes input from current server settings without importing othe
   expect(variables.formattedContext).toEqual(
     expect.stringContaining("Channel rules"),
   );
-  expect(listRecentMeetingsForChannelService).not.toHaveBeenCalled();
-  expect(variables.formattedContext).not.toEqual(
+  expect(variables.formattedContext).toEqual(
     expect.stringContaining("Earlier synthetic notes"),
   );
   expect(variables.formattedContext).not.toEqual(
@@ -133,6 +135,7 @@ test("builds the notes input from current server settings without importing othe
   expect(variables.formattedContext).not.toEqual(
     expect.stringContaining("This synthetic meeting"),
   );
+  expect(variables.formattedContext).not.toContain("Selected meeting");
   expect(variables).toMatchObject({
     serverName: "Server X",
     voiceChannelName: "Channel Y",

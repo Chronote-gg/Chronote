@@ -1,3 +1,4 @@
+import { jest } from "@jest/globals";
 import { currentMember, channelPolicy } from "../../testSupport/meetingReader";
 import { readServerAccessPolicy } from "../serverAccessPolicy";
 jest.mock("../serverAccessPolicy", () => ({
@@ -11,7 +12,6 @@ beforeEach(() => {
   jest.mocked(readServerAccessPolicy).mockResolvedValue(channelPolicy);
 });
 import { readGuildPrincipal } from "../guildHistoryAuthorityService";
-import { jest } from "@jest/globals";
 import {
   checkUserMeetingAccess,
   resolvePersonalMeetingSharedGuildIds,

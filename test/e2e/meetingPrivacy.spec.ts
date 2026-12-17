@@ -237,6 +237,9 @@ test("onboarding separates portal entry from channel-qualified readers and warns
   await expect(
     panel.getByText(/don't hide posts|don’t hide posts/),
   ).toBeVisible();
+  await expect(
+    panel.getByText(/repeat details to people who can’t open/),
+  ).toBeVisible();
   await expect(save).toBeEnabled();
   const saving = page.waitForRequest((r) =>
     r.url().includes("serverAccess.save"),

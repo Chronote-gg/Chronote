@@ -175,7 +175,19 @@ describe("contextService", () => {
       updatedAt: "2025-01-01T00:00:00.000Z",
       updatedBy: "user-1",
     });
-    mockedListRecentMeetings.mockResolvedValue([buildPromptHistory()]);
+    const previous = buildPromptHistory({
+      notes: "Earlier team notes",
+      participants: [{ id: "earlier", username: "Prior participant" }],
+    });
+    mockedListRecentMeetings.mockResolvedValue([
+      previous,
+      buildPromptHistory({
+        restrictedUserIds: [],
+        readerRoleIds: ["role"],
+        notes: "Selected only",
+      }),
+      buildPromptHistory({ guildId: "another-guild" }),
+    ]);
 
     const meeting = buildMeeting();
     const result = await buildMeetingContext(meeting, true);
@@ -191,8 +203,13 @@ describe("contextService", () => {
       maxCharsTranscription: 200,
       maxCharsContext: 500,
     });
-    expect(result.recentMeetings).toBeUndefined();
-    expect(mockedListRecentMeetings).not.toHaveBeenCalled();
+    expect(result.recentMeetings).toEqual([previous]);
+    expect(mockedListRecentMeetings).toHaveBeenCalledWith(
+      "guild-1",
+      "voice-1",
+      expect.any(Number),
+      undefined,
+    );
   });
 
   test("keeps automatic history within a personal recording workspace", async () => {

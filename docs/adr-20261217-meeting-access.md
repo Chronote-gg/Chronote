@@ -15,11 +15,13 @@ Require current server membership and verify permissions on the server. Apply th
 
 Store the portal and default reader policy in one versioned server override. Store voice channel reader roles in versioned channel overrides. A saved meeting can add or limit readers by user or role ID. Only selections on that meeting grant access outside the portal audience, via the authenticated direct path. Keep personal ownership and server artifact switches separate.
 
-Require readers of versioned links and shared answers to qualify for their sources. Retire anonymous links to server meetings. Authorize each server audio request and recheck long-lived access. Avoid including earlier server notes automatically in later summaries or live replies. Record permission decisions and delivery steps separately in private logs.
+Require readers of versioned links and shared answers to qualify for their sources. Retire anonymous links to server meetings. Authorize each server audio request and recheck long-lived access. Retain automatic context for summaries, retries and live voice replies. Exclude sources limited to selected readers. Record permission decisions and delivery steps separately in private logs.
 
 ## Consequences
 
 New members can browse without seeing other people's meetings by default. New role holders can inherit earlier history when configured. Existing selected-only lists now include the owner and Administrators. Former members lose access, including through old links. Restricted integrations require an enabled channel rule. Discord posting still has its own audience.
+
+A later audience can learn details from a meeting it cannot open. Context selection does not check each future listener or reader against the original attendee list. Explain that risk alongside the reader controls. Limiting readers before reuse excludes the source from future automatic context. Existing copies remain.
 
 Keep existing meeting records in place. Honor previous attendee opt-outs and empty selections. A missing policy uses defaults. If verification fails, withhold the affected data. New membership checks add Discord reads and make provider outages visible.
 

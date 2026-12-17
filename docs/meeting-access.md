@@ -69,7 +69,13 @@ Disabling either setting leaves recording, transcription, notes generation, stor
 
 [Saved conversations](../src/services/askConversationService.ts) check their recorded source references before listing or returning content. A reader needs access to each source. A shared answer cannot include a selected-only source. Anonymous viewers cannot open answers linked to meetings. A conversation without recorded meeting references can still be public when Ask sharing allows it. A missing historical reference cannot establish what information went into an old answer.
 
-[Server notes](../src/services/contextService.ts) and [live voice replies](../src/services/liveResponderContextService.ts) do not automatically import notes from earlier server meetings. Instructions provided at server, channel or meeting scope are still used. Existing summaries are unchanged.
+**Automatic context can reach a different audience.** A person who cannot open an earlier meeting can still hear a detail from it in a later call or read it in new notes. Attendee-only access limits who can open a saved meeting. It does not check every recipient of a later summary or voice reply against the original roster.
+
+- [Notes](../src/services/contextService.ts) can use recent meetings from the same voice channel when memory is enabled. [Retries](../src/services/processingRetryNotesInput.ts) use earlier entries in the available window.
+- [Live replies](../src/services/liveResponderContextService.ts) have a separate history limit. They recheck each candidate and apply channel and tag filters.
+- Both paths [exclude meetings limited to selected readers](../src/utils/meetingVisibility.ts), including an empty selection or a role-only selection. To prevent reuse, limit readers before Chronote gathers context. Changing access cannot recall earlier replies or remove details from existing summaries. A later summary can itself become context.
+
+During an investigation, distinguish automatic reuse from opening a meeting or retrieving an artifact. [Summary tests](../test/services/contextService.test.ts), [retry tests](../test/services/processingRetryNotesInput.test.ts) and [voice tests](../test/services/liveResponderContextService.test.ts) cover the distinction.
 
 ## Decide who can change what
 

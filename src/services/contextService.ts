@@ -1,4 +1,4 @@
-import { isPersonalMeeting } from "../utils/meetingOwnership";
+import { canUseMeetingContext } from "../utils/meetingVisibility";
 import { CONFIG_KEYS } from "../config/keys";
 import { MeetingData } from "../types/meeting-data";
 import { MeetingHistory, type DictionaryEntry } from "../types/db";
@@ -97,8 +97,7 @@ export async function collectMeetingContext(
       contextData.channelContext = channelContext.context;
     }
 
-    // A server call can have a different audience even in the same channel.
-    if (includeMemory && isPersonalMeeting(meeting)) {
+    if (includeMemory) {
       const memoryDepth = options.memoryDepth ?? config.context.memoryDepth;
       const recentMeetings = await listRecentMeetingsForChannelService(
         meeting.guildId,
@@ -107,8 +106,8 @@ export async function collectMeetingContext(
         options.signal,
       );
 
-      const prior = recentMeetings.filter(
-        (row) => row.guildId === meeting.guildId && isPersonalMeeting(row),
+      const prior = recentMeetings.filter((row) =>
+        canUseMeetingContext(meeting.guildId, row),
       );
       if (prior.length) contextData.recentMeetings = prior;
     }

@@ -58,6 +58,11 @@ test("shows inherited readers with an empty list", () => {
   expect(
     screen.getByText(/including meeting chat participants/i),
   ).toBeVisible();
+  expect(
+    screen.getByText(
+      /later summaries and live voice replies can repeat details/i,
+    ),
+  ).toBeVisible();
   expect(screen.queryByText(/include yourself/i)).toBeNull();
   expect(
     screen.getByRole("link", { name: "Change server defaults" }),
@@ -75,6 +80,11 @@ test("limiting inherited access never preselects the recorded roster", () => {
     screen.queryByRole("button", { name: "Remove Hannah Ortiz" }),
   ).toBeNull();
   expect(screen.getByText(/Only the owner and Administrators/)).toBeVisible();
+  expect(
+    screen.getByText(
+      /Limiting readers keeps these notes out of later summaries/i,
+    ),
+  ).toBeVisible();
   expect(screen.getByText(/Discord notes already posted/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Save access" }));
   expect(save).toHaveBeenCalledWith(4, {

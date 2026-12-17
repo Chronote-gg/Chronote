@@ -187,9 +187,11 @@ export function ServerAccessForm({
         <ReaderChoice {...inputs} />
       </SimpleGrid>
       <ChannelExceptions count={channelCount} />
-      <Text size="sm" c="dimmed">
+      <Text size="sm">
         These settings don’t hide posts already in Discord or change who can
-        read new posts there.
+        read new posts there. For meetings that follow defaults, later summaries
+        and live voice replies can repeat details to people who can’t open the
+        earlier meeting.
       </Text>
       {changed && (
         <Alert color="orange" title="Review access before saving">

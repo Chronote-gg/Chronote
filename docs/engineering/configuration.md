@@ -30,4 +30,4 @@
 ## Meeting access and history
 
 - Read `meetings.access.policy` and `meetings.access.channel` through [serverAccessPolicy](../../src/services/serverAccessPolicy.ts). Use the dedicated versioned settings routes. An absent server policy consults the legacy server-level `meetings.attendeeAccess.enabled` value. Generic overrides cannot change these settings.
-- `ENABLE_CONTEXT_MEMORY` controls previous notes in personal recording context. Server notes and live voice replies do not automatically include earlier server meetings. Explicit server, channel and meeting instructions still apply.
+- `ENABLE_CONTEXT_MEMORY` and `MEMORY_DEPTH` control previous notes used for summaries and retries. Live voice replies use `LIVE_VOICE_PAST_MEETINGS_MAX` and `LIVE_VOICE_PAST_MEETINGS_MAX_CHARS` separately. These lookups exclude meetings limited to selected readers. Other meetings can inform later output even when the audience changes. See [automatic context](../meeting-access.md#saved-answers-and-context).

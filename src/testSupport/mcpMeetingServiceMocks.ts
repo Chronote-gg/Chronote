@@ -1,9 +1,9 @@
+import { jest } from "@jest/globals";
 import { readGuildPrincipal } from "../services/guildHistoryAuthorityService";
 import { currentMember } from "./meetingReader";
 jest.mock("../services/guildHistoryAuthorityService", () => ({
   readGuildPrincipal: jest.fn(),
 }));
-import { jest } from "@jest/globals";
 import {
   createLegacyBrowseFixture,
   browseCursorFixture as mockCursor,

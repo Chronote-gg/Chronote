@@ -35,6 +35,9 @@ test("separates portal entry from the default meeting readers", async () => {
   const user = userEvent.setup();
   const { save, button } = setup();
   expect(screen.getByText("Attendees only")).toBeVisible();
+  expect(
+    screen.getByText(/people who can’t open the earlier meeting/i),
+  ).toBeVisible();
   expect(screen.getByLabelText("Who can browse the portal?")).toHaveValue(
     "all",
   );

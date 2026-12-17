@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { resolveGuildReader } from "../../src/services/guildReaderService";
 import {
   currentMember,
@@ -6,7 +7,6 @@ import {
 jest.mock("../../src/services/guildReaderService", () => ({
   resolveGuildReader: jest.fn(),
 }));
-import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import express from "express";
 import http from "node:http";
 import { listenApiServer, requestJson } from "../../src/testSupport/apiServer";
