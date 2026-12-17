@@ -137,7 +137,7 @@ jobs:
         run: bash scripts/ci-install-dependencies.sh
 
       - name: Install FFmpeg for conversion fixtures
-        timeout-minutes: 6
+        timeout-minutes: 7
         run: bash scripts/deployment/install-test-ffmpeg.sh
 
       - name: Test patched native frame contract
@@ -194,7 +194,7 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-dependencies
       - name: Install FFmpeg for scenario audio
-        timeout-minutes: 6
+        timeout-minutes: 7
         run: bash scripts/deployment/install-test-ffmpeg.sh
       - name: Run integration tests
         env:

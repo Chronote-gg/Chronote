@@ -23,7 +23,7 @@ function summarize(outcome, withDiff = false) {
   }
 }
 
-test.each(["failure", "skipped", "cancelled"])(
+test.each(["failure", "skipped", "cancelled", "", undefined])(
   "a %s run without screenshots cannot report a clean comparison",
   (outcome) => {
     const summary = summarize(outcome);

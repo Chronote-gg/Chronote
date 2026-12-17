@@ -76,7 +76,7 @@ jobs:
         run: bash scripts/ci-install-dependencies.sh
 
       - name: Install FFmpeg for conversion fixtures
-        timeout-minutes: 6
+        timeout-minutes: 7
         run: bash scripts/deployment/install-test-ffmpeg.sh
 
       - name: Run tests

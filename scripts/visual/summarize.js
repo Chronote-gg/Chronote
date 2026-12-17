@@ -196,8 +196,7 @@ const lines = [];
 lines.push("[AGENT]");
 lines.push("");
 lines.push("## Visual regression report");
-const outcome = process.env.VISUAL_TEST_OUTCOME;
-const incomplete = outcome && outcome !== "success";
+const incomplete = process.env.VISUAL_TEST_OUTCOME !== "success";
 if (incomplete) {
   lines.push(
     "Visual tests failed or did not finish. Check the Playwright report and workflow logs.",

@@ -298,7 +298,7 @@ test("unit and scenario jobs bound the FFmpeg install before running tests", () 
       (step) => step.run === "bash scripts/deployment/install-test-ffmpeg.sh",
     );
     expect(install).toBeGreaterThan(-1);
-    expect(job.steps[install]["timeout-minutes"]).toBe(6);
+    expect(job.steps[install]["timeout-minutes"]).toBe(7);
     expect(install).toBeLessThan(
       runs(job).findIndex((run) => run.startsWith("yarn test")),
     );
@@ -323,14 +323,24 @@ test.each([
     status: 0,
   },
   {
+    scenario: "a persistent FFmpeg download failure reports its exit code",
+    elapsed: 15,
+    refresh: 0,
+    successOn: 4,
+    limits: [90, 255, 235],
+    status: 1,
+    error: "FFmpeg package download failed (exit 1).",
+  },
+  {
     scenario: "an exhausted budget never starts an unbounded FFmpeg download",
     elapsed: 270,
     refresh: 0,
     successOn: 2,
     limits: [90],
     status: 124,
+    error: "FFmpeg package downloads exceeded the time limit.",
   },
-])("$scenario", ({ elapsed, refresh, successOn, limits, status }) => {
+])("$scenario", ({ elapsed, refresh, successOn, limits, status, error }) => {
   const installer = readFileSync(
     "scripts/deployment/install-test-ffmpeg.sh",
     "utf8",
@@ -364,6 +374,7 @@ ${installer}`,
   });
   expect(result.stdout.match(/^refresh$/gm)).toEqual(["refresh"]);
   expect(result.stdout.includes("install")).toBe(status === 0);
+  expect(result.stderr.trim()).toBe(error ? `::error::${error}` : "");
 });
 
 test("both amd64 builds read shared layers without importing them for ARM", () => {
