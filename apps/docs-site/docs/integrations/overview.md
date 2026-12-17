@@ -11,7 +11,7 @@ Chronote integrations extend meeting data into external tools and workflows.
 
 Chronote includes a built-in web portal for browsing meetings, reading transcripts, sharing links, and managing settings. **Open portal** opens **My Meetings** by default with All time results and a **Load more** control for older meetings. The **Open in Chronote** button on a meeting summary opens that meeting directly. The sidebar separates **Personal** flows such as Personal Settings from **Server** flows such as Library, Ask, Billing, and Server Settings.
 
-The portal authenticates through Discord OAuth so channel permissions are respected.
+The portal uses Discord sign-in and checks [current server and meeting access](../admin/setup-and-access.md#web-portal-access).
 
 The portal can also import Markdown or plain-text notes from external tools into an existing meeting. This supports copy/paste workflows from tools like Notion or Obsidian before dedicated sync integrations are available.
 

@@ -10,6 +10,8 @@ export type ChannelOption = {
 export type ChannelOverride = {
   channelId: string;
   voiceLabel: string;
+  readerRoleIds?: string[];
+  hasRecordingSettings?: boolean;
   textLabel?: string;
   textChannelId?: string;
   tags?: string[];
@@ -22,7 +24,9 @@ export type ChannelOverride = {
   chatTtsTtsOnlyEnabled?: boolean;
 };
 
+type ChannelReaders = { channelId: string; roleIds: string[] };
 type ChannelOverrideSource = {
+  readerRoleIds?: string[];
   rule?: AutoRecordSettings;
   context?: ChannelContext;
 };
@@ -33,6 +37,7 @@ export const formatChannelLabel = (channel: ChannelOption) =>
 export const mergeOverrideSources = (
   channelRules: AutoRecordSettings[],
   channelContexts: ChannelContext[],
+  channelReaders: ChannelReaders[] = [],
 ) => {
   const merged = new Map<string, ChannelOverrideSource>();
   channelRules.forEach((rule) => merged.set(rule.channelId, { rule }));
@@ -40,6 +45,13 @@ export const mergeOverrideSources = (
     const existing = merged.get(context.channelId) ?? {};
     merged.set(context.channelId, { ...existing, context });
   });
+  for (const { channelId, roleIds } of channelReaders) {
+    if (roleIds.length)
+      merged.set(channelId, {
+        ...merged.get(channelId),
+        readerRoleIds: roleIds,
+      });
+  }
   return merged;
 };
 
@@ -100,6 +112,12 @@ const toChannelOverride = (options: {
   return {
     channelId,
     voiceLabel,
+    ...(entry.readerRoleIds
+      ? {
+          readerRoleIds: entry.readerRoleIds,
+          hasRecordingSettings: Boolean(entry.rule || entry.context),
+        }
+      : {}),
     textLabel,
     textChannelId:
       entry.rule?.textChannelId ?? entry.context?.defaultNotesChannelId,
@@ -122,6 +140,7 @@ export const sortOverridesByLabel = (
 export const buildChannelOverrides = (options: {
   channelRules: AutoRecordSettings[];
   channelContexts: ChannelContext[];
+  channelReaders?: ChannelReaders[];
   voiceChannelMap: Map<string, string>;
   textChannelMap: Map<string, string>;
   defaultNotesChannelId: string | null;
@@ -133,7 +152,11 @@ export const buildChannelOverrides = (options: {
     textChannelMap,
     defaultNotesChannelId,
   } = options;
-  const merged = mergeOverrideSources(channelRules, channelContexts);
+  const merged = mergeOverrideSources(
+    channelRules,
+    channelContexts,
+    options.channelReaders,
+  );
   return Array.from(merged.entries())
     .map(([channelId, entry]) =>
       toChannelOverride({

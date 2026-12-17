@@ -354,6 +354,24 @@ describe("meetings metadata access", () => {
     },
   );
 
+  test("server settings authority alone cannot rename or archive an unreadable meeting", async () => {
+    getHistory.mockResolvedValue(createRouterMeeting());
+    manageGuild.mockResolvedValue(true);
+    jest
+      .mocked(checkUserMeetingAccess)
+      .mockResolvedValue({ allowed: false, missing: [] });
+    const caller = buildCaller().meetings;
+    const target = { serverId: "guild-1", meetingId };
+    await expect(
+      caller.setArchived({ ...target, archived: true }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller.rename({ ...target, meetingName: "Review" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(archive).not.toHaveBeenCalled();
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
   test("only the personal owner can archive with the current access version", async () => {
     const user = getMockUser();
     const serverId = "personal:" + user.id;

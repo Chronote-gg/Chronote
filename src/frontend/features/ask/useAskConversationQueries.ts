@@ -4,6 +4,14 @@ import type { ListMode } from "../../utils/askLinks";
 import { resolveListState } from "./askPageState";
 import { resolveAskCapabilities } from "./useAskRequest";
 
+const refreshAccess = {
+  gcTime: 0,
+  staleTime: 0,
+  retry: false,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+  refetchInterval: 60_000,
+} as const;
 type AskQueryOptions = {
   selectedGuildId: string | null;
   guilds: Guild[];
@@ -31,7 +39,10 @@ function useAskAccess({
   const askSharingPolicy = settingsQuery.data?.askSharingPolicy ?? "server";
   const sharingEnabled = askSharingPolicy !== "off";
   const publicSharingEnabled = askSharingPolicy === "public";
-  const askAccessAllowed = canManage || askMembersEnabled;
+  const askAccessAllowed =
+    !settingsQuery.error &&
+    selectedGuild?.canBrowse !== false &&
+    (canManage || askMembersEnabled);
 
   return {
     settingsQuery,
@@ -41,6 +52,14 @@ function useAskAccess({
     publicSharingEnabled,
     askAccessAllowed,
   };
+}
+
+function authorizedData<T>(
+  enabled: boolean,
+  query: { isFetchedAfterMount: boolean; error: unknown; data: T },
+) {
+  if (!enabled || query.error || !query.isFetchedAfterMount) return undefined;
+  return query.data;
 }
 
 export function useAskConversationQueries(options: AskQueryOptions) {
@@ -54,32 +73,30 @@ export function useAskConversationQueries(options: AskQueryOptions) {
 
   const listQuery = trpc.ask.listConversations.useQuery(
     { serverId },
-    { enabled: canList, staleTime: 30_000 },
+    { enabled: canList, ...refreshAccess },
   );
   const sharedListQuery = trpc.ask.listSharedConversations.useQuery(
     { serverId },
-    { enabled: canListShared, staleTime: 30_000 },
+    { enabled: canListShared, ...refreshAccess },
   );
   const conversationQuery = trpc.ask.getConversation.useQuery(
     { serverId, conversationId },
     {
       enabled: canList && Boolean(activeId) && listMode !== "shared",
-      staleTime: 30_000,
-      placeholderData: (prev) =>
-        prev?.conversation?.id === activeId ? prev : undefined,
+      ...refreshAccess,
     },
   );
   const sharedConversationQuery = trpc.ask.getSharedConversation.useQuery(
     { serverId, conversationId },
     {
       enabled: canListShared && Boolean(activeId),
-      staleTime: 30_000,
-      placeholderData: (prev) =>
-        prev?.conversation?.id === activeId ? prev : undefined,
+      ...refreshAccess,
     },
   );
-  const mineConversations = listQuery.data?.conversations ?? [];
-  const sharedConversations = sharedListQuery.data?.conversations ?? [];
+  const mineConversations =
+    authorizedData(canList, listQuery)?.conversations ?? [];
+  const sharedConversations =
+    authorizedData(canListShared, sharedListQuery)?.conversations ?? [];
   const listState = resolveListState({
     listMode,
     listQuery,
@@ -93,7 +110,10 @@ export function useAskConversationQueries(options: AskQueryOptions) {
     mineConversations,
     sharedConversations,
     listState,
-    conversationQuery,
-    sharedConversationQuery,
+    conversationData: authorizedData(canList, conversationQuery),
+    sharedConversationData: authorizedData(
+      canListShared,
+      sharedConversationQuery,
+    ),
   };
 }

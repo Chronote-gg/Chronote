@@ -1,3 +1,6 @@
+import { watchGuildAccess } from "../../services/guildAccessWatch";
+import { resolveGuildReader } from "../../services/guildReaderService";
+import { isAskRunActive } from "../../types/askRun";
 import type { AuthedProfile, TrpcContext } from "../context";
 import { config } from "../../services/configService";
 import { setTimeout as delay } from "node:timers/promises";
@@ -437,23 +440,33 @@ export const askRouter = router({
         userId: ctx.user.id,
         guildId: input.serverId,
       };
-      let version = "";
-      while (!signal?.aborted) {
-        await resolveAskRouteAccess(ctx, input.serverId);
-        const snapshot = await getAskApplicationRun(address);
-        const next = JSON.stringify(snapshot);
-        if (next !== version) {
-          version = next;
-          yield snapshot;
+      const access = watchGuildAccess(input.serverId, async () => {
+        const reader = await resolveGuildReader(input.serverId, ctx.user.id);
+        return !!reader && reader.canBrowse;
+      });
+      try {
+        let version = "";
+        while (!signal?.aborted) {
+          if (!(await access.allowed()))
+            throw new TRPCError({ code: "FORBIDDEN" });
+          await resolveAskRouteAccess(ctx, input.serverId);
+          const snapshot = await getAskApplicationRun(address);
+          if (!access.current()) throw new TRPCError({ code: "FORBIDDEN" });
+          const next = JSON.stringify(snapshot);
+          if (next !== version) {
+            version = next;
+            yield snapshot;
+          }
+          if (!isAskRunActive(snapshot.status)) return;
+          try {
+            await delay(1000, undefined, { signal });
+          } catch {
+            if (signal?.aborted) return;
+            throw new Error("Ask stream interrupted");
+          }
         }
-        if (snapshot.status !== "running" && snapshot.status !== "queued")
-          return;
-        try {
-          await delay(1000, undefined, { signal });
-        } catch {
-          if (signal?.aborted) return;
-          throw new Error("Ask stream interrupted");
-        }
+      } finally {
+        access.close();
       }
     }),
   startingContext: guildMemberProcedure

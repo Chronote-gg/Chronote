@@ -19,7 +19,12 @@ export const trpcClient = trpc.createClient({
         eventSourceOptions: { withCredentials: true },
       }),
       false: splitLink({
-        condition: (op) => op.path === "ask.searchMeetings",
+        condition: (op) =>
+          [
+            "ask.searchMeetings",
+            "meetingAccess.preview",
+            "meetingAccess.searchMembers",
+          ].includes(op.path),
         true: httpBatchLink({
           url: trpcUrl,
           methodOverride: "POST",

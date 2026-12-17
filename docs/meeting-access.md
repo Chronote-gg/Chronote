@@ -1,61 +1,105 @@
 # Meeting access and permissions
 
-Chronote tries to make meeting privacy match Discord as closely as possible.
+By default, the server owner, Discord Administrators and current members on the recorded roster can read saved server meetings. This applies to old and new meetings. Joining a server, seeing a Discord post or managing a server does not automatically make someone a meeting reader.
 
-## Discord messages (summary + notes)
+For admin steps, see [Restrict access to a saved meeting](../apps/docs-site/docs/admin/setup-and-access.md#restrict-access-to-a-saved-meeting). For an investigation, check the [read rules](#who-can-read-a-saved-meeting), [sharing and administration](#decide-who-can-change-what) and [evidence limits](#audit-an-access-report).
 
-- Meeting summaries and notes are posted as normal Discord messages in a text channel.
-- Discord channel permissions control who can read them.
+## Discord posts and portal links
 
-## Web portal (My Meetings + Library + Ask)
+A summary or notes post in a Discord text channel follows that channel's permissions. Restricting a meeting in Chronote cannot retract the post. The **Open meeting** button takes the reader to the portal without creating a share link. A person who can see a post can read its text even if the portal denies access. Check the actual posting destination separately.
 
-The portal can show additional artifacts (transcript text, timeline, audio playback). Access is based on Discord permissions.
+## Identify the account and the request
 
-By default, a user can view a meeting through server-scoped Library or Ask if they:
+- **Portal.** Discord OAuth establishes a session. [Server discovery](../src/trpc/routers/servers.ts) lists servers shared by the account and bot and distinguishes browsing from management. The [procedure guards](../src/trpc/trpc.ts) distinguish authentication, membership, server management and Chronote operator access. Rights in another server do not transfer to a server-owned meeting.
+- **Desktop and remote MCP.** Trace [desktop consent and scopes](../src/api/desktop.ts) or [MCP authentication and tool scopes](../src/api/mcp.ts) before checking the resource. Identify the person or bound bot. Token scopes limit operations.
+- **Discord.** Check the invoking member and the bot separately. A bot with permission to post can send material to an audience with different permissions from the caller.
+- **Links.** Identify a canonical meeting URL, a versioned server share or a shared Ask conversation. Only the canonical signed-in path can open a particular meeting for a member excluded from portal browsing.
 
-1. Are still a member of the server.
-2. Can join the meeting's voice channel.
-   - Required Discord permissions: `View Channel` and `Connect` on that voice channel.
-3. Can read the meeting's notes channel history.
-   - Required Discord permissions: `View Channel` and `Read Message History` on the text channel where Chronote posted the meeting summary/notes.
+## Who can read a saved meeting?
 
-### Server owner and Administrator access
+**Personal recording.** The [owner, a named viewer or a member of a granted server](../src/utils/meetingOwnership.ts) can qualify. The personal owner controls grants. Discord server administration by itself gives no access.
 
-A current server owner or member with Discord's Administrator permission can read ordinary server-owned meeting history even if they did not attend or the original voice or notes channel has been deleted. Manage Server and Manage Channels alone do not grant this access. The Attendee access setting does not control it.
+For server meetings, use the [access evaluator](../src/services/meetingAccessService.ts) with a purpose chosen by the server. Check the current [principal](../src/services/guildHistoryAuthorityService.ts), [portal audience](../src/services/guildReaderService.ts), [stored policy](../src/services/serverAccessPolicy.ts) and [reader lists](../src/utils/meetingVisibility.ts). Reuse a snapshot within one request only.
 
-Chronote checks current ownership, membership and Administrator roles on each request, reusing the result only within that request. Losing that authority removes this access route on a later request. Existing attendee or channel permissions can still independently allow access. If Discord cannot verify authority, that check grants nothing; rate limits can require a retry.
+| Check in order                                                          | Outcome                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the record belong to this server and is the caller still a member? | Stop if either fails or the required facts cannot be verified. Leaving ends all server meeting access. Rejoining uses current rules, including retained selections.                                                                                                 |
+| Is the person the server owner or a Discord Administrator?              | They can browse and read every server meeting, including one with an empty selection. Demotion removes this reason. Artifact switches still apply.                                                                                                                  |
+| Who can browse?                                                         | All current members by default. Managers can instead require any selected role or allow only owner and Administrators. Excluded managers can reach settings. For a blocked browser, only a direct selection on this specific meeting can still qualify on its link. |
+| Is the person or one of their current roles selected on the meeting?    | Allow without channel checks. Outside the portal, `direct` gives meeting-only access. `browse` still denies.                                                                                                                                                        |
+| Is the meeting limited to selected readers?                             | Stop. The selection replaces every inherited route below, even when empty.                                                                                                                                                                                          |
+| Does the person qualify under a default below?                          | Require portal entry first. Any one enabled route suffices. Adding readers preserves these routes.                                                                                                                                                                  |
 
-Restricted MCP and service-account tokens keep their current membership, channel permissions and channel allowlists. They do not receive this owner/Administrator history grant. Personal recordings keep their existing ownership and sharing rules.
+### Defaults and exceptions
 
-Read access does not change editing, correction, archive, sharing or publication permissions. Archive and attended-only filters still determine which records a list displays; cancelled records remain excluded from lists that already exclude them.
+- **Recorded attendees** qualify by default. Honor an existing explicit opt-out. The [roster](../src/utils/meetingUserIndex.ts) can include silent attendees and people who participated through the voice channel’s chat. Names, the starter field, a search index entry and the personal attendance filter confer no rights.
+- **Voice channel reader roles** apply to past and future meetings held in that voice channel. A qualifying role needs no channel permissions. Removing the original voice or stage channel ends this route. Losing the notes channel alone does not.
+- **Channel permissions** are off by default. When enabled, the server can limit this route to any of several roles or open it to all portal members. Require **View Channel** and **Connect** on voice and **View Channel** and **Read Message History** on the notes channel. Posting is unnecessary. [Effective permissions](../src/services/discordPermissionsService.ts) include [channel overwrites](../src/services/discordPermissionsCompute.ts). Use `channelId` or the voice ID in the history key. Use the delivered `notesChannelId`, falling back to `textChannelId` when no delivery ID was saved. A missing or unverified channel cannot grant this route.
+- Role selections compare current IDs, including roles acquired after a meeting. Renames preserve access. Recreating a role with the same name gives it a new ID. Check self-assignable roles before widening access. Losing one reason can leave another in force.
+- A member selected on a meeting or on the enabled attendance route can still qualify if either channel disappears. All applicable membership, portal, selection and artifact checks still run.
 
-### Attendee exception
+### Stored data and concurrent changes
 
-If a user participated in the meeting (their Discord user id appears in the meeting's stored participant snapshot), Chronote can allow portal access even if they no longer have access to the voice or notes channel.
+An absent server policy uses the legacy attendee preference, all-member browsing and no channel access. A read failure or malformed policy cannot substitute the default. A present `restrictedUserIds`, even `[]`, means selected-only. Otherwise `additionalReaderIds` adds readers. `readerRoleIds` follows the meeting mode. No reader list is expanded into all members of a role.
 
-This exception is meant to support common workflows like role changes after a meeting. User-centric surfaces such as My Meetings and MCP can list and open indexed attended meetings without requiring current server membership. Server Library remains a server-scoped browsing view.
+The [versioned write](../src/repositories/savedMeetingAccessRepository.ts) checks an ended meeting and conflicting delivery or repair work. A stale editor must reload. Restricting pauses publication. Restoring defaults does not repost old notes by itself. A [later eligible edit](../test/services/meetingUpdateService.test.ts) can restart publication. Every reader-list change advances the access version and invalidates earlier share links. Server and channel edits check independent revisions.
 
-This behavior is controlled by the server setting `meetings.attendeeAccess.enabled` (default: enabled).
+## What can the entry point return?
 
-## Server-wide artifact access
+| Entry point                                                                                                                                 | Additional conditions and limits                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Meetings and details](../src/trpc/routers/meetingQueries.ts)                                                                               | Filter discovery and pagination by current access. Check the specific meeting again for detail. Detail may contain transcript text before anyone opens a transcript tab.                                                                                                                                                                                                                          |
+| [Direct link](../src/frontend/pages/MeetingDetail.tsx)                                                                                      | `meetings.openLink` authorizes the signed-in caller. A meeting-only reader gets the permitted artifacts for this one meeting, without library navigation, search, Ask, exports or editing. Copying this link grants no rights.                                                                                                                                                                    |
+| [Server share](../src/trpc/routers/meetingShares.ts)                                                                                        | Sharing must be enabled. The current server link and meeting access version must match. Require ordinary browse and meeting access. Selected-only meetings cannot be shared this way. Old public meeting links return no content.                                                                                                                                                                 |
+| [Live stream](../src/api/liveMeetings.ts)                                                                                                   | Active meeting or lease, current membership, portal access, voice access and transcript setting. A manager action has a separate check. [Active access checks](../src/services/guildAccessWatch.ts) expire within 30 seconds and can be invalidated earlier. Verify the saved record separately.                                                                                                  |
+| [Search](../src/services/meetingSearchService.ts), [Ask](../src/trpc/routers/ask.ts) and [Discord Ask](../src/services/legacyAskService.ts) | Verify the requester for each source. Ask also checks its own member and sharing settings.                                                                                                                                                                                                                                                                                                        |
+| [Remote MCP](../src/services/mcpMeetingAccess.ts)                                                                                           | An unrestricted user needs ordinary access. A restricted client or bot must satisfy its scopes, bound server, any [channel allowlist](../src/services/mcpMeetingService.ts), portal audience and enabled channel rule. No attendance, administrator, explicit selection or voice reader exception. Selected-only meetings stay closed. The default channel setting blocks this integration route. |
+| [Notion](../src/trpc/routers/notion.ts) and external copies                                                                                 | Check reader and export authority. Selected-only meetings block new exports. An export in flight can finish. Changes cannot recall existing posts, exports, downloads or information already received.                                                                                                                                                                                            |
 
-After a user passes the meeting access check, Chronote applies two independent server settings at read time:
+### Server-wide artifact access
 
-- `meetings.artifacts.transcriptAccess.enabled` controls transcript text, transcript-derived timelines, shared transcript surfaces, completed MCP transcript retrieval, and new live transcript connections.
-- `meetings.artifacts.audioAccess.enabled` controls signed audio playback URLs and portal export fields.
+[Transcript and audio controls](../src/services/meetingArtifactAccessService.ts) are independent and default to enabled. Apply them to past and future server meetings after authorizing the reader, including the owner and Administrators. Personal recordings have their own rules.
 
-Both default to enabled and apply retroactively to existing and future server meetings. They are access controls only: recording, transcription, notes generation, storage, and transcript-backed notes correction continue. Personal meetings bypass these server settings because their owner controls access.
+- `meetings.artifacts.transcriptAccess.enabled` controls transcript text, transcript-derived timelines, shared transcripts, MCP transcript retrieval and live transcripts.
+- `meetings.artifacts.audioAccess.enabled` controls [playback](../src/api/meetingAudio.ts). Server audio requests, including subsequent byte ranges, recheck authorization. Previously issued storage URLs can work until expiry, 15 minutes under the old default.
 
-Chronote does not terminate an already-open live transcript stream when an admin changes the setting. It stays connected until the meeting ends or the viewer disconnects. New live connections and subsequent artifact requests use the current setting. An issued audio URL remains usable for up to 15 minutes.
+Disabling either setting leaves recording, transcription, notes generation, storage and transcript-backed notes correction running. Re-enabling access makes retained artifacts available to eligible readers again.
 
-### Ask uses the same rules
+### Saved answers and context
 
-When you use Ask (both in the portal and via `/ask` in Discord), Chronote only searches meetings you can access under the same rules as the active surface.
+[Saved conversations](../src/services/askConversationService.ts) check their recorded source references before listing or returning content. A reader needs access to each source. A shared answer cannot include a selected-only source. Anonymous viewers cannot open answers linked to meetings. A conversation without recorded meeting references can still be public when Ask sharing allows it. A missing historical reference cannot establish what information went into an old answer.
 
-## Notes
+[Server notes](../src/services/contextService.ts) and [live voice replies](../src/services/liveResponderContextService.ts) do not automatically import notes from earlier server meetings. Instructions provided at server, channel or meeting scope are still used. Existing summaries are unchanged.
 
-- Access is evaluated at view-time, based on current Discord permissions, server authority or the attendee exception.
-- Older meeting records may not include the notes channel id. For those records, Chronote can only enforce voice-channel access.
-- Audio playback links are short-lived signed URLs.
-- A disabled artifact is omitted at the server boundary, not merely hidden in the frontend.
-- Re-enabling an artifact setting makes stored artifacts available again. Deletion is a separate operation.
+## Decide who can change what
+
+A **server manager** is the owner or a member with Discord Administrator or [Manage Server](../src/services/guildAccessService.ts) in the relevant server. Check the actual permission bits.
+
+| Action                                                                       | Required authority                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Edit server or voice channel readers](../src/trpc/routers/serverAccess.ts)  | Server manager. This includes portal entry and default readers. A manager can expand an audience to include themselves.                                                                                                                                                                    |
+| [Edit or preview a single meeting](../src/trpc/routers/meetingAccess.ts)     | Server owner or Administrator. Selecting themselves is optional. Use the preview to see independent reasons for a person. An incomplete lookup cannot establish that a change will remove access.                                                                                          |
+| [Configure a server](../src/trpc/routers/config.ts)                          | Managers can change artifact, link, Ask, auto-recording, context and dictionary settings. The generic configuration API cannot set reader rules. Billing additionally [checks the payer](../src/services/billingPayerService.ts). Chronote-wide configuration requires operator authority. |
+| [Create or rotate links](../src/trpc/routers/meetingShares.ts)               | Ordinary read access plus a server manager or recorded creator. For auto-recordings with a recorded creator, **View Channel** and **Manage Channels** on voice also qualify a reader. If no creator was saved, a manager is required. Managers can revoke without gaining read access.     |
+| [Rename or archive](../src/trpc/routers/meetings.ts)                         | Manager with meeting read access, or personal recording owner. Archiving preserves access.                                                                                                                                                                                                 |
+| [Edit or import portal notes](../src/trpc/routers/meetingEditPermissions.ts) | Requires read access plus meeting ownership, or, for auto-recordings, permission to view and manage the voice channel. Discord [notes corrections](../src/commands/notesCorrections.ts) have separate approval rules.                                                                      |
+| Discord configuration commands                                               | [Auto-recording](../src/commands/autorecord.ts), [context](../src/commands/context.ts) and [dictionary](../src/commands/dictionary.ts) check Manage Channels.                                                                                                                              |
+| [Service account credentials](../src/trpc/routers/serviceAccounts.ts)        | Server managers can list or revoke. Only the owner or an Administrator can create one.                                                                                                                                                                                                     |
+
+## Audit an access report
+
+Use the private incident record for timestamps, the member reference, meeting reference and deployment evidence. Ask for the approximate time and time zone, how the person arrived, whether they attended and which information they remember seeing. Do not ask them to repeat access. Distinguish these observations.
+
+| Evidence                                                      | What it establishes                                                                                               |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Current configuration and matching permissions                | Eligibility at the time checked. Historical roles, overwrites, settings and grants can differ.                    |
+| Index pointer, share record or Discord delivery               | A candidate for discovery, a sharing configuration or a post. None proves a person opened it.                     |
+| List result, successful detail response or media URL issuance | Different events. A response may contain transcript text. Issuing a URL does not prove playback.                  |
+| No corresponding event                                        | Check whether this operation was recorded, retained and attributable. Missing telemetry cannot disprove a report. |
+
+The private [application log](../src/services/meetingAccessAudit.ts) records structured `meeting_access` events. Match UTC time, pseudonymous actor, server and resource, action, outcome, revisions and the reason when present. Reader changes can include before and after audiences. Use `read_check` for a decision, `result` for inclusion, and delivery events for their specific response path. Do not infer actual reading or playback. This is a partial operational record, with no historical backfill. Do not publish hashes, identifiers, names, tokens, private paths, content or customer examples.
+
+## Verify changes with synthetic cases
+
+- Start with [the decision matrix](../test/services/meetingPrivacy.test.ts), [server settings](../test/trpc/serverAccess.test.ts), [meeting grants](../src/trpc/routers/meetingAccess.test.ts), [shares](../test/trpc/meetingSharesRouter.test.ts) and [client flows](../test/e2e/meetingPrivacy.spec.ts).
+- Use the [permissions skill](../.codex/skills/chronote-permissions/SKILL.md) for the investigation sequence. Check source, deployment identity, saved settings and observed behavior independently. A passing test describes the tested build.

@@ -24,6 +24,7 @@ import { authedProcedure, router } from "../trpc";
 import { firstMeeting } from "./firstMeeting";
 import { saveMeetingArchive } from "./meetingArchiveAction";
 import {
+  ensurePortalUserCanAccessMeeting,
   ensurePortalUserCanEditMeetingNotes,
   getMeetingOrThrow,
   portalMeetingEditTarget,
@@ -171,6 +172,13 @@ async function requireMeetingMetadataEdit(
       message: "Manage Server permission required for this meeting.",
     });
   }
+  await ensurePortalUserCanAccessMeeting({
+    userId: ctx.user.id,
+    guildId: input.serverId,
+    meeting: history,
+    accessToken: ctx.user.accessToken,
+    session: ctx.req.session,
+  });
   return history;
 }
 

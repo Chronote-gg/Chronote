@@ -187,7 +187,7 @@ const mockRepository: DiscordRepository = {
     const guild = store.botGuilds.find((item) => item.id === guildId);
     if (!guild) throw new DiscordApiError(404, "Unable to fetch guild");
     const owner = store.userGuilds.find((item) => item.id === guildId)?.owner;
-    return { ...guild, owner_id: owner ? store.user.id : undefined };
+    return { ...guild, owner_id: owner ? store.user.id : "mock-other-owner" };
   },
   async listUserGuilds() {
     return getMockStore().userGuilds;

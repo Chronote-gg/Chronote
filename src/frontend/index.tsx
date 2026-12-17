@@ -9,7 +9,6 @@ import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { AuthProvider } from "./contexts/AuthContext";
 import { theme } from "./theme";
-import { GuildProvider } from "./contexts/GuildContext";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { trpc } from "./services/trpc";
 import { trpcClient } from "./services/trpcClient";
@@ -28,9 +27,7 @@ root.render(
       <trpc.Provider client={trpcClient} queryClient={queryClient}>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <GuildProvider>
-              <App />
-            </GuildProvider>
+            <App />
             <Notifications position="top-right" />
           </AuthProvider>
         </QueryClientProvider>

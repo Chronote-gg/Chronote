@@ -1,3 +1,13 @@
+import { askRouter } from "../../src/trpc/routers/ask";
+import { getAskApplicationRun } from "../../src/services/askApplicationService";
+import { invalidateGuildAccess } from "../../src/services/guildAccessWatch";
+jest.mock("../../src/services/askApplicationService", () => ({
+  getAskApplicationRun: jest.fn(),
+}));
+jest.mock("../../src/services/guildAccessService", () => ({
+  ...jest.requireActual("../../src/services/guildAccessService"),
+  ensureManageGuildWithUserToken: jest.fn(async () => true),
+}));
 import {
   audienceMatches,
   readVoiceChannelReaders,
@@ -175,4 +185,30 @@ test("channel grants cover existing and later meetings only in that voice channe
     revision: 2,
     roleIds: [],
   });
+});
+
+test("an open Ask subscription stops before the next result after portal access is revoked", async () => {
+  const run = jest.mocked(getAskApplicationRun);
+  const record = {
+    runId: "current",
+    conversationId: "conversation",
+    requestId: "request",
+    question: "Status?",
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  };
+  run
+    .mockResolvedValueOnce({ ...record, status: "running", text: "first" })
+    .mockResolvedValueOnce({ ...record, status: "completed", text: "second" });
+  const stream = await askRouter
+    .createCaller(context)
+    .watchRun({ serverId, conversationId: "conversation", runId: "current" });
+  const it = stream[Symbol.asyncIterator]();
+  await expect(it.next()).resolves.toMatchObject({ value: { text: "first" } });
+  jest
+    .mocked(getGuildMember)
+    .mockRejectedValue(new Error("No longer a member"));
+  invalidateGuildAccess(serverId);
+  await expect(it.next()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(run).toHaveBeenCalledTimes(1);
 });

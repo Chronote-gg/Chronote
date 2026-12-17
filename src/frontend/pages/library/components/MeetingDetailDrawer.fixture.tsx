@@ -377,6 +377,7 @@ const buildMeeting = (overrides?: Partial<MeetingDetails>): MeetingDetails => ({
 const buildDetail = (
   overrides?: Partial<MeetingDetailInput>,
 ): MeetingDetailInput => ({
+  canManageMeetingAccess: true,
   id: "m1",
   meetingId: "meeting-1",
   channelId: "c1",

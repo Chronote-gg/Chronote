@@ -1,3 +1,4 @@
+import { serverAccessFixtures } from "../../storybook/serverAccessFixtures";
 import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import { useMantineColorScheme } from "@mantine/core";
@@ -63,6 +64,7 @@ function previewResponses(
           ? "notes"
           : undefined;
   return {
+    ...serverAccessFixtures,
     "auth.me": { id: "fictional-user", username: "Preview", avatar: null },
     "servers.listEligible": {
       guilds: [

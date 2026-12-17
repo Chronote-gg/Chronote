@@ -42,7 +42,10 @@ import type {
   DiscordGuildMember,
   DiscordRole,
 } from "./types";
-import { buildMockMeetingHistory } from "./mockMeetingHistory";
+import {
+  buildMockMeetingHistory,
+  mockVoiceChannels,
+} from "./mockMeetingHistory";
 import { buildMockAskConversations } from "./mockAskConversations";
 
 import type {
@@ -142,27 +145,49 @@ function buildDefaultStore(): MockStore {
 
   const channelsByGuild = new Map<string, DiscordChannel[]>();
   channelsByGuild.set("1249723747896918109", [
-    { id: "voice-1", name: "General", type: 2, position: 1 },
-    { id: "voice-2", name: "PTT Only (DAZ)", type: 2, position: 2 },
-    { id: "voice-3", name: "Tabletop Voice", type: 2, position: 3 },
+    { id: mockVoiceChannels.general, name: "General", type: 2, position: 1 },
+    {
+      id: mockVoiceChannels.secondary,
+      name: "PTT Only (DAZ)",
+      type: 2,
+      position: 2,
+    },
+    {
+      id: mockVoiceChannels.tabletop,
+      name: "Tabletop Voice",
+      type: 2,
+      position: 3,
+    },
     { id: "text-1", name: "session-notes", type: 0, position: 1 },
     { id: "text-2", name: "campaign-info", type: 0, position: 2 },
     { id: "text-3", name: "roles", type: 0, position: 3 },
   ]);
   channelsByGuild.set("111111111111111111", [
-    { id: "voice-a", name: "General", type: 2, position: 1 },
-    { id: "voice-b", name: "Raid Room", type: 2, position: 2 },
+    {
+      id: mockVoiceChannels.otherGeneral,
+      name: "General",
+      type: 2,
+      position: 1,
+    },
+    {
+      id: mockVoiceChannels.otherRoom,
+      name: "Raid Room",
+      type: 2,
+      position: 2,
+    },
     { id: "text-a", name: "meeting-notes", type: 0, position: 1 },
     { id: "text-b", name: "announcements", type: 0, position: 2 },
   ]);
 
+  const mockRoleId = (id: string) =>
+    id === userGuilds[0].id ? "100000000000000821" : "100000000000000822";
   const rolesByGuild = new Map<string, DiscordRole[]>();
   const adminPermissions = BigInt(ADMIN).toString();
   userGuilds.forEach((guild) => {
     rolesByGuild.set(guild.id, [
       { id: guild.id, name: "@everyone", permissions: "0" },
       {
-        id: `role-${guild.id}-bot`,
+        id: mockRoleId(guild.id),
         name: "Chronote",
         permissions: adminPermissions,
       },
@@ -175,12 +200,12 @@ function buildDefaultStore(): MockStore {
     membersByGuild.set(`${guild.id}#${botUserId}`, {
       user: { id: botUserId },
       joined_at: "2026-01-01T00:00:00.000Z",
-      roles: [`role-${guild.id}-bot`],
+      roles: [mockRoleId(guild.id)],
       permissions: adminPermissions,
     });
     membersByGuild.set(`${guild.id}#${mockUser.id}`, {
       user: { id: mockUser.id },
-      roles: [`role-${guild.id}-bot`],
+      roles: [mockRoleId(guild.id)],
       permissions: adminPermissions,
     });
   });
@@ -189,7 +214,7 @@ function buildDefaultStore(): MockStore {
   autoRecordByGuild.set("1249723747896918109", [
     {
       guildId: "1249723747896918109",
-      channelId: "voice-2",
+      channelId: mockVoiceChannels.secondary,
       textChannelId: "text-1",
       enabled: true,
       recordAll: false,
@@ -215,9 +240,9 @@ function buildDefaultStore(): MockStore {
   });
 
   const channelContexts = new Map<string, ChannelContext>();
-  channelContexts.set("1249723747896918109#voice-3", {
+  channelContexts.set(`${userGuilds[0].id}#${mockVoiceChannels.tabletop}`, {
     guildId: "1249723747896918109",
-    channelId: "voice-3",
+    channelId: mockVoiceChannels.tabletop,
     context: "Tabletop voice channel for D&D sessions and campaign recaps.",
     liveVoiceEnabled: true,
     liveVoiceCommandsEnabled: false,

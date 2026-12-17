@@ -624,7 +624,21 @@ jest.mock("../../../src/frontend/services/trpc", () => ({
       setVisibility: { useMutation: () => askVisibilityMutation },
       setArchived: { useMutation: () => askArchiveMutation },
     },
+    serverAccess: {
+      get: { useQuery: () => ({ isLoading: true }) },
+      roles: { useQuery: () => ({}) },
+      channels: { useQuery: () => ({}) },
+      channel: { useQuery: () => ({ isLoading: true }) },
+      saveChannel: { useMutation: () => ({}) },
+      save: { useMutation: () => ({}) },
+    },
     meetings: {
+      openLink: {
+        useQuery: () => ({
+          data: { accessScope: "server" },
+          isFetchedAfterMount: true,
+        }),
+      },
       myList: { useInfiniteQuery: emptyMeetingBrowse },
       detail: { useQuery: () => meetingsDetailQuery },
       setArchived: { useMutation: () => meetingsArchiveMutation },

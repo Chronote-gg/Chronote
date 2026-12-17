@@ -13,6 +13,7 @@ export type Guild = {
   name: string;
   icon?: string | null;
   canManage: boolean;
+  canBrowse?: boolean;
 };
 
 type GuildContextValue = {
@@ -69,7 +70,6 @@ const applyGuildQueryState = (options: {
   guildsData: Guild[] | null;
   guildError: unknown;
   selectedGuildId: string | null;
-  setGuilds: (value: Guild[]) => void;
   setSelectedGuildId: (value: string | null) => void;
   setError: (value: string | null) => void;
 }) => {
@@ -78,12 +78,10 @@ const applyGuildQueryState = (options: {
     guildsData,
     guildError,
     selectedGuildId,
-    setGuilds,
     setSelectedGuildId,
     setError,
   } = options;
   if (authState === "unauthenticated") {
-    setGuilds([]);
     setSelectedGuildId(null);
     clearStoredGuild();
     setError("auth");
@@ -100,12 +98,6 @@ const applyGuildQueryState = (options: {
     return;
   }
   if (guildsData) {
-    setGuilds(
-      guildsData.map((guild) => ({
-        ...guild,
-        canManage: guild.canManage ?? false,
-      })),
-    );
     syncSelectedGuild({
       selectedGuildId,
       guilds: guildsData,
@@ -115,8 +107,13 @@ const applyGuildQueryState = (options: {
   }
 };
 
-export function GuildProvider({ children }: { children: React.ReactNode }) {
-  const [guilds, setGuilds] = useState<Guild[]>([]);
+export function GuildProvider({
+  children,
+  enabled = true,
+}: {
+  children: React.ReactNode;
+  enabled?: boolean;
+}) {
   const [selectedGuildId, setSelectedGuildId] = useState<string | null>(() =>
     localStorage.getItem(STORAGE_KEY),
   );
@@ -137,7 +134,6 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
         !navigationBlocked &&
         authState === "unauthenticated")
     ) {
-      setGuilds([]);
       setSelectedGuildId(null);
       clearStoredGuild();
       setMetadataActor(actor);
@@ -151,8 +147,18 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
   ]);
   const guildQuery = trpc.servers.listEligible.useQuery(undefined, {
     retry: false,
-    enabled: authState === "authenticated" && protectedQueriesReady,
+    enabled: enabled && authState === "authenticated" && protectedQueriesReady,
+    refetchOnWindowFocus: "always",
+    refetchInterval: 60_000,
   });
+  const guilds = useMemo(() => {
+    if (authState !== "authenticated" || guildQuery.error || !enabled)
+      return [];
+    return (guildQuery.data?.guilds ?? []).map((guild) => ({
+      ...guild,
+      canManage: guild.canManage ?? false,
+    }));
+  }, [authState, guildQuery.data, guildQuery.error, enabled]);
   const loading =
     authState === "authenticated"
       ? !protectedQueriesReady || !actorMatches || guildQuery.isLoading
@@ -168,7 +174,6 @@ export function GuildProvider({ children }: { children: React.ReactNode }) {
       guildsData: data,
       guildError: guildQuery.error,
       selectedGuildId,
-      setGuilds,
       setSelectedGuildId,
       setError,
     });

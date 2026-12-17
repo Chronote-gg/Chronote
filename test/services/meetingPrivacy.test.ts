@@ -269,3 +269,23 @@ test("does not reuse membership outside one request", async () => {
     .mockRejectedValue(new DiscordApiError(404, "No longer a member"));
   await expect(read(onRoster)).resolves.toMatchObject({ allowed: false });
 });
+
+test("the posted notes channel is authoritative when the original destination differs", async () => {
+  await policy({ channelAccess: { mode: "all" } });
+  expect(await read({ notesChannelId: "removed-destination" })).toMatchObject({
+    allowed: false,
+  });
+  expect(
+    await read({
+      textChannelId: "earlier-destination",
+      notesChannelId: textChannelId,
+    }),
+  ).toMatchObject({ allowed: true, via: "channel_permissions" });
+});
+
+test("text channel permission bits cannot establish a voice connection", async () => {
+  await policy({ channelAccess: { mode: "all" } });
+  expect(await read({ channelId: textChannelId })).toMatchObject({
+    allowed: false,
+  });
+});

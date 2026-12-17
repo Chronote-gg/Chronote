@@ -31,9 +31,8 @@ export default function PortalServerLayout() {
   const activeServerId = serverId ?? selectedGuildId ?? null;
   const selectedMeetingId =
     typeof search.meetingId === "string" ? search.meetingId : null;
-  const canManageSelectedGuild =
-    activeServerId != null &&
-    guilds.find((guild) => guild.id === activeServerId)?.canManage === true;
+  const guild = guilds.find((item) => item.id === activeServerId);
+  const canManageSelectedGuild = guild?.canManage === true;
 
   const channelsQuery = trpc.servers.channels.useQuery(
     { serverId: activeServerId ?? "" },
@@ -58,15 +57,22 @@ export default function PortalServerLayout() {
     setLastServerId(serverId);
   }, [serverId, loading, selectedGuildId, setSelectedGuildId, setLastServerId]);
 
+  if (loading) return null;
+  if (!guild) return <Navigate to="/portal/select-server" replace />;
+  if (guild.canBrowse === false) {
+    if (!guild.canManage)
+      return <Navigate to="/portal/select-server" replace />;
+    if (activeRouteId !== "/portal/server/$serverId/settings")
+      return (
+        <Navigate
+          to="/portal/server/$serverId/settings"
+          params={{ serverId: guild.id }}
+          replace
+        />
+      );
+    return <Outlet />;
+  }
   if (activeRouteId === "/portal/server/$serverId/library") return <Library />;
-
-  if (loading) {
-    return null;
-  }
-
-  if (serverId && guilds.length > 0 && !guilds.some((g) => g.id === serverId)) {
-    return <Navigate to="/portal/select-server" />;
-  }
 
   return (
     <>

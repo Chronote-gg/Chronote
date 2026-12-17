@@ -21,6 +21,7 @@ import {
   type UnifiedScenario,
 } from "./unifiedMeetingsFixtures";
 import { trpc } from "../services/trpc";
+import MeetingDetail from "../pages/MeetingDetail";
 import PortalLayout from "../layouts/PortalLayout";
 import UnifiedMeetingsPage from "../pages/UnifiedMeetingsPage";
 import { meetingBrowseSearchSchema } from "../utils/meetingBrowseSearch";
@@ -30,11 +31,13 @@ export function UnifiedMeetingsPreview({
   scenario = "mixed",
   colorScheme = "dark",
   manySources = false,
+  directAccess = false,
 }: {
   path?: string;
   scenario?: UnifiedScenario;
   colorScheme?: "dark" | "light";
   manySources?: boolean;
+  directAccess?: boolean;
 }) {
   const { setColorScheme } = useMantineColorScheme();
   useEffect(() => setColorScheme(colorScheme), [colorScheme, setColorScheme]);
@@ -68,6 +71,16 @@ export function UnifiedMeetingsPreview({
                   : unifiedGuilds,
               },
               "meetings.myList": unifiedBrowse(url, scenario),
+              "meetings.openLink": directAccess
+                ? {
+                    accessScope: "meeting",
+                    meeting: {
+                      ...unifiedDetail().meeting,
+                      title: "Weekly review",
+                      notes: "Choose the next review date.",
+                    },
+                  }
+                : null,
               "meetings.detail": unifiedDetail(url, scenario),
               "notion.automationStatus": { configured: false },
               "notion.status": { configured: false, connected: false },
@@ -103,8 +116,13 @@ export function UnifiedMeetingsPreview({
       component: UnifiedMeetingsPage,
       validateSearch: meetingBrowseSearchSchema.parse,
     });
+    const direct = createRoute({
+      getParentRoute: () => portal,
+      path: "meetings/$serverId/$meetingId",
+      component: MeetingDetail,
+    });
     return createRouter({
-      routeTree: root.addChildren([portal.addChildren([meetings])]),
+      routeTree: root.addChildren([portal.addChildren([meetings, direct])]),
       history: createMemoryHistory({ initialEntries: [path] }),
     });
   });

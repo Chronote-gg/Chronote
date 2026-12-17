@@ -9,6 +9,20 @@ import { meetingBrowseSearchSchema } from "../utils/meetingBrowseSearch";
 import PortalShell from "./PortalShell";
 
 export default function PortalLayout() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  if (pathname.startsWith("/portal/meetings/")) {
+    return (
+      <ProtectedSessionBoundary>
+        <Outlet />
+      </ProtectedSessionBoundary>
+    );
+  }
+  return <PortalWorkspace pathname={pathname} />;
+}
+
+function PortalWorkspace({ pathname }: { pathname: string }) {
   const rawSearch = useSearch({ strict: false });
 
   const [navbarOpened, navbarHandlers] = useDisclosure(false);
@@ -19,9 +33,6 @@ export default function PortalLayout() {
   } = useAuth();
   const { loading: guildLoading } = useGuildContext();
   const visualMode = useVisualMode();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
   const browseSearch = meetingBrowseSearchSchema.parse(
     pathname === "/portal/meetings" ? rawSearch : {},
   );

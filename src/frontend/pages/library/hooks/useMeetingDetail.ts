@@ -190,14 +190,10 @@ const resolveTimelineEmptyLabel = (
 
 function resolveAuthorizedDetail(
   data: { meeting?: MeetingDetailInput } | undefined,
-  errorCode: string | undefined,
+  pendingOrFailed: boolean,
   selectedMeetingId: string | null,
 ) {
-  const accessDenied =
-    errorCode === "FORBIDDEN" ||
-    errorCode === "UNAUTHORIZED" ||
-    errorCode === "NOT_FOUND";
-  const queriedDetail = accessDenied ? null : resolveDetail(data);
+  const queriedDetail = pendingOrFailed ? null : resolveDetail(data);
   return queriedDetail?.id === selectedMeetingId ? queriedDetail : null;
 }
 
@@ -227,12 +223,17 @@ export const useMeetingDetail = (
     },
     {
       enabled: isDetailQueryEnabled(params),
+      retry: false,
+      gcTime: 0,
+      refetchOnMount: "always",
+      refetchOnWindowFocus: "always",
+      refetchInterval: 30_000,
     },
   );
 
   const detail = resolveAuthorizedDetail(
     detailQuery.data,
-    detailQuery.error?.data?.code,
+    Boolean(detailQuery.error) || !detailQuery.isFetchedAfterMount,
     params.selectedMeetingId,
   );
   const delivery = latestDelivery(detail, params.acknowledgedDelivery);
@@ -261,7 +262,7 @@ export const useMeetingDetail = (
       try {
         await refetch({ cancelRefetch: false });
       } catch {
-        // Query errors retain canonical content; a later bounded read can recover.
+        // A later authorized read can restore the hidden content.
       }
       if (active && remaining > 0)
         timer = setTimeout(() => void refresh(), refreshMs);
@@ -324,7 +325,7 @@ export const useMeetingDetail = (
   return {
     detail,
     meeting,
-    detailLoading: detailQuery.isLoading && !detail,
+    detailLoading: (detailQuery.isLoading || detailQuery.isFetching) && !detail,
     detailError: detail ? null : detailQuery.error,
     liveStreamEnabled,
     liveStream,

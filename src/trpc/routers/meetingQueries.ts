@@ -455,6 +455,8 @@ export const detail = authedProcedure
           ? ("personal" as const)
           : ("guild" as const),
         ownerUserId: history.ownerUserId,
+        canManageMeetingAccess:
+          access.via === "guild_owner" || access.via === "guild_administrator",
         personalShareManageable:
           isPersonalMeeting(history) &&
           resolveMeetingOwnerUserId(history) === ctx.user.id,

@@ -194,7 +194,9 @@ export function ServerConfigCard({
   const serverEntries = useMemo(
     () =>
       registry.filter(
-        (entry) => resolveScopeConfigInput(entry, "server").enabled,
+        (entry) =>
+          entry.key !== CONFIG_KEYS.meetings.attendeeAccessEnabled &&
+          resolveScopeConfigInput(entry, "server").enabled,
       ),
     [registry],
   );

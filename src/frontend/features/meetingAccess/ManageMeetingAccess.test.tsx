@@ -12,7 +12,9 @@ jest.mock("../../services/trpc", () => ({
     useUtils: () => ({
       meetingAccess: { state: { invalidate: mockInvalidate } },
     }),
+    serverAccess: { roles: { useQuery: () => ({ data: [] }) } },
     meetingAccess: {
+      preview: { useQuery: () => ({}) },
       state: { useQuery: (...args: unknown[]) => mockState(...args) },
       searchMembers: { useQuery: () => ({}) },
       update: {
@@ -51,7 +53,16 @@ test("fetches access only on opening and waits for a fresh roster before editing
     return {
       ...availability,
       isFetchedAfterMount: rosterReady,
-      data: { ...availability.data, members },
+      data: {
+        ...availability.data,
+        members,
+        recorded: [],
+        readers: {
+          mode: "selected",
+          roleIds: [],
+          userIds: members.map((m) => m.id),
+        },
+      },
     };
   });
   const view = render(<Frame />);

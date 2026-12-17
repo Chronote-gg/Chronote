@@ -1,3 +1,4 @@
+import { VoiceChannelReadersPanel } from "../meetingAccess/VoiceChannelReadersPanel";
 import {
   Alert,
   Button,
@@ -106,10 +107,18 @@ export function ChannelSettingsModal({ editor }: { editor: ChannelEditor }) {
           : "Add channel settings"
       }
       overlayProps={uiOverlays.modal}
+      size="lg"
       data-testid="settings-channel-modal"
     >
       <Stack gap="sm">
         <ChannelVoiceField editor={editor} />
+        {editor.channelVoiceChannelId && editor.selectedGuildId ? (
+          <VoiceChannelReadersPanel
+            key={editor.channelVoiceChannelId}
+            channelId={editor.channelVoiceChannelId}
+            serverId={editor.selectedGuildId}
+          />
+        ) : null}
         {voiceMissingPermissions.length > 0 ? (
           <Alert
             icon={<IconAlertTriangle size={16} />}

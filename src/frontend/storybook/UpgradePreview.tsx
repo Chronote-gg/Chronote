@@ -1,3 +1,4 @@
+import { serverAccessFixtures } from "./serverAccessFixtures";
 import UnifiedMeetingsPage from "../pages/UnifiedMeetingsPage";
 import { MeetingBrowseProvider } from "../contexts/MeetingBrowseContext";
 import { meetingBrowseSearchSchema } from "../utils/meetingBrowseSearch";
@@ -155,6 +156,7 @@ function previewResponses({
   renewal,
 }: UpgradePreviewProps): Record<string, unknown> {
   const data: Record<string, unknown> = {
+    ...serverAccessFixtures,
     "meetings.firstMeeting": firstMeetingState ?? { kind: "guide" },
     "meetings.list": { meetings: [] },
     "meetings.myList": {

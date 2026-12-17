@@ -52,6 +52,12 @@ const ensureUserHasChannelPermissions = async (options: {
 
     const channel = resolveChannel(channels, channelId);
     if (!channel) return false;
+    if (
+      required & PERMISSION_CONNECT &&
+      channel.type !== 2 &&
+      channel.type !== 13
+    )
+      return false;
 
     const permissions = computeChannelPermissions({
       guildId,

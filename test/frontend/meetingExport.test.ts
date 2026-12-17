@@ -42,7 +42,26 @@ const baseMeeting: MeetingDetails = {
   status: MEETING_STATUS.COMPLETE,
 };
 
+jest.mock("../../src/frontend/services/apiClient", () => ({
+  buildApiUrl: (value: string) => "https://api.example.test" + value,
+}));
+
 describe("downloadMeetingExport", () => {
+  it.each([
+    [
+      "/api/meetings/s/team%23date/audio",
+      "https://api.example.test/api/meetings/s/team%23date/audio",
+    ],
+    [
+      "https://media.example.test/recording.mp3",
+      "https://media.example.test/recording.mp3",
+    ],
+  ])("resolves the correct export destination for %s", (audioUrl, expected) => {
+    expect(
+      buildMeetingExport({ ...baseDetail, audioUrl }, baseMeeting).meeting
+        .audioUrl,
+    ).toEqual(expected);
+  });
   it("omits disabled artifacts from exported meeting data", () => {
     const payload = buildMeetingExport(
       {

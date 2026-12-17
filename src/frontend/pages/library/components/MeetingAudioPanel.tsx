@@ -1,3 +1,4 @@
+import { meetingAudioSource } from "../../../services/meetingAudioSource";
 import { useRef, useState, type RefObject } from "react";
 import { Button, Divider, Group, Stack, Text, ThemeIcon } from "@mantine/core";
 import type { MeetingChapter } from "../../../../types/meetingChapters";
@@ -92,7 +93,7 @@ export function MeetingAudioPanel({
           }}
           onError={() => onPlaybackTimeChange?.(null)}
           style={{ width: "100%" }}
-          src={audioUrl}
+          {...meetingAudioSource(audioUrl)}
         />
       ) : (
         <Text size="sm" c="dimmed">

@@ -84,6 +84,7 @@ jobs:
               - 'src/utils/meetingLifecycle.*'
               - 'src/utils/meetingOwnership.*'
               - 'src/utils/meetingProcessing.*'
+              - 'src/utils/portalLinks.*'
               - 'src/utils/purchaseAnalytics.*'
               - 'src/utils/renewalConstants.*'
               - 'src/utils/summaryUpgrade.*'

@@ -131,7 +131,7 @@ export function SiteNavbarView({
   onNavigate,
   pathname,
   scope,
-  sources = guilds,
+  sources = guilds.filter((guild) => guild.canBrowse !== false),
   onSelect,
 }: SiteNavbarViewProps) {
   const theme = useMantineTheme();
@@ -161,7 +161,7 @@ export function SiteNavbarView({
     activeScope.kind === "guild" ? activeScope.serverId : null;
   const resolvedGuild = guilds.find((guild) => guild.id === activeServerId);
   const canManage = resolvedGuild?.canManage ?? false;
-  const canAsk = Boolean(resolvedGuild);
+  const canBrowse = resolvedGuild && resolvedGuild.canBrowse !== false;
   const isAuthenticated = authState === "authenticated";
   const navRadius = theme.radius[uiRadii.control];
 
@@ -175,12 +175,13 @@ export function SiteNavbarView({
     if (item.to) return undefined;
     if (!activeServerId) return "Choose a server first";
     if (item.requiresManage && !canManage) return "Requires Manage Server";
+    if (!canBrowse && item.value !== "settings") return "Settings access only";
     return undefined;
   };
   const resolveDestination = (item: NavItem) => {
     if (
       (item.requiresAuth && !isAuthenticated) ||
-      (!item.to && !canAsk) ||
+      (!item.to && !canBrowse && item.value !== "settings") ||
       (item.requiresManage && !canManage)
     )
       return undefined;

@@ -74,11 +74,9 @@ export const resolveSummaryTextChannelId = (meeting: {
   textChannelId?: string | null;
   notesChannelId?: string | null;
 }): string | null => {
-  const direct = meeting.textChannelId?.trim();
-  if (direct) return direct;
-  const fallback = meeting.notesChannelId?.trim();
-  if (fallback) return fallback;
-  return null;
+  return (
+    meeting.notesChannelId?.trim() || meeting.textChannelId?.trim() || null
+  );
 };
 
 type UserMeetingAccessOptions = {

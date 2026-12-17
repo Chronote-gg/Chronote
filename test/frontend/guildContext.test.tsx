@@ -43,6 +43,23 @@ describe("GuildContext", () => {
     resetTrpcMocks();
   });
 
+  test("the first loaded render can resolve links without an empty server redirect", () => {
+    authState.state = "authenticated";
+    setGuildQuery({
+      data: { guilds: [{ id: "g1", name: "Guild One" }] },
+      error: null,
+    });
+    const reads: GuildSnapshot[] = [];
+    render(
+      <GuildProvider>
+        <GuildProbe onCapture={(snapshot) => reads.push(snapshot)} />
+      </GuildProvider>,
+    );
+    expect(
+      reads.find((row) => !row.loading)?.guilds.map((guild) => guild.id),
+    ).toEqual(["g1"]);
+  });
+
   test("clears stored guild when unauthenticated", async () => {
     authState.state = "unauthenticated";
     localStorage.setItem("mn-selected-guild", "g1");

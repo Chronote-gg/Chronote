@@ -5,15 +5,15 @@ import { CONFIG_KEYS } from "../../../config/keys";
 import { getConfigEntry } from "../../../config/registry";
 import { ServerConfigCard } from "./ServerConfigCard";
 
-const key = CONFIG_KEYS.meetings.attendeeAccessEnabled;
+const key = CONFIG_KEYS.meetings.transcriptAccessEnabled;
 const entry = getConfigEntry(key);
-if (!entry) throw new Error("Attendee access config entry is missing");
+if (!entry) throw new Error("Transcript access config entry is missing");
 
 const meta = {
   title: "Settings/Server configuration",
   component: ServerConfigCard,
-  tags: ["attendee-access"],
-  render: function AttendeeAccessSettings(args) {
+  tags: ["meeting-access"],
+  render: function TranscriptAccessSettings(args) {
     const [overrides, setOverrides] = useState(args.overrides);
     return (
       <ServerConfigCard
@@ -50,7 +50,7 @@ type Story = StoryObj<typeof meta>;
 export const DefaultOn: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Attendee access")).toBeVisible();
+    await expect(canvas.getByText("Transcript access")).toBeVisible();
     await expect(canvas.getByRole("radio", { name: /^On$/ })).toBeChecked();
     await expect(canvas.getByText("Status: Default")).toBeVisible();
   },

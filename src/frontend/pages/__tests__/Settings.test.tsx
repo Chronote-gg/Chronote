@@ -28,6 +28,14 @@ jest.mock("../../services/trpc", () => {
         add: { useMutation: jest.fn(() => buildMutation()) },
         remove: { useMutation: jest.fn(() => buildMutation()) },
       },
+      serverAccess: {
+        channel: { useQuery: buildQuery },
+        saveChannel: { useMutation: buildMutation },
+        channels: { useQuery: buildQuery },
+        roles: { useQuery: buildQuery },
+        get: { useQuery: buildQuery },
+        save: { useMutation: buildMutation },
+      },
       servers: {
         channels: { useQuery: jest.fn(() => buildQuery()) },
       },

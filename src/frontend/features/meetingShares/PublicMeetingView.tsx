@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MeetingCaptureNotice } from "../../components/MeetingCaptureNotice";
 import type { MeetingCapturePresentation } from "../../../utils/meetingCaptureNotice";
 import {
@@ -52,6 +52,7 @@ type PublicMeeting = MeetingCapturePresentation & {
 };
 
 type PublicMeetingViewProps = {
+  eventId?: string;
   meeting: PublicMeeting | null;
   share: { sharedByTag?: string; visibility: "server" | "public" } | null;
   isLoading: boolean;
@@ -110,13 +111,22 @@ const formatDuration = (seconds: number) => {
   return `${minutes}m`;
 };
 
-function PublicMeetingBody({
+export function PublicMeetingBody({
+  eventId,
   meeting,
   share,
   isLoading,
   hasError,
   needsAuthHint,
 }: PublicMeetingViewProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!eventId || !viewport.current) return;
+    const target = Array.from(
+      viewport.current.querySelectorAll<HTMLElement>("[data-event-id]"),
+    ).find((node) => node.dataset.eventId === eventId);
+    target?.scrollIntoView({ block: "center" });
+  }, [eventId, meeting?.timestamp]);
   const [activeFilters, setActiveFilters] = useState<MeetingEventType[]>([]);
 
   useEffect(() => {
@@ -165,10 +175,11 @@ function PublicMeetingBody({
           <Stack gap="xs">
             <Text fw={600}>Transcript</Text>
             <MeetingTimeline
+              viewportRef={viewport}
               events={meeting.events}
               activeFilters={activeFilters}
               onFiltersChange={setActiveFilters}
-              height={520}
+              height={Math.min(520, Math.max(140, meeting.events.length * 80))}
               title="Timeline"
               emptyLabel="Transcript is empty."
             />

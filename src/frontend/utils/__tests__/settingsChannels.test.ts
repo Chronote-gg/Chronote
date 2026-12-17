@@ -152,3 +152,26 @@ it("does not create saved overrides for inherited voice channels", () => {
     }),
   ).toEqual([]);
 });
+
+it("shows channel readers without an auto-record rule", () => {
+  const result = buildChannelOverrides({
+    channelRules: [],
+    channelContexts: [],
+    channelReaders: [
+      { channelId: "voice", roleIds: ["review", "lead"] },
+      { channelId: "empty", roleIds: [] },
+    ],
+    voiceChannelMap: new Map([["voice", "Planning"]]),
+    textChannelMap: new Map(),
+    defaultNotesChannelId: null,
+  });
+  expect(result).toMatchObject([
+    {
+      channelId: "voice",
+      voiceLabel: "Planning",
+      readerRoleIds: ["review", "lead"],
+      autoRecordEnabled: false,
+      hasRecordingSettings: false,
+    },
+  ]);
+});

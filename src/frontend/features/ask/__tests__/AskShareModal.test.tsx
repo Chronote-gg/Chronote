@@ -43,6 +43,20 @@ describe("AskShareModal", () => {
     expect(screen.getByLabelText("Copy share link")).toBeInTheDocument();
   });
 
+  it("explains that reading a shared answer requires each source", () => {
+    renderWithProvider(
+      <AskShareModal
+        {...buildProps({
+          publicSharingEnabled: false,
+          isShared: false,
+          activeVisibility: "private",
+          shareDisplayVisibility: "private",
+        })}
+      />,
+    );
+    expect(screen.getByText(/access to every source meeting/i)).toBeVisible();
+    expect(screen.queryByText("Share publicly")).toBeNull();
+  });
   it("shows disabled notice when sharing is turned off", () => {
     renderWithProvider(
       <AskShareModal

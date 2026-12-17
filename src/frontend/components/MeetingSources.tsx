@@ -6,7 +6,6 @@ export type MeetingSource = {
   id: string;
   name: string;
   icon?: string | null;
-  retainedAccess?: boolean;
 };
 export type MeetingSourcesProps = {
   sources: MeetingSource[];
@@ -94,7 +93,6 @@ export default function MeetingSources({
             <MeetingSourceIcon source={source} />
             <span className={classes.name} title={source.name}>
               {source.name}
-              {source.retainedAccess ? <small>Previous server</small> : null}
             </span>
           </button>
         ))}

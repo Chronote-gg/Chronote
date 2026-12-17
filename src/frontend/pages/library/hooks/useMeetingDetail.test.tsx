@@ -21,6 +21,7 @@ jest.mock("../../../services/trpc", () => ({
           return {
             data: { meeting: mockDetail },
             isLoading: false,
+            isFetchedAfterMount: true,
             isFetching: mockFetching,
             error: mockQueryError,
             refetch: mockRefetch,
@@ -186,13 +187,18 @@ describe("completed delivery refresh", () => {
     channelNameMap: new Map<string, string>(),
     invalidateMeetingLists: mockListInvalidate,
   });
-  test("background fetching and failure keep canonical content visible", () => {
+  test("a background refresh keeps verified content while the request is pending", () => {
     mockFetching = true;
-    mockQueryError = new Error("Synthetic status read failed");
     const hook = renderHook(() => useMeetingDetail(params()));
     expect(hook.result.current.detailLoading).toBe(false);
     expect(hook.result.current.detailError).toBeNull();
     expect(hook.result.current.meeting?.notes).toBe("Saved canonical notes");
+  });
+  test("hides cached content when the access check fails", () => {
+    mockQueryError = new Error("Synthetic status read failed");
+    const hook = renderHook(() => useMeetingDetail(params()));
+    expect(hook.result.current.detailError).toBe(mockQueryError);
+    expect(hook.result.current.meeting).toBeNull();
   });
   test("pending chapter audio refreshes every thirty seconds for at most five minutes", async () => {
     mockDetail = {

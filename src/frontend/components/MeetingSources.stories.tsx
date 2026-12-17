@@ -13,7 +13,7 @@ const meta = {
   args: {
     sources: [
       { id: "one", name: "Design team" },
-      { id: "previous", name: "Previous community", retainedAccess: true },
+      { id: "community", name: "Community" },
     ],
     scope: { kind: "all" },
     onSelect: () => {},

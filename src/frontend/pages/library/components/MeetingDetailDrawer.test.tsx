@@ -52,7 +52,7 @@ describe("MeetingDetailDrawer summary copy", () => {
   });
   afterEach(() => jest.mocked(window.matchMedia).mockRestore());
 
-  it("offers access management on a canonical link whose meeting content is forbidden", () => {
+  it("hides management on a link when the meeting read was denied", () => {
     useMeetingDetailMock.mockReturnValue({
       ...buildUseMeetingDetailResult(),
       detail: null,
@@ -63,7 +63,7 @@ describe("MeetingDetailDrawer summary copy", () => {
     });
     renderDrawer();
     expect(screen.getByText("Meeting content is restricted.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Manage access" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Manage access" })).toBeNull();
     expect(screen.queryByTestId("meeting-download")).not.toBeInTheDocument();
   });
 
@@ -79,6 +79,16 @@ describe("MeetingDetailDrawer summary copy", () => {
       meetingId: "m1",
     });
     expect(mockInvalidateMeetingLists).toHaveBeenCalled();
+  });
+
+  it("does not turn Manage Server into authority to change one meeting", () => {
+    const result = buildUseMeetingDetailResult();
+    useMeetingDetailMock.mockReturnValue({
+      ...result,
+      detail: { ...result.detail!, canManageMeetingAccess: false },
+    });
+    renderDrawer({ canManageSelectedGuild: true });
+    expect(screen.queryByRole("button", { name: "Manage access" })).toBeNull();
   });
 
   it("does not offer access management without server management permission", () => {

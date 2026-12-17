@@ -493,7 +493,9 @@ export default function MeetingDetailDrawer({
         drawerOpened={opened}
         serverId={selectedGuildId}
         meetingId={selectedMeetingId}
-        canManageGuild={canManageSelectedGuild}
+        canManageGuild={
+          canManageSelectedGuild && detail?.canManageMeetingAccess === true
+        }
         ownershipScope={detail?.ownershipScope}
         status={meeting?.status ?? displayStatus}
         opened={accessEditorOpen}

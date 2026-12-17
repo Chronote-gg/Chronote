@@ -45,7 +45,12 @@ export default function ServerSelect() {
           setLastServerId(guildId);
         }}
         onAction={(guild) => {
-          if (guild.canManage && hasPromo) {
+          if (guild.canBrowse === false && guild.canManage) {
+            navigate({
+              to: "/portal/server/$serverId/settings",
+              params: { serverId: guild.id },
+            });
+          } else if (guild.canManage && hasPromo) {
             navigate({
               to: "/portal/server/$serverId/billing",
               params: { serverId: guild.id },
@@ -64,7 +69,9 @@ export default function ServerSelect() {
             });
           }
         }}
-        actionLabel={() => "Open server"}
+        actionLabel={(guild) =>
+          guild.canBrowse === false ? "Open settings" : "Open server"
+        }
         actionDisabled={() => false}
         emptyTitle="No servers found"
         emptyDescription="We could not find any servers with Chronote installed yet."

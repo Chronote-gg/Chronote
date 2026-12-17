@@ -65,6 +65,7 @@ Product and architecture facts live in `docs/engineering/`, not in this file. Re
 - `docs/deployment.md`: workers, the deploy job, task protection, lifecycle alarms, the first deployment of the worker design, and stranded meetings.
 - `docs/engineering/product-analytics.md`: PostHog capture rules, including what an event may carry.
 - `docs/engineering/invariants.md`: per-area rules that must keep holding (mentions, artifact access, MCP service accounts, desktop auth and recording limits, billing, transcript prompts).
+- [Meeting access](docs/meeting-access.md) maps authentication, reading, sharing and administration to the enforcing code and tests.
 - `docs/engineering/checks.md`: why each check exists, prompt promotion and LLM connection sync.
 - `docs/engineering/evals.md`: eval runners and datasets.
 
@@ -134,6 +135,7 @@ When a shared workflow changes, keep all three skill mirrors in sync. Skills are
 
 - `pr-review-recycle`: agentic loop for processing Copilot/Greptile/Codex PR review threads until checks are green.
 - `chronote-global-settings`: review, publish, verify, and restore global configuration and model choices.
+- `chronote-permissions` explains who can read or share a meeting, change access and manage server settings. Use it for suspected unexpected access.
 - `docs-authoring`: workflow for creating and maintaining public product docs in `apps/docs-site/`.
 - `pr-post-push-sop`: post-push checklist for checks and AI review audit before merge-ready updates.
 - `investigate-and-plan`: investigation and planning workflow for errors, incidents, product ideas, issues, and PRs.

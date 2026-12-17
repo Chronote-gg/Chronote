@@ -514,11 +514,9 @@ test("default browsing, source isolation, attendance and paging survive browser 
   await expect(page.getByTestId("library-range")).toHaveValue("All time");
   await page.getByRole("button", { name: "Load more", exact: true }).click();
   await expect(libraryPage.meetingRows()).toHaveCount(5);
-  await expect(
-    page
-      .getByText("Previous server", { exact: true })
-      .filter({ visible: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Previous server", { exact: true })).toHaveCount(
+    0,
+  );
   const sources = page
     .getByRole("region", { name: "Meeting sources" })
     .filter({ visible: true });

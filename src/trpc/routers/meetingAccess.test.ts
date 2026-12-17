@@ -4,7 +4,11 @@ import type { TrpcContext } from "../context";
 import type { MeetingHistory } from "../../types/db";
 import { readServerAccessPolicy } from "../../services/serverAccessPolicy";
 import { getGuildMemberCached } from "../../services/discordCacheService";
-import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
+import { currentMember } from "../../testSupport/meetingReader";
+import {
+  readGuildPrincipal,
+  resolveGuildHistoryAuthority,
+} from "../../services/guildHistoryAuthorityService";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
 import {
   getDiscordRepository,
@@ -279,4 +283,36 @@ test("adding one reader preserves defaults and indexes only explicit people", as
     }),
   );
   expect(update).toHaveBeenCalledWith(meeting, readers);
+});
+
+test("checks the saved and proposed exceptions without changing readers or opening the portal", async () => {
+  const member = { ...currentMember(), roleIds: ["100000000000000010"] };
+  jest.mocked(readGuildPrincipal).mockResolvedValue(member);
+  jest.mocked(readServerAccessPolicy).mockResolvedValue({
+    revision: 3,
+    attendees: true,
+    portal: { mode: "admins" },
+    channelAccess: { mode: "off" },
+  });
+  const caller = meetingAccessRouter.createCaller(context);
+  const change = {
+    ...input,
+    userId: voiceUser,
+    readers: { mode: "inherit" as const, userIds: [], roleIds: member.roleIds },
+  };
+  const { saved, draft } = await caller.preview(change);
+  expect(saved).toMatchObject({ verified: true, reasons: [] });
+  expect(draft).toMatchObject({
+    verified: true,
+    reasons: ["meeting_role"],
+    scope: "meeting",
+  });
+  expect(readGuildPrincipal).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+  jest
+    .mocked(resolveGuildHistoryAuthority)
+    .mockResolvedValue({ allowed: false });
+  await expect(caller.preview(change)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
 });

@@ -54,7 +54,7 @@ const AskShareModalIntro = ({
   <Text size="sm" c="dimmed">
     {publicSharingEnabled
       ? "Sharing can be limited to the server or made public. Your Discord username will be shown."
-      : "Sharing makes this thread visible to members of this server. Your Discord username will be shown."}
+      : "Readers must sign in and have access to every source meeting. Your Discord username will be shown."}
   </Text>
 );
 

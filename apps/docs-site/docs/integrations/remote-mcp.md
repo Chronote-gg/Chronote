@@ -101,13 +101,13 @@ When your MCP client connects, it opens a Chronote authorization flow in the bro
 
 ## Access Rules
 
-Chronote only returns meeting data if the authenticated Discord user can access the meeting. Access follows the same model as My Meetings and Server Library:
+Sign in with a Discord account that still belongs to the server and can browse it. The [server and meeting rules](../admin/setup-and-access.md#web-portal-access) apply to each saved meeting.
 
-- Users who participated can access their indexed meetings when attendee access is enabled.
-- Other users need access to the voice channel and notes channel history.
+- By default, recorded attendees, the server owner and Administrators can read server meetings. Explicit reader roles and server choices can change the audience. A direct meeting link does not give an excluded portal user MCP access.
+- Restricted tokens and service accounts also require an enabled channel permission rule, **View Channel** and **Connect** in voice, and **View Channel** and **Read Message History** in the notes channel. No attendance, Administrator or reader selection exception applies. They cannot read meetings limited to selected readers.
 - Transcript access requires explicit transcript scope consent.
 - A server's Transcript access setting can still make completed and live transcripts unavailable, even when the token has `transcripts:read`.
 - Starting a live meeting requires the authenticated Discord user to already be in the target voice channel.
 - Stopping a meeting requires creator or meeting-management permissions.
 
-Service account tokens run through these same rules, resolved against the bot they act as, plus the server and channel bounds recorded on the token.
+[Service accounts](./service-accounts.md) use their bot’s current roles and channel permissions within the token’s server, channel and scope limits.

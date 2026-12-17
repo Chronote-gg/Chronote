@@ -26,3 +26,8 @@
 - Cloud dev bootstrap: run `./scripts/setup-cloud-dev.sh` to sync uv, install scc into `.bin/`, install lizard into `.venv/bin/`, and install Playwright browsers (no flags needed). Add `.bin` and `.venv/bin` to `PATH` for `yarn code:stats`.
 - Mock-friendly env file: copy `scripts/mock.env.example` to `.env` or source it directly (`set -a; source scripts/mock.env.example; set +a`) instead of exporting many vars manually. The file keeps mock mode enabled, disables OAuth, points at local DynamoDB, and supplies dummy tokens.
 - Transcript storage: set `TRANSCRIPTS_BUCKET` (required for S3 uploads), optional `TRANSCRIPTS_PREFIX`, `AWS_REGION` (defaults to `us-east-1`).
+
+## Meeting access and history
+
+- Read `meetings.access.policy` and `meetings.access.channel` through [serverAccessPolicy](../../src/services/serverAccessPolicy.ts). Use the dedicated versioned settings routes. An absent server policy consults the legacy server-level `meetings.attendeeAccess.enabled` value. Generic overrides cannot change these settings.
+- `ENABLE_CONTEXT_MEMORY` controls previous notes in personal recording context. Server notes and live voice replies do not automatically include earlier server meetings. Explicit server, channel and meeting instructions still apply.

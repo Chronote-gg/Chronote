@@ -331,12 +331,10 @@ test("complete server empty uses server copy without granting manager setup", ()
     scope: "guild",
     serverId: "previous",
   });
-  mockBrowse.sources = [
-    { id: "previous", name: "Previous Server", retainedAccess: true },
-  ];
+  mockBrowse.sources = [{ id: "previous", name: "Small Server" }];
   show();
   expect(
-    screen.getByText("Your first meeting in Previous Server goes here."),
+    screen.getByText("Your first meeting in Small Server goes here."),
   ).toBeInTheDocument();
   expect(
     screen.queryByText("Read about optional setup"),

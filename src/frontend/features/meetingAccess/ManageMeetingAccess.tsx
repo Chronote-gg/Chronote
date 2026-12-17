@@ -1,6 +1,8 @@
-import { useState } from "react";
+import type { MeetingReaders } from "../../../utils/meetingVisibility";
+import { useAccessMemberSearch } from "./useAccessMemberSearch";
+import { MeetingAccessPreview } from "./MeetingAccessPreview";
 import { ActionIcon, Tooltip } from "@mantine/core";
-import { useDebouncedValue, useFocusReturn } from "@mantine/hooks";
+import { useFocusReturn } from "@mantine/hooks";
 import { IconLock } from "@tabler/icons-react";
 import { trpc } from "../../services/trpc";
 import { MeetingAccessModal } from "./MeetingAccessModal";
@@ -15,28 +17,6 @@ type Props = {
   onSaved: () => void;
 };
 
-function useAccessMemberSearch(
-  input: { serverId: string; meetingId: string },
-  opened: boolean,
-) {
-  const [search, setSearch] = useState("");
-  const text = search.trim();
-  const [query] = useDebouncedValue(text, 250);
-  const showMatches = opened && query.length >= 2 && query === text;
-  const result = trpc.meetingAccess.searchMembers.useQuery(
-    { ...input, query },
-    { enabled: showMatches, retry: false },
-  );
-
-  return {
-    matches: showMatches ? (result.data?.members ?? []) : [],
-    search,
-    searching: text.length >= 2 && (!showMatches || result.isFetching),
-    searchFailed: showMatches && result.isError,
-    onSearch: setSearch,
-  };
-}
-
 function accessSaveError(
   error: { message: string; data?: { code?: string } | null } | null,
 ) {
@@ -45,6 +25,8 @@ function accessSaveError(
     return "Meeting access changed while you were editing. Close and reopen to see the current access.";
   if (error.data?.code === "TOO_MANY_REQUESTS")
     return "Discord member verification is busy. Try again shortly.";
+  if (error.data?.code === "BAD_REQUEST")
+    return "Check the current roles and members. Add up to 24 new people at a time.";
   if (error.data?.code === "PRECONDITION_FAILED") return error.message;
   return "Could not save meeting access. Try again.";
 }
@@ -54,7 +36,7 @@ type AccessEditorProps = {
   picker: ReturnType<typeof useAccessMemberSearch>;
   saving: boolean;
   saveError?: string;
-  onSave: (version: number, restrictedUserIds: string[] | null) => void;
+  onSave: (version: number, readers: MeetingReaders) => void;
   onClose: () => void;
 };
 
@@ -76,9 +58,18 @@ function MeetingAccessEditor({
   onSave,
   onClose,
 }: AccessEditorProps) {
+  const roles = trpc.serverAccess.roles.useQuery(
+    { serverId: input.serverId },
+    { retry: false, refetchOnWindowFocus: "always", refetchOnMount: "always" },
+  );
   const roster = trpc.meetingAccess.state.useQuery(
     { ...input, includeMembers: true },
-    { retry: false, refetchOnMount: "always" },
+    {
+      retry: false,
+      refetchOnMount: "always",
+      gcTime: 0,
+      refetchOnWindowFocus: "always",
+    },
   );
   // Build a draft only after a roster read made for this opening.
   const current = roster.isFetchedAfterMount && roster.isSuccess && roster.data;
@@ -86,7 +77,16 @@ function MeetingAccessEditor({
   if (current && current.manageable)
     return (
       <MeetingAccessModal
+        input={input}
         state={current}
+        roles={roles.error ? undefined : roles.data}
+        renderPreview={(readers, members) => (
+          <MeetingAccessPreview
+            input={input}
+            readers={readers}
+            members={members}
+          />
+        )}
         {...picker}
         saving={saving}
         saveError={saveError}
@@ -148,8 +148,8 @@ export function ManageMeetingAccess({
     update.reset();
   };
 
-  const save = (version: number, restrictedUserIds: string[] | null) => {
-    update.mutate({ ...input, version, restrictedUserIds });
+  const save = (version: number, readers: MeetingReaders) => {
+    update.mutate({ ...input, version, readers });
   };
 
   return (

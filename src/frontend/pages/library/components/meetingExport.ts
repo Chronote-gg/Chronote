@@ -1,3 +1,4 @@
+import { meetingAudioSource } from "../../../services/meetingAudioSource";
 import type { MeetingEvent } from "../../../../types/meetingTimeline";
 import {
   withMeetingCaptureNotice,
@@ -63,7 +64,11 @@ export const buildMeetingExport = (
       ? { transcript: detail.transcript ?? "" }
       : {}),
     ...(detail.audioAccessEnabled !== false
-      ? { audioUrl: normalizeOptionalString(detail.audioUrl) }
+      ? {
+          audioUrl: detail.audioUrl
+            ? meetingAudioSource(detail.audioUrl).src
+            : undefined,
+        }
       : {}),
     archivedAt: normalizeOptionalString(detail.archivedAt),
     attendees: detail.attendees ?? [],

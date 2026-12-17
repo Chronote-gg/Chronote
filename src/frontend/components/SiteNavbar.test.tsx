@@ -179,7 +179,7 @@ it.each<import("../../types/meetingBrowse").MeetingBrowseScope>([
         guilds={[{ id: "manager", name: "Manager", canManage: true }]}
         selectedGuildId="manager"
         scope={scope}
-        sources={[{ id: "previous", name: "Old server", retainedAccess: true }]}
+        sources={[{ id: "previous", name: "Old server" }]}
         onNavigate={onNavigate}
       />
     </MantineProvider>,
@@ -236,4 +236,36 @@ it("enables manager actions only for the selected source and revokes them on sou
     "data-disabled",
     "true",
   );
+});
+
+it("takes a manager outside the audience to settings without granting Ask or browsing", () => {
+  const navigate = jest.fn();
+  render(
+    <MantineProvider>
+      <SiteNavbarView
+        pathname="/portal/server/managed/settings"
+        authState="authenticated"
+        guilds={[
+          {
+            id: "managed",
+            name: "Settings only",
+            canManage: true,
+            canBrowse: false,
+          },
+        ]}
+        selectedGuildId="managed"
+        scope={{ kind: "guild", serverId: "managed" }}
+        onNavigate={navigate}
+      />
+    </MantineProvider>,
+  );
+  expect(screen.getByTestId("nav-ask")).toHaveAttribute(
+    "data-disabled",
+    "true",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Settings only" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("nav-settings"));
+  expect(navigate).toHaveBeenCalledWith("/portal/server/managed/settings");
 });
