@@ -185,7 +185,7 @@ async function generateReply(
     timestamp: segment.timestamp,
   };
 
-  const { variables, debug } = await buildLiveResponderContext(meeting, latest);
+  const { variables, debug } = buildLiveResponderContext(meeting, latest);
 
   const todayLabel = formatLongDate(new Date());
   const { messages, langfusePrompt } = await getLangfuseChatPrompt({
@@ -231,9 +231,7 @@ async function generateReply(
 
     console.log(
       `[live-voice][responder] model=${modelChoice.model} ` +
-        `windowLines=${debug.windowLines} pastMeetings=${
-          debug.pastMeetings.map((m) => m.meetingId).join(",") || "none"
-        }`,
+        `windowLines=${debug.windowLines}`,
     );
     return content.trim();
   } catch (error) {

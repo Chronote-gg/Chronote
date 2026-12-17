@@ -1,4 +1,3 @@
-import { resolveAttendeeAccessEnabled } from "../../services/attendeeAccessSetting";
 import { TRPCError } from "@trpc/server";
 import { ensureUserCanManageChannel } from "../../services/discordPermissionsService";
 import type { GuildSessionCache } from "../../services/guildAccessService";
@@ -9,11 +8,7 @@ import {
   type MeetingAccessMissingPermission,
 } from "../../services/meetingAccessService";
 import type { MeetingHistory } from "../../types/db";
-import { isRestrictedGuildMeeting } from "../../utils/meetingVisibility";
-import {
-  isPersonalMeeting,
-  resolveMeetingOwnerUserId,
-} from "../../utils/meetingOwnership";
+import { resolveMeetingOwnerUserId } from "../../utils/meetingOwnership";
 
 export const portalMeetingEditTarget = (
   input: { serverId: string; meetingId: string },
@@ -67,7 +62,6 @@ export async function assertPortalMeetingAccessVersion(
 
 const formatMeetingAccessErrorMessage = (options: {
   missing: MeetingAccessMissingPermission[];
-  attendeeOverrideEnabled: boolean;
 }) => {
   const reasons: string[] = [];
   if (options.missing.includes("voice_connect")) {
@@ -82,10 +76,7 @@ const formatMeetingAccessErrorMessage = (options: {
   }
 
   const detail = reasons.length ? ` ${reasons.join(" ")}` : "";
-  const attendeeHint = options.attendeeOverrideEnabled
-    ? ""
-    : " If you attended this meeting, a server admin can enable Attendee access in Settings.";
-  return `Meeting access required.${detail}${attendeeHint}`.trim();
+  return "Meeting access required." + detail;
 };
 
 export const ensurePortalUserCanAccessMeeting = async (options: {
@@ -94,7 +85,7 @@ export const ensurePortalUserCanAccessMeeting = async (options: {
   meeting: MeetingHistory;
   session?: GuildSessionCache;
   userId: string;
-  attendeeOverrideEnabled: boolean;
+  purpose?: "direct" | "browse";
 }) => {
   const sharedGuildIds = await resolvePersonalMeetingSharedGuildIds({
     accessToken: options.accessToken,
@@ -109,10 +100,10 @@ export const ensurePortalUserCanAccessMeeting = async (options: {
     });
   }
   const decision = await checkUserMeetingAccess({
+    purpose: options.purpose ?? "browse",
     guildId: options.guildId,
     meeting: options.meeting,
     userId: options.userId,
-    attendeeOverrideEnabled: options.attendeeOverrideEnabled,
     sharedGuildIds,
   });
   if (decision.allowed === null) {
@@ -126,12 +117,10 @@ export const ensurePortalUserCanAccessMeeting = async (options: {
       code: "FORBIDDEN",
       message: formatMeetingAccessErrorMessage({
         missing: decision.missing,
-        attendeeOverrideEnabled:
-          options.attendeeOverrideEnabled ||
-          isRestrictedGuildMeeting(options.meeting),
       }),
     });
   }
+  return decision;
 };
 
 export const ensurePortalUserCanManageMeetingChannel = async (options: {
@@ -163,16 +152,12 @@ export const ensurePortalUserCanEditMeetingNotes = async (params: {
   userId: string;
   forbiddenMessage: string;
 }) => {
-  const attendeeOverrideEnabled = isPersonalMeeting(params.meeting)
-    ? true
-    : await resolveAttendeeAccessEnabled(params.guildId);
   await ensurePortalUserCanAccessMeeting({
     accessToken: params.accessToken,
     guildId: params.guildId,
     meeting: params.meeting,
     session: params.session,
     userId: params.userId,
-    attendeeOverrideEnabled,
   });
 
   const isMeetingOwner =

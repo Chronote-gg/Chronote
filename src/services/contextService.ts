@@ -1,4 +1,4 @@
-import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
+import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { CONFIG_KEYS } from "../config/keys";
 import { MeetingData } from "../types/meeting-data";
 import { MeetingHistory, type DictionaryEntry } from "../types/db";
@@ -97,8 +97,8 @@ export async function collectMeetingContext(
       contextData.channelContext = channelContext.context;
     }
 
-    // Fetch recent meetings if memory is enabled
-    if (includeMemory) {
+    // A server call can have a different audience even in the same channel.
+    if (includeMemory && isPersonalMeeting(meeting)) {
       const memoryDepth = options.memoryDepth ?? config.context.memoryDepth;
       const recentMeetings = await listRecentMeetingsForChannelService(
         meeting.guildId,
@@ -107,12 +107,10 @@ export async function collectMeetingContext(
         options.signal,
       );
 
-      const sharedMeetings = recentMeetings.filter(
-        (meeting) => !isRestrictedGuildMeeting(meeting),
+      const prior = recentMeetings.filter(
+        (row) => row.guildId === meeting.guildId && isPersonalMeeting(row),
       );
-      if (sharedMeetings.length > 0) {
-        contextData.recentMeetings = sharedMeetings;
-      }
+      if (prior.length) contextData.recentMeetings = prior;
     }
   } catch (error) {
     if (!options.strict)

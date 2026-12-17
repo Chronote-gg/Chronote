@@ -213,6 +213,7 @@ const getSharedConversation = guildMemberProcedure
     const result = await getSharedConversationWithMessages(
       input.serverId,
       input.conversationId,
+      ctx.user.id,
     );
     if (!result) {
       throw new TRPCError({

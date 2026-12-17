@@ -1,3 +1,4 @@
+import { getConfigOverridesRepository } from "../../src/repositories/configOverridesRepository";
 import {
   resolveMeetingArtifactAccess,
   resolveServerAttendeeAccessEnabled,
@@ -69,10 +70,13 @@ describe("meetingArtifactAccessService", () => {
   });
 
   test("fails closed when attendee access cannot be resolved", async () => {
-    mockedResolveConfigSnapshot.mockRejectedValueOnce(new Error("offline"));
+    const read = jest
+      .spyOn(getConfigOverridesRepository(), "get")
+      .mockRejectedValueOnce(new Error("offline"));
 
     await expect(resolveServerAttendeeAccessEnabled("guild-1")).resolves.toBe(
       false,
     );
+    read.mockRestore();
   });
 });

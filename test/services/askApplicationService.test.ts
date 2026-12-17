@@ -1,4 +1,9 @@
 /** @jest-environment node */
+import { currentMember } from "../../src/testSupport/meetingReader";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
 import {
   startAskApplicationRun,
   getAskApplicationRunByRequest,
@@ -18,6 +23,7 @@ beforeEach(() => {
   config.ask.agentEnabled = true;
   config.mock.enabled = true;
   resetMockStore();
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
 });
 
 test("accepted retry uses the original run and projects only the completed safe answer", async () => {
@@ -123,6 +129,7 @@ it("rechecks all running text sources before replaying a saved delta", async () 
   const guildId = store.userGuilds[0].id;
   const row = store.meetingHistoryByGuild.get(guildId)?.[0];
   if (!row) throw new Error("Missing meeting fixture");
+  row.additionalReaderIds = [store.user.id];
   const input = {
     userId: store.user.id,
     guildId,
@@ -163,6 +170,12 @@ it("rechecks all running text sources before replaying a saved delta", async () 
       status: "running",
       text: "",
     });
+    jest
+      .mocked(readGuildPrincipal)
+      .mockResolvedValueOnce(currentMember("guild_administrator"));
+    await expect(getAskApplicationRun(run)).resolves.toMatchObject({
+      text: "A meeting detail.",
+    });
     row.restrictedUserIds = [input.userId];
     await expect(getAskApplicationRun(run)).resolves.toMatchObject({
       text: "A meeting detail.",
@@ -185,6 +198,7 @@ it("withholds a completed run whose source is restricted during persistence", as
   const store = getMockStore();
   const guildId = store.userGuilds[0].id;
   const row = store.meetingHistoryByGuild.get(guildId)![0];
+  row.additionalReaderIds = [store.user.id];
   const input = {
     userId: store.user.id,
     guildId,

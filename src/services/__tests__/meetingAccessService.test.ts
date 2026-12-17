@@ -1,4 +1,16 @@
-import { resolveGuildHistoryAuthority } from "../guildHistoryAuthorityService";
+import { currentMember, channelPolicy } from "../../testSupport/meetingReader";
+import { readServerAccessPolicy } from "../serverAccessPolicy";
+jest.mock("../serverAccessPolicy", () => ({
+  ...jest.requireActual<object>("../serverAccessPolicy"),
+  readServerAccessPolicy: jest.fn(),
+}));
+jest.mock("../discordService", () => ({
+  listGuildChannels: async () => [],
+}));
+beforeEach(() => {
+  jest.mocked(readServerAccessPolicy).mockResolvedValue(channelPolicy);
+});
+import { readGuildPrincipal } from "../guildHistoryAuthorityService";
 import { jest } from "@jest/globals";
 import {
   checkUserMeetingAccess,
@@ -22,7 +34,7 @@ jest.mock("../guildAccessService", () => ({
 }));
 
 jest.mock("../guildHistoryAuthorityService", () => ({
-  resolveGuildHistoryAuthority: jest.fn(),
+  readGuildPrincipal: jest.fn(),
 }));
 
 const createMeeting = (
@@ -44,7 +56,7 @@ const expectAllowedVia = async (
   decision: Promise<MeetingAccessDecision>,
   via: Extract<MeetingAccessDecision, { allowed: true }>["via"],
 ) => {
-  await expect(decision).resolves.toEqual({ allowed: true, via });
+  await expect(decision).resolves.toMatchObject({ allowed: true, via });
 };
 
 describe("meetingAccessService", () => {
@@ -53,25 +65,27 @@ describe("meetingAccessService", () => {
     jest.mocked(ensureUserCanConnectChannel).mockResolvedValue(false);
     await expect(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: meeting.guildId,
         meeting,
         userId: "123",
       }),
-    ).resolves.toEqual({ allowed: true, via: "attendee" });
+    ).resolves.toMatchObject({ allowed: true, via: "attendee" });
+    jest
+      .mocked(readServerAccessPolicy)
+      .mockResolvedValueOnce({ ...channelPolicy, attendees: false });
     await expect(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: meeting.guildId,
         meeting,
         userId: "123",
-        attendeeOverrideEnabled: false,
       }),
     ).resolves.toMatchObject({ allowed: false });
   });
   beforeEach(() => {
     jest.clearAllMocks();
-    jest
-      .mocked(resolveGuildHistoryAuthority)
-      .mockResolvedValue({ allowed: false });
+    jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
   });
 
   it("uses a guild meeting allowlist before inherited access checks", async () => {
@@ -79,7 +93,12 @@ describe("meetingAccessService", () => {
       attendees: ["<@123>"],
       restrictedUserIds: ["456"],
     });
-    const options = { guildId: meeting.guildId, meeting, userId: "456" };
+    const options = {
+      purpose: "browse" as const,
+      guildId: meeting.guildId,
+      meeting,
+      userId: "456",
+    };
     await expectAllowedVia(
       checkUserMeetingAccess(options),
       "meeting_allowlist",
@@ -87,26 +106,27 @@ describe("meetingAccessService", () => {
     await expect(
       checkUserMeetingAccess({ ...options, userId: "123" }),
     ).resolves.toEqual({ allowed: false, missing: [] });
-    expect(resolveGuildHistoryAuthority).not.toHaveBeenCalled();
+    expect(readGuildPrincipal).toHaveBeenCalledTimes(2);
     expect(ensureUserCanConnectChannel).not.toHaveBeenCalled();
   });
 
   it("keeps an empty allowlist restricted and disables grants for service credentials", async () => {
     const meeting = createMeeting({ restrictedUserIds: [] });
-    const options = { guildId: meeting.guildId, meeting, userId: "123" };
-    jest.mocked(resolveGuildHistoryAuthority).mockResolvedValue({
-      allowed: true,
-      via: "guild_owner",
-    });
-    await expect(checkUserMeetingAccess(options)).resolves.toEqual({
-      allowed: false,
-      missing: [],
-    });
+    const options = {
+      purpose: "browse" as const,
+      guildId: meeting.guildId,
+      meeting,
+      userId: "123",
+    };
+    jest
+      .mocked(readGuildPrincipal)
+      .mockResolvedValue(currentMember("guild_owner"));
+    await expectAllowedVia(checkUserMeetingAccess(options), "guild_owner");
     await expect(
       checkUserMeetingAccess({
         ...options,
         meeting: { ...meeting, restrictedUserIds: [options.userId] },
-        restrictedMeetingAccessEnabled: false,
+        purpose: "restricted",
       }),
     ).resolves.toEqual({ allowed: false, missing: [] });
     await expectAllowedVia(
@@ -121,6 +141,7 @@ describe("meetingAccessService", () => {
   it("allows personal meeting owners without Discord channel checks", async () => {
     await expectAllowedVia(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: "personal:user-1",
         meeting: createMeeting({
           guildId: "personal:user-1",
@@ -139,6 +160,7 @@ describe("meetingAccessService", () => {
   it("allows explicit user shares on personal meetings", async () => {
     await expectAllowedVia(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: "personal:user-1",
         meeting: createMeeting({
           guildId: "personal:user-1",
@@ -155,6 +177,7 @@ describe("meetingAccessService", () => {
   it("allows guild shares on personal meetings when caller membership is provided", async () => {
     await expectAllowedVia(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: "personal:user-1",
         meeting: createMeeting({
           guildId: "personal:user-1",
@@ -211,6 +234,7 @@ describe("meetingAccessService", () => {
   it("denies personal meetings with no owner or share match", async () => {
     await expect(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: "personal:user-1",
         meeting: createMeeting({
           guildId: "personal:user-1",
@@ -230,6 +254,7 @@ describe("meetingAccessService", () => {
 
     await expectAllowedVia(
       checkUserMeetingAccess({
+        purpose: "browse",
         guildId: "guild-1",
         meeting: createMeeting({ textChannelId: "text-1" }),
         userId: "user-2",
@@ -238,11 +263,13 @@ describe("meetingAccessService", () => {
     );
 
     expect(ensureUserCanConnectChannel).toHaveBeenCalledWith({
+      snapshot: expect.any(Object),
       guildId: "guild-1",
       channelId: "voice-1",
       userId: "user-2",
     });
     expect(ensureUserCanReadChannelHistory).toHaveBeenCalledWith({
+      snapshot: expect.any(Object),
       guildId: "guild-1",
       channelId: "text-1",
       userId: "user-2",

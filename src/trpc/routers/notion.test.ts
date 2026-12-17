@@ -145,7 +145,7 @@ describe("notionRouter", () => {
       guildId: "guild-1",
       meeting,
       userId: "user-1",
-      attendeeOverrideEnabled: true,
+      purpose: "browse",
     });
   });
 
@@ -412,7 +412,7 @@ describe("notionRouter", () => {
       guildId: personalMeeting.guildId,
       meeting: personalMeeting,
       userId: "user-1",
-      attendeeOverrideEnabled: true,
+      purpose: "browse",
     });
   });
 });

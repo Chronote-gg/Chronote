@@ -1,3 +1,7 @@
+import { currentMember } from "../../src/testSupport/meetingReader";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: async () => currentMember(),
+}));
 import {
   persistCompletedAskRun,
   getSharedConversationWithMessages,
@@ -139,6 +143,8 @@ describe("completed Ask run projection", () => {
       store.meetingHistoryByGuild.get(guildId) ?? [];
     if (!olderSource || !newerSource)
       throw new Error("Missing meeting fixtures");
+    olderSource.additionalReaderIds = [userId];
+    newerSource.additionalReaderIds = [userId];
     const olderRun = {
       userId,
       guildId,

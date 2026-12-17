@@ -33,7 +33,7 @@ import {
   applyNotesCorrection,
   suggestNotesCorrection,
 } from "./meetingNotesCorrections";
-import { detail, list, myList } from "./meetingQueries";
+import { detail, list, myList, openLink } from "./meetingQueries";
 import { resolveLiveLink } from "./resolveLiveLink";
 
 // DynamoDB item size is capped at 400KB. Notes are also versioned in MeetingHistory,
@@ -474,6 +474,7 @@ export const meetingsRouter = router({
   myList,
   resolveLiveLink,
   detail,
+  openLink,
   personalShareState,
   setPersonalShareGrants,
   setArchived,

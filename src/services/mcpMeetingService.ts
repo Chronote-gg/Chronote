@@ -1,3 +1,4 @@
+import { auditMeetingAccess } from "./meetingAccessAudit";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexRepository";
 import type { MeetingHistory } from "../types/db";
@@ -21,14 +22,11 @@ import {
   isRecordedMeetingAttendee,
 } from "../utils/meetingUserIndex";
 import { buildPortalMeetingUrl } from "../utils/portalLinks";
-import { resolveAttendeeAccessEnabled } from "./attendeeAccessSetting";
 import { config } from "./configService";
 import { listGuildChannelsCached } from "./discordCacheService";
 import { isDiscordApiError } from "./discordService";
 import {
-  assertMcpGuildMembership,
   ensureMcpMeetingAccess,
-  requiresCurrentGuildMembership,
   resolveMcpMeetingAccessContext,
   type McpMeetingAccessContext,
 } from "./mcpMeetingAccess";
@@ -295,6 +293,24 @@ const runInBatches = async <Item, Result>(
   return results;
 };
 
+function recordResponses(
+  actor: string,
+  meetings: MeetingHistory[],
+  action: "result" | "detail" | "transcript",
+) {
+  for (const meeting of meetings) {
+    if (!isPersonalMeeting(meeting))
+      auditMeetingAccess({
+        action,
+        actor,
+        guildId: meeting.guildId,
+        resource: meeting.channelId_timestamp,
+        version: meeting.accessVersion ?? 0,
+        outcome: "allow",
+      });
+  }
+}
+
 const collectAccessibleMeetings = async (
   meetings: MeetingHistory[],
   input: ListMcpMeetingsInput,
@@ -328,7 +344,11 @@ const collectAccessibleMeetings = async (
 
 export async function listMcpMeetings(input: ListMcpMeetingsInput) {
   const limit = normalizeMcpMeetingLimit(input.limit);
-  if (limit === 0) return { meetings: [] };
+  if (
+    limit === 0 ||
+    (input.restriction && input.restriction.guildId !== input.guildId)
+  )
+    return { meetings: [] };
 
   let accessContext: McpMeetingAccessContext;
   try {
@@ -376,6 +396,7 @@ export async function listMcpMeetings(input: ListMcpMeetingsInput) {
   const artifactAccess = await resolveServerMeetingArtifactAccess(
     input.guildId,
   );
+  recordResponses(input.userId, allowedMeetings, "result");
   return {
     meetings: allowedMeetings.map((meeting) =>
       summarizeMeeting(
@@ -449,6 +470,7 @@ type BrowseAuthorization = {
   filters: ResolvedMyMeetingsFilters;
   state: MeetingBrowseCursorPayload;
   sharedGuildIds: string[];
+  accessContext: McpMeetingAccessContext["accessContext"];
 };
 function matchesBrowseScope(
   meeting: MeetingHistory,
@@ -508,11 +530,16 @@ function createBrowseAuthorizer({
   filters,
   state,
   sharedGuildIds,
+  accessContext,
 }: BrowseAuthorization) {
   const requestedTags = new Set(
     (filters.tags ?? []).map((tag) => tag.toLowerCase()),
   );
-  const accessContexts = new Map<string, McpMeetingAccessContext>();
+  const context: McpMeetingAccessContext = {
+    accessContext,
+    restricted: Boolean(input.restriction),
+    sharedGuildIds,
+  };
   return async (key: MeetingBrowseLookup) => {
     const meeting = await getMeetingHistoryRepository().get(
       key.guildId,
@@ -527,29 +554,7 @@ function createBrowseAuthorizer({
       return;
     if (!matchesBrowseRequest(meeting, input, browse, filters, requestedTags))
       return;
-    const personal = isPersonalMeeting(meeting);
     try {
-      let context = accessContexts.get(meeting.guildId);
-      if (!context) {
-        context = {
-          attendeeOverrideEnabled: personal
-            ? false
-            : !input.restriction &&
-              (await resolveAttendeeAccessEnabled(meeting.guildId)),
-          guildAuthorityOverrideEnabled: !input.restriction,
-          accessContext: new Map(),
-          sharedGuildIds,
-        };
-        accessContexts.set(meeting.guildId, context);
-      }
-      if (
-        requiresCurrentGuildMembership(
-          meeting,
-          input.userId,
-          context.attendeeOverrideEnabled,
-        )
-      )
-        await assertMcpGuildMembership(meeting.guildId, input.userId);
       await ensureMcpMeetingAccess({
         guildId: meeting.guildId,
         meeting,
@@ -604,7 +609,7 @@ export async function listMcpMyMeetings(input: ListMcpMyMeetingsInput) {
     },
     authorize: createBrowseAuthorizer(prepared),
   });
-  return {
+  const page = {
     range: { startDate: state.startTimestamp, endDate: state.endTimestamp },
     mode: filters.mode,
     meetings: await summarizeUserMeetings(
@@ -617,6 +622,8 @@ export async function listMcpMyMeetings(input: ListMcpMyMeetingsInput) {
       ? null
       : await encodeMeetingBrowseCursor(state),
   };
+  recordResponses(input.userId, result.meetings, "result");
+  return page;
 }
 export type MeetingBrowsePage = Awaited<ReturnType<typeof listMcpMyMeetings>>;
 
@@ -628,6 +635,8 @@ type McpMeetingLookup = {
 };
 
 async function getAuthorizedMcpMeeting(input: McpMeetingLookup) {
+  if (input.restriction && input.restriction.guildId !== input.guildId)
+    throw new McpMeetingAccessError("Meeting access required.", "forbidden");
   const meeting = await getMeetingHistoryService(
     input.guildId,
     resolveMeetingLookupId(input.id),
@@ -652,6 +661,7 @@ export async function getMcpMeetingSummary(input: McpMeetingLookup) {
     : await resolveChannelMap(input.guildId);
   const resolveMentions = await createMeetingMentionReplacer(meeting);
   const artifactAccess = await resolveMeetingArtifactAccess(meeting);
+  recordResponses(input.userId, [meeting], "detail");
   return {
     meeting: {
       ...summarizeMeeting(
@@ -758,6 +768,7 @@ export async function getMcpMeetingTranscript(
     transcript,
     normalizeTranscriptWindow(input),
   );
+  recordResponses(input.userId, [meeting], "transcript");
   return {
     meetingId: meeting.meetingId,
     id: meeting.channelId_timestamp,

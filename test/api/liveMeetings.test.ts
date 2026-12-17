@@ -1,3 +1,11 @@
+import { resolveGuildReader } from "../../src/services/guildReaderService";
+import {
+  currentMember,
+  channelPolicy,
+} from "../../src/testSupport/meetingReader";
+jest.mock("../../src/services/guildReaderService", () => ({
+  resolveGuildReader: jest.fn(),
+}));
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import express from "express";
 import http from "node:http";
@@ -11,10 +19,7 @@ import { getMeeting } from "../../src/meetings";
 import { closeMeeting } from "../../src/services/meetingClose";
 import { updateMeetingProcessingMessage } from "../../src/embed";
 import { autoRecordJoinSuppressionService } from "../../src/services/autoRecordJoinSuppressionService";
-import {
-  ensureManageGuildWithUserToken,
-  ensureUserInGuild,
-} from "../../src/services/guildAccessService";
+import { ensureManageGuildWithUserToken } from "../../src/services/guildAccessService";
 import { ensureUserCanConnectChannel } from "../../src/services/discordPermissionsService";
 import {
   buildLiveMeetingMeta,
@@ -40,7 +45,6 @@ jest.mock("../../src/meetings", () => ({
   getMeeting: jest.fn(),
 }));
 jest.mock("../../src/services/guildAccessService", () => ({
-  ensureUserInGuild: jest.fn(),
   ensureManageGuildWithUserToken: jest.fn(),
 }));
 jest.mock("../../src/services/discordPermissionsService", () => ({
@@ -80,9 +84,6 @@ jest.mock(
 );
 
 const mockedGetMeeting = getMeeting as jest.MockedFunction<typeof getMeeting>;
-const mockedEnsureUserInGuild = ensureUserInGuild as jest.MockedFunction<
-  typeof ensureUserInGuild
->;
 const mockedEnsureManageGuildWithUserToken =
   ensureManageGuildWithUserToken as jest.MockedFunction<
     typeof ensureManageGuildWithUserToken
@@ -225,6 +226,13 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  jest.mocked(resolveGuildReader).mockResolvedValue({
+    canBrowse: true,
+    member: { ...currentMember(), canManage: true },
+    policy: channelPolicy,
+    channels: async () => [{ id: "voice-1", name: "Meeting", type: 2 }],
+    voiceReaders: async () => ({ roleIds: [], revision: 0 }),
+  });
   jest
     .mocked(updateMeetingProcessingMessage)
     .mockResolvedValue(
@@ -237,9 +245,24 @@ beforeEach(() => {
   });
 });
 
+test("a recent guild session cannot bypass a revoked portal role", async () => {
+  mockedGetMeeting.mockReturnValue(makeLiveMeeting());
+  mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
+  mockedEnsureManageGuildWithUserToken.mockResolvedValue(true);
+  jest.mocked(resolveGuildReader).mockResolvedValue(false);
+  const { server, baseUrl } = createServer(true);
+  try {
+    const response = await requestJson(
+      baseUrl + "/api/live/guild-1/meeting-1/status",
+    );
+    expect(response.statusCode).toBe(403);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test("rejects new live transcript streams when transcript access is disabled", async () => {
   mockedGetMeeting.mockReturnValue(makeLiveMeeting());
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedResolveServerMeetingArtifactAccess.mockResolvedValue({
     transcriptAccessEnabled: false,
@@ -281,7 +304,6 @@ test("streams fallback init payload with leased channel name and live descriptio
     expiresAt: 1771102920,
   });
   mockedIsLeaseActive.mockReturnValue(true);
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
 
   const { server, baseUrl } = createServer(true);
@@ -335,7 +357,6 @@ test("streams remote status event with endedAt", async () => {
   mockedIsLeaseActive.mockImplementation(
     (lease) => lease.leaseExpiresAt >= Math.floor(Date.now() / 1000),
   );
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
 
   const { server, baseUrl } = createServer(true);
@@ -353,7 +374,6 @@ test("streams remote status event with endedAt", async () => {
 
 test("does not serve a completed meeting's retained in-memory timeline", async () => {
   mockedGetMeeting.mockReturnValue({ ...makeLiveMeeting(), finished: true });
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedBuildLiveMeetingMeta.mockReturnValue(
     makeMeta({
@@ -382,7 +402,6 @@ test("does not serve a completed meeting's retained in-memory timeline", async (
 test("streams init payload for live meeting", async () => {
   const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedBuildLiveMeetingMeta.mockReturnValue(makeMeta());
   mockedBuildLiveMeetingTimelineEvents.mockReturnValue([makeEvent()]);
@@ -400,12 +419,9 @@ test("streams init payload for live meeting", async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  expect(mockedEnsureUserInGuild).toHaveBeenCalledWith(
-    "token",
-    "guild-1",
-    expect.objectContaining({ session: expect.any(Object) }),
-  );
+  expect(resolveGuildReader).toHaveBeenCalledWith("guild-1", "user-1");
   expect(mockedEnsureUserCanConnectChannel).toHaveBeenCalledWith({
+    snapshot: expect.any(Object),
     guildId: "guild-1",
     channelId: "voice-1",
     userId: "user-1",
@@ -414,7 +430,6 @@ test("streams init payload for live meeting", async () => {
 
 test("streams revised and removed transcript segments", async () => {
   mockedGetMeeting.mockReturnValue(makeLiveMeeting());
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(true);
   mockedBuildLiveMeetingMeta.mockReturnValue(makeMeta());
   mockedResolveLiveMeetingAttendees.mockReturnValue([]);
@@ -659,7 +674,6 @@ test("queues remote meeting end request via active lease", async () => {
 test("returns 403 when user cannot connect to the voice channel", async () => {
   const meeting = makeLiveMeeting();
   mockedGetMeeting.mockReturnValue(meeting);
-  mockedEnsureUserInGuild.mockResolvedValue(true);
   mockedEnsureUserCanConnectChannel.mockResolvedValue(false);
 
   const { server, baseUrl } = createServer(true);

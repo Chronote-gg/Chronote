@@ -1,3 +1,7 @@
+import {
+  ensureUserCanAccessMeeting,
+  type MeetingAccessContext,
+} from "../services/meetingAccessService";
 import { isRestrictedGuildMeeting } from "../utils/meetingVisibility";
 import { readSavedMeetingForInteraction } from "./savedMeetingInteraction";
 import { waitForAbortable } from "../utils/waitForAbortable";
@@ -55,7 +59,11 @@ function meetingForTagControl(guildId: string | null, messageId: string) {
     : null;
 }
 
-async function readTagSuggestions(guildId: string, signal: AbortSignal) {
+async function readTagSuggestions(
+  guildId: string,
+  userId: string,
+  signal: AbortSignal,
+) {
   const recent = await listRecentMeetingsForGuildService(guildId, 18, {
     signal,
   });
@@ -67,24 +75,36 @@ async function readTagSuggestions(guildId: string, signal: AbortSignal) {
       getMeetingHistoryService(guildId, row.channelId_timestamp, signal),
     ),
   );
-  return topTags(
-    current.flatMap((row) =>
-      row &&
-      !row.archivedAt &&
-      row.status !== "cancelled" &&
-      !isRestrictedGuildMeeting(row)
-        ? [row]
-        : [],
-    ),
-    8,
-  );
+  const readers: MeetingAccessContext = new Map();
+  const rows = [];
+  for (const row of current) {
+    signal.throwIfAborted();
+    if (
+      !row ||
+      row.archivedAt ||
+      row.status === "cancelled" ||
+      isRestrictedGuildMeeting(row)
+    )
+      continue;
+    if (
+      await ensureUserCanAccessMeeting({
+        purpose: "browse",
+        guildId,
+        userId,
+        meeting: row,
+        accessContext: readers,
+      })
+    )
+      rows.push(row);
+  }
+  return topTags(rows, 8);
 }
 
-async function getTagSuggestionHint(guildId: string) {
+async function getTagSuggestionHint(guildId: string, userId: string) {
   const signal = AbortSignal.timeout(650);
   try {
     const top = await waitForAbortable(signal, () =>
-      readTagSuggestions(guildId, signal),
+      readTagSuggestions(guildId, userId, signal),
     );
     if (top.length) return (" | Common tags: " + top.join(", ")).slice(0, 90);
   } catch (error) {
@@ -108,7 +128,7 @@ export async function handleEditTagsButton(interaction: ButtonInteraction) {
     : "e.g., sprint, ttrpg, Q1-planning";
 
   const hint = interaction.guildId
-    ? await getTagSuggestionHint(interaction.guildId)
+    ? await getTagSuggestionHint(interaction.guildId, interaction.user.id)
     : "";
   const textInput = new TextInputBuilder()
     .setCustomId(TAG_INPUT_ID)

@@ -94,7 +94,7 @@ const meetingAt = (at: string, notes: string): MeetingHistory => ({
   notes,
 });
 
-test("builds the notes input from current server settings and only earlier meetings", async () => {
+test("builds the notes input from current server settings without importing other meetings", async () => {
   jest
     .mocked(listRecentMeetingsForChannelService)
     .mockResolvedValue([
@@ -123,7 +123,8 @@ test("builds the notes input from current server settings and only earlier meeti
   expect(variables.formattedContext).toEqual(
     expect.stringContaining("Channel rules"),
   );
-  expect(variables.formattedContext).toEqual(
+  expect(listRecentMeetingsForChannelService).not.toHaveBeenCalled();
+  expect(variables.formattedContext).not.toEqual(
     expect.stringContaining("Earlier synthetic notes"),
   );
   expect(variables.formattedContext).not.toEqual(

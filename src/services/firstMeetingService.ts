@@ -1,6 +1,5 @@
 import { TRPCError } from "@trpc/server";
 import { getActiveMeetingLease } from "../db";
-import { CONFIG_KEYS } from "../config/keys";
 import type { ActiveMeetingLease, MeetingHistory } from "../types/db";
 import type {
   FirstMeetingState,
@@ -21,10 +20,6 @@ import {
   getMeetingHistoryService,
   listRecentMeetingsForGuildService,
 } from "./meetingHistoryService";
-import {
-  getSnapshotBoolean,
-  resolveConfigSnapshot,
-} from "./unifiedConfigService";
 
 const RECENT_MEETING_LIMIT = 50;
 
@@ -183,11 +178,6 @@ export async function getFirstMeetingState(input: {
   userId: string;
   historyId?: string;
 }): Promise<FirstMeetingState> {
-  const snapshot = await resolveConfigSnapshot({ guildId: input.guildId });
-  const attendeeOverrideEnabled = getSnapshotBoolean(
-    snapshot,
-    CONFIG_KEYS.meetings.attendeeAccessEnabled,
-  );
   const rows = input.historyId
     ? [await getMeetingHistoryService(input.guildId, input.historyId)]
     : await listRecentMeetingsForGuildService(
@@ -213,10 +203,10 @@ export async function getFirstMeetingState(input: {
     )
       continue;
     const allowed = await ensureUserCanAccessMeeting({
+      purpose: "browse",
       guildId: input.guildId,
       userId: input.userId,
       meeting: history,
-      attendeeOverrideEnabled,
       accessContext,
     });
     if (allowed === null) permissionUnavailable();

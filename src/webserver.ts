@@ -17,6 +17,7 @@ import * as trpcExpress from "@trpc/server/adapters/express";
 import { registerBillingRoutes } from "./api/billing";
 import { registerDesktopRoutes } from "./api/desktop";
 import { registerGuildRoutes } from "./api/guilds";
+import { registerMeetingAudio } from "./api/meetingAudio";
 import { registerLiveMeetingRoutes } from "./api/liveMeetings";
 import { getMcpServerCard, registerMcpRoutes } from "./api/mcp";
 import { registerMockStorageRoutes } from "./api/mockStorage";
@@ -505,6 +506,7 @@ export function setupWebServer(
   registerBillingRoutes(app, stripe);
   registerGuildRoutes(app);
   registerLiveMeetingRoutes(app);
+  registerMeetingAudio(app);
 
   if (healthServer) {
     healthServer.activate(app);

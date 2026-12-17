@@ -1,5 +1,10 @@
+import { currentMember } from "../../src/testSupport/meetingReader";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: async () => currentMember(),
+}));
 import {
   askWithConversation,
+  canReadSavedAskSources,
   getAskConversationWithMessages,
   getSharedConversationWithMessages,
   listAskConversations,
@@ -56,9 +61,14 @@ describe("askConversationService archive", () => {
 describe("askConversationService flow", () => {
   beforeEach(() => {
     resetMockStore();
+    const store = getMockStore();
+    for (const source of store.meetingHistoryByGuild.get(
+      store.userGuilds[0].id,
+    ) ?? [])
+      source.additionalReaderIds = [store.user.id, "viewer"];
     mockedAnswerQuestionService.mockResolvedValue({
       answer: "Answer from Chronote.",
-      sourceMeetingIds: ["voice-1#2025-01-01T00:00:00.000Z"],
+      sourceMeetingIds: [],
     });
   });
 
@@ -129,10 +139,10 @@ describe("askConversationService flow", () => {
       userId,
       guildId,
       conversationId: privateConversation.id,
-      visibility: "public",
+      visibility: "server",
       sharedByTag: "MockUser",
     });
-    expect(shared?.visibility).toBe("public");
+    expect(shared?.visibility).toBe("server");
     const sharedList = await listSharedAskConversations(guildId, "viewer");
     expect(
       sharedList.some((conv) => conv.conversationId === privateConversation.id),
@@ -153,12 +163,65 @@ describe("askConversationService flow", () => {
     ).toBe(false);
   });
 
+  it("checks separate citation servers even when meeting keys match", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const meeting = store.meetingHistoryByGuild.get(guildId)![0];
+    meeting.additionalReaderIds = [store.user.id];
+    const meetingId = meeting.channelId_timestamp;
+    const citations = [
+      { index: 1, meetingId, serverId: "inaccessible-server" },
+      { index: 2, meetingId, serverId: guildId },
+    ];
+    await expect(
+      canReadSavedAskSources(guildId, [{ citations }], store.user.id),
+    ).resolves.toBe(false);
+  });
+
+  it("withholds a saved answer after any source becomes unreadable", async () => {
+    const store = getMockStore();
+    const guildId = store.userGuilds[0].id;
+    const userId = store.user.id;
+    const sources = store.meetingHistoryByGuild.get(guildId)!.slice(0, 2);
+    expect(sources).toHaveLength(2);
+    for (const source of sources) source.additionalReaderIds = [userId];
+    mockedAnswerQuestionService.mockResolvedValue({
+      answer: "Private answer",
+      sourceMeetingIds: sources.map((source) => source.channelId_timestamp),
+    });
+    const input = { userId, guildId, question: "Review both" };
+    const { conversationId } = await askWithConversation(input);
+    const get = () =>
+      getAskConversationWithMessages(userId, guildId, conversationId);
+    expect(await get()).toBeDefined();
+    await expect(
+      setAskConversationVisibility({
+        ...input,
+        conversationId,
+        visibility: "public",
+      }),
+    ).resolves.toBeUndefined();
+    sources[1].restrictedUserIds = [];
+    expect(await get()).toBeUndefined();
+    expect(
+      (await listAskConversations(userId, guildId)).some(
+        (c) => c.id === conversationId,
+      ),
+    ).toBe(false);
+    await expect(
+      askWithConversation({ ...input, conversationId }),
+    ).rejects.toThrow("access");
+    delete sources[1].restrictedUserIds;
+    store.meetingHistoryByGuild.set(guildId, [sources[0]]);
+    expect(await get()).toBeUndefined();
+  });
   it("rechecks meeting access for saved answers, including existing shares", async () => {
     const store = getMockStore();
     const guildId = store.userGuilds[0].id;
     const userId = store.user.id;
     const meeting = store.meetingHistoryByGuild.get(guildId)?.[0];
     if (!meeting) throw new Error("Missing meeting fixture");
+    meeting.additionalReaderIds = [userId, "viewer"];
     mockedAnswerQuestionService.mockResolvedValue({
       answer: "This answer derives from the meeting.",
       sourceMeetingIds: [meeting.channelId_timestamp],
@@ -177,12 +240,20 @@ describe("askConversationService flow", () => {
       });
     expect((await share())?.visibility).toBe("server");
     expect(
-      await getSharedConversationWithMessages(guildId, conversationId),
+      await getSharedConversationWithMessages(
+        guildId,
+        conversationId,
+        "viewer",
+      ),
     ).toBeDefined();
 
     meeting.restrictedUserIds = [userId];
     expect(
-      await getSharedConversationWithMessages(guildId, conversationId),
+      await getSharedConversationWithMessages(
+        guildId,
+        conversationId,
+        "viewer",
+      ),
     ).toBeUndefined();
     expect(
       (await listSharedAskConversations(guildId, "viewer")).some(
@@ -201,7 +272,11 @@ describe("askConversationService flow", () => {
 
     delete meeting.restrictedUserIds;
     expect(
-      await getSharedConversationWithMessages(guildId, conversationId),
+      await getSharedConversationWithMessages(
+        guildId,
+        conversationId,
+        "viewer",
+      ),
     ).toBeDefined();
   });
 

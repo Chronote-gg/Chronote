@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import { currentMember } from "../src/testSupport/meetingReader";
+jest.mock("../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: async () => currentMember(),
+}));
 import type { Server } from "node:http";
 
 jest.mock("../src/services/sessionStore", () => ({

@@ -1,3 +1,4 @@
+import { invalidateGuildAccess } from "./guildAccessWatch";
 import { createHash } from "crypto";
 import type {
   DiscordChannel,
@@ -163,8 +164,10 @@ export const getGuildMemberCached = async (
     shouldFallbackDiscordCache,
   );
 
-export const invalidateDiscordGuildCache = async (guildId: string) =>
-  cache.invalidateAll(refs.guild(guildId));
+export const invalidateDiscordGuildCache = async (guildId: string) => {
+  invalidateGuildAccess(guildId);
+  return cache.invalidateAll(refs.guild(guildId));
+};
 
 export const invalidateDiscordUserCache = async (userId: string) =>
   cache.invalidateAll(refs.user(`u:${userId}`));

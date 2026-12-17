@@ -139,7 +139,7 @@ function PublicMeetingBody({
           This shared meeting is unavailable.
         </Text>
         {needsAuthHint ? (
-          <AuthBanner message="Connect Discord to view this meeting if it is shared server-only." />
+          <AuthBanner message="Sign in with Discord to check your access to this meeting." />
         ) : null}
       </Stack>
     );
@@ -152,7 +152,6 @@ function PublicMeetingBody({
         description={`${new Date(meeting.timestamp).toLocaleString()} | ${meeting.capture?.kind === "interrupted" && !meeting.capture.endedAt ? "Unknown duration" : formatDuration(meeting.duration)}`}
       />
 
-      <AuthBanner message="Connect Discord to browse your own meeting library." />
       {share?.sharedByTag ? (
         <Text size="sm" c="dimmed">
           Shared by {share.sharedByTag}

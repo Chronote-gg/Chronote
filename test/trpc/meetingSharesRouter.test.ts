@@ -1,16 +1,26 @@
+import { currentMember } from "../../src/testSupport/meetingReader";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+import { checkUserMeetingAccess } from "../../src/services/meetingAccessService";
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
+jest.mock("../../src/services/meetingAccessService", () => ({
+  ...jest.requireActual<object>("../../src/services/meetingAccessService"),
+  checkUserMeetingAccess: jest.fn(),
+}));
+jest.mock("../../src/services/discordService", () => ({
+  ...jest.requireActual<object>("../../src/services/discordService"),
+  listGuildChannels: async () => [],
+}));
 import type { Request, Response } from "express";
 import type { MeetingHistory } from "../../src/types/db";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { appRouter } from "../../src/trpc/router";
 import {
   ensureBotInGuild,
-  ensureManageGuildWithUserToken,
   ensureUserInGuild,
 } from "../../src/services/guildAccessService";
-import {
-  ensureUserCanManageChannel,
-  ensureUserCanViewChannel,
-} from "../../src/services/discordPermissionsService";
+import { ensureUserCanManageChannel } from "../../src/services/discordPermissionsService";
 import {
   getSnapshotEnum,
   resolveConfigSnapshot,
@@ -27,13 +37,11 @@ import {
 } from "../../src/services/meetingShareService";
 
 jest.mock("../../src/services/guildAccessService", () => ({
-  ensureManageGuildWithUserToken: jest.fn(),
   ensureUserInGuild: jest.fn(),
   ensureBotInGuild: jest.fn(),
 }));
 
 jest.mock("../../src/services/discordPermissionsService", () => ({
-  ensureUserCanViewChannel: jest.fn(),
   ensureUserCanManageChannel: jest.fn(),
 }));
 
@@ -99,11 +107,11 @@ const sharedPayload: SharedMeetingPayload = {
 describe("meetingShares router", () => {
   const mockedEnsureUserInGuild = jest.mocked(ensureUserInGuild);
   const mockedEnsureBotInGuild = jest.mocked(ensureBotInGuild);
-  const mockedEnsureManageGuild = jest.mocked(ensureManageGuildWithUserToken);
+  const principal = jest.mocked(readGuildPrincipal);
   const mockedEnsureUserCanManageChannel = jest.mocked(
     ensureUserCanManageChannel,
   );
-  const mockedEnsureUserCanViewChannel = jest.mocked(ensureUserCanViewChannel);
+  const read = jest.mocked(checkUserMeetingAccess);
   const mockedResolveConfigSnapshot = jest.mocked(resolveConfigSnapshot);
   const mockedGetSnapshotEnum = jest.mocked(getSnapshotEnum);
   const mockedGetMeetingHistory = jest.mocked(getMeetingHistoryService);
@@ -120,9 +128,9 @@ describe("meetingShares router", () => {
     jest.resetAllMocks();
     mockedEnsureUserInGuild.mockResolvedValue(true);
     mockedEnsureBotInGuild.mockResolvedValue(true);
-    mockedEnsureManageGuild.mockResolvedValue(true);
+    principal.mockResolvedValue({ ...currentMember(), canManage: true });
     mockedEnsureUserCanManageChannel.mockResolvedValue(true);
-    mockedEnsureUserCanViewChannel.mockResolvedValue(true);
+    read.mockResolvedValue({ allowed: true, via: "attendee", scope: "server" });
     mockedResolveConfigSnapshot.mockResolvedValue({
       values: {},
       missingRequired: [],
@@ -138,7 +146,7 @@ describe("meetingShares router", () => {
       guildId: "guild-1",
       meetingId: "meeting-1",
       shareId: "share-1",
-      visibility: "public",
+      visibility: "server",
       sharedAt: "2025-01-01T00:00:00.000Z",
       sharedByUserId: "user-1",
       sharedByTag: "tester",
@@ -161,7 +169,7 @@ describe("meetingShares router", () => {
     });
   });
 
-  test("requires public acknowledgment before enabling public sharing", async () => {
+  test("rejects new public sharing even when acknowledged", async () => {
     mockedGetSnapshotEnum.mockReturnValue("public");
 
     await expect(
@@ -169,8 +177,9 @@ describe("meetingShares router", () => {
         serverId: "guild-1",
         meetingId: "meeting-1",
         visibility: "public",
+        acknowledgePublic: true,
       }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(mockedSetVisibility).not.toHaveBeenCalled();
   });
 
@@ -198,7 +207,7 @@ describe("meetingShares router", () => {
   });
 
   test("requires manage channel permission for auto-record meetings", async () => {
-    mockedEnsureManageGuild.mockResolvedValue(false);
+    principal.mockResolvedValue(currentMember());
     mockedEnsureUserCanManageChannel.mockResolvedValue(false);
     mockedGetMeetingHistory.mockResolvedValue(
       buildMeeting({
@@ -221,7 +230,7 @@ describe("meetingShares router", () => {
 
   test("allows auto-record meeting creator to share without manage channel", async () => {
     const user = getMockUser();
-    mockedEnsureManageGuild.mockResolvedValue(false);
+    principal.mockResolvedValue(currentMember());
     mockedEnsureUserCanManageChannel.mockResolvedValue(false);
     mockedGetMeetingHistory.mockResolvedValue(
       buildMeeting({
@@ -241,7 +250,7 @@ describe("meetingShares router", () => {
   });
 
   test("requires share permission before returning share state", async () => {
-    mockedEnsureManageGuild.mockResolvedValue(false);
+    principal.mockResolvedValue(currentMember());
     mockedGetMeetingHistory.mockResolvedValue(
       buildMeeting({
         meetingCreatorId: "someone-else",
@@ -335,7 +344,7 @@ describe("meetingShares router", () => {
       return sharedPayload;
     });
     await expect(
-      buildCaller().meetingShares.getPublicMeeting({
+      buildCaller().meetingShares.getSharedMeeting({
         serverId: "guild-1",
         shareId: "share-1",
       }),
@@ -361,17 +370,57 @@ describe("meetingShares router", () => {
     expect(mockedSetVisibility).not.toHaveBeenCalled();
   });
 
-  test("shared endpoint requires channel view access", async () => {
-    mockedEnsureUserCanViewChannel.mockResolvedValue(false);
-
+  test("public links cannot bypass membership even under a legacy public policy", async () => {
+    const input = { serverId: "guild-1", shareId: "share-1" };
+    await expect(
+      buildCaller().meetingShares.getPublicMeeting(input),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mockedGetShareById).not.toHaveBeenCalled();
+    expect(mockedBuildSharedPayload).not.toHaveBeenCalled();
+  });
+  test("a manager can revoke without opening the meeting, but cannot issue or rotate a link", async () => {
+    const input = { serverId: "guild-1", meetingId: "meeting-1" };
+    const caller = buildCaller().meetingShares;
+    read.mockResolvedValue({ allowed: false, missing: [] });
+    await expect(
+      caller.setVisibility({ ...input, visibility: "server" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(caller.rotate(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(caller.getShareState(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(mockedSetVisibility).not.toHaveBeenCalled();
+    await caller.setVisibility({ ...input, visibility: "private" });
+    expect(mockedSetVisibility).toHaveBeenCalledWith(
+      expect.objectContaining({ visibility: "private" }),
+    );
+  });
+  test("rechecks the share after loading so rotation interrupts a pending response", async () => {
+    mockedBuildSharedPayload.mockImplementationOnce(async () => {
+      mockedGetShareById.mockResolvedValue(undefined);
+      return sharedPayload;
+    });
     await expect(
       buildCaller().meetingShares.getSharedMeeting({
         serverId: "guild-1",
         shareId: "share-1",
       }),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      message: "Channel access required",
-    });
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mockedBuildSharedPayload).toHaveBeenCalledTimes(1);
+  });
+  test("only the ordinary browsing rules can read a signed-in share", async () => {
+    read.mockResolvedValue({ allowed: false, missing: [] });
+    await expect(
+      buildCaller().meetingShares.getSharedMeeting({
+        serverId: "guild-1",
+        shareId: "share-1",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "browse" }),
+    );
+    expect(mockedBuildSharedPayload).not.toHaveBeenCalled();
   });
 });

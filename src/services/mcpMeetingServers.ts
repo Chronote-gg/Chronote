@@ -1,3 +1,5 @@
+import type { MeetingAccessContext } from "./guildReaderService";
+import { discoverPortalGuilds } from "./portalAudienceService";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import { buildCacheKey, cache, withCache } from "./cacheService";
 import { config } from "./configService";
@@ -66,13 +68,31 @@ const cachedMcpServersForUser = cache.define(
 const shouldFallbackMcpServerCache = (error: unknown) =>
   !(error instanceof McpMeetingAccessError);
 
-export async function listMcpServersForUser(userId: string) {
-  return withCache(
+export async function listMcpServersForUser(
+  userId: string,
+  context?: MeetingAccessContext,
+) {
+  const candidates = await withCache(
     "listMcpServersForUser",
     () => cachedMcpServersForUser({ userId }),
     () => listMcpServersForUserUncached(userId),
     shouldFallbackMcpServerCache,
   );
+  return visibleServers(candidates, userId, context);
+}
+
+async function visibleServers(
+  candidates: { id: string; name: string; icon?: string | null }[],
+  userId: string,
+  context?: MeetingAccessContext,
+) {
+  const visible = await discoverPortalGuilds(
+    candidates,
+    userId,
+    "browse",
+    context,
+  );
+  return visible.map(({ id, name, icon }) => ({ id, name, icon }));
 }
 
 /**
@@ -81,14 +101,19 @@ export async function listMcpServersForUser(userId: string) {
  * cross-guild membership scan would add a request per guild Chronote is in and
  * let an unrelated rate limit fail a call whose answer is already known.
  */
-export async function listMcpServersForToken(input: {
-  userId: string;
-  restriction?: McpTokenRestriction;
-}) {
+export async function listMcpServersForToken(
+  input: {
+    userId: string;
+    restriction?: McpTokenRestriction;
+  },
+  context?: MeetingAccessContext,
+) {
   const { restriction } = input;
-  if (!restriction) return listMcpServersForUser(input.userId);
+  if (!restriction) return listMcpServersForUser(input.userId, context);
   const guilds = await listBotGuildsCached();
-  return guilds
-    .filter((guild) => guild.id === restriction.guildId)
-    .map((guild) => ({ id: guild.id, name: guild.name, icon: guild.icon }));
+  return visibleServers(
+    guilds.filter((guild) => guild.id === restriction.guildId),
+    input.userId,
+    context,
+  );
 }

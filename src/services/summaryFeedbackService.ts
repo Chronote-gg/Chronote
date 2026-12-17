@@ -1,7 +1,4 @@
-import {
-  isExplicitMeetingReader,
-  isRestrictedGuildMeeting,
-} from "../utils/meetingVisibility";
+import { ensureUserCanAccessMeeting } from "./meetingAccessService";
 import { getFeedbackRepository } from "../repositories/feedbackRepository";
 import { captureEvent } from "./analyticsService";
 import type {
@@ -50,8 +47,12 @@ export async function submitMeetingSummaryFeedback(params: {
 
   if (
     history &&
-    isRestrictedGuildMeeting(history) &&
-    !isExplicitMeetingReader(history, params.userId)
+    !(await ensureUserCanAccessMeeting({
+      purpose: "browse",
+      guildId: params.guildId,
+      userId: params.userId,
+      meeting: history,
+    }))
   ) {
     return { ok: false as const, historyFound: true };
   }

@@ -1,4 +1,8 @@
 import {
+  meetingReaderFields,
+  type MeetingReaders,
+} from "../utils/meetingVisibility";
+import {
   ConditionalCheckFailedException,
   UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb";
@@ -28,10 +32,7 @@ export function canManageSavedMeetingAccess(meeting: MeetingHistory): boolean {
   );
 }
 
-function writeMockAccess(
-  meeting: MeetingHistory,
-  restrictedUserIds: string[] | null,
-) {
+function writeMockAccess(meeting: MeetingHistory, readers: MeetingReaders) {
   const rows = getMockStore().meetingHistoryByGuild.get(meeting.guildId);
   const row = rows?.find(
     (item) => item.channelId_timestamp === meeting.channelId_timestamp,
@@ -46,8 +47,8 @@ function writeMockAccess(
     return false;
 
   row.accessVersion = version + 1;
-  row.restrictedUserIds = restrictedUserIds ?? undefined;
-  if (restrictedUserIds !== null) {
+  Object.assign(row, meetingReaderFields(readers));
+  if (readers.mode === "selected") {
     row.accessPublicationPaused = true;
     delete row.updateDeliveryQueue;
     delete row.updateDeliveryDueAt;
@@ -57,12 +58,13 @@ function writeMockAccess(
 
 function accessWrite(
   meeting: MeetingHistory,
-  restrictedUserIds: string[] | null,
+  readers: MeetingReaders,
   historyTable: string,
 ) {
   const { guildId, channelId_timestamp, status, accessVersion = 0 } = meeting;
   const legacy = status == null;
-  const restore = restrictedUserIds === null;
+  const restore = readers.mode === "inherit";
+  const fields = meetingReaderFields(readers);
   return new UpdateItemCommand({
     TableName: historyTable,
     Key: marshall({ guildId, channelId_timestamp }),
@@ -80,8 +82,8 @@ function accessWrite(
       "(attribute_not_exists(publicationRepair.#kind) OR publicationRepair.#kind <> :running)",
     ].join(" AND "),
     UpdateExpression: restore
-      ? "SET accessVersion = :next REMOVE restrictedUserIds"
-      : "SET accessVersion = :next, restrictedUserIds = :users, accessPublicationPaused = :paused REMOVE updateDeliveryQueue, updateDeliveryDueAt",
+      ? "SET accessVersion = :next, additionalReaderIds = :additional, readerRoleIds = :roles REMOVE restrictedUserIds"
+      : "SET accessVersion = :next, additionalReaderIds = :additional, readerRoleIds = :roles, restrictedUserIds = :users, accessPublicationPaused = :paused REMOVE updateDeliveryQueue, updateDeliveryDueAt",
     ExpressionAttributeNames: {
       "#status": "status",
       "#finish": "finish",
@@ -98,7 +100,9 @@ function accessWrite(
         ":status": status ?? undefined,
         ":running": "running",
         ":uncertain": "uncertain",
-        ":users": restrictedUserIds ?? undefined,
+        ":users": fields.restrictedUserIds,
+        ":additional": fields.additionalReaderIds,
+        ":roles": fields.readerRoleIds,
         ":paused": restore ? undefined : true,
       },
       { removeUndefinedValues: true },
@@ -106,17 +110,27 @@ function accessWrite(
   });
 }
 
+export function readersFromChange(
+  change: MeetingReaders | string[] | null,
+): MeetingReaders {
+  if (change === null) return { mode: "inherit", userIds: [], roleIds: [] };
+  return Array.isArray(change)
+    ? { mode: "selected", userIds: change, roleIds: [] }
+    : change;
+}
+
 export async function updateSavedMeetingAccess(
   meeting: MeetingHistory,
-  restrictedUserIds: string[] | null,
+  change: MeetingReaders | string[] | null,
   client = dynamoDbClient,
   historyTable = tableName("MeetingHistoryTable"),
 ): Promise<boolean> {
   if (!canManageSavedMeetingAccess(meeting)) return false;
-  if (config.mock.enabled) return writeMockAccess(meeting, restrictedUserIds);
+  const readers = readersFromChange(change);
+  if (config.mock.enabled) return writeMockAccess(meeting, readers);
 
   try {
-    await client.send(accessWrite(meeting, restrictedUserIds, historyTable));
+    await client.send(accessWrite(meeting, readers, historyTable));
     return true;
   } catch (error) {
     if (error instanceof ConditionalCheckFailedException) return false;

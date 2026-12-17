@@ -1,3 +1,4 @@
+import type { MeetingAccessContext } from "./guildReaderService";
 import { createHash } from "node:crypto";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import type { MeetingBrowseFilters } from "../types/meetingBrowse";
@@ -340,10 +341,14 @@ export async function prepareMcpMeetingBrowse(
   input = prepared.input;
   const { browse, legacyRange, filters, requestFingerprint } = prepared;
   let state = prepared.state;
-  const allServers = await listMcpServersForToken({
-    userId: input.userId,
-    restriction: input.restriction,
-  });
+  const accessContext: MeetingAccessContext = new Map();
+  const allServers = await listMcpServersForToken(
+    {
+      userId: input.userId,
+      restriction: input.restriction,
+    },
+    accessContext,
+  );
   const servers = filterMcpServers(allServers, filters.serverIds);
   const sharedGuildIds = allServers.map((server) => server.id);
   if (!state) {
@@ -373,5 +378,13 @@ export async function prepareMcpMeetingBrowse(
         timeZoneOffsetMinutes: input.timeZoneOffsetMinutes,
       };
   }
-  return { input, browse, filters, state, sharedGuildIds, allServers };
+  return {
+    input,
+    browse,
+    filters,
+    state,
+    sharedGuildIds,
+    allServers,
+    accessContext,
+  };
 }

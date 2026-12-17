@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import { ensureUserCanAccessMeeting } from "../../src/services/meetingAccessService";
+jest.mock("../../src/services/meetingAccessService", () => ({
+  ensureUserCanAccessMeeting: jest.fn(async () => true),
+}));
 jest.mock("../../src/services/meetingUpdateService", () => ({
   updateMeeting: jest.fn(async () => ({ kind: "saved" })),
 }));
@@ -145,4 +149,15 @@ test("held correction summary cannot initiate canonical update after interaction
   await run.catch(() => {});
   expect(updateMeeting).not.toHaveBeenCalled();
   expect(interaction.editReply).toHaveBeenCalledTimes(priorReplies);
+});
+
+test("does not run a correction after the submitter loses meeting access", async () => {
+  jest.mocked(ensureUserCanAccessMeeting).mockResolvedValueOnce(false);
+  const request = modal();
+  await handleNotesCorrectionModal(request);
+  expect(request.editReply).toHaveBeenCalledWith(
+    expect.objectContaining({
+      content: expect.stringContaining("unavailable"),
+    }),
+  );
 });

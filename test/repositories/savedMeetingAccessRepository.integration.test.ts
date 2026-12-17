@@ -57,6 +57,59 @@ describeLocalDynamo("saved meeting access in DynamoDB", () => {
     return Item ? unmarshall(Item) : undefined;
   };
 
+  it("persists role-only restrictions and restores inherited access without retaining those grants", async () => {
+    await seed(saved);
+    const readers = {
+      mode: "selected" as const,
+      userIds: [],
+      roleIds: ["role"],
+    };
+    expect(
+      await updateSavedMeetingAccess(saved, readers, client, table.TableName),
+    ).toBe(true);
+    expect(await read()).toMatchObject({
+      restrictedUserIds: [],
+      readerRoleIds: ["role"],
+      accessVersion: 1,
+      accessPublicationPaused: true,
+    });
+    expect(
+      await updateSavedMeetingAccess(
+        { ...saved, accessVersion: 1 },
+        { mode: "inherit", userIds: ["reader"], roleIds: [] },
+        client,
+        table.TableName,
+      ),
+    ).toBe(true);
+    const row = await read();
+    expect(row).not.toHaveProperty("restrictedUserIds");
+    expect(row).toMatchObject({
+      additionalReaderIds: ["reader"],
+      accessVersion: 2,
+    });
+    expect(row?.readerRoleIds ?? []).toEqual([]);
+  });
+
+  it("adds readers without disturbing delivery for a meeting following defaults", async () => {
+    await seed(saved);
+    expect(
+      await updateSavedMeetingAccess(
+        saved,
+        { mode: "inherit", userIds: ["person"], roleIds: ["role"] },
+        client,
+        table.TableName,
+      ),
+    ).toBe(true);
+    const row = await read();
+    expect(row).not.toHaveProperty("restrictedUserIds");
+    expect(row).not.toHaveProperty("accessPublicationPaused");
+    expect(row).toMatchObject({
+      readerRoleIds: ["role"],
+      additionalReaderIds: ["person"],
+      updateDeliveryQueue: saved.updateDeliveryQueue,
+    });
+  });
+
   it("commits one concurrent restriction, clears pending publication, and increments the version on restore", async () => {
     await seed(saved);
     const first = ["100000000000000003"];

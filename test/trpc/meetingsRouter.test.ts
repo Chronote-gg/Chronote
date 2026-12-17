@@ -84,6 +84,60 @@ describe("meetings router detail", () => {
     mockedGetMeetingHistory.mockResolvedValue(row);
   });
 
+  test("opens a selected meeting without disclosing the server library", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(
+      createRouterMeeting({
+        notes: "Reader copy",
+        audioS3Key: "audio/file",
+        notesChannelId: "text-1",
+        readerRoleIds: ["reader"],
+      }),
+    );
+    mockedCheckMeetingAccess.mockResolvedValueOnce({
+      allowed: true,
+      via: "meeting_role",
+      scope: "meeting",
+    });
+    const input = { serverId: "guild-1", meetingId };
+    const result = await buildCaller().meetings.openLink(input);
+    expect(result).toMatchObject({
+      accessScope: "meeting",
+      meeting: {
+        notes: "Reader copy",
+        audioUrl: expect.stringContaining("/api/meetings/"),
+      },
+    });
+    expect(result.meeting).not.toHaveProperty("notesChannelId");
+    expect(result.meeting).not.toHaveProperty("updateDelivery");
+    expect(mockedCheckMeetingAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "direct" }),
+    );
+    expect(mockedListGuildChannels).not.toHaveBeenCalled();
+    expect(mockedGetSummaryFeedback).not.toHaveBeenCalled();
+    mockedCheckMeetingAccess.mockResolvedValue({ allowed: false, missing: [] });
+    await expect(buildCaller().meetings.detail(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(mockedCheckMeetingAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({ purpose: "browse" }),
+    );
+    await expect(buildCaller().meetings.openLink(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+  });
+
+  test("sends a library reader to the drawer without fetching artifacts twice", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(
+      createRouterMeeting({ transcriptS3Key: "key" }),
+    );
+    const result = await buildCaller().meetings.openLink({
+      serverId: "guild-1",
+      meetingId,
+    });
+    expect(result).toEqual({ accessScope: "server" });
+    expect(mockedFetchJsonFromS3).not.toHaveBeenCalled();
+  });
+
   test("returns transcript, audio url, and summary feedback", async () => {
     const history = createRouterMeeting({
       participants: [{ id: "user-1", username: "Tester" }],
@@ -128,7 +182,10 @@ describe("meetings router detail", () => {
     });
 
     expect(result.meeting.transcript).toBe("Transcript text");
-    expect(result.meeting.audioUrl).toBe("https://example.com/audio.mp3");
+    expect(result.meeting.audioUrl).toBe(
+      "/api/meetings/guild-1/" + encodeURIComponent(meetingId) + "/audio",
+    );
+    expect(mockedGetSignedObjectUrl).not.toHaveBeenCalled();
     expect(result.meeting.summaryFeedback).toBe("down");
     expect(result.meeting.events).toEqual(events);
     expect(mockedGetSummaryFeedback).toHaveBeenCalledWith({

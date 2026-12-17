@@ -1,5 +1,17 @@
+import { auditMeetingAccess } from "../../services/meetingAccessAudit";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { verifyAccessRoles } from "./serverAccess";
+import {
+  accessRoles,
+  readServerAccessPolicy,
+  readVoiceChannelReaders,
+} from "../../services/serverAccessPolicy";
+import {
+  meetingReaderFields,
+  meetingReaders,
+  type MeetingReaders,
+} from "../../utils/meetingVisibility";
 import {
   getDiscordRepository,
   isDiscordApiError,
@@ -8,9 +20,13 @@ import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRe
 import {
   canManageSavedMeetingAccess,
   updateSavedMeetingAccess,
+  readersFromChange,
 } from "../../repositories/savedMeetingAccessRepository";
-import { readAttendeeAccessSetting } from "../../services/attendeeAccessSetting";
-import { resolveSummaryTextChannelId } from "../../services/meetingAccessService";
+import {
+  previewMeetingAccess,
+  resolveSummaryTextChannelId,
+  resolveVoiceChannelId,
+} from "../../services/meetingAccessService";
 import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
@@ -157,14 +173,14 @@ async function readMemberProfile(guildId: string, id: string) {
     const member = await getGuildMemberCached(guildId, id);
     return discordMemberOption(guildId, member);
   } catch {
-    // A former member keeps their grant when their current profile is unavailable.
+    // Preserve saved IDs for removal when Discord cannot return their profile.
     return undefined;
   }
 }
 
 async function selectedMembers(meeting: MeetingHistory) {
   const recorded = recordedMembers(meeting);
-  const selected = meeting.restrictedUserIds ?? Array.from(recorded.keys());
+  const selected = meetingReaders(meeting).userIds;
   const missing = selected
     .filter((id) => !recorded.get(id)?.username)
     .slice(0, MAX_MISSING_MEMBER_PROFILES);
@@ -184,6 +200,37 @@ async function selectedMembers(meeting: MeetingHistory) {
   });
 }
 
+const selectedIds = z
+  .array(discordId)
+  .max(500)
+  .transform((ids) => [...new Set(ids)]);
+const readersSchema = z.object({
+  mode: z.enum(["selected", "inherit"]),
+  userIds: selectedIds,
+  roleIds: accessRoles,
+});
+
+async function prepareMeetingReaders(
+  meeting: MeetingHistory,
+  readers: MeetingReaders,
+) {
+  const known = new Set([
+    ...recordedMembers(meeting).keys(),
+    ...meetingReaders(meeting).userIds,
+  ]);
+  await verifyAccessRoles(meeting.guildId, readers.roleIds);
+  await verifyNewMembers(
+    meeting.guildId,
+    readers.userIds.filter((id) => !known.has(id)),
+  );
+  // Index pointers only provide candidates. Prepare them before the conditional grant.
+  if (readers.userIds.length)
+    await writeMeetingUserIndexForMeetingService({
+      ...meeting,
+      ...meetingReaderFields(readers),
+    });
+}
+
 export const meetingAccessRouter = router({
   state: authedProcedure
     .input(meetingInput.extend({ includeMembers: z.boolean().optional() }))
@@ -191,25 +238,52 @@ export const meetingAccessRouter = router({
       const meeting = await getManagedMeeting(input, ctx.user.id);
       const manageable = canManageSavedMeetingAccess(meeting);
       const loadEditor = manageable && input.includeMembers === true;
-      const [members, attendeeAccessEnabled] = loadEditor
+      const voiceId = resolveVoiceChannelId(meeting);
+      const [members, policy, channel] = loadEditor
         ? await Promise.all([
             selectedMembers(meeting),
-            readAttendeeAccessSetting(meeting.guildId, null),
+            readServerAccessPolicy(meeting.guildId),
+            voiceId ? readVoiceChannelReaders(meeting.guildId, voiceId) : null,
           ])
-        : [[], null];
+        : [[], null, null];
       return {
         manageable,
         restricted: meeting.restrictedUserIds !== undefined,
         version: meeting.accessVersion ?? 0,
         members,
+        recorded: loadEditor
+          ? Array.from(recordedMembers(meeting).values())
+          : [],
+        readers: meetingReaders(meeting),
         serverRules: {
-          attendeeAccessEnabled,
+          policy,
+          channel,
+          attendeeAccessEnabled: policy?.attendees ?? null,
           requiresNotesChannelAccess:
             resolveSummaryTextChannelId(meeting) !== null,
         },
       };
     }),
 
+  preview: authedProcedure
+    .input(meetingInput.extend({ userId: discordId, readers: readersSchema }))
+    .query(async ({ ctx, input }) => {
+      const meeting = await getManagedMeeting(input, ctx.user.id);
+      if (!canManageSavedMeetingAccess(meeting)) permissionConflict();
+      const actor = {
+        guildId: input.serverId,
+        userId: input.userId,
+        accessContext: new Map(),
+      };
+      const [saved, draft] = await Promise.all([
+        previewMeetingAccess({ ...actor, meeting }),
+        previewMeetingAccess({
+          ...actor,
+          meeting: { ...meeting, ...meetingReaderFields(input.readers) },
+        }),
+      ]);
+      return { saved, draft };
+    }),
   searchMembers: authedProcedure
     .input(
       meetingInput.extend({
@@ -243,14 +317,21 @@ export const meetingAccessRouter = router({
 
   update: authedProcedure
     .input(
-      meetingInput.extend({
-        version: z
-          .number()
-          .int()
-          .nonnegative()
-          .max(Number.MAX_SAFE_INTEGER - 1),
-        restrictedUserIds: z.array(discordId).max(500).nullable(),
-      }),
+      meetingInput
+        .extend({
+          version: z
+            .number()
+            .int()
+            .nonnegative()
+            .max(Number.MAX_SAFE_INTEGER - 1),
+          restrictedUserIds: selectedIds.nullable().optional(),
+          readers: readersSchema.optional(),
+        })
+        .refine(
+          (value) =>
+            (value.readers !== undefined) !==
+            (value.restrictedUserIds !== undefined),
+        ),
     )
     .mutation(async ({ ctx, input }) => {
       const meeting = await getManagedMeeting(input, ctx.user.id);
@@ -260,29 +341,38 @@ export const meetingAccessRouter = router({
       )
         permissionConflict();
 
-      const selected =
-        input.restrictedUserIds === null
-          ? null
-          : [...new Set(input.restrictedUserIds)];
-      if (selected === null && meeting.restrictedUserIds === undefined) {
-        return { restricted: false, version: input.version };
-      }
-      if (selected) {
-        const known = new Set([
-          ...recordedMembers(meeting).keys(),
-          ...(meeting.restrictedUserIds ?? []),
-        ]);
-        const added = selected.filter((id) => !known.has(id));
-        await verifyNewMembers(input.serverId, added);
-        // Pointers never authorize reads. Prepare them before granting access, so
-        // a failed index write does not commit a grant missing from My Meetings.
-        await writeMeetingUserIndexForMeetingService({
-          ...meeting,
-          restrictedUserIds: selected,
-        });
-      }
-      if (!(await updateSavedMeetingAccess(meeting, selected)))
+      const previous = meetingReaders(meeting);
+      // Older editors cannot represent roles or additive readers.
+      if (
+        !input.readers &&
+        (previous.roleIds.length ||
+          (previous.mode === "inherit" && previous.userIds.length))
+      )
         permissionConflict();
-      return { restricted: selected !== null, version: input.version + 1 };
+      const change = input.readers ?? input.restrictedUserIds ?? null;
+      const readers = readersFromChange(change);
+      if (JSON.stringify(previous) === JSON.stringify(readers)) {
+        return {
+          restricted: readers.mode === "selected",
+          version: input.version,
+        };
+      }
+      await prepareMeetingReaders(meeting, readers);
+      const saved = await updateSavedMeetingAccess(meeting, change);
+      auditMeetingAccess({
+        action: "meeting_readers",
+        actor: ctx.user.id,
+        resource: input.meetingId,
+        guildId: input.serverId,
+        version: input.version + (saved ? 1 : 0),
+        before: previous,
+        after: readers,
+        outcome: saved ? "saved" : "conflict",
+      });
+      if (!saved) permissionConflict();
+      return {
+        restricted: readers.mode === "selected",
+        version: input.version + 1,
+      };
     }),
 });

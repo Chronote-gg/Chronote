@@ -1,3 +1,5 @@
+import type { NodeJsClient } from "@smithy/types";
+import { Readable } from "node:stream";
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -372,6 +374,7 @@ export async function getSignedUploadPost(
 
 export async function getStoredObjectMetadata(
   key: string,
+  signal?: AbortSignal,
 ): Promise<StoredObjectMetadata | undefined> {
   if (config.mock.enabled) {
     const mockObject = getMockStore().objectsByKey.get(key);
@@ -395,6 +398,7 @@ export async function getStoredObjectMetadata(
         Bucket: config.storage.transcriptBucket,
         Key: key,
       }),
+      { abortSignal: signal },
     );
     return {
       contentLength: response.ContentLength,
@@ -407,6 +411,31 @@ export async function getStoredObjectMetadata(
       cause: error,
     });
   }
+}
+
+export async function openAudioBody(
+  key: string,
+  range: { start: number; end: number },
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  if (config.mock.enabled) {
+    const data = getMockStore().objectsByKey.get(key);
+    if (!data) return;
+    return Readable.from([
+      Buffer.from(data).subarray(range.start, range.end + 1),
+    ]);
+  }
+  const client = s3Client as NodeJsClient<S3Client>;
+  const result = await client.send(
+    new GetObjectCommand({
+      Bucket: config.storage.transcriptBucket,
+      Key: key,
+      Range: "bytes=" + range.start + "-" + range.end,
+    }),
+    { abortSignal: signal },
+  );
+  return result.Body;
 }
 
 export async function getSignedObjectUrl(

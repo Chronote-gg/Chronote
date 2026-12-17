@@ -6,7 +6,6 @@ import {
   ensureUserCanAccessMeeting,
   type MeetingAccessContext,
 } from "./meetingAccessService";
-import { resolveAttendeeAccessEnabled } from "./attendeeAccessSetting";
 import { createMeetingMentionReplacer } from "./meetingMentionService";
 import { DiscordRateLimitedError } from "./discordRateLimitError";
 import { generateOpenAIText } from "./openaiTextService";
@@ -130,9 +129,6 @@ async function readLegacyMeetings(
   const tags = req.tags
     ? (normalizeTags(parseTags(req.tags.join(","))) ?? [])
     : [];
-  const attendeeOverrideEnabled = await resolveAttendeeAccessEnabled(
-    req.guildId,
-  );
   const accessContext: MeetingAccessContext = new Map();
   const meetings: MeetingHistory[] = [];
   const contextBlocks: string[] = [];
@@ -153,10 +149,10 @@ async function readLegacyMeetings(
       continue;
     }
     const allowed = await ensureUserCanAccessMeeting({
+      purpose: "browse",
       guildId: req.guildId,
       meeting,
       userId,
-      attendeeOverrideEnabled,
       accessContext,
     });
     if (allowed === null) throw new DiscordRateLimitedError();

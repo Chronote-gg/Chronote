@@ -2,7 +2,6 @@
 import type { Request, Response } from "express";
 import { getMockUser } from "../../src/repositories/mockStore";
 import { ensureUserInGuild } from "../../src/services/guildAccessService";
-import { resolveGuildHistoryAuthority } from "../../src/services/guildHistoryAuthorityService";
 import { resolveAttendeeAccessEnabled } from "../../src/services/attendeeAccessSetting";
 import {
   getMeetingHistoryService,
@@ -21,7 +20,6 @@ jest.mock("../../src/services/guildAccessService", () => ({
   ensureUserInGuild: jest.fn(),
 }));
 jest.mock("../../src/services/attendeeAccessSetting");
-jest.mock("../../src/services/guildHistoryAuthorityService");
 jest.mock("../../src/services/meetingHistoryService");
 jest.mock("../../src/repositories/meetingUserIndexRepository");
 jest.mock("../../src/services/meetingAccessService", () => ({
@@ -70,15 +68,17 @@ test("lets an excluded verified server administrator resolve only the saved key"
   jest
     .mocked(getMeetingHistoryService)
     .mockResolvedValue({ ...history, restrictedUserIds: [] });
-  jest.mocked(resolveGuildHistoryAuthority).mockResolvedValue({
+  access.mockResolvedValue({
     allowed: true,
     via: "guild_administrator",
+    scope: "server",
   });
-  access.mockResolvedValue({ allowed: false, missing: [] });
   await expect(caller.resolveLiveLink(input)).resolves.toEqual({
     historyId: history.channelId_timestamp,
   });
-  expect(access).not.toHaveBeenCalled();
+  expect(access).toHaveBeenCalledWith(
+    expect.objectContaining({ purpose: "browse" }),
+  );
 });
 
 test("rejects users without meeting access", async () => {
@@ -96,7 +96,7 @@ test("does not read a server that the caller cannot access", async () => {
   expect(list).not.toHaveBeenCalled();
 });
 
-test("rechecks explicit former-member legacy links against saved access", async () => {
+test("refuses explicit former-member legacy links without reading their index", async () => {
   const userId = getMockUser().id;
   membership.mockResolvedValue(false);
   const cursor = { userTimestamp: { S: history.timestamp } };
@@ -120,18 +120,11 @@ test("rechecks explicit former-member legacy links against saved access", async 
     ...history,
     restrictedUserIds: [userId],
   });
-  await expect(caller.resolveLiveLink(input)).resolves.toEqual({
-    historyId: history.channelId_timestamp,
-  });
-  expect(listIndexPage).toHaveBeenNthCalledWith(
-    2,
-    userId,
-    expect.objectContaining({ cursor }),
-  );
-  jest.mocked(getMeetingHistoryService).mockResolvedValueOnce(history);
+
   await expect(caller.resolveLiveLink(input)).rejects.toMatchObject({
     code: "FORBIDDEN",
   });
+  expect(listIndexPage).not.toHaveBeenCalled();
   expect(list).not.toHaveBeenCalled();
 });
 

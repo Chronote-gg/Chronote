@@ -1,3 +1,8 @@
+import { readGuildPrincipal } from "../services/guildHistoryAuthorityService";
+import { currentMember } from "./meetingReader";
+jest.mock("../services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
 import { jest } from "@jest/globals";
 import {
   createLegacyBrowseFixture,
@@ -74,6 +79,7 @@ export function resetMcpMeetingMocks() {
   mockBrowse.reset();
   mockCursor.reset();
   jest.clearAllMocks();
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
   jest.mocked(listMeetingsForGuildInRangeService).mockResolvedValue([]);
   jest.mocked(listMeetingUserIndexForUserInRangeService).mockResolvedValue([]);
   jest.mocked(getSnapshotBoolean).mockReturnValue(true);

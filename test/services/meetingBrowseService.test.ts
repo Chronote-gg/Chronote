@@ -10,7 +10,23 @@ import {
   listBotGuildsCached,
 } from "../../src/services/discordCacheService";
 import { ensureUserCanConnectChannel } from "../../src/services/discordPermissionsService";
-import { resolveAttendeeAccessEnabled } from "../../src/services/attendeeAccessSetting";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+import {
+  currentMember,
+  channelPolicy,
+} from "../../src/testSupport/meetingReader";
+import { readServerAccessPolicy } from "../../src/services/serverAccessPolicy";
+jest.mock("../../src/services/discordService", () => ({
+  ...jest.requireActual<object>("../../src/services/discordService"),
+  listGuildChannels: async () => [],
+}));
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
+jest.mock("../../src/services/serverAccessPolicy", () => ({
+  ...jest.requireActual<object>("../../src/services/serverAccessPolicy"),
+  readServerAccessPolicy: jest.fn(),
+}));
 import { DiscordApiError } from "../../src/services/discordService";
 
 jest.mock("../../src/services/discordCacheService", () => ({
@@ -22,9 +38,6 @@ jest.mock("../../src/services/discordCacheService", () => ({
 jest.mock("../../src/services/discordPermissionsService", () => ({
   ensureUserCanConnectChannel: jest.fn(async () => true),
   ensureUserCanReadChannelHistory: jest.fn(async () => true),
-}));
-jest.mock("../../src/services/attendeeAccessSetting", () => ({
-  resolveAttendeeAccessEnabled: jest.fn(async () => true),
 }));
 jest.mock("../../src/services/meetingArtifactAccessService", () => ({
   resolveServerMeetingArtifactAccess: jest.fn(async () => ({
@@ -47,6 +60,7 @@ const row = (
   guildId: "guild",
   channelId_timestamp: `${id}#2026-01-01T00:00:00.000Z`,
   channelId: id,
+  textChannelId: "notes",
   timestamp: "2026-01-01T00:00:00.000Z",
   meetingId: id,
   duration: 10,
@@ -84,7 +98,8 @@ beforeEach(() => {
     .mockResolvedValue([{ id: "guild", name: "Guild" }]);
   jest.mocked(getGuildMemberCached).mockResolvedValue({ roles: [] });
   jest.mocked(ensureUserCanConnectChannel).mockResolvedValue(true);
-  jest.mocked(resolveAttendeeAccessEnabled).mockResolvedValue(true);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
+  jest.mocked(readServerAccessPolicy).mockResolvedValue(channelPolicy);
 });
 
 test("continues beyond 1,001 denied candidates without false exhaustion", async () => {
@@ -285,8 +300,9 @@ test("personal discovery uses canonical current grants and excludes personal row
     ).meetings,
   ).toEqual([]);
 });
-test("retains former-member attendance, but ownership of a real guild row does not bypass membership", async () => {
+test("denies former members even when they attended or started a server meeting", async () => {
   jest.mocked(listBotGuildsCached).mockResolvedValue([]);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
   jest
     .mocked(getGuildMemberCached)
     .mockRejectedValue(new DiscordApiError(404, "not member"));
@@ -300,12 +316,10 @@ test("retains former-member attendance, but ownership of a real guild row does n
   const result = await list({
     browse: { ...browse, scope: { kind: "guild", serverId: "former" } },
   });
-  expect(result.meetings.map((item) => item.meetingId)).toEqual(["attended"]);
-  expect(result.meetings[0]).toMatchObject({
-    serverId: "former",
-    serverName: "Previous server",
-  });
-  jest.mocked(resolveAttendeeAccessEnabled).mockResolvedValue(false);
+  expect(result.meetings).toEqual([]);
+  jest
+    .mocked(readServerAccessPolicy)
+    .mockResolvedValue({ ...channelPolicy, attendees: false });
   expect((await list()).meetings).toEqual([]);
 });
 test("attendance intersection only accepts participants and legacy attendee mentions", async () => {

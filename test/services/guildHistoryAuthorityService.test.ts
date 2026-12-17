@@ -97,7 +97,7 @@ test.each([403, 404, 500, 429])(
       .mocked(getGuildMember)
       .mockRejectedValue(new DiscordApiError(status, "Unavailable"));
     await expect(check()).resolves.toEqual({
-      allowed: status === 429 ? null : false,
+      allowed: status === 429 || status === 500 ? null : false,
     });
   },
 );

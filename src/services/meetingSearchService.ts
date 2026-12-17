@@ -3,7 +3,6 @@ import { z } from "zod";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { queryMeetingSearchCandidates } from "../repositories/meetingSearchRepository";
 import type { MeetingHistory } from "../types/db";
-import { isExplicitMeetingReader } from "../utils/meetingVisibility";
 import {
   MeetingSearchError,
   type MeetingRef,
@@ -150,12 +149,7 @@ function matchesPrincipalScope(
   const personal = isPersonalMeeting(meeting);
   if (principal.scope?.kind === "personal") return personal;
   if (principal.scope?.kind === "all") {
-    return (
-      personal ||
-      (!principal.restriction &&
-        isExplicitMeetingReader(meeting, principal.userId)) ||
-      principal.serverIds.includes(meeting.guildId)
-    );
+    return personal || principal.serverIds.includes(meeting.guildId);
   }
   return (
     principal.serverIds.includes(meeting.guildId) &&

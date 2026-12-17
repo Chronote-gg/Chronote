@@ -1,3 +1,4 @@
+import { discoverPortalGuilds } from "../../services/portalAudienceService";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { ensureBotInGuild } from "../../services/guildAccessService";
@@ -179,26 +180,10 @@ const listEligible = authedProcedure.query(async ({ ctx }) => {
   );
   const botGuildIds = await getBotGuildIdsWithCache(sessionData);
 
-  const MANAGE_GUILD = 1 << 5;
-  const ADMIN = 1 << 3;
-
-  const eligible = userGuilds
-    .filter((g) => botGuildIds.has(g.id))
-    .map((g) => {
-      const perms = BigInt(g.permissions ?? "0");
-      const canManage =
-        g.owner ||
-        (perms & BigInt(MANAGE_GUILD)) !== BigInt(0) ||
-        (perms & BigInt(ADMIN)) !== BigInt(0);
-      return {
-        id: g.id,
-        name: g.name,
-        icon: g.icon ?? undefined,
-        canManage,
-      };
-    });
-
-  return { guilds: eligible };
+  const candidates = userGuilds.filter((g) => botGuildIds.has(g.id));
+  return {
+    guilds: await discoverPortalGuilds(candidates, ctx.user.id, "settings"),
+  };
 });
 
 const channels = manageGuildProcedure

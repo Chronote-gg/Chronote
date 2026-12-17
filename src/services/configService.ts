@@ -155,14 +155,6 @@ class ConfigService {
     ttsVoice: process.env.LIVE_VOICE_TTS_VOICE || "alloy",
     windowSeconds: parseInt(process.env.LIVE_VOICE_WINDOW_SECONDS || "90", 10),
     windowLines: parseInt(process.env.LIVE_VOICE_WINDOW_LINES || "40", 10),
-    pastMeetingsMax: parseInt(
-      process.env.LIVE_VOICE_PAST_MEETINGS_MAX || "3",
-      10,
-    ),
-    pastMeetingsMaxChars: parseInt(
-      process.env.LIVE_VOICE_PAST_MEETINGS_MAX_CHARS || "400",
-      10,
-    ),
     gateMaxOutputTokens: parseInt(
       process.env.LIVE_VOICE_GATE_MAX_OUTPUT_TOKENS || "256",
       10,

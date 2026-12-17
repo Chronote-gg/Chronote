@@ -1,3 +1,4 @@
+import { isAccessSetting } from "../../services/serverAccessPolicy";
 import { z } from "zod";
 import { router, authedProcedure, manageGuildProcedure } from "../trpc";
 import { getConfigRegistry } from "../../services/meetingConfigService";
@@ -20,13 +21,17 @@ import { publishAppConfigValues } from "../../services/appConfigPublishService";
 import { config } from "../../services/configService";
 import { resolveScopeConfig } from "../../config/scopeUtils";
 
+const overrideKey = z
+  .string()
+  .min(1)
+  .refine((key) => !isAccessSetting(key), "Use server access settings.");
 const updateValueSchema = z.object({
-  key: z.string().min(1),
+  key: overrideKey,
   value: z.unknown(),
 });
 
 const keySchema = z.object({
-  key: z.string().min(1),
+  key: overrideKey,
 });
 
 const serverSchema = z.object({

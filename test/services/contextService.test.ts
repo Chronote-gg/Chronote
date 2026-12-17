@@ -191,9 +191,29 @@ describe("contextService", () => {
       maxCharsTranscription: 200,
       maxCharsContext: 500,
     });
-    expect(result.recentMeetings).toHaveLength(1);
+    expect(result.recentMeetings).toBeUndefined();
+    expect(mockedListRecentMeetings).not.toHaveBeenCalled();
+  });
+
+  test("keeps automatic history within a personal recording workspace", async () => {
+    const guildId = "personal:user-1";
+    mockedResolveConfigSnapshot.mockResolvedValue({
+      values: {},
+      experimentalEnabled: false,
+      missingRequired: [],
+    } as Awaited<ReturnType<typeof resolveConfigSnapshot>>);
+    const previous = buildPromptHistory({
+      guildId,
+      ownershipScope: "personal",
+    });
+    mockedListRecentMeetings.mockResolvedValue([
+      previous,
+      buildPromptHistory(),
+    ]);
+    const result = await buildMeetingContext(buildMeeting({ guildId }), true);
+    expect(result.recentMeetings).toEqual([previous]);
     expect(mockedListRecentMeetings).toHaveBeenCalledWith(
-      "guild-1",
+      guildId,
       "voice-1",
       expect.any(Number),
       undefined,

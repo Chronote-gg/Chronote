@@ -135,6 +135,11 @@ export async function setMeetingShareVisibilityService(params: {
   if (params.visibility === "private")
     return disableMeetingShare(repo, existing);
 
+  if (params.visibility === "public")
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Server meeting links require sign-in.",
+    });
   const requestedVisibility = params.visibility;
   const now = nowIso();
 
@@ -188,10 +193,11 @@ export async function getMeetingShareRecordByShareIdService(params: {
 }): Promise<MeetingShareRecord | undefined> {
   const repo = getMeetingShareRepository();
   const share = await repo.getByShareId(params.guildId, params.shareId);
-  if (!share) return undefined;
+  if (!share || share.visibility !== "server") return undefined;
   const current = await repo.getByMeetingId(params.guildId, share.meetingId);
   if (
     current?.shareId !== share.shareId ||
+    current.visibility !== share.visibility ||
     current.accessVersion !== share.accessVersion
   )
     return undefined;

@@ -2,7 +2,7 @@ import { jest } from "@jest/globals";
 import { meetingAccessRouter } from "./meetingAccess";
 import type { TrpcContext } from "../context";
 import type { MeetingHistory } from "../../types/db";
-import { readAttendeeAccessSetting } from "../../services/attendeeAccessSetting";
+import { readServerAccessPolicy } from "../../services/serverAccessPolicy";
 import { getGuildMemberCached } from "../../services/discordCacheService";
 import { resolveGuildHistoryAuthority } from "../../services/guildHistoryAuthorityService";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
@@ -14,7 +14,11 @@ import { updateSavedMeetingAccess } from "../../repositories/savedMeetingAccessR
 import { writeMeetingUserIndexForMeetingService } from "../../services/meetingUserIndexService";
 
 jest.mock("../../services/discordCacheService");
-jest.mock("../../services/attendeeAccessSetting");
+jest.mock("../../services/serverAccessPolicy", () => ({
+  ...jest.requireActual<object>("../../services/serverAccessPolicy"),
+  readServerAccessPolicy: jest.fn(),
+  readVoiceChannelReaders: async () => ({ revision: 0, roleIds: [] }),
+}));
 jest.mock("../../services/guildHistoryAuthorityService");
 jest.mock("../../repositories/meetingHistoryRepository");
 jest.mock("../../repositories/discordRepository");
@@ -69,24 +73,33 @@ beforeEach(() => {
     via: "guild_administrator",
   });
   update.mockResolvedValue(true);
-  jest.mocked(readAttendeeAccessSetting).mockResolvedValue(false);
+  jest.mocked(readServerAccessPolicy).mockResolvedValue({
+    revision: 1,
+    portal: { mode: "all" },
+    attendees: false,
+    channelAccess: { mode: "off" },
+  });
 });
 
-test("starts with voice and chat participants and omits meeting content from admin state", async () => {
+test("separates voice and chat participants from direct readers and omits meeting content from admin state", async () => {
   const state = await meetingAccessRouter
     .createCaller(context)
     .state({ ...input, includeMembers: true });
   expect(state).toEqual({
     manageable: true,
     restricted: false,
+    readers: { mode: "inherit", userIds: [], roleIds: [] },
     version: 0,
     serverRules: {
+      policy: expect.objectContaining({ attendees: false }),
+      channel: { revision: 0, roleIds: [] },
       attendeeAccessEnabled: false,
       requiresNotesChannelAccess: false,
     },
-    members: [
+    members: [],
+    recorded: [
       { id: voiceUser, label: "voice", username: "voice" },
-      { id: chatUser, label: chatUser },
+      { id: chatUser, label: chatUser, username: "" },
     ],
   });
 });
@@ -227,4 +240,43 @@ test("cancels unavailable member verification before writing access", async () =
   } finally {
     timeout.mockRestore();
   }
+});
+
+test("role-only selections stay restricted and preserve the version check", async () => {
+  const roleId = "100000000000009999";
+  const roles = jest
+    .fn<DiscordRepository["listGuildRoles"]>()
+    .mockResolvedValue([{ id: roleId, name: "Role", permissions: "0" }]);
+  jest
+    .mocked(getDiscordRepository)
+    .mockReturnValue({ getGuildMember, listGuildRoles: roles } as never);
+  const readers = { mode: "selected" as const, userIds: [], roleIds: [roleId] };
+  const caller = meetingAccessRouter.createCaller(context);
+  await caller.update({ ...input, version: 0, readers });
+  expect(update).toHaveBeenCalledWith(meeting, readers);
+  await expect(
+    caller.update({
+      ...input,
+      version: 0,
+      readers: { ...readers, roleIds: [guildId] },
+    }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+test("adding one reader preserves defaults and indexes only explicit people", async () => {
+  getGuildMember.mockResolvedValue({ roles: [], user: { id: addedUser } });
+  const readers = {
+    mode: "inherit" as const,
+    userIds: [addedUser],
+    roleIds: [],
+  };
+  await meetingAccessRouter
+    .createCaller(context)
+    .update({ ...input, version: 0, readers });
+  expect(writeIndex).toHaveBeenCalledWith(
+    expect.objectContaining({
+      additionalReaderIds: [addedUser],
+      restrictedUserIds: undefined,
+    }),
+  );
+  expect(update).toHaveBeenCalledWith(meeting, readers);
 });

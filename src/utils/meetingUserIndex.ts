@@ -77,7 +77,7 @@ export const buildMeetingUserIndexRecords = (
 ): MeetingUserIndexRecord[] => {
   const userIds = new Set([
     ...resolveMeetingIndexUserIds(meeting),
-    ...(meeting.restrictedUserIds ?? []),
+    ...(meeting.restrictedUserIds ?? meeting.additionalReaderIds ?? []),
   ]);
   userIds.forEach(assertRawMeetingIndexUserId);
   return [...userIds].map((userId) => ({

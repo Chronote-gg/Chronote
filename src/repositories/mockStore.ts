@@ -304,7 +304,12 @@ function buildDefaultStore(): MockStore {
     MeetingShareByMeetingRecord
   >();
   const { askConversationsByKey, askMessagesByConversation, askSharesByGuild } =
-    buildMockAskConversations(mockUser, baseNowMs, baseNowIso);
+    buildMockAskConversations(
+      mockUser,
+      baseNowMs,
+      baseNowIso,
+      meetingHistoryByGuild.get(userGuilds[0].id)?.[0]?.channelId_timestamp,
+    );
 
   return {
     user: mockUser,
