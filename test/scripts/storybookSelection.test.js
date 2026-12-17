@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { execPath } from "node:process";
 import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "@jest/globals";
 import { buildSync } from "esbuild";
@@ -133,8 +134,28 @@ test("Linux functional checks use the same headless Chromium setup", () => {
   expect(visual.steps.some((step) => step.run === setup)).toBe(false);
 });
 
+test("the Linux E2E project can use the Chromium headless shell", () => {
+  // Load the actual device defaults without importing the mock server environment into Jest.
+  const projects = execFileSync(
+    execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import config from "./playwright.config.ts";
+       console.log(JSON.stringify(config.projects.map(p => ({...config.use, ...p.use}))));`,
+    ],
+    { encoding: "utf8", stdio: "pipe" },
+  );
+  for (const use of JSON.parse(projects)) {
+    expect(use.browserName ?? use.defaultBrowserType).toBe("chromium");
+    expect(use.channel ?? use.launchOptions?.channel).toBeUndefined();
+    expect(use.headless ?? use.launchOptions?.headless).not.toBe(false);
+  }
+});
+
 test.each([
   ["ready", 0, 1],
+  ["download-error", 0, 1],
   ["missing", 0, 2],
   ["broken", 1, 2],
   ["apt-error", 17, 1],
@@ -150,13 +171,15 @@ yarn() {
     echo repair
     if [[ "$state" == apt-error ]]; then return 17; fi
     repaired=true
+  elif [[ "$state" == download-error ]]; then
+    return 1
   fi
 }
 node() {
   echo launch
-  [[ "$state" == ready || ( "$state" == missing && "$repaired" == true ) ]]
+  [[ "$state" == ready || ( "$state" != broken && "$repaired" == true ) ]]
 }
-${script.replaceAll("\\r\\n", "\\n")}`,
+${script.replaceAll("\r\n", "\n")}`,
   });
   expect(result.status).toBe(status);
   expect(result.stdout.match(/^launch$/gm)).toHaveLength(probes);

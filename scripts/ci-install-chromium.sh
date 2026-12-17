@@ -4,9 +4,15 @@ set -euo pipefail
 # Storybook and Linux E2E use headless Chromium. Windows owns visual baselines.
 probe() {
   node --input-type=module -e '
-    import { chromium } from "playwright";
+    import { chromium } from "@playwright/test";
     const browser = await chromium.launch({ timeout: 15000 });
-    await browser.close();
+    try {
+      const page = await browser.newPage();
+      await page.setContent("<button>Continue</button>");
+      await page.screenshot({ timeout: 5000 });
+    } finally {
+      await browser.close();
+    }
   '
 }
 
