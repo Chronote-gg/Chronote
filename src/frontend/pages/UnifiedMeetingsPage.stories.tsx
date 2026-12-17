@@ -162,7 +162,9 @@ export const DirectLink: Story = {
   args: { path: "/portal/meetings/example/record-0", directAccess: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("Direct link only")).toBeVisible();
+    await expect(
+      await canvas.findByText(/You can open this meeting by link/),
+    ).toBeVisible();
     await expect(
       canvas.getByText("Choose the next review date."),
     ).toBeVisible();

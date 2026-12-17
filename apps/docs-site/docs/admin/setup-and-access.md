@@ -141,7 +141,7 @@ The portal's **Teach Chronote** workflow requires **Manage Server**. It can prop
 
 Sign in with Discord and open **Meetings**. The portal shows meetings you can read across your current servers and personal recordings. **Only meetings I attended** filters your own list. It does not change access for anyone.
 
-By default, all current members can browse the portal. **Attendees only** limits saved server meetings to recorded attendees, including people who took part through the voice channel’s chat. Attendance only qualifies someone who can browse. A separate voice channel reader role or a selection on the meeting can add other readers. **The server owner and Discord Administrators can always open every server meeting in the web portal**, even if a meeting has its own reader list. They still follow the transcript and audio settings.
+By default, all current members can browse the portal. The **Recorded attendees** setting lets them open meetings they attended, including those where they took part through the voice channel’s chat. Attendees must be able to browse. A separate voice channel reader role or a selection on the meeting can add other readers. **The server owner and Discord Administrators can always open every server meeting in the web portal**, even if a meeting has its own reader list. They still follow the transcript and audio settings.
 
 **After someone leaves, Chronote denies access to saved server meetings on the next permission check.** An export already in progress can finish. If someone rejoins, current roles, retained selections and recorded attendance can qualify them again. If your server explicitly disabled attendee access, it stays disabled. Existing meetings limited to selected readers keep those selections.
 
@@ -189,7 +189,7 @@ Changing the mode, people or roles invalidates that meeting’s existing server 
 
 Use dedicated voice and text channel pairs for different meeting types. Check who can read the destination before recording. Chronote can use earlier notes when generating or regenerating summaries and answering aloud. People who cannot open the earlier meeting can still learn details from it.
 
-For example, a new teammate joins a weekly call. Chronote can mention a decision from last week’s notes during the call or in this week’s summary, even with **Attendees only** enabled. To keep a sensitive meeting out of future automatic context, choose **Limit to selected people and roles** on that meeting before the next call. Changing access cannot remove what people have already heard or received.
+For example, a new teammate joins a weekly call. Chronote can mention a decision from last week’s notes during the call or in this week’s summary, even when attendance is the only way ordinary members qualify. To keep a sensitive meeting out of future automatic context, choose **Limit to selected people and roles** on that meeting before the next call. Changing access cannot remove what people have already heard or received.
 
 Give each group its own pair of channels.
 

@@ -34,7 +34,9 @@ type Story = StoryObj<typeof meta>;
 export const DefaultAudience: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Attendees only")).toBeVisible();
+    await expect(
+      canvas.getByRole("checkbox", { name: /Recorded attendees/ }),
+    ).toBeChecked();
     const gate = canvas.getByLabelText("Who can browse the portal?");
     await expect(gate).toHaveValue("all");
     await userEvent.selectOptions(gate, "roles");

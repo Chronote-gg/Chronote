@@ -66,7 +66,9 @@ test("an explicit reader can only see the linked meeting, including after refres
       allowed ? { accessScope: "meeting", meeting: detail } : null,
   });
   await page.goto(path);
-  await expect(page.getByText("Direct link only")).toBeVisible();
+  await expect(
+    page.getByText(/You can open this meeting by link/),
+  ).toBeVisible();
   await expect(page.getByText(detail.notes)).toBeVisible();
   await expect(page.locator('[data-event-id="focus"]')).toBeVisible();
   await expect(
@@ -116,7 +118,9 @@ test("a signed-out visit returns to the same meeting and event after authenticat
     });
   });
   await page.goto(path);
-  await expect(page.getByText("Direct link only")).toBeVisible();
+  await expect(
+    page.getByText(/You can open this meeting by link/),
+  ).toBeVisible();
   expect(redirect).toContain(path);
 });
 
@@ -217,7 +221,9 @@ test("onboarding separates portal entry from channel-qualified readers and warns
   });
   await page.goto("/join?serverId=" + server);
   const panel = page.getByTestId("server-access");
-  await expect(panel.getByText("Attendees only")).toBeVisible();
+  await expect(
+    panel.getByRole("checkbox", { name: /Recorded attendees/ }),
+  ).toBeChecked();
   await expect(panel.getByLabel("Who can browse the portal?")).toHaveValue(
     "all",
   );

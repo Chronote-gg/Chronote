@@ -1,7 +1,6 @@
 import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import {
   Anchor,
-  Badge,
   Button,
   Container,
   Group,
@@ -63,12 +62,10 @@ export default function MeetingDetail() {
         </Group>
         {meeting ? (
           <>
-            <Group>
-              <Badge variant="light">Direct link only</Badge>
-              <Text size="sm" c="dimmed">
-                You can open this meeting without browsing the server.
-              </Text>
-            </Group>
+            <Text size="sm">
+              You can open this meeting by link. You can’t browse this server’s
+              library.
+            </Text>
             <PublicMeetingBody
               key={meetingId}
               eventId={search.eventId}

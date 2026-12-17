@@ -34,7 +34,11 @@ function setup(saved = policy, channelCount = 0) {
 test("separates portal entry from the default meeting readers", async () => {
   const user = userEvent.setup();
   const { save, button } = setup();
-  expect(screen.getByText("Attendees only")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Server access" })).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: /Recorded attendees/ }),
+  ).toBeChecked();
+  expect(screen.queryByText("Attendees only")).toBeNull();
   expect(
     screen.getByText(/people who can’t open the earlier meeting/i),
   ).toBeVisible();
@@ -69,7 +73,7 @@ test("separates portal entry from the default meeting readers", async () => {
 
 test("explains both channel checks and preserves an explicit attendance opt-out", () => {
   const { button, save } = setup({ ...policy, attendees: false });
-  expect(screen.getByText("Custom")).toBeVisible();
+  expect(screen.queryByText("Custom")).toBeNull();
   expect(
     screen.getByRole("checkbox", { name: /Recorded attendees/ }),
   ).not.toBeChecked();
@@ -101,6 +105,6 @@ test("a deleted role never widens access or disappears from a saved audience", (
 
 test("flags inherited voice channel exceptions even when ordinary channel access is off", () => {
   setup(policy, 2);
-  expect(screen.getByText("Custom")).toBeVisible();
+  expect(screen.queryByText("Custom")).toBeNull();
   expect(screen.getByText(/2 voice channels/)).toBeVisible();
 });

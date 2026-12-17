@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   Alert,
-  Badge,
   Button,
   Checkbox,
   Group,
@@ -166,17 +165,12 @@ export function ServerAccessForm({
   const changed = JSON.stringify(draft) !== JSON.stringify(policy);
   const invalid =
     incomplete(draft.portal, roles) || incomplete(draft.channelAccess, roles);
-  const standard =
-    draft.attendees && draft.channelAccess.mode === "off" && channelCount === 0;
   const inputs = { draft, set, roles, busy };
   return (
     <Stack gap="md">
       <Group gap="sm">
         <IconShieldLock size={22} />
         <Title order={3}>Server access</Title>
-        <Badge variant="light" color={standard ? "teal" : "blue"}>
-          {standard ? "Attendees only" : "Custom"}
-        </Badge>
       </Group>
       <Text size="sm">
         Only current members can read server meetings. The server owner and

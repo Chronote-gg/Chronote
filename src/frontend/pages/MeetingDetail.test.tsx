@@ -47,7 +47,10 @@ it("checks the selected meeting without opening the server, then hides a stale r
   };
   mockLink.mockReturnValue({ isFetchedAfterMount: true, data });
   const { rerender } = render(view());
-  expect(screen.getByText("Direct link only")).toBeInTheDocument();
+  expect(
+    screen.getByText(/You can open this meeting by link/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Direct link only")).toBeNull();
   expect(screen.getByText("Quarterly review focus")).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: "Switch Discord account" }),
