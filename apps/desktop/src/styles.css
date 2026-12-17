@@ -217,7 +217,7 @@ label {
   padding-inline: var(--bl-field-padding-x);
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (any-pointer: coarse) {
   .desktop-titlebar .top-actions .secondary-button {
     min-height: max(var(--bl-control-sm), var(--bl-target-touch));
   }
@@ -247,7 +247,7 @@ label {
   pointer-events: none;
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (any-pointer: coarse) {
   .window-control {
     min-width: var(--bl-target-touch);
     min-height: var(--bl-target-touch);

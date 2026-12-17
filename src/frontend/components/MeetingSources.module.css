@@ -33,7 +33,8 @@
 }
 .source:focus-visible,
 .container:focus-visible {
-  outline: var(--bl-focus-width) solid var(--chronote-focus);
+  outline: var(--bl-focus-width) solid
+    var(--chronote-focus, var(--mantine-primary-color-filled));
   outline-offset: calc(-1 * var(--bl-focus-offset));
 }
 .icon {

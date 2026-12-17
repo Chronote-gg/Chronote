@@ -7,7 +7,7 @@
   --mantine-color-dimmed: var(--mantine-color-gray-7);
 }
 
-@media (pointer: coarse), (width < 48em) {
+@media (pointer: coarse), (any-pointer: coarse), (width < 48em) {
   .meetings :global(.mantine-Button-root),
   .meetings :global(.mantine-Input-input) {
     min-height: var(--bl-target-touch);

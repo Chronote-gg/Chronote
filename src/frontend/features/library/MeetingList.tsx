@@ -190,7 +190,7 @@ export function MeetingList({
                   >
                     <IconChevronRight
                       aria-hidden="true"
-                      size={uiControls.icon}
+                      style={uiControls.icon}
                       className={classes.chevron}
                     />
                   </UnstyledButton>

@@ -1,6 +1,7 @@
 .billingPeriod {
   width: 100%;
   max-width: 16.25rem;
+  flex-wrap: wrap;
   margin-inline: auto;
   padding: 1px;
   gap: var(--bl-spacing);
@@ -11,15 +12,14 @@
 .control {
   display: flex;
   flex: 1;
-  min-width: 0;
+  min-width: max-content;
 }
 
 .label {
   flex: 1;
   min-height: var(--bl-target-touch);
-  padding: calc(1.5 * var(--bl-spacing)) 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  padding: calc(1.5 * var(--bl-spacing)) var(--bl-spacing);
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;

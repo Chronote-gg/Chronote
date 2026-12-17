@@ -32,7 +32,7 @@ export function ChapterPlaybackButton({
           playing ? playback.pause : () => playback.play(chapter.seconds)
         }
       >
-        <Icon size={uiControls.icon} aria-hidden="true" />
+        <Icon style={uiControls.icon} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
   );

@@ -112,7 +112,7 @@ export const theme = createTheme({
           gradient: {
             ...input.gradient,
             from: "brand",
-            to: "var(--chronote-gradient-end)",
+            to: "var(--chronote-gradient-end, var(--mantine-color-violet-7))",
           },
         }),
         color: "var(--mantine-primary-color-contrast)",

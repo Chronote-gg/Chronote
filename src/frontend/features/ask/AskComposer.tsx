@@ -92,7 +92,7 @@ export function AskComposer({
           <Button
             variant="gradient"
             gradient={{ from: "brand", to: "violet" }}
-            leftSection={<IconSparkles size={uiControls.iconSmall} />}
+            leftSection={<IconSparkles style={uiControls.iconSmall} />}
             onClick={onAsk}
             disabled={!draft.trim() || disabled}
             loading={askPending}

@@ -10,11 +10,13 @@ export const uiRadii = {
   icon: "md",
 } as const;
 
+const iconStyle = (size: string) => ({ width: size, height: size });
+
 export const uiControls = {
   touch: "var(--bl-target-touch)",
-  icon: "var(--bl-icon-md)",
-  iconSmall: "var(--bl-icon-sm)",
-  iconLarge: "var(--bl-icon-lg)",
+  icon: iconStyle("var(--bl-icon-md)"),
+  iconSmall: iconStyle("var(--bl-icon-sm)"),
+  iconLarge: iconStyle("var(--bl-icon-lg)"),
 } as const;
 
 export const pagePaddingX = { base: "md", md: "lg" } as const;

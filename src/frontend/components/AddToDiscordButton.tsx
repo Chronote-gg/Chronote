@@ -22,7 +22,7 @@ export function AddToDiscordButton({
       href={buildInstallUrl({ ctaLocation: location })}
       size={size}
       data-testid={testId}
-      rightSection={<IconArrowRight size={uiControls.icon} />}
+      rightSection={<IconArrowRight style={uiControls.icon} />}
       onClick={() => track("add_to_discord_clicked", { location })}
     >
       Add to Discord

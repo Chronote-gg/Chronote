@@ -67,7 +67,7 @@
     [data-error],
     [data-success]
   ) {
-  --input-bd: var(--chronote-input);
+  --input-bd: var(--chronote-input, var(--mantine-color-default-border));
 }
 
 .mantine-Input-input {
@@ -100,11 +100,12 @@ html
     .mantine-Input-input,
     .mantine-NavLink-root
   ):focus-visible {
-  outline: var(--bl-focus-width) solid var(--chronote-focus);
+  outline: var(--bl-focus-width) solid
+    var(--chronote-focus, var(--mantine-primary-color-filled));
   outline-offset: var(--bl-focus-offset);
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (any-pointer: coarse) {
   .mantine-Button-root {
     min-height: max(var(--button-height), var(--bl-target-touch));
     min-width: min(100%, var(--bl-target-touch));

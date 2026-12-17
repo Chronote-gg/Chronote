@@ -1,9 +1,64 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { introPlans } from "../../src/frontend/pages/basicIntroFixtures";
 import { assertPageCanScroll } from "./scrollAssertions";
 
+async function mockSignedOutPricing(page: Page) {
+  await page.route("**/trpc/**", async (route) => {
+    const paths = decodeURIComponent(
+      new URL(route.request().url()).pathname.split("/trpc/")[1],
+    ).split(",");
+    const results = paths.map((path) => ({
+      result: {
+        data:
+          path === "pricing.plans"
+            ? {
+                plans: introPlans,
+                introOffer: { status: "inactive" },
+                annualIntroOffer: { status: "inactive" },
+              }
+            : null,
+      },
+    }));
+    await route.fulfill({ json: results });
+  });
+}
+
 test.describe("narrow upgrade controls", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
+
+  test("account, plan and promo controls retain touch size and keyboard focus", async ({
+    page,
+  }) => {
+    await mockSignedOutPricing(page);
+    await page.goto("/upgrade");
+    const menu = page.getByTestId("header-menu");
+    const button = page.getByRole("button", { name: "Continue with Basic" });
+    const input = page.getByLabel("Promo code");
+    await page.getByText("Have a code?", { exact: true }).press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(input).toBeFocused();
+    for (const control of [input, button, menu]) {
+      await control.focus();
+      await expect(control).toBeFocused();
+      const state = await control.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          height: el.getBoundingClientRect().height,
+          visible:
+            el.matches(":focus-visible") && style.outlineStyle !== "none",
+          width: parseFloat(style.outlineWidth),
+        };
+      });
+      expect(state.height).toBeGreaterThanOrEqual(44);
+      expect(state.visible).toBe(true);
+      expect(state.width).toBeGreaterThanOrEqual(2);
+    }
+    const icon = menu.locator("svg");
+    await expect(icon).toHaveCSS("width", "18px");
+    await expect(icon).toHaveCSS("height", "18px");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("theme-toggle")).toBeVisible();
+  });
 
   test("account menu and both billing periods remain usable at double text", async ({
     page,
@@ -57,24 +112,7 @@ for (const viewport of [
       page,
     }) => {
       await page.setViewportSize(viewport);
-      await page.route("**/trpc/**", async (route) => {
-        const paths = decodeURIComponent(
-          new URL(route.request().url()).pathname.split("/trpc/")[1],
-        ).split(",");
-        const results = paths.map((path) => ({
-          result: {
-            data:
-              path === "pricing.plans"
-                ? {
-                    plans: introPlans,
-                    introOffer: { status: "inactive" },
-                    annualIntroOffer: { status: "inactive" },
-                  }
-                : null,
-          },
-        }));
-        await route.fulfill({ json: results });
-      });
+      await mockSignedOutPricing(page);
       await page.goto(
         `/upgrade?serverId=example&source=discord_limit&interval=${interval}`,
       );

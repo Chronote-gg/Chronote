@@ -112,7 +112,7 @@ function TimelinePlaybackButton({
         aria-label={`${label}, ${event.speaker ?? "Voice"} at ${event.time}`}
         onClick={pause ?? playFrom}
       >
-        <Icon size={uiControls.icon} aria-hidden="true" />
+        <Icon style={uiControls.icon} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
   );

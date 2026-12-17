@@ -14,7 +14,7 @@ export function Surface({ tone = "default", style, ...props }: SurfaceProps) {
   const backgroundColor =
     tone === "soft"
       ? uiSurfaces.softBackground(isDark)
-      : "var(--chronote-panel)";
+      : "var(--chronote-panel, var(--mantine-color-default))";
 
   const shadow =
     tone === "raised" ? uiSurfaces.raisedShadow(isDark) : undefined;
@@ -28,7 +28,8 @@ export function Surface({ tone = "default", style, ...props }: SurfaceProps) {
         backgroundColor,
         backgroundImage:
           tone === "soft" ? uiGradients.surfaceSoft(isDark) : undefined,
-        borderColor: "var(--chronote-border)",
+        borderColor:
+          "var(--chronote-border, var(--mantine-color-default-border))",
         boxShadow: shadow,
         ...style,
       }}

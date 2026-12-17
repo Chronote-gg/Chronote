@@ -9,17 +9,18 @@ import { cssVariablesResolver, theme } from "../../src/frontend/theme";
 import { uiRadii } from "../../src/frontend/uiTokens";
 
 describe("theme", () => {
+  const resolved = mergeMantineTheme(DEFAULT_THEME, theme);
+
   test("defines brand and accent palettes", () => {
-    expect(theme.colors.brand).toHaveLength(10);
-    expect(theme.colors.brand.slice(5, 7)).toEqual([
+    expect(resolved.colors.brand).toHaveLength(10);
+    expect(resolved.colors.brand.slice(5, 7)).toEqual([
       chronote.dark.primary,
       chronote.light.primary,
     ]);
-    expect(theme.colors.accent).toHaveLength(10);
+    expect(resolved.colors.accent).toHaveLength(10);
   });
 
   test("pairs primary actions with the active Chronote foreground", () => {
-    const resolved = mergeMantineTheme(DEFAULT_THEME, theme);
     const palette = cssVariablesResolver(resolved);
     const input = { color: "brand", theme: resolved };
     for (const variant of ["filled", "gradient"]) {

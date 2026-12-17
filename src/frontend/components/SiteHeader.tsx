@@ -126,7 +126,7 @@ function LogoutButton({ authState, user, logoutUrl }: LogoutButtonProps) {
         aria-label="Switch account"
         data-testid="logout-cta"
       >
-        <IconSwitchHorizontal size={uiControls.icon} />
+        <IconSwitchHorizontal style={uiControls.icon} />
       </ActionIcon>
     </Tooltip>
   );
@@ -149,7 +149,7 @@ function GithubLink({ showGithubLink }: GithubLinkProps) {
         size="sm"
         aria-label="GitHub repository"
       >
-        <IconBrandGithub size={uiControls.icon} />
+        <IconBrandGithub style={uiControls.icon} />
       </ActionIcon>
     </Tooltip>
   );
@@ -171,9 +171,9 @@ function ThemeToggle({ isDark, onToggle }: ThemeToggleProps) {
         data-testid="theme-toggle"
       >
         {isDark ? (
-          <IconSun size={uiControls.icon} />
+          <IconSun style={uiControls.icon} />
         ) : (
-          <IconMoonStars size={uiControls.icon} />
+          <IconMoonStars style={uiControls.icon} />
         )}
       </ActionIcon>
     </Tooltip>
@@ -241,9 +241,9 @@ function HeaderActions({
             style={mobileActionStyle}
           >
             {portalLayout ? (
-              <IconUser size={uiControls.iconLarge} />
+              <IconUser style={uiControls.iconLarge} />
             ) : (
-              <IconMenu2 size={uiControls.icon} />
+              <IconMenu2 style={uiControls.icon} />
             )}
           </ActionIcon>
         </Menu.Target>
@@ -364,7 +364,7 @@ function PortalHeaderShell({
             hiddenFrom="sm"
             aria-label={navbarOpened ? "Close navigation" : "Open navigation"}
           >
-            <IconMenu2 size={uiControls.icon} />
+            <IconMenu2 style={uiControls.icon} />
           </ActionIcon>
         ) : null}
       </Box>
