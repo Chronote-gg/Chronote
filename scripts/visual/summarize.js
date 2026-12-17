@@ -196,6 +196,13 @@ const lines = [];
 lines.push("[AGENT]");
 lines.push("");
 lines.push("## Visual regression report");
+const incomplete = process.env.VISUAL_TEST_OUTCOME !== "success";
+if (incomplete) {
+  lines.push(
+    "Visual tests failed or did not finish. Check the Playwright report and workflow logs.",
+  );
+  lines.push("");
+}
 if (snapshotChanges.length > 0) {
   lines.push(
     `Committed baseline snapshot updates in this PR: ${snapshotChanges.length}.`,
@@ -213,7 +220,7 @@ if (snapshotChanges.length > 0) {
   }
 }
 if (names.length === 0) {
-  lines.push("No visual diffs detected.");
+  if (!incomplete) lines.push("No visual diffs detected.");
 } else {
   lines.push(`Detected ${names.length} screenshot changes.`);
   lines.push("");

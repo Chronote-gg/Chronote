@@ -378,6 +378,8 @@ test.describe("visual regression", () => {
     settingsPage,
     page,
   }) => {
+    // The first Settings load on a cold Windows runner can take 25 seconds.
+    test.setTimeout(45_000);
     for (const mode of visualModes) {
       await page.goto(withVisualMode("/portal/select-server", mode));
       await serverSelectPage.openServerByName(mockGuilds.ddm.name);

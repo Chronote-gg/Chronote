@@ -29,14 +29,26 @@ describeLocalDynamo("indexed meeting finisher", () => {
 
   async function waitForIndex(TableName: string) {
     const deadline = Date.now() + 10_000;
+    let retriesLeft = 2;
     while (Date.now() < deadline) {
-      const { Table } = await client.send(
-        new DescribeTableCommand({ TableName }),
-      );
-      const index = Table?.GlobalSecondaryIndexes?.find(
-        (entry) => entry.IndexName === FINISHER_INDEX,
-      );
-      if (index?.IndexStatus === "ACTIVE") return;
+      try {
+        const { Table } = await client.send(
+          new DescribeTableCommand({ TableName }),
+        );
+        const index = Table?.GlobalSecondaryIndexes?.find(
+          (entry) => entry.IndexName === FINISHER_INDEX,
+        );
+        if (index?.IndexStatus === "ACTIVE") return;
+      } catch (error) {
+        // DynamoDB Local can count the new index before SQLite adds its column.
+        if (
+          !(error instanceof Error) ||
+          error.name !== "InternalFailure" ||
+          retriesLeft === 0
+        )
+          throw error;
+        retriesLeft -= 1;
+      }
       await sleep(50);
     }
     throw new Error("Local lifecycle index did not become active");

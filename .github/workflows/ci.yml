@@ -370,18 +370,11 @@ jobs:
         if: always()
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VISUAL_TEST_OUTCOME: ${{ steps.visual-tests.outcome }}
           VISUAL_PREVIEW_BASE_URL: ${{ steps.visual-preview.outputs.base_url }}
           HEAD_IMAGE_BASE_URL: https://raw.githubusercontent.com/${{ github.event.pull_request.head.repo.full_name }}/${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/visual/summarize.js --results test-results --output visual-summary.md --run-url "$RUN_URL" --snapshot-changes snapshot-changes.txt --preview-base-url "$VISUAL_PREVIEW_BASE_URL" --head-image-base-url "$HEAD_IMAGE_BASE_URL"
-
-      - name: Append visual failure note
-        if: always() && steps.visual-tests.outcome != 'success'
-        run: |
-          cat >> visual-summary.md <<'EOF'
-
-          Visual tests failed or did not run. Review any diffs above and the workflow logs for failures.
-          EOF
 
       - name: Upload visual artifacts
         if: always()

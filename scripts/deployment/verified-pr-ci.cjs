@@ -11,7 +11,10 @@ function completedResult(jobs, name) {
 
 function verifiedChecks({ jobs, total_count: count }) {
   if (!Array.isArray(jobs) || jobs.length !== count) return;
-  if (completedResult(jobs, "Core CI / Deployment Integration") !== "success")
+  if (
+    completedResult(jobs, "Core CI / Deployment Integration") !== "success" ||
+    completedResult(jobs, "Core CI / Deployment Images") !== "success"
+  )
     return;
   const e2e = completedResult(jobs, "Core CI / E2E Tests");
   if (e2e === "success") return "all";
@@ -101,7 +104,7 @@ function deploymentCiReport(get, repo, commit) {
   if (proof?.reuse === "all")
     summary = `Reusing successful PR CI run ${proof.id} because the Git trees match.`;
   if (proof?.reuse === "integration")
-    summary = `Reusing Deployment Integration from matching PR run ${proof.id}. PR E2E skipped, so E2E and the remaining checks run here.`;
+    summary = `Reusing Deployment Integration and Deployment Images from matching PR run ${proof.id}. PR E2E skipped, so E2E and the remaining checks run here.`;
   return {
     output: `reuse=${proof?.reuse ?? "none"}\n`,
     summary: summary + "\n",

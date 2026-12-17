@@ -196,6 +196,20 @@ jobs:
       - name: Record backend job start
         run: echo "BACKEND_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
 
+      # Save the production queue and image builds when master already moved.
+      # An inconclusive lookup leaves the mandatory pre-promotion check in charge.
+      - name: Check for a superseded push before backend setup
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &check-superseded-push |
+          set -euo pipefail
+          current=$(timeout 15s gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha') || exit 0
+          if [[ "$current" =~ ^[0-9a-f]{40}$ && "$current" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer master commit superseded this release before building images."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -254,6 +268,12 @@ jobs:
           else
             node scripts/deployment/deploy.cjs wait-drain
           fi
+
+      - name: Check for a superseded push after the drain
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: *check-superseded-push
 
       # The wait can outlast most of a role session, so the rollout starts on a
       # fresh one.

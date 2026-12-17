@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "@jest/globals";
 import { parse } from "yaml";
@@ -195,6 +196,37 @@ test("both workflows invoke the same deploy script", () => {
   );
 });
 
+test("superseded pushes stop before setup or image builds and promotion still checks master", () => {
+  const backend = parse(read("deploy.yml")).jobs.deploybackend;
+  const { steps } = backend;
+  const guards = steps.flatMap((step, index) =>
+    step.run?.includes("/git/ref/heads/master") ? [index] : [],
+  );
+  expect(guards).toHaveLength(3);
+  const [setup, afterDrain, promotion] = guards;
+  expect(setup).toBeLessThan(
+    steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
+  );
+  expect(afterDrain).toBeGreaterThan(indexOfCommand(backend, "wait-drain"));
+  expect(afterDrain).toBeLessThan(
+    steps.findIndex((step) => step.id === "build-image"),
+  );
+  expect(steps[setup].run).toBe(steps[afterDrain].run);
+  for (const index of [setup, afterDrain]) {
+    expect(steps[index].if).toBe("github.event_name == 'push'");
+    expect(steps[index].run).toContain("|| exit 0");
+  }
+  expect(promotion).toBeGreaterThan(indexOfCommand(backend, "preflight"));
+  expect(promotion).toBeLessThan(
+    steps.findIndex(
+      (step) => step.name === "Deploy and verify finish Lambda images",
+    ),
+  );
+  expect(steps[promotion].if).toBeUndefined();
+  expect(steps[promotion].run).not.toContain("|| exit 0");
+  expect(steps[promotion].run).toContain("exit 1");
+});
+
 test("partial deployment proof changes only integration and keeps the final gate", () => {
   const { jobs } = parse(read("deploy-ci.yml"));
   expect(jobs.proof.outputs.reuse).toBe("${{ steps.verify.outputs.reuse }}");
@@ -213,6 +245,7 @@ test("partial deployment proof changes only integration and keeps the final gate
   expect(core.jobs.integration.if).toBe(
     "github.event_name != 'push' || github.ref != 'refs/heads/master' || !inputs.reuse_integration",
   );
+  expect(core.jobs["integration-images"].if).toBe(core.jobs.integration.if);
   expect(core.on.workflow_call.inputs.run_e2e.default).toBe(true);
   expect(core.jobs.e2e.if).toBe("inputs.run_e2e");
   expect(jobs.gate.steps[0].run).toContain(
@@ -220,9 +253,157 @@ test("partial deployment proof changes only integration and keeps the final gate
   );
 });
 
+test("only the checkpoint storage fixture moves to the parallel image job", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  const host = jobs.integration;
+  const images = jobs["integration-images"];
+  expect(host.needs).toBeUndefined();
+  expect(images.needs).toBeUndefined();
+  expect(host.env.DEPLOYMENT_TEST_IMAGE).toBeUndefined();
+  expect(host.steps.some((step) => step.uses?.startsWith("docker/"))).toBe(
+    false,
+  );
+  expect(
+    images.steps.some(
+      (step) => step.uses === "./.github/actions/install-dependencies",
+    ),
+  ).toBe(false);
+  const command = runs(host).find((run) =>
+    run.includes("yarn test:integration"),
+  );
+  const [, pattern] = command.match(/--testPathIgnorePatterns='([^']+)'/);
+  expect(pattern).toBe(
+    String.raw`/node_modules/|/test/deployment/checkpointFinishStorage\.integration\.test\.ts$`,
+  );
+  const imageCommands = runs(images);
+  const firstBuild = images.steps.findIndex((step) => step.with?.load);
+  const loadModules = imageCommands.findIndex((run) =>
+    run.includes("containerFixture.ts"),
+  );
+  const pull = imageCommands.indexOf(
+    `docker pull ${host.services.dynamodb.image}`,
+  );
+  expect(loadModules).toBeGreaterThan(-1);
+  expect(loadModules).toBeLessThan(firstBuild);
+  expect(pull).toBeGreaterThan(-1);
+  expect(
+    imageCommands.indexOf("node test/deployment/checkpointFinishStorage.mjs"),
+  ).toBeGreaterThan(pull);
+});
+
+test("unit and scenario jobs bound the FFmpeg install before running tests", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  for (const job of [jobs.test, jobs.integration]) {
+    const install = job.steps.findIndex(
+      (step) => step.run === "bash scripts/deployment/install-test-ffmpeg.sh",
+    );
+    expect(install).toBeGreaterThan(-1);
+    expect(job.steps[install]["timeout-minutes"]).toBe(7);
+    expect(install).toBeLessThan(
+      runs(job).findIndex((run) => run.startsWith("yarn test")),
+    );
+  }
+});
+
+test.each([
+  {
+    scenario: "a stalled index refresh still allows a second FFmpeg download",
+    elapsed: 180,
+    refresh: 124,
+    successOn: 2,
+    limits: [90, 90],
+    status: 0,
+  },
+  {
+    scenario: "slow FFmpeg retries share the unused download budget",
+    elapsed: 15,
+    refresh: 0,
+    successOn: 3,
+    limits: [90, 255, 235],
+    status: 0,
+  },
+  {
+    scenario: "a persistent FFmpeg download failure reports its exit code",
+    elapsed: 15,
+    refresh: 0,
+    successOn: 4,
+    limits: [90, 255, 235],
+    status: 1,
+    error: "FFmpeg package download failed (exit 1).",
+  },
+  {
+    scenario: "an exhausted budget never starts an unbounded FFmpeg download",
+    elapsed: 270,
+    refresh: 0,
+    successOn: 2,
+    limits: [90],
+    status: 124,
+    error: "FFmpeg package downloads exceeded the time limit.",
+  },
+])("$scenario", ({ elapsed, refresh, successOn, limits, status, error }) => {
+  const installer = readFileSync(
+    "scripts/deployment/install-test-ffmpeg.sh",
+    "utf8",
+  ).replace(/\r\n/g, "\n");
+  const result = spawnSync("bash", ["-s"], {
+    encoding: "utf8",
+    input: `PATH=/empty
+attempt=0
+ready=false
+ffmpeg() { "$ready"; }
+ffprobe() { "$ready"; }
+sudo() {
+  case " $* " in
+    *" --download-only "*)
+      echo "download $2"
+      (( ++attempt ))
+      if (( attempt == 2 )); then SECONDS=$((SECONDS + 20)); fi
+      (( attempt == ${successOn} )) ;;
+    *" update "*) echo refresh; SECONDS=$((SECONDS + ${elapsed})); return ${refresh} ;;
+    *" --no-download "*) echo install; ready=true ;;
+    *) return 127 ;;
+  esac
+}
+${installer}`,
+  });
+  expect(result.status).toBe(status);
+  const downloads = [...result.stdout.matchAll(/^download (\d+)s$/gm)];
+  expect(downloads).toHaveLength(limits.length);
+  downloads.forEach(([, seconds], index) => {
+    expect(Math.abs(Number(seconds) - limits[index])).toBeLessThanOrEqual(1);
+  });
+  expect(result.stdout.match(/^refresh$/gm)).toEqual(["refresh"]);
+  expect(result.stdout.includes("install")).toBe(status === 0);
+  expect(result.stderr.trim()).toBe(error ? `::error::${error}` : "");
+});
+
+test("both amd64 builds read shared layers without importing them for ARM", () => {
+  const { jobs } = parse(read("ci-core.yml"));
+  const builds = jobs["integration-images"].steps.filter(
+    (step) => step.with?.load && !step.with.file,
+  );
+  expect(builds).toHaveLength(2);
+  for (const { with: settings } of builds) {
+    expect(settings["cache-from"]).toContain("scope=chronote-application,");
+    expect(settings["cache-from"]).toContain("scope=chronote-finish-worker,");
+  }
+  expect(builds[0].with["cache-to"]).toContain(
+    "github.event_name != 'pull_request'",
+  );
+  const ecs = parse(
+    readFileSync(".github/actions/build-ecs/action.yml", "utf8"),
+  );
+  const application = ecs.runs.steps.find(
+    (step) => step.with?.target === "application",
+  );
+  expect(application.with["cache-from"]).toContain(
+    "steps.target.outputs.platform == 'linux/amd64' && 'type=gha,scope=chronote-finish-worker,",
+  );
+});
+
 test("the integration suite builds and smoke-tests the Lambda image offline", () => {
   const ci = parse(read("ci-core.yml"));
-  const steps = ci.jobs.integration.steps;
+  const steps = ci.jobs["integration-images"].steps;
   const build = steps.findIndex(
     (step) => step.with?.target === "finish-worker",
   );
