@@ -305,7 +305,32 @@ test("unit and scenario jobs bound the FFmpeg install before running tests", () 
   }
 });
 
-test("a stalled index refresh still allows a second FFmpeg download", () => {
+test.each([
+  {
+    scenario: "a stalled index refresh still allows a second FFmpeg download",
+    elapsed: 180,
+    refresh: 124,
+    successOn: 2,
+    limits: [90, 90],
+    status: 0,
+  },
+  {
+    scenario: "slow FFmpeg retries share the unused download budget",
+    elapsed: 15,
+    refresh: 0,
+    successOn: 3,
+    limits: [90, 255, 235],
+    status: 0,
+  },
+  {
+    scenario: "an exhausted budget never starts an unbounded FFmpeg download",
+    elapsed: 270,
+    refresh: 0,
+    successOn: 2,
+    limits: [90],
+    status: 124,
+  },
+])("$scenario", ({ elapsed, refresh, successOn, limits, status }) => {
   const installer = readFileSync(
     "scripts/deployment/install-test-ffmpeg.sh",
     "utf8",
@@ -319,21 +344,26 @@ ffmpeg() { "$ready"; }
 ffprobe() { "$ready"; }
 sudo() {
   case " $* " in
-    *" --download-only "*) echo download; (( ++attempt == 2 )) ;;
-    *" update "*) echo refresh; return 124 ;;
+    *" --download-only "*)
+      echo "download $2"
+      (( ++attempt ))
+      if (( attempt == 2 )); then SECONDS=$((SECONDS + 20)); fi
+      (( attempt == ${successOn} )) ;;
+    *" update "*) echo refresh; SECONDS=$((SECONDS + ${elapsed})); return ${refresh} ;;
     *" --no-download "*) echo install; ready=true ;;
     *) return 127 ;;
   esac
 }
 ${installer}`,
   });
-  expect(result.status).toBe(0);
-  expect(result.stdout.match(/^(download|refresh|install)$/gm)).toEqual([
-    "download",
-    "refresh",
-    "download",
-    "install",
-  ]);
+  expect(result.status).toBe(status);
+  const downloads = [...result.stdout.matchAll(/^download (\d+)s$/gm)];
+  expect(downloads).toHaveLength(limits.length);
+  downloads.forEach(([, seconds], index) => {
+    expect(Math.abs(Number(seconds) - limits[index])).toBeLessThanOrEqual(1);
+  });
+  expect(result.stdout.match(/^refresh$/gm)).toEqual(["refresh"]);
+  expect(result.stdout.includes("install")).toBe(status === 0);
 });
 
 test("both amd64 builds read shared layers without importing them for ARM", () => {

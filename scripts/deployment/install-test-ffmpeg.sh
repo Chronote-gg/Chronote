@@ -5,18 +5,22 @@ if ffmpeg -version >/dev/null 2>&1 && ffprobe -version >/dev/null 2>&1; then
   exit 0
 fi
 
-# Try the runner's package index first. Refresh it once on a miss or a
-# stalled mirror. Only the download phases can be interrupted for retry.
+# Leave 90 seconds of the six-minute step for installation and verification.
+deadline=$((SECONDS + 270))
 apt=(apt-get -o Acquire::Retries=1 -o DPkg::Lock::Timeout=45)
 packages=(install -y --no-install-recommends ffmpeg)
 download() {
-  sudo timeout 90s "${apt[@]}" --download-only "${packages[@]}"
+  local seconds=${1:-$((deadline - SECONDS))}
+  # timeout 0 disables the limit.
+  (( seconds > 0 )) || return 124
+  sudo timeout "${seconds}s" "${apt[@]}" --download-only "${packages[@]}"
 }
-if ! download; then
+if ! download 90; then
   if ! sudo timeout 90s "${apt[@]}" update; then
     echo "::warning::Package index refresh failed. Retrying FFmpeg with the available indexes."
   fi
-  download
+  # Both attempts share the remaining time, including after a fast mirror error.
+  download || download
 fi
 
 sudo env DEBIAN_FRONTEND=noninteractive "${apt[@]}" --no-download "${packages[@]}"
