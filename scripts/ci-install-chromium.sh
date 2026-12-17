@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Storybook and Linux E2E use headless Chromium. Windows owns visual baselines.
 probe() {
-  node --input-type=module -e '
+  # A stuck browser shutdown must also reach the repair step.
+  timeout -k 5s 60s node --input-type=module -e '
     import { chromium } from "@playwright/test";
     const browser = await chromium.launch({ timeout: 15000 });
     try {

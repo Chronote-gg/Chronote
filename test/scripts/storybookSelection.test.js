@@ -6,6 +6,7 @@ import { expect, test } from "@jest/globals";
 import { buildSync } from "esbuild";
 import picomatch from "picomatch";
 import { parse } from "yaml";
+import { bash } from "./bash.js";
 
 const workflow = (name) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
@@ -157,11 +158,12 @@ test.each([
   ["ready", 0, 1],
   ["download-error", 0, 1],
   ["missing", 0, 2],
+  ["timeout", 0, 2],
   ["broken", 1, 2],
   ["apt-error", 17, 1],
 ])("Chromium setup on a %s runner", (state, status, probes) => {
   const script = readFileSync("scripts/ci-install-chromium.sh", "utf8");
-  const result = spawnSync("bash", ["-s"], {
+  const result = spawnSync(bash, ["-s"], {
     encoding: "utf8",
     input: `PATH=/empty
 state=${state}
@@ -175,8 +177,10 @@ yarn() {
     return 1
   fi
 }
-node() {
+timeout() {
+  [[ "$*" == "-k 5s 60s node --input-type=module -e "* ]] || exit 2
   echo launch
+  if [[ "$state" == timeout && "$repaired" == false ]]; then return 124; fi
   [[ "$state" == ready || ( "$state" != broken && "$repaired" == true ) ]]
 }
 ${script.replaceAll("\r\n", "\n")}`,

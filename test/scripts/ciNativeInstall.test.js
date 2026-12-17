@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { expect, test } from "@jest/globals";
 import { parse } from "yaml";
+import { bash } from "./bash.js";
 
 const action = "./.github/actions/install-dependencies";
 const workflow = (name) =>
@@ -90,10 +91,6 @@ test("only an exact, loadable binding is used and ignored lifecycle scripts stay
   const root = mkdtempSync(join(tmpdir(), "chronote native "));
   const binary = "node_modules/@snazzah/davey/chronote-native.node";
   const cached = join(root, "chronote-davey.node");
-  const bash =
-    process.platform === "win32"
-      ? join(process.env.ProgramFiles, "Git/bin/bash.exe")
-      : "bash";
   try {
     mkdirSync(join(root, "scripts"));
     writeFileSync(
