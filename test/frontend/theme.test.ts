@@ -21,7 +21,7 @@ describe("theme", () => {
   });
 
   test("pairs primary actions with the active Chronote foreground", () => {
-    const palette = cssVariablesResolver(resolved);
+    const palette = cssVariablesResolver();
     const input = { color: "brand", theme: resolved };
     for (const variant of ["filled", "gradient"]) {
       const action = resolved.variantColorResolver({ ...input, variant });

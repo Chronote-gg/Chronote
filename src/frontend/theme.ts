@@ -58,7 +58,7 @@ function palette(colors: typeof chronote.light | typeof chronote.dark) {
   };
 }
 
-export const cssVariablesResolver: CSSVariablesResolver = () => ({
+export const cssVariablesResolver = (() => ({
   variables: {},
   light: {
     ...palette(chronote.light),
@@ -69,7 +69,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     "--mantine-color-brand-filled-hover": chronote.dark.primaryText,
     "--chronote-gradient-end": "var(--mantine-color-violet-4)",
   },
-});
+})) satisfies CSSVariablesResolver;
 
 export const theme = createTheme({
   fontFamily: chronote.font.sans,

@@ -15,12 +15,15 @@ Ordinary Discord login uses `prompt=none`; interactive recovery and Switch accou
 ### Portal theme
 
 The portal and Storybook both load `src/frontend/index.css` and pass the same
-theme and CSS variable resolver to Mantine. The stylesheet imports the shared
-`@bitrate-labs/design-system/foundations.css` once. Mantine controls use those
-sizes, focus rings, spacing and motion values. The Chronote brand module
+theme and CSS variable resolver to Mantine. Load `@bitrate-labs/design-system/foundations.css`
+once, followed by Mantine core and notifications, then the portal overrides.
+This order lets the portal apply shared sizes, focus rings, spacing and motion
+to Mantine controls. The Chronote brand module
 supplies each color scheme, including the foreground paired with filled actions.
 Keep explicit compact sizes for dense controls. On touchscreens the minimum
-target stays independent of text scaling.
+target stays independent of text scaling. On Upgrade, the segmented billing
+control keeps Monthly and Annual on one line each and stacks the options
+when they no longer fit side by side.
 
 Keep the portal imports in `src/frontend/`. The bot and worker Docker build
 excludes this directory and drops the design system from its dependency install.
