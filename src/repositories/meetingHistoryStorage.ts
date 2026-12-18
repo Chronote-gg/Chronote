@@ -17,9 +17,9 @@ import { MEETING_STATUS } from "../types/meetingLifecycle";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { isConditionalCheckFailed } from "./dynamoConditionFailure";
 import {
+  type DeletedStubPins,
   MEETING_NOT_DELETED_CONDITION,
   visibleMeeting,
-  visibleMeetings,
 } from "../utils/meetingDeletion";
 
 // Write to AccessLog Table
@@ -90,22 +90,58 @@ export async function writeMeetingHistory(
   await dynamoDbClient.send(command);
 }
 
-async function queryRecentMeetings(
-  params: QueryCommand["input"],
-  limit: number,
+/**
+ * Newest-first query that pages until `limit` rows match. DynamoDB applies
+ * `Limit` before `FilterExpression`, so one page can come back short.
+ */
+async function queryMeetings(
+  input: QueryCommand["input"],
+  limit: number | undefined,
   signal?: AbortSignal,
 ): Promise<MeetingHistory[]> {
-  const command = new QueryCommand({
-    ...params,
-    ScanIndexForward: false,
-    Limit: limit,
-  });
-  const result = await dynamoDbClient.send(command, { abortSignal: signal });
-  signal?.throwIfAborted();
-  return visibleMeetings(
-    (result.Items ?? []).map((item) => unmarshall(item) as MeetingHistory),
-  );
+  if (limit !== undefined && limit <= 0) return [];
+  const items: MeetingHistory[] = [];
+  let lastKey: Record<string, AttributeValue> | undefined;
+  do {
+    signal?.throwIfAborted();
+    const remaining = limit === undefined ? undefined : limit - items.length;
+    const result = await dynamoDbClient.send(
+      new QueryCommand({
+        ...input,
+        ScanIndexForward: false,
+        ExclusiveStartKey: lastKey,
+        ...(remaining === undefined ? {} : { Limit: remaining }),
+      }),
+      { abortSignal: signal },
+    );
+    signal?.throwIfAborted();
+    items.push(
+      ...(result.Items ?? []).map((item) => unmarshall(item) as MeetingHistory),
+    );
+    lastKey = result.LastEvaluatedKey;
+  } while (lastKey && (limit === undefined || items.length < limit));
+  return limit === undefined ? items : items.slice(0, limit);
 }
+
+/** Excludes deleted stubs inside the query so a limited page stays full. */
+const NOT_DELETED_FILTER = { FilterExpression: MEETING_NOT_DELETED_CONDITION };
+
+const guildRangeQuery = (
+  guildId: string,
+  startTimestamp: string,
+  endTimestamp: string,
+): QueryCommand["input"] => ({
+  TableName: tableName("MeetingHistoryTable"),
+  IndexName: "GuildTimestampIndex",
+  KeyConditionExpression:
+    "guildId = :guildId AND #timestamp BETWEEN :start AND :end",
+  ExpressionAttributeNames: { "#timestamp": "timestamp" },
+  ExpressionAttributeValues: marshall({
+    ":guildId": guildId,
+    ":start": startTimestamp,
+    ":end": endTimestamp,
+  }),
+});
 
 export async function getRecentMeetingsForChannel(
   guildId: string,
@@ -124,7 +160,7 @@ export async function getRecentMeetingsForChannel(
       ":channelId": `${channelId}#`,
     }),
   };
-  return queryRecentMeetings(params, limit, signal);
+  return queryMeetings({ ...params, ...NOT_DELETED_FILTER }, limit, signal);
 }
 
 export async function getRecentMeetingsForGuild(
@@ -141,7 +177,7 @@ export async function getRecentMeetingsForGuild(
       ":guildId": guildId,
     }),
   };
-  return queryRecentMeetings(params, limit, signal);
+  return queryMeetings({ ...params, ...NOT_DELETED_FILTER }, limit, signal);
 }
 
 /** Includes deleted stubs, whose durations still count toward usage. */
@@ -152,41 +188,11 @@ export async function getMeetingUsageForGuildInRange(
   limit?: number,
   signal?: AbortSignal,
 ): Promise<MeetingHistory[]> {
-  if (limit !== undefined && limit <= 0) return [];
-
-  const items: MeetingHistory[] = [];
-  let lastKey: Record<string, AttributeValue> | undefined;
-
-  do {
-    signal?.throwIfAborted();
-    const remaining = limit === undefined ? undefined : limit - items.length;
-    const params = {
-      TableName: tableName("MeetingHistoryTable"),
-      IndexName: "GuildTimestampIndex",
-      KeyConditionExpression:
-        "guildId = :guildId AND #timestamp BETWEEN :start AND :end",
-      ExpressionAttributeNames: { "#timestamp": "timestamp" },
-      ExpressionAttributeValues: marshall({
-        ":guildId": guildId,
-        ":start": startTimestamp,
-        ":end": endTimestamp,
-      }),
-      ExclusiveStartKey: lastKey,
-      ScanIndexForward: false,
-      ...(remaining !== undefined && remaining > 0 ? { Limit: remaining } : {}),
-    };
-    const command = new QueryCommand(params);
-    const result = await dynamoDbClient.send(command, { abortSignal: signal });
-    signal?.throwIfAborted();
-    if (result.Items) {
-      items.push(
-        ...result.Items.map((item) => unmarshall(item) as MeetingHistory),
-      );
-    }
-    lastKey = result.LastEvaluatedKey;
-  } while (lastKey && (limit === undefined || items.length < limit));
-
-  return limit === undefined ? items : items.slice(0, limit);
+  return queryMeetings(
+    guildRangeQuery(guildId, startTimestamp, endTimestamp),
+    limit,
+    signal,
+  );
 }
 
 export async function getMeetingsForGuildInRange(
@@ -196,14 +202,13 @@ export async function getMeetingsForGuildInRange(
   limit?: number,
   signal?: AbortSignal,
 ): Promise<MeetingHistory[]> {
-  return visibleMeetings(
-    await getMeetingUsageForGuildInRange(
-      guildId,
-      startTimestamp,
-      endTimestamp,
-      limit,
-      signal,
-    ),
+  return queryMeetings(
+    {
+      ...guildRangeQuery(guildId, startTimestamp, endTimestamp),
+      ...NOT_DELETED_FILTER,
+    },
+    limit,
+    signal,
   );
 }
 
@@ -295,51 +300,66 @@ export async function updateMeetingAccessGrants(params: {
 }
 
 /**
- * Replaces the whole row with a deleted stub, re-checking the same guards the
- * delete service checked on read. Returns false when a guard now refuses.
+ * The stub put's condition: the guards `meetingDeletionRefusal` checks that
+ * do not depend on the clock, plus each pinned background writer's state.
+ */
+export function deletedStubPutCondition(pins: DeletedStubPins) {
+  const names: Record<string, string> = {
+    "#finish": "finish",
+    "#status": "status",
+    "#repair": "publicationRepair",
+    "#kind": "kind",
+    "#delivery": "updateDelivery",
+    "#retry": "processingRetry",
+    "#render": "recordingJob",
+  };
+  const values: Record<string, unknown> = {
+    ":starting": MEETING_STATUS.STARTING,
+    ":inProgress": MEETING_STATUS.IN_PROGRESS,
+    ":processing": MEETING_STATUS.PROCESSING,
+    ":running": "running",
+  };
+  const pinned = (name: string, value: unknown, placeholder: string) => {
+    if (value === undefined) return `attribute_not_exists(${name})`;
+    values[placeholder] = value;
+    return `${name} = ${placeholder}`;
+  };
+  if (pins.deliveryRevision !== undefined) names["#revision"] = "revision";
+  const conditions = [
+    "attribute_exists(channelId_timestamp)",
+    MEETING_NOT_DELETED_CONDITION,
+    "attribute_not_exists(#finish)",
+    "(attribute_not_exists(#status) OR NOT (#status IN (:starting, :inProgress, :processing)))",
+    "(attribute_not_exists(#repair.#kind) OR #repair.#kind <> :running)",
+    pins.deliveryRevision === undefined
+      ? "attribute_not_exists(#delivery)"
+      : pinned("#delivery.#revision", pins.deliveryRevision, ":delivery"),
+    pinned("#retry", pins.processingRetry, ":retry"),
+    pinned("#render", pins.recordingJob, ":render"),
+  ];
+  return {
+    ConditionExpression: conditions.join(" AND "),
+    ExpressionAttributeNames: names,
+    ExpressionAttributeValues: marshall(values, {
+      removeUndefinedValues: true,
+    }),
+  };
+}
+
+/**
+ * Replaces the whole row with a deleted stub. Returns false when a guard or a
+ * pinned background writer's state changed since the delete read the row.
  */
 export async function replaceMeetingWithDeletedStub(
   stub: MeetingHistory,
-  observedDeliveryRevision: string | undefined,
+  pins: DeletedStubPins,
 ): Promise<boolean> {
-  // A delivery claimed after the read changes the revision and fails the put.
-  const delivery =
-    observedDeliveryRevision === undefined
-      ? "attribute_not_exists(#delivery)"
-      : "#delivery.#revision = :deliveryRevision";
   try {
     await dynamoDbClient.send(
       new PutItemCommand({
         TableName: tableName("MeetingHistoryTable"),
         Item: marshall(stub, { removeUndefinedValues: true }),
-        ConditionExpression: [
-          "attribute_exists(channelId_timestamp)",
-          MEETING_NOT_DELETED_CONDITION,
-          "attribute_not_exists(#finish)",
-          "(attribute_not_exists(#status) OR NOT (#status IN (:starting, :inProgress, :processing)))",
-          "(attribute_not_exists(#repair.#kind) OR #repair.#kind <> :running)",
-          delivery,
-        ].join(" AND "),
-        ExpressionAttributeNames: {
-          "#finish": "finish",
-          "#status": "status",
-          "#repair": "publicationRepair",
-          "#kind": "kind",
-          "#delivery": "updateDelivery",
-          ...(observedDeliveryRevision === undefined
-            ? {}
-            : { "#revision": "revision" }),
-        },
-        ExpressionAttributeValues: marshall(
-          {
-            ":starting": MEETING_STATUS.STARTING,
-            ":inProgress": MEETING_STATUS.IN_PROGRESS,
-            ":processing": MEETING_STATUS.PROCESSING,
-            ":running": "running",
-            ":deliveryRevision": observedDeliveryRevision,
-          },
-          { removeUndefinedValues: true },
-        ),
+        ...deletedStubPutCondition(pins),
       }),
     );
     return true;

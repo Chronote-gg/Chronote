@@ -11,7 +11,10 @@ import { getPersonalMediaUploadRepository } from "../repositories/personalMediaU
 import type { MeetingHistory } from "../types/db";
 import { knownCleanupCandidates } from "../types/meetingUpdateCleanup";
 import { knownCreatedCandidates } from "../types/meetingUpdateDelivery";
-import { meetingDeletionRefusal } from "../utils/meetingDeletion";
+import {
+  deletedStubPins,
+  meetingDeletionRefusal,
+} from "../utils/meetingDeletion";
 import {
   buildPersonalMeetingGuildId,
   isPersonalMeeting,
@@ -296,14 +299,17 @@ const DISCORD_DELETE_ATTEMPTS = 3;
 const DISCORD_RETRY_FALLBACK_MS = 1_000;
 
 /**
- * Gone (404) and not ours to delete (any other 4xx, such as 403 missing
- * access) are final: retrying cannot change them. Rate limits, server errors
- * and network failures may succeed later.
+ * done: gone (404) or not ours to delete (403 missing access, and other 4xx
+ * such as 400 for an id Discord will never accept), so retrying cannot help.
+ * retry: rate limits, server errors and network failures may succeed later.
+ * stop: 401 means our bot token is bad; the post still exists, so the delete
+ * stops before the stub and keeps the message ids for a re-run.
  */
-const isRetryableDiscordFailure = (error: unknown) =>
-  !(error instanceof DiscordMessageHttpError) ||
-  error.status === 429 ||
-  error.status >= 500;
+function classifyDiscordFailure(error: unknown): "done" | "retry" | "stop" {
+  if (!(error instanceof DiscordMessageHttpError)) return "retry";
+  if (error.status === 401) return "stop";
+  return error.status === 429 || error.status >= 500 ? "retry" : "done";
+}
 
 const retryDelayMs = (error: unknown) =>
   error instanceof DiscordMessageHttpError &&
@@ -328,15 +334,17 @@ async function deleteDiscordPost(
       return true;
     } catch (error) {
       if (signal.aborted) throw error;
-      const retryable = isRetryableDiscordFailure(error);
-      console.warn("Meeting delete could not remove a Discord message", {
+      const outcome = classifyDiscordFailure(error);
+      const log = outcome === "stop" ? console.error : console.warn;
+      log("Meeting delete could not remove a Discord message", {
         guildId: row.guildId,
         meetingId: row.meetingId,
-        retryable,
+        outcome,
         error,
       });
-      if (!retryable) return true;
-      if (attempt === DISCORD_DELETE_ATTEMPTS) return false;
+      if (outcome === "done") return true;
+      if (outcome === "stop" || attempt === DISCORD_DELETE_ATTEMPTS)
+        return false;
       await sleep(retryDelayMs(error), undefined, { signal });
     }
   }
@@ -366,11 +374,6 @@ async function deleteSatelliteRows(
   userId: string,
   signal: AbortSignal,
 ) {
-  await deps.userIndex.delete([
-    ...buildMeetingUserIndexRecords(row),
-    ...buildGuildShareIndexRecords(row),
-  ]);
-  signal.throwIfAborted();
   const share = await deps.shares.getByMeetingId(
     row.guildId,
     row.channelId_timestamp,
@@ -392,6 +395,12 @@ async function deleteSatelliteRows(
     guildId: row.guildId,
     meetingId: row.channelId_timestamp,
   });
+  signal.throwIfAborted();
+  // Last: personal meetings are listed only through these pointers.
+  await deps.userIndex.delete([
+    ...buildMeetingUserIndexRecords(row),
+    ...buildGuildShareIndexRecords(row),
+  ]);
 }
 
 async function refusalFor(
@@ -449,14 +458,14 @@ async function runDeletion(
   }
   if (isPersonalMeeting(row))
     await deps.personalUploads.deleteWithSegments(row.meetingId);
-  await deleteSatelliteRows(deps, row, input.userId, signal);
+  // Discord before the rows that let people find the meeting, so a post that
+  // may still exist leaves the meeting listed for the re-run.
   await deleteDiscordPosts(deps, row, signal);
+  await deleteSatelliteRows(deps, row, input.userId, signal);
   signal.throwIfAborted();
 
   const stub = buildDeletedMeetingStub(row, input.userId, deps.now());
-  if (
-    await deps.rows.replaceWithDeletedStub(stub, row.updateDelivery?.revision)
-  )
+  if (await deps.rows.replaceWithDeletedStub(stub, deletedStubPins(row)))
     return;
   const current = await deps.rows.getIncludingDeleted(
     input.guildId,
@@ -471,9 +480,11 @@ async function runDeletion(
 }
 
 /**
- * Permanently deletes one meeting's content. Each step is idempotent and the
- * row stays visible until the final stub write, so a failure or the deadline
- * part-way is recovered by running the delete again.
+ * Permanently deletes one meeting's content. Order: S3 folders, personal
+ * upload rows, Discord posts, then share, feedback, Notion pointers and the
+ * user index (what lists the meeting) immediately before the stub write.
+ * Each step is idempotent and the row stays visible until the stub write,
+ * so a failure or the deadline part-way is recovered by deleting again.
  */
 export async function deleteMeetingPermanently(
   input: { guildId: string; channelIdTimestamp: string; userId: string },

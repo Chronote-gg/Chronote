@@ -126,17 +126,17 @@ const input = (row: MeetingHistory) => ({
 });
 
 describe("deleteMeetingPermanently", () => {
-  test("runs S3, satellite rows and Discord before the final stub write", async () => {
+  test("runs S3, Discord, then the rows that list the meeting, then the stub", async () => {
     const h = harness(guildRow());
     await deleteMeetingPermanently(input(guildRow()), h.deps);
     const order = [...new Set(h.calls)];
     expect(order).toEqual([
       "s3",
-      "userIndex",
+      "discord",
       "shares",
       "feedback",
       "notion",
-      "discord",
+      "userIndex",
       "stub",
     ]);
     expect(h.deps.deleteS3Prefix).toHaveBeenCalledWith(
@@ -210,6 +210,13 @@ describe("deleteMeetingPermanently", () => {
       first: false,
       later: false,
       deleted: true,
+      startCalls: 1,
+    },
+    {
+      name: "401 bad bot token",
+      first: new DiscordMessageHttpError("notes deletion", 401),
+      later: true,
+      deleted: false,
       startCalls: 1,
     },
     {
@@ -424,16 +431,90 @@ describe("delivery and upload guards", () => {
     await run;
     expect(h.deps.rows.replaceWithDeletedStub).toHaveBeenCalledWith(
       expect.objectContaining({ deletedAt: NOW }),
-      delivery.revision,
+      expect.objectContaining({ deliveryRevision: delivery.revision }),
     );
   });
 
-  test("the stub write pins the absence of a delivery", async () => {
-    const h = harness(guildRow());
-    await deleteMeetingPermanently(input(guildRow()), h.deps);
+  const retryJob = {
+    jobId: "job-1",
+    status: "running" as const,
+    stages: ["notes" as const],
+    requestedBy: "user-1",
+    requestedAt: NOW,
+    expectedNotesVersion: 1,
+    replaceNotes: false,
+    countedAttempts: 0,
+    settingsSource: "current" as const,
+    transcriptSource: "existing" as const,
+    updatedAt: NOW,
+  };
+  const renderJob = {
+    id: "render-1",
+    omittedAudio: [],
+    state: "pending" as const,
+  };
+  const claim = (leaseExpiresAt: number) => ({
+    ownerInstanceId: "worker-1",
+    claimId: "claim-1",
+    leaseExpiresAt,
+  });
+
+  test.each([
+    {
+      name: "a processing retry with a live claim",
+      overrides: {
+        processingRetry: { ...retryJob, claim: claim(NOW_SECONDS + 60) },
+      },
+      refused: "reprocessing",
+    },
+    {
+      name: "a queued processing retry",
+      overrides: {
+        processingRetry: { ...retryJob, status: "queued" as const },
+      },
+      refused: undefined,
+    },
+    {
+      name: "a processing retry whose claim expired",
+      overrides: {
+        processingRetry: { ...retryJob, claim: claim(NOW_SECONDS - 1) },
+      },
+      refused: undefined,
+    },
+    {
+      name: "a recording render with a live claim",
+      overrides: {
+        recordingJob: {
+          ...renderJob,
+          renderClaim: { owner: "r", expiresAt: NOW_SECONDS + 60 },
+        },
+      },
+      refused: "preparing this meeting's audio",
+    },
+    {
+      name: "a recording render not yet claimed",
+      overrides: { recordingJob: renderJob },
+      refused: undefined,
+    },
+    { name: "no background work", overrides: {}, refused: undefined },
+  ])("$name", async ({ overrides, refused }) => {
+    const row = guildRow(overrides);
+    const h = harness(row);
+    const run = deleteMeetingPermanently(input(row), h.deps);
+    if (refused) {
+      await expect(run).rejects.toThrow(refused);
+      expect(h.calls).toEqual([]);
+      return;
+    }
+    await run;
+    // The observed state is pinned so a claim taken after the read fails the put.
     expect(h.deps.rows.replaceWithDeletedStub).toHaveBeenCalledWith(
       expect.anything(),
-      undefined,
+      {
+        deliveryRevision: undefined,
+        processingRetry: row.processingRetry,
+        recordingJob: row.recordingJob,
+      },
     );
   });
 

@@ -27,7 +27,10 @@ import {
 } from "../db";
 import type { MeetingHistory, MeetingAccessGrant } from "../types/db";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
+import { isDeepStrictEqual } from "node:util";
 import {
+  type DeletedStubPins,
+  deletedStubPins,
   meetingDeletionRefusal,
   visibleMeeting,
   visibleMeetings,
@@ -90,10 +93,10 @@ export type MeetingHistoryRepository = Pick<
     guildId: string,
     channelIdTimestamp: string,
   ) => Promise<MeetingHistory | undefined>;
-  /** Fails when the row's update delivery revision is no longer the one observed. */
+  /** Fails when a guard refuses or a pinned background writer's state moved. */
   replaceWithDeletedStub: (
     stub: MeetingHistory,
-    observedDeliveryRevision: string | undefined,
+    pins: DeletedStubPins,
   ) => Promise<boolean>;
   updateArchive: (params: {
     guildId: string;
@@ -376,12 +379,12 @@ const mockRepository: MeetingHistoryRepository = {
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
   },
-  async replaceWithDeletedStub(stub, observedDeliveryRevision) {
+  async replaceWithDeletedStub(stub, pins) {
     const items = getMockStore().meetingHistoryByGuild.get(stub.guildId) ?? [];
     const idx = findVisibleMockIndex(items, stub.channelId_timestamp);
     if (
       idx === -1 ||
-      items[idx].updateDelivery?.revision !== observedDeliveryRevision ||
+      !isDeepStrictEqual(deletedStubPins(items[idx]), pins) ||
       meetingDeletionRefusal(items[idx], Math.floor(Date.now() / 1000))
     )
       return false;

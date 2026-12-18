@@ -7,6 +7,10 @@ import { deleteMeetingPermanently } from "../../src/services/meetingDeletionServ
 import { getRollingUsageForGuild } from "../../src/services/meetingUsageService";
 import { createMeeting } from "../../src/testSupport/mcpMeetingFixture";
 import { MEETING_STATUS } from "../../src/types/meetingLifecycle";
+import {
+  type DeletedStubPins,
+  deletedStubPins,
+} from "../../src/utils/meetingDeletion";
 
 const GUILD = "guild-delete-test";
 const AT = new Date("2026-01-03T00:00:00.000Z");
@@ -121,15 +125,29 @@ test("writes through the repository cannot touch a deleted stub", async () => {
   ).resolves.toBe(false);
 });
 
-test("the stub write fails when the delivery revision moved after the read", async () => {
-  const repository = getMeetingHistoryRepository();
-  const key = meeting("m1", 0).channelId_timestamp;
-  const row = await repository.getIncludingDeleted(GUILD, key);
-  const stub = { ...row!, deletedAt: "2026-01-03T00:00:00.000Z" };
-  await expect(
-    repository.replaceWithDeletedStub(stub, "revision-seen-earlier"),
-  ).resolves.toBe(false);
-  await expect(
-    repository.replaceWithDeletedStub(stub, undefined),
-  ).resolves.toBe(true);
-});
+test.each([
+  { name: "delivery revision", moved: { deliveryRevision: "seen-earlier" } },
+  {
+    name: "processing retry",
+    moved: { processingRetry: { jobId: "job-1" } },
+  },
+  { name: "recording render", moved: { recordingJob: { id: "render-1" } } },
+])(
+  "the stub write fails when the $name moved after the read",
+  async ({ moved }) => {
+    const repository = getMeetingHistoryRepository();
+    const key = meeting("m1", 0).channelId_timestamp;
+    const row = await repository.getIncludingDeleted(GUILD, key);
+    const stub = { ...row!, deletedAt: "2026-01-03T00:00:00.000Z" };
+    const observed = deletedStubPins(row!);
+    await expect(
+      repository.replaceWithDeletedStub(stub, {
+        ...observed,
+        ...moved,
+      } as DeletedStubPins),
+    ).resolves.toBe(false);
+    await expect(
+      repository.replaceWithDeletedStub(stub, observed),
+    ).resolves.toBe(true);
+  },
+);

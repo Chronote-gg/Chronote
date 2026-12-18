@@ -26,16 +26,20 @@ const UNDELETABLE_STATUSES = new Set<MeetingHistory["status"]>([
 ]);
 
 /**
- * True while a worker holds an unexpired claim on the meeting's Discord
- * update delivery. Pending, retrying, synced and blocked deliveries hold no
- * claim, and an expired claim belongs to a worker that is gone, so neither
- * can keep a meeting undeletable.
+ * Background writers that can still touch a finished meeting's S3 folders or
+ * Discord posts, each with the lease that marks it in flight. A live lease
+ * refuses the delete; an expired lease belongs to a worker that is gone, so
+ * it never keeps a meeting undeletable. Work that is queued but unclaimed is
+ * cancelled instead: the stub put pins the state it observed (see
+ * `deletedStubPins`), so a claim taken after the read fails the put.
  */
-function deliveryInFlight(
-  delivery: MeetingHistory["updateDelivery"],
-  nowSeconds: number,
-) {
-  const progress = delivery?.progress;
+type InFlightWriters = Pick<
+  MeetingHistory,
+  "updateDelivery" | "processingRetry" | "recordingJob"
+>;
+
+function deliveryClaimLive(row: InFlightWriters, nowSeconds: number) {
+  const progress = row.updateDelivery?.progress;
   if (
     progress?.kind !== "running" &&
     progress?.kind !== "reconciling" &&
@@ -45,23 +49,46 @@ function deliveryInFlight(
   return progress.claim.leaseExpiresAt >= nowSeconds;
 }
 
+const leaseLive = (expiresAt: number | undefined, nowSeconds: number) =>
+  expiresAt !== undefined && expiresAt >= nowSeconds;
+
+/** What the stub put re-checks so work claimed after the read fails it. */
+export type DeletedStubPins = {
+  deliveryRevision: string | undefined;
+  processingRetry: MeetingHistory["processingRetry"];
+  recordingJob: MeetingHistory["recordingJob"];
+};
+
+export const deletedStubPins = (row: InFlightWriters): DeletedStubPins => ({
+  deliveryRevision: row.updateDelivery?.revision,
+  processingRetry: row.processingRetry,
+  recordingJob: row.recordingJob,
+});
+
 /**
- * Why a meeting cannot be deleted right now, or undefined when it can. A
- * meeting still being recorded, finished, republished or posted to Discord
- * would have content written back onto the stub or into Discord.
+ * Why a meeting cannot be deleted right now, or undefined when it can. Each
+ * check is a writer that would otherwise put content back onto the stub, into
+ * the emptied S3 folder or into Discord.
  */
 export function meetingDeletionRefusal(
-  row: Pick<
-    MeetingHistory,
-    "status" | "finish" | "publicationRepair" | "updateDelivery"
-  >,
+  row: Pick<MeetingHistory, "status" | "finish" | "publicationRepair"> &
+    InFlightWriters,
   nowSeconds: number,
 ): string | undefined {
+  // Capture, finish and the finish pipeline's delivery.
   if (UNDELETABLE_STATUSES.has(row.status) || row.finish !== undefined)
     return "This meeting is still being recorded or processed. Try again once it has finished.";
+  // Operator republish; it settles or is cleared by the operator tool.
   if (row.publicationRepair?.kind === "running")
     return "This meeting is being republished. Try again in a few minutes.";
-  if (deliveryInFlight(row.updateDelivery, nowSeconds))
+  // Discord edits after notes corrections, renames and retries.
+  if (deliveryClaimLive(row, nowSeconds))
     return "Chronote is updating this meeting's Discord posts. Try again in a minute.";
+  // Processing retry: writes transcript-retry-<job>.json into the folder.
+  if (leaseLive(row.processingRetry?.claim?.leaseExpiresAt, nowSeconds))
+    return "Chronote is reprocessing this meeting. Try again once it has finished.";
+  // Checkpoint recording render: writes renders/<job>.mp3 into the folder.
+  if (leaseLive(row.recordingJob?.renderClaim?.expiresAt, nowSeconds))
+    return "Chronote is still preparing this meeting's audio. Try again in a few minutes.";
   return undefined;
 }
