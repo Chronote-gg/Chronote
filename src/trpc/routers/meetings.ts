@@ -10,6 +10,14 @@ import {
   resolveUniqueMeetingName,
 } from "../../services/meetingNameService";
 import { updateMeeting } from "../../services/meetingUpdateService";
+import {
+  deleteMeetingPermanently,
+  MeetingArtifactsUnmatched,
+  MeetingDeletionRefused,
+  MeetingDeletionTimedOut,
+  MeetingDiscordUnreachable,
+  MeetingNotFoundForDeletion,
+} from "../../services/meetingDeletionService";
 import type { MeetingAccessGrant, MeetingHistory } from "../../types/db";
 import {
   buildImportedMeetingNotes,
@@ -399,6 +407,40 @@ const setArchived = authedProcedure
     });
   });
 
+const deleteMeeting = authedProcedure
+  .input(z.object({ serverId: z.string(), meetingId: z.string() }))
+  .mutation(async ({ ctx, input }) => {
+    await requireMeetingMetadataEdit(ctx, input);
+    try {
+      await deleteMeetingPermanently({
+        guildId: input.serverId,
+        channelIdTimestamp: input.meetingId,
+        userId: ctx.user.id,
+      });
+    } catch (error) {
+      if (
+        error instanceof MeetingDeletionRefused ||
+        error instanceof MeetingDeletionTimedOut
+      )
+        throw new TRPCError({ code: "CONFLICT", message: error.message });
+      if (error instanceof MeetingDiscordUnreachable)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error.message,
+        });
+      if (error instanceof MeetingArtifactsUnmatched)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message:
+            "This meeting's stored files could not be matched safely, so nothing more was deleted. Contact support.",
+        });
+      if (error instanceof MeetingNotFoundForDeletion)
+        throw new TRPCError({ code: "NOT_FOUND", message: error.message });
+      throw error;
+    }
+    return { ok: true };
+  });
+
 const rename = authedProcedure
   .input(
     z.object({
@@ -486,6 +528,7 @@ export const meetingsRouter = router({
   personalShareState,
   setPersonalShareGrants,
   setArchived,
+  delete: deleteMeeting,
   rename,
   suggestNotesCorrection,
   applyNotesCorrection,

@@ -67,6 +67,7 @@ const mockPendingDelivery = {
 const mockUpdateNotes = jest.fn();
 const mockImportNotes = jest.fn();
 const mockRename = jest.fn();
+const mockDeleteMeeting = jest.fn();
 const mockApplyNotesCorrection = jest.fn().mockResolvedValue({
   ok: true,
   kind: "saved",
@@ -219,6 +220,13 @@ jest.mock("../../../services/trpc", () => ({
       setArchived: {
         useMutation: () => ({
           mutateAsync: jest.fn().mockResolvedValue(undefined),
+          isPending: false,
+          error: undefined,
+        }),
+      },
+      delete: {
+        useMutation: () => ({
+          mutateAsync: mockDeleteMeeting,
           isPending: false,
           error: undefined,
         }),
@@ -459,6 +467,7 @@ export function resetDrawerFixtures(writeTextMock: ReturnType<typeof jest.fn>) {
     kind: "saved",
     delivery: mockPendingDelivery,
   });
+  mockDeleteMeeting.mockReset().mockResolvedValue({ ok: true });
   mockRename.mockReset().mockResolvedValue({
     meetingName: "Renamed",
     kind: "saved",
@@ -540,6 +549,7 @@ export {
   mockUpdateNotes,
   mockImportNotes,
   mockRename,
+  mockDeleteMeeting,
   mockPendingDelivery,
   applyCorrection,
 };

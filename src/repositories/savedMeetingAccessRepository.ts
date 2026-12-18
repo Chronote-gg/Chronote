@@ -12,6 +12,7 @@ import type { MeetingUpdateProgress } from "../types/meetingUpdateDelivery";
 import type { MeetingHistory } from "../types/db";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { getMockStore } from "./mockStore";
+import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 
 // An uncertain attempt records an unknown past outcome and has no scheduled
 // work. Retain that evidence while allowing access to be restricted.
@@ -71,6 +72,7 @@ function accessWrite(
     // Do not allow a delivery claim or repair to race the access transition.
     ConditionExpression: [
       "attribute_exists(channelId_timestamp)",
+      MEETING_NOT_DELETED_CONDITION,
       accessVersion === 0
         ? "attribute_not_exists(accessVersion)"
         : "accessVersion = :version",

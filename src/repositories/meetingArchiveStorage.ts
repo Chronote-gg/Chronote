@@ -6,6 +6,7 @@ import {
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { meetingAccessVersionCondition } from "./meetingAccessVersionCondition";
 import { PublicationArchiveConflict } from "../types/meetingPublication";
+import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 export async function updateMeetingArchiveInDynamo(
   client: DynamoDBClient,
   table: string,
@@ -69,6 +70,7 @@ export async function updateMeetingArchiveInDynamo(
     }),
     ConditionExpression: [
       "attribute_exists(#channelIdTimestamp)",
+      MEETING_NOT_DELETED_CONDITION,
       "(attribute_not_exists(#publicationRepair.#publicationKind) OR #publicationRepair.#publicationKind <> :runningPublication)",
       accessCondition,
     ]

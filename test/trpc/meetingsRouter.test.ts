@@ -40,6 +40,14 @@ import { checkUserMeetingAccess } from "../../src/services/meetingAccessService"
 import { resolveMeetingArtifactAccess } from "../../src/services/meetingArtifactAccessService";
 import { listGuildChannelsCached } from "../../src/services/discordCacheService";
 import { buildCaller } from "../utils/trpcCaller";
+import {
+  deleteMeetingPermanently,
+  MeetingArtifactsUnmatched,
+  MeetingDeletionRefused,
+  MeetingDeletionTimedOut,
+  MeetingDiscordUnreachable,
+  MeetingNotFoundForDeletion,
+} from "../../src/services/meetingDeletionService";
 
 describe("meetings router detail", () => {
   const mockedEnsureManageGuild = jest.mocked(ensureManageGuildWithUserToken);
@@ -294,6 +302,26 @@ describe("meetings router detail", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  test.each([
+    { status: "complete" as const, refusal: null },
+    {
+      status: "processing" as const,
+      refusal: expect.stringContaining("processed"),
+    },
+  ])(
+    "detail reports why a $status meeting cannot be deleted",
+    async ({ status, refusal }) => {
+      mockedGetMeetingHistory.mockResolvedValue(
+        createRouterMeeting({ status }),
+      );
+      const result = await buildCaller().meetings.detail({
+        serverId: "guild-1",
+        meetingId,
+      });
+      expect(result.meeting.deleteRefusal).toEqual(refusal);
+    },
+  );
+
   test("uses the channel ID when detail cannot resolve the channel name", async () => {
     mockedGetMeetingHistory.mockResolvedValue(createRouterMeeting());
     mockedListGuildChannels.mockRejectedValueOnce(new Error("unavailable"));
@@ -398,6 +426,112 @@ describe("meetings metadata access", () => {
       expectedAccessVersion: 8,
     });
     expect(manageGuild).not.toHaveBeenCalled();
+  });
+});
+
+describe("meetings delete mutation", () => {
+  const remove = jest.mocked(deleteMeetingPermanently);
+  const manageGuild = jest.mocked(ensureManageGuildWithUserToken);
+  const getHistory = jest.mocked(getMeetingHistoryService);
+  const access = jest.mocked(checkUserMeetingAccess);
+  const target = { serverId: "guild-1", meetingId };
+  beforeEach(() => {
+    jest.resetAllMocks();
+    remove.mockResolvedValue(undefined);
+    getHistory.mockResolvedValue(createRouterMeeting());
+    manageGuild.mockResolvedValue(true);
+    access.mockResolvedValue({ allowed: true, via: "channel_permissions" });
+  });
+
+  test("deletes a server meeting for a Manage Server reader", async () => {
+    const user = getMockUser();
+    await expect(buildCaller(user).meetings.delete(target)).resolves.toEqual({
+      ok: true,
+    });
+    expect(remove).toHaveBeenCalledWith({
+      guildId: "guild-1",
+      channelIdTimestamp: meetingId,
+      userId: user.id,
+    });
+  });
+
+  test.each([
+    { allowed: false, code: "FORBIDDEN" },
+    { allowed: null, code: "TOO_MANY_REQUESTS" },
+  ])(
+    "refuses with $code when Manage Server returns $allowed",
+    async ({ allowed, code }) => {
+      manageGuild.mockResolvedValue(allowed);
+      await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject(
+        { code },
+      );
+      expect(remove).not.toHaveBeenCalled();
+    },
+  );
+
+  test("only the personal owner can delete a personal meeting", async () => {
+    const user = getMockUser();
+    const serverId = "personal:" + user.id;
+    getHistory.mockResolvedValue(
+      createRouterMeeting({ guildId: serverId, ownerUserId: user.id }),
+    );
+    await expect(
+      buildCaller({ ...user, id: "other" }).meetings.delete({
+        serverId,
+        meetingId,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(remove).not.toHaveBeenCalled();
+    await buildCaller(user).meetings.delete({ serverId, meetingId });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(manageGuild).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      error: new MeetingDeletionRefused("Still recording."),
+      code: "CONFLICT",
+      message: "Still recording.",
+    },
+    {
+      error: new MeetingDeletionTimedOut(),
+      code: "CONFLICT",
+      message:
+        "Deleting is taking longer than expected. Delete again to finish.",
+    },
+    {
+      error: new MeetingArtifactsUnmatched(
+        "Meeting artifact is outside its folder",
+      ),
+      code: "INTERNAL_SERVER_ERROR",
+      message:
+        "This meeting's stored files could not be matched safely, so nothing more was deleted. Contact support.",
+    },
+    {
+      error: new MeetingDiscordUnreachable(),
+      code: "INTERNAL_SERVER_ERROR",
+      message:
+        "Chronote could not reach Discord to remove this meeting's posts. Nothing more was deleted. Contact support.",
+    },
+    {
+      error: new MeetingNotFoundForDeletion(),
+      code: "NOT_FOUND",
+      message: "Meeting not found",
+    },
+  ])("maps $error.name to $code", async ({ error, code, message }) => {
+    remove.mockRejectedValueOnce(error);
+    await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject({
+      code,
+      message,
+    });
+  });
+
+  test("a meeting the reader cannot find is not found before any deletion", async () => {
+    getHistory.mockResolvedValue(undefined);
+    await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(remove).not.toHaveBeenCalled();
   });
 });
 

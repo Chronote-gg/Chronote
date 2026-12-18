@@ -116,6 +116,7 @@ export const {
   renewPersonalMediaUploadJobClaim,
   updateClaimedPersonalMediaUploadJobProgress,
   writeClaimedPersonalMediaUploadJob,
+  deletePersonalUploadRecords,
 } = personalUploadStorage;
 
 export const {
@@ -174,7 +175,10 @@ export const {
   getRecentMeetingsForChannel,
   getRecentMeetingsForGuild,
   getMeetingsForGuildInRange,
+  getMeetingUsageForGuildInRange,
   getMeetingHistory,
+  getMeetingHistoryIncludingDeleted,
+  replaceMeetingWithDeletedStub,
   updateMeetingTags,
   updateMeetingAccessGrants,
 } = meetingHistoryStorage;
@@ -246,4 +250,5 @@ export const {
   writeFeedback,
   getFeedback,
   listFeedbackByTargetType,
+  deleteFeedbackForTarget,
 } = feedbackStorage;

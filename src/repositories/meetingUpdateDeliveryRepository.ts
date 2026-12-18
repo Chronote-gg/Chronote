@@ -12,6 +12,10 @@ import {
   type MeetingPublicationSnapshot,
 } from "../types/meetingPublication";
 import { randomUUID } from "node:crypto";
+import {
+  isDeletedMeeting,
+  MEETING_NOT_DELETED_CONDITION,
+} from "../utils/meetingDeletion";
 import { isDeepStrictEqual } from "node:util";
 import {
   DynamoDBClient,
@@ -364,6 +368,7 @@ function conditionalUpdate(
   const conditions = [
     "attribute_exists(guildId)",
     "attribute_exists(channelId_timestamp)",
+    MEETING_NOT_DELETED_CONDITION,
     "meetingId = :meeting",
     before.contentRevision === undefined
       ? "attribute_not_exists(#content)"
@@ -500,6 +505,7 @@ export function createDynamoMeetingUpdateDeliveryRepository(
     );
     if (!result.Item) return undefined;
     const history = parseMeetingUpdateHistory(unmarshall(result.Item));
+    if (isDeletedMeeting(history)) return undefined;
     if (
       history.guildId !== parsed.guildId ||
       history.channelId_timestamp !== parsed.channelId_timestamp

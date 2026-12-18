@@ -1,8 +1,10 @@
 import type { NodeJsClient } from "@smithy/types";
 import { Readable } from "node:stream";
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -299,6 +301,59 @@ async function fetchObjectAsString(
   }
 
   return undefined;
+}
+
+/**
+ * Permanently removes every version and delete marker under one prefix in the
+ * versioned transcripts bucket. Callers must pass a validated folder prefix
+ * ending in "/"; see `meetingArtifactPrefixes`.
+ */
+export async function deleteAllObjectVersionsUnderPrefix(
+  prefix: string,
+  client: Pick<S3Client, "send"> = s3Client,
+  signal?: AbortSignal,
+): Promise<number> {
+  if (!prefix.endsWith("/") || prefix === "/")
+    throw new Error("Refusing to delete an unbounded S3 prefix");
+  if (config.mock.enabled) {
+    const objects = getMockStore().objectsByKey;
+    const keys = [...objects.keys()].filter((key) => key.startsWith(prefix));
+    keys.forEach((key) => objects.delete(key));
+    return keys.length;
+  }
+  const Bucket = config.storage.transcriptBucket;
+  if (!Bucket) throw new Error("Transcript bucket is not configured");
+  let deleted = 0;
+  let KeyMarker: string | undefined;
+  let VersionIdMarker: string | undefined;
+  do {
+    const page = await client.send(
+      new ListObjectVersionsCommand({
+        Bucket,
+        Prefix: prefix,
+        KeyMarker,
+        VersionIdMarker,
+      }),
+      { abortSignal: signal },
+    );
+    const Objects = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
+      .filter((entry) => entry.Key?.startsWith(prefix))
+      .map((entry) => ({ Key: entry.Key, VersionId: entry.VersionId }));
+    if (Objects.length > 0) {
+      const result = await client.send(
+        new DeleteObjectsCommand({ Bucket, Delete: { Objects, Quiet: true } }),
+        { abortSignal: signal },
+      );
+      if (result.Errors?.length)
+        throw new Error(
+          `S3 refused ${result.Errors.length} object version deletions`,
+        );
+      deleted += Objects.length;
+    }
+    KeyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+    VersionIdMarker = page.IsTruncated ? page.NextVersionIdMarker : undefined;
+  } while (KeyMarker);
+  return deleted;
 }
 
 export async function fetchJsonFromS3<T>(

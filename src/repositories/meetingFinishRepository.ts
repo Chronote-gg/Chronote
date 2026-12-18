@@ -44,6 +44,7 @@ import {
   OPEN_STATUSES,
   recordingAlarmSince,
 } from "./meetingFinisherScan";
+import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 
 export type { FinishState, FinisherRow };
 
@@ -396,6 +397,7 @@ export function createDynamoMeetingFinishRepository(
           TableName,
           Key: marshall(keyOf(key)),
           ...input,
+          ConditionExpression: `(${input.ConditionExpression}) AND ${MEETING_NOT_DELETED_CONDITION}`,
           ...e.attributes(),
         }),
       ),
@@ -501,7 +503,7 @@ export function createDynamoMeetingFinishRepository(
       const historyUpdate = new Expression();
       const leaseCondition = `attribute_not_exists(${lease.path("guildId")}) OR ${lease.path("meetingId")} <> ${lease.value(row.meetingId)} OR ${lease.path("leaseExpiresAt")} < ${lease.value(now)}`;
       const h = historyUpdate;
-      const historyCondition = `${h.path("meetingId")} = ${h.value(row.meetingId)} AND ${versionCondition(h, options)} AND ${h.path("status")} IN (${h.list(LIVE_STATUSES)}) AND ${row.finish ? `attribute_not_exists(${h.path("finish", "owner")}) AND ` : ""}${seenFinishCondition(h, row)}`;
+      const historyCondition = `${MEETING_NOT_DELETED_CONDITION} AND ${h.path("meetingId")} = ${h.value(row.meetingId)} AND ${versionCondition(h, options)} AND ${h.path("status")} IN (${h.list(LIVE_STATUSES)}) AND ${row.finish ? `attribute_not_exists(${h.path("finish", "owner")}) AND ` : ""}${seenFinishCondition(h, row)}`;
       const written = await unlessStale(() =>
         client.send(
           new TransactWriteItemsCommand({

@@ -26,6 +26,8 @@ import {
   withDelivery,
 } from "./meetingUpdateDeliveryState";
 
+import { visibleMeeting } from "../utils/meetingDeletion";
+
 export function createMockMeetingUpdateDeliveryRepository(
   histories: Map<string, MeetingHistory[]>,
   personalJobs: ReadonlyMap<string, PersonalMediaUploadJobRecord> = new Map(),
@@ -33,9 +35,11 @@ export function createMockMeetingUpdateDeliveryRepository(
   function read(key: MeetingUpdateKey, signal?: AbortSignal) {
     signal?.throwIfAborted();
     meetingUpdateKeySchema.parse(key);
-    const row = histories
-      .get(key.guildId)
-      ?.find((item) => item.channelId_timestamp === key.channelId_timestamp);
+    const row = visibleMeeting(
+      histories
+        .get(key.guildId)
+        ?.find((item) => item.channelId_timestamp === key.channelId_timestamp),
+    );
     return row
       ? parseMeetingUpdateHistory({ ...structuredClone(row) })
       : undefined;

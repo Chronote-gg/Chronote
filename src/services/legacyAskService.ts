@@ -98,7 +98,6 @@ async function meetingContextBlock(
     `Title: ${display.toText(meeting.meetingName ?? meeting.summaryLabel ?? "Meeting")}`,
     `Date: ${meeting.timestamp}`,
     `Tags: ${meeting.tags?.join(", ") || "None"}`,
-    `Status: ${meeting.archivedAt ? "Archived" : "Active"}`,
     `Notes: ${display.toText(meeting.notes ?? "(no notes)")}`,
     "</meeting>",
   ].join("\n");
@@ -118,7 +117,7 @@ async function readLegacyMeetings(
   const recent = await listRecentMeetingsForGuildService(
     req.guildId,
     LEGACY_ASK_RECENT_CANDIDATES,
-    { includeArchived: true, signal },
+    { signal },
   );
   const candidates = [
     ...new Set([
@@ -142,6 +141,7 @@ async function readLegacyMeetings(
     );
     if (
       !meeting ||
+      meeting.archivedAt ||
       meeting.status === "cancelled" ||
       !matchesLegacyScope(meeting, req, tags)
     ) {
@@ -187,7 +187,11 @@ async function assertLegacySourcesCurrent(
       { guildId, channelId_timestamp },
       signal,
     );
-    if (!current || current.accessVersion !== accessVersion)
+    if (
+      !current ||
+      current.archivedAt ||
+      current.accessVersion !== accessVersion
+    )
       throw new Error("Meeting access changed. Ask again with current access.");
   }
 }

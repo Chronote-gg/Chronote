@@ -653,6 +653,9 @@ async function getAuthorizedMcpMeeting(input: McpMeetingLookup) {
     userId: input.userId,
     restricted: Boolean(input.restriction),
   });
+  // Checked after access so an out-of-scope token cannot probe archive state.
+  if (meeting.archivedAt)
+    throw new McpMeetingAccessError("Meeting not found.", "not_found");
   return meeting;
 }
 

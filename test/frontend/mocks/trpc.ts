@@ -203,6 +203,9 @@ export const askArchiveMutation = buildMutationState<
 export const meetingsArchiveMutation = buildMutationState<[unknown], void>(
   undefined,
 );
+export const meetingsDeleteMutation = buildMutationState<[unknown], void>(
+  undefined,
+);
 export const meetingsRenameMutation = buildMutationState<
   [unknown],
   MeetingResults["rename"]
@@ -491,6 +494,7 @@ export const resetTrpcMocks = () => {
     conversation: defaultAskConversation,
   });
   resetMutationState(meetingsArchiveMutation, undefined);
+  resetMutationState(meetingsDeleteMutation, undefined);
   resetMutationState(meetingsRenameMutation, savedRenameResult);
   resetMutationState(meetingsUpdateNotesMutation, savedNotesResult);
   resetMutationState(meetingsImportNotesMutation, savedNotesResult);
@@ -642,6 +646,7 @@ jest.mock("../../../src/frontend/services/trpc", () => ({
       myList: { useInfiniteQuery: emptyMeetingBrowse },
       detail: { useQuery: () => meetingsDetailQuery },
       setArchived: { useMutation: () => meetingsArchiveMutation },
+      delete: { useMutation: () => meetingsDeleteMutation },
       rename: { useMutation: () => meetingsRenameMutation },
       updateNotes: { useMutation: () => meetingsUpdateNotesMutation },
       importNotes: { useMutation: () => meetingsImportNotesMutation },

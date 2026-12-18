@@ -16,6 +16,13 @@ jest.mock("../../src/services/discordMessageService", () => ({
   updateDiscordMessageEmbeds: jest.fn(),
 }));
 
+jest.mock("../../src/services/meetingDeletionService", () => ({
+  ...jest.requireActual<
+    typeof import("../../src/services/meetingDeletionService")
+  >("../../src/services/meetingDeletionService"),
+  deleteMeetingPermanently: jest.fn(),
+}));
+
 jest.mock("../../src/services/guildAccessService", () => ({
   ensureManageGuildWithUserToken: jest.fn(),
   ensureUserInGuild: jest.fn(),

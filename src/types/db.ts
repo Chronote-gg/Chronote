@@ -541,6 +541,8 @@ export interface MeetingHistory {
   notesLastEditedAt?: string; // Timestamp of last notes edit
   archivedAt?: string; // Timestamp when archived
   archivedByUserId?: string; // User ID who archived
+  deletedAt?: string; // Set when content was permanently deleted; the row is then a usage-only stub
+  deletedByUserId?: string; // User ID who permanently deleted the meeting
   transcript?: string; // Deprecated: transcript now stored in S3 JSON; kept only for legacy records
   transcriptS3Key?: string; // S3 object key where transcript JSON is stored
   suggestionsHistory?: SuggestionHistoryEntry[]; // Chronological list of suggestions applied

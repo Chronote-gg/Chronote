@@ -16,6 +16,7 @@ import {
   submitPersonalMediaUploadJob,
   writePersonalHistoryUnderClaim,
   writePersonalSegmentUnderClaim,
+  deletePersonalUploadRecords,
   personalMediaClaimForJob,
   personalProcessingHistoryFields,
 } from "../db";
@@ -43,6 +44,8 @@ export type PersonalMediaUploadRepository = {
     claim: PersonalMediaClaim,
   ) => Promise<boolean>;
   write: (job: PersonalMediaUploadJobRecord) => Promise<void>;
+  /** Removes the job and its recording segment rows. */
+  deleteWithSegments: (uploadId: string) => Promise<void>;
   get: (uploadId: string) => Promise<PersonalMediaUploadJobRecord | undefined>;
   listClaimable: (options: {
     instanceId: string;
@@ -91,6 +94,7 @@ const realRepository: PersonalMediaUploadRepository = {
   writeHistory: writePersonalHistoryUnderClaim,
   writeSegment: writePersonalSegmentUnderClaim,
   write: writePersonalMediaUploadJob,
+  deleteWithSegments: deletePersonalUploadRecords,
   get: getPersonalMediaUploadJob,
   listClaimable: listClaimablePersonalMediaUploadJobs,
   claim: claimPersonalMediaUploadJob,
@@ -116,6 +120,11 @@ function mockJobClaimable(
 }
 
 const mockRepository: PersonalMediaUploadRepository = {
+  async deleteWithSegments(uploadId) {
+    const store = getMockStore();
+    store.personalRecordingSegmentsByUploadId.delete(uploadId);
+    store.personalMediaUploadsById.delete(uploadId);
+  },
   async submit(job) {
     if (mockDesktopDraftPaused(job.uploadId)) return false;
     const current = getMockStore().personalMediaUploadsById.get(job.uploadId);

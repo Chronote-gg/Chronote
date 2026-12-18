@@ -68,6 +68,18 @@ export async function listMeetingsForGuildInRangeService(
   );
 }
 
+export async function listMeetingUsageForGuildInRangeService(
+  guildId: string,
+  startTimestamp: string,
+  endTimestamp: string,
+) {
+  return getMeetingHistoryRepository().listUsageByGuildTimestampRange(
+    guildId,
+    startTimestamp,
+    endTimestamp,
+  );
+}
+
 const MIN_TIMESTAMP_ISO = "1970-01-01T00:00:00.000Z";
 const MAX_TIMESTAMP_ISO = "9999-12-31T23:59:59.999Z";
 

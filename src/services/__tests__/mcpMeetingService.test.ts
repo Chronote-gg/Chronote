@@ -179,6 +179,33 @@ describe("mcpMeetingService", () => {
     expect(getMeetingHistoryService).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["summary", getMcpMeetingSummary],
+    ["transcript", getMcpMeetingTranscript],
+  ] as const)(
+    "treats an archived meeting as not found for the %s lookup",
+    async (_name, lookup) => {
+      jest.mocked(getMeetingHistoryService).mockResolvedValue(
+        createMeeting("meeting-1", {
+          guildId: "guild-1",
+          channelId_timestamp: "channel-1#2026-01-02T00:00:00.000Z",
+          archivedAt: "2026-01-03T00:00:00.000Z",
+        }),
+      );
+      jest.mocked(checkUserMeetingAccess).mockResolvedValue({
+        allowed: true,
+        via: "attendee",
+      });
+      await expect(
+        lookup({
+          userId: "user-1",
+          guildId: "guild-1",
+          id: "channel-1#2026-01-02T00:00:00.000Z",
+        }),
+      ).rejects.toMatchObject({ code: "not_found" });
+    },
+  );
+
   it("loads a meeting summary by the list item id", async () => {
     const meeting = createMeeting("meeting-1", {
       guildId: "guild-1",

@@ -68,6 +68,7 @@ const uploadRepository = {
   renewClaim: jest.fn(async () => false),
   updateClaimed: jest.fn(async () => false),
   updateProgress: jest.fn(async () => false),
+  deleteWithSegments: jest.fn(async () => undefined),
 } satisfies jest.Mocked<PersonalMediaUploadRepository>;
 
 function audioUploadIntent() {

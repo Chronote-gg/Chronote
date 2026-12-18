@@ -1,5 +1,8 @@
 import { config } from "./configService";
-import { createDiscordMessageTransport } from "./discordMessageEditor";
+import {
+  createDiscordMessageTransport,
+  DiscordMessageHttpError,
+} from "./discordMessageEditor";
 
 type DiscordMessage = {
   id: string;
@@ -70,20 +73,25 @@ export async function createDiscordMessage(
   return (await resp.json()) as DiscordMessage;
 }
 
+/**
+ * Deletes one message. Returns false when Discord says it is already gone;
+ * any other failure throws DiscordMessageHttpError carrying the status and,
+ * for 429, Discord's retry delay.
+ */
 export async function deleteDiscordMessage(
   channelId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
-  const resp = await fetch(
-    `https://discord.com/api/channels/${channelId}/messages/${messageId}`,
-    {
-      method: "DELETE",
-      headers: buildHeaders(),
-    },
-  );
-  if (resp.status === 404) return false;
-  if (!resp.ok) {
-    throw new Error(`Discord message delete failed (${resp.status})`);
+  const transport = createDiscordMessageTransport({
+    token: config.discord.botToken,
+  });
+  try {
+    await transport.deleteNotesMessage({ channelId, messageId, signal });
+    return true;
+  } catch (error) {
+    if (error instanceof DiscordMessageHttpError && error.status === 404)
+      return false;
+    throw error;
   }
-  return true;
 }

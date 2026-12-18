@@ -6,6 +6,7 @@ import type {
   MeetingBrowsePageOptions,
 } from "../types/meetingBrowse";
 import { dynamoDbClient, tableName } from "./dynamoClient";
+import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 
 async function readTimestampPage(
   query: QueryCommandInput,
@@ -30,32 +31,43 @@ export async function getMeetingHistoryTimestampPage(
   guildId: string,
   options: MeetingBrowsePageOptions,
 ): Promise<MeetingBrowsePage<MeetingHistory>> {
-  const result = await readTimestampPage(
-    {
-      TableName: tableName("MeetingHistoryTable"),
-      IndexName: "GuildTimestampIndex",
-      KeyConditionExpression:
-        "guildId = :guildId AND #timestamp BETWEEN :start AND :end",
-      ExpressionAttributeNames: { "#timestamp": "timestamp" },
-      ExpressionAttributeValues: marshall({
-        ":guildId": guildId,
-        ":start": options.startTimestamp,
-        ":end": options.endTimestamp,
-      }),
-    },
-    options,
-  );
-  return {
-    items: (result.Items ?? []).map((item) => ({
-      record: unmarshall(item) as MeetingHistory,
-      cursorAfter: {
-        guildId: item.guildId,
-        timestamp: item.timestamp,
-        channelId_timestamp: item.channelId_timestamp,
-      },
-    })),
-    nextCursor: result.LastEvaluatedKey,
+  const query: QueryCommandInput = {
+    TableName: tableName("MeetingHistoryTable"),
+    IndexName: "GuildTimestampIndex",
+    KeyConditionExpression:
+      "guildId = :guildId AND #timestamp BETWEEN :start AND :end",
+    // DynamoDB applies Limit before this filter, so keep reading until the
+    // page is full; each read asks only for what is still missing, so the
+    // last read's LastEvaluatedKey is the exact cursor after the page.
+    FilterExpression: MEETING_NOT_DELETED_CONDITION,
+    ExpressionAttributeNames: { "#timestamp": "timestamp" },
+    ExpressionAttributeValues: marshall({
+      ":guildId": guildId,
+      ":start": options.startTimestamp,
+      ":end": options.endTimestamp,
+    }),
   };
+  const items: MeetingBrowsePage<MeetingHistory>["items"] = [];
+  let cursor = options.cursor;
+  do {
+    const result = await readTimestampPage(query, {
+      ...options,
+      cursor,
+      limit: options.limit - items.length,
+    });
+    items.push(
+      ...(result.Items ?? []).map((item) => ({
+        record: unmarshall(item) as MeetingHistory,
+        cursorAfter: {
+          guildId: item.guildId,
+          timestamp: item.timestamp,
+          channelId_timestamp: item.channelId_timestamp,
+        },
+      })),
+    );
+    cursor = result.LastEvaluatedKey;
+  } while (cursor && items.length < options.limit);
+  return { items, nextCursor: cursor };
 }
 export async function getMeetingUserIndexTimestampPage(
   principal: string,

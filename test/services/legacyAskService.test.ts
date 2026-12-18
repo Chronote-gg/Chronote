@@ -106,7 +106,7 @@ test("uses the same operational25-candidate limit, current access, full notes, m
   expect(listRecentMeetingsForGuildService).toHaveBeenCalledWith(
     "g",
     25,
-    expect.objectContaining({ includeArchived: true }),
+    expect.not.objectContaining({ includeArchived: true }),
   );
   expect(ensureUserCanAccessMeeting).toHaveBeenCalledWith(
     expect.objectContaining({ userId: "user", meeting: recent }),
@@ -194,10 +194,35 @@ test("preserves the retryable access failure instead of treating unknown access 
   expect(generateOpenAIText).not.toHaveBeenCalled();
 });
 
-test.each(["missing", "denied", "outside-channel"])(
+test("never answers from an archived meeting", async () => {
+  getStrong.mockResolvedValue({
+    ...recent,
+    archivedAt: "2026-10-02T00:00:00Z",
+  });
+  const answer = await answerLegacyAskQuestion(signedInRequest());
+  expect(answer.sourceMeetingIds).toEqual([]);
+  expect(generateOpenAIText).not.toHaveBeenCalled();
+});
+
+test("withholds an answer when a source is archived during generation", async () => {
+  jest.mocked(generateOpenAIText).mockImplementationOnce(async () => {
+    getStrong.mockResolvedValue({
+      ...recent,
+      archivedAt: "2026-10-02T00:00:00Z",
+    });
+    return "Result.";
+  });
+  await expect(answerLegacyAskQuestion(signedInRequest())).rejects.toThrow(
+    "Meeting access changed",
+  );
+});
+
+test.each(["missing", "denied", "outside-channel", "archived"])(
   "rejects explicitly selected context that is %s",
   async (condition) => {
     if (condition === "missing") getStrong.mockResolvedValueOnce(undefined);
+    if (condition === "archived")
+      getStrong.mockResolvedValueOnce({ ...older, archivedAt: "2026-01-01" });
     if (condition === "denied")
       (ensureUserCanAccessMeeting as jest.Mock).mockResolvedValueOnce(false);
     if (condition === "outside-channel")

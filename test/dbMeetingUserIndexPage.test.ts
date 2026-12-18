@@ -66,7 +66,7 @@ test("history page checkpoints retain equal timestamp identity and cancelled can
   const page = await getMeetingHistoryTimestampPage("g", {
     startTimestamp: "2020",
     endTimestamp: "2030",
-    limit: 2,
+    limit: 1,
   });
   expect(page.items).toEqual([{ record, cursorAfter: checkpoint }]);
   send.mockResolvedValueOnce({
@@ -139,4 +139,45 @@ test("mock pages resume equal timestamps after a consumed prefix", async () => {
     if (saved) store.meetingHistoryByGuild.set("page-test", saved);
     else store.meetingHistoryByGuild.delete("page-test");
   }
+});
+
+test("a history page keeps reading past filtered stubs until it is full", async () => {
+  const row = (key: string) =>
+    marshall({ guildId: "g", timestamp: "2026", channelId_timestamp: key });
+  const first = marshall({
+    guildId: "g",
+    timestamp: "2026",
+    channelId_timestamp: "c1",
+  });
+  const second = marshall({
+    guildId: "g",
+    timestamp: "2026",
+    channelId_timestamp: "c3",
+  });
+  // DynamoDB evaluated two rows for the first read and filtered out a stub.
+  send.mockResolvedValueOnce({
+    Items: [row("c1")],
+    LastEvaluatedKey: first,
+  } as never);
+  send.mockResolvedValueOnce({
+    Items: [row("c3")],
+    LastEvaluatedKey: second,
+  } as never);
+  const page = await getMeetingHistoryTimestampPage("g", {
+    startTimestamp: "2020",
+    endTimestamp: "2030",
+    limit: 2,
+  });
+  expect(page.items.map((item) => item.record.channelId_timestamp)).toEqual([
+    "c1",
+    "c3",
+  ]);
+  expect(page.nextCursor).toEqual(second);
+  expect(send.mock.calls.map(([command]) => command.input)).toEqual([
+    expect.objectContaining({
+      FilterExpression: "attribute_not_exists(deletedAt)",
+      Limit: 2,
+    }),
+    expect.objectContaining({ ExclusiveStartKey: first, Limit: 1 }),
+  ]);
 });

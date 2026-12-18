@@ -28,6 +28,7 @@ import {
 } from "./meetingHistoryTransitionState";
 import { config } from "../services/configService";
 import { dynamoDbClient, tableName } from "./dynamoClient";
+import { visibleMeeting } from "../utils/meetingDeletion";
 import { getMockStore } from "./mockStore";
 
 export type MeetingHistoryTransitionRepository = {
@@ -227,7 +228,7 @@ export function createDynamoMeetingHistoryTransitionRepository(
         { abortSignal: signal },
       );
       return result.Item
-        ? (unmarshall(result.Item) as MeetingHistory)
+        ? visibleMeeting(unmarshall(result.Item) as MeetingHistory)
         : undefined;
     },
   };
@@ -277,7 +278,7 @@ export function createMockMeetingHistoryTransitionRepository(
     },
     async getMeetingHistory(key, signal) {
       signal?.throwIfAborted();
-      const row = getHistory(key);
+      const row = visibleMeeting(getHistory(key));
       return row ? structuredClone(row) : undefined;
     },
   };

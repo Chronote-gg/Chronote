@@ -35,6 +35,7 @@ export type MeetingDetails = MeetingCapturePresentation & {
   chapters?: MeetingChapter[];
   transcriptAccessEnabled: boolean;
   archivedAt?: string | null;
+  deleteRefusal?: string | null;
   attendees: string[];
   decisions: string[];
   actions: string[];
@@ -73,6 +74,7 @@ export type MeetingDetailInput = MeetingCapturePresentation & {
   audioStartOffsetSeconds?: number;
   chapters?: MeetingChapter[];
   archivedAt?: string | null;
+  deleteRefusal?: string | null;
   attendees?: string[];
   events?: MeetingEvent[];
   status?: MeetingStatus;
@@ -336,6 +338,7 @@ export const buildMeetingDetails = (
     chapters: detail.chapters,
     transcriptAccessEnabled: detail.transcriptAccessEnabled !== false,
     archivedAt: detail.archivedAt ?? null,
+    deleteRefusal: detail.deleteRefusal ?? null,
     attendees: resolveAttendees(detail.attendees),
     decisions: [],
     actions: [],
