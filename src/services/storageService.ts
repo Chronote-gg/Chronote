@@ -311,6 +311,7 @@ async function fetchObjectAsString(
 export async function deleteAllObjectVersionsUnderPrefix(
   prefix: string,
   client: Pick<S3Client, "send"> = s3Client,
+  signal?: AbortSignal,
 ): Promise<number> {
   if (!prefix.endsWith("/") || prefix === "/")
     throw new Error("Refusing to delete an unbounded S3 prefix");
@@ -333,6 +334,7 @@ export async function deleteAllObjectVersionsUnderPrefix(
         KeyMarker,
         VersionIdMarker,
       }),
+      { abortSignal: signal },
     );
     const Objects = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
       .filter((entry) => entry.Key?.startsWith(prefix))
@@ -340,6 +342,7 @@ export async function deleteAllObjectVersionsUnderPrefix(
     if (Objects.length > 0) {
       const result = await client.send(
         new DeleteObjectsCommand({ Bucket, Delete: { Objects, Quiet: true } }),
+        { abortSignal: signal },
       );
       if (result.Errors?.length)
         throw new Error(

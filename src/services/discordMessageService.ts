@@ -73,11 +73,13 @@ export async function createDiscordMessage(
 export async function deleteDiscordMessage(
   channelId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const resp = await fetch(
     `https://discord.com/api/channels/${channelId}/messages/${messageId}`,
     {
       method: "DELETE",
+      signal,
       headers: buildHeaders(),
     },
   );

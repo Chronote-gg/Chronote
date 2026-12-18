@@ -42,7 +42,9 @@ import { listGuildChannelsCached } from "../../src/services/discordCacheService"
 import { buildCaller } from "../utils/trpcCaller";
 import {
   deleteMeetingPermanently,
+  MeetingArtifactsUnmatched,
   MeetingDeletionRefused,
+  MeetingDeletionTimedOut,
   MeetingNotFoundForDeletion,
 } from "../../src/services/meetingDeletionService";
 
@@ -299,6 +301,26 @@ describe("meetings router detail", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  test.each([
+    { status: "complete" as const, refusal: null },
+    {
+      status: "processing" as const,
+      refusal: expect.stringContaining("processed"),
+    },
+  ])(
+    "detail reports why a $status meeting cannot be deleted",
+    async ({ status, refusal }) => {
+      mockedGetMeetingHistory.mockResolvedValue(
+        createRouterMeeting({ status }),
+      );
+      const result = await buildCaller().meetings.detail({
+        serverId: "guild-1",
+        meetingId,
+      });
+      expect(result.meeting.deleteRefusal).toEqual(refusal);
+    },
+  );
+
   test("uses the channel ID when detail cannot resolve the channel name", async () => {
     mockedGetMeetingHistory.mockResolvedValue(createRouterMeeting());
     mockedListGuildChannels.mockRejectedValueOnce(new Error("unavailable"));
@@ -464,17 +486,36 @@ describe("meetings delete mutation", () => {
     expect(manageGuild).not.toHaveBeenCalled();
   });
 
-  test("maps a refusal to CONFLICT with its message, and a vanished row to NOT_FOUND", async () => {
-    remove.mockRejectedValueOnce(
-      new MeetingDeletionRefused("Still recording."),
-    );
-    await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject({
+  test.each([
+    {
+      error: new MeetingDeletionRefused("Still recording."),
       code: "CONFLICT",
       message: "Still recording.",
-    });
-    remove.mockRejectedValueOnce(new MeetingNotFoundForDeletion());
-    await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject({
+    },
+    {
+      error: new MeetingDeletionTimedOut(),
+      code: "CONFLICT",
+      message:
+        "Deleting is taking longer than expected. Delete again to finish.",
+    },
+    {
+      error: new MeetingArtifactsUnmatched(
+        "Meeting artifact is outside its folder",
+      ),
+      code: "INTERNAL_SERVER_ERROR",
+      message:
+        "This meeting's stored files could not be matched safely, so nothing more was deleted. Contact support.",
+    },
+    {
+      error: new MeetingNotFoundForDeletion(),
       code: "NOT_FOUND",
+      message: "Meeting not found",
+    },
+  ])("maps $error.name to $code", async ({ error, code, message }) => {
+    remove.mockRejectedValueOnce(error);
+    await expect(buildCaller().meetings.delete(target)).rejects.toMatchObject({
+      code,
+      message,
     });
   });
 

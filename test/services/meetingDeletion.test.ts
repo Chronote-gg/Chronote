@@ -120,3 +120,16 @@ test("writes through the repository cannot touch a deleted stub", async () => {
     }),
   ).resolves.toBe(false);
 });
+
+test("the stub write fails when the delivery revision moved after the read", async () => {
+  const repository = getMeetingHistoryRepository();
+  const key = meeting("m1", 0).channelId_timestamp;
+  const row = await repository.getIncludingDeleted(GUILD, key);
+  const stub = { ...row!, deletedAt: "2026-01-03T00:00:00.000Z" };
+  await expect(
+    repository.replaceWithDeletedStub(stub, "revision-seen-earlier"),
+  ).resolves.toBe(false);
+  await expect(
+    repository.replaceWithDeletedStub(stub, undefined),
+  ).resolves.toBe(true);
+});

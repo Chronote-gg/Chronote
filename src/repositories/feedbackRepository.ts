@@ -11,7 +11,11 @@ import { getMockStore } from "./mockStore";
 export type FeedbackRepository = {
   write: (record: FeedbackRecord) => Promise<void>;
   get: (pk: string, sk: string) => Promise<FeedbackRecord | undefined>;
-  deleteTarget: (pk: string, guildId: string) => Promise<void>;
+  deleteTarget: (
+    pk: string,
+    guildId: string,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   listByTargetType: (params: {
     targetType: FeedbackTargetType;
     limit?: number;

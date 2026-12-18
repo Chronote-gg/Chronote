@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
 import type { MeetingDetails } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
@@ -35,6 +36,7 @@ const meta: Meta<typeof MeetingDetailHeader> = {
     endMeetingPreflightLoading: false,
     archivePending: false,
     deletePending: false,
+    deleteRefusal: null,
     sharePending: false,
     shareDisabled: false,
     fullScreen: false,
@@ -59,5 +61,39 @@ export const Archived: Story = {
       ...meeting,
       archivedAt: "2026-01-07T18:00:00.000Z",
     },
+  },
+};
+
+export const DeleteFromMoreActions: Story = {
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More meeting actions" }),
+    );
+    await expect(
+      await screen.findByRole("menuitem", { name: "Delete permanently" }),
+    ).toBeEnabled();
+  },
+};
+
+export const DeleteRefusedWhileProcessing: Story = {
+  args: {
+    deleteRefusal:
+      "This meeting is still being recorded or processed. Try again once it has finished.",
+  },
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More meeting actions" }),
+    );
+    const item = await screen.findByRole("menuitem", {
+      name: /Delete permanently/,
+    });
+    await expect(item).toBeDisabled();
+    await waitFor(() =>
+      expect(
+        screen.getByText(/still being recorded or processed/),
+      ).toBeVisible(),
+    );
   },
 };

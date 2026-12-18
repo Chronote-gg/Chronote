@@ -362,7 +362,7 @@ Access the portal from the **Open in Chronote** button on any meeting summary, o
 Open a meeting to find **Archive** and **Delete permanently**. Both appear for the owner of a personal meeting and, for a server meeting, for members with **Manage Server** who can read it.
 
 - **Archive** moves the meeting to the **Archived** view and hides it from Ask, share links and Remote MCP. Use **Unarchive** to bring it back.
-- **Delete permanently** removes the audio, transcript, chat log, notes, summary and meeting name for everyone, deletes the meeting's posts in Discord where Chronote can, and turns off its share link. Type `DELETE` to confirm. It cannot be undone, and it is not available while the meeting is still recording or processing.
+- **Delete permanently** removes the audio, transcript, chat log, notes, summary and meeting name for everyone, deletes the meeting's posts in Discord where Chronote can, and turns off its share link. Type `DELETE` to confirm. It cannot be undone, and it is not available while the meeting is still recording or processing, while Chronote is updating its Discord posts, or for 15 minutes after an upload is submitted. The menu shows the reason when it is unavailable. If deleting takes too long, Chronote asks you to run it again, and the second run finishes the job.
 
 Deleting keeps a record that a meeting took place, with its time and length, so weekly usage limits stay accurate. Pages already exported to Notion and saved Ask answers are not changed. See the [Privacy Policy](../legal/privacy.md#how-long-we-keep-things) for exactly what is kept.
 

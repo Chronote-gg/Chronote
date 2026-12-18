@@ -1,8 +1,17 @@
 import type { ReactNode } from "react";
-import { Badge, Button, Group, Stack, Text } from "@mantine/core";
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Group,
+  Menu,
+  Stack,
+  Text,
+} from "@mantine/core";
 import {
   IconArchive,
   IconArchiveOff,
+  IconDots,
   IconDownload,
   IconFilter,
   IconLink,
@@ -21,6 +30,8 @@ type MeetingDetailHeaderProps = {
   endMeetingPreflightLoading: boolean;
   archivePending: boolean;
   deletePending: boolean;
+  /** Why the server would refuse a delete right now, shown on the disabled action. */
+  deleteRefusal: string | null;
   sharePending: boolean;
   shareDisabled: boolean;
   manageAccess?: ReactNode;
@@ -42,6 +53,7 @@ export default function MeetingDetailHeader({
   endMeetingPreflightLoading,
   archivePending,
   deletePending,
+  deleteRefusal,
   sharePending,
   shareDisabled,
   manageAccess,
@@ -114,17 +126,36 @@ export default function MeetingDetailHeader({
             >
               {archiveAction.label}
             </Button>
-            <Button
-              px={actionPadding}
-              variant="subtle"
-              color="red"
-              leftSection={<IconTrash size={16} />}
-              onClick={onDelete}
-              loading={deletePending}
-              data-testid="meeting-delete"
-            >
-              Delete permanently
-            </Button>
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  size="lg"
+                  loading={deletePending}
+                  aria-label="More meeting actions"
+                  data-testid="meeting-more-actions"
+                >
+                  <IconDots size={18} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size={16} />}
+                  onClick={onDelete}
+                  disabled={deleteRefusal !== null}
+                  data-testid="meeting-delete"
+                >
+                  Delete permanently
+                  {deleteRefusal ? (
+                    <Text size="xs" c="dimmed" maw={240}>
+                      {deleteRefusal}
+                    </Text>
+                  ) : null}
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
           </>
         ) : null}
         {!mobile ? (

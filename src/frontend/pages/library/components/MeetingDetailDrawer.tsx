@@ -612,6 +612,7 @@ export default function MeetingDetailDrawer({
             endMeetingPreflightLoading={endMeetingPreflightLoading}
             archivePending={archiveMutation.isPending}
             deletePending={deleteMutation.isPending}
+            deleteRefusal={meeting.deleteRefusal ?? null}
             sharePending={sharing.sharePending}
             shareDisabled={sharing.shareDisabled}
             manageAccess={manageAccess}

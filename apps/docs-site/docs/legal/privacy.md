@@ -87,13 +87,13 @@ We keep meetings until they are deleted from the web portal or an authorized req
 
 Archiving a meeting hides it from your default library views and Ask searches. Authorized searches can explicitly include archived meetings. Archived meetings are not served through share links, Remote MCP lookups or the legacy recent-meetings Ask. Archiving does not erase the recording, transcript, or notes from storage, and it can be undone.
 
-**Delete permanently** in the web portal removes a meeting's content. The personal meeting's owner can delete it; for a server meeting, a member with **Manage Server** who can read the meeting can delete it. Deletion is refused while the meeting is still recording or processing. It cannot be undone. It removes:
+**Delete permanently** in the web portal removes a meeting's content. The personal meeting's owner can delete it; for a server meeting, a member with **Manage Server** who can read the meeting can delete it. Deletion is refused while the meeting is still recording or processing, while Chronote is updating its Discord posts, and for 15 minutes after a personal upload is submitted, so nothing can be written back afterwards. It cannot be undone. It removes:
 
 - the audio recording, or the uploaded source file and its processed copies for a personal upload, including every stored version
 - the transcript, chat log, notes, notes history, summary, meeting name and tags
 - who attended, the meeting's reader selections, its share link and summary feedback
 - the meeting's start, summary and notes posts in Discord, when Chronote can still delete them there
-- the meeting's derived search copies in S3 Vectors, which are removed shortly afterwards
+- the meeting's derived search copies in S3 Vectors, if search indexing is on. The indexer removes them when it processes the deletion, normally within seconds; a reconciliation that runs every five minutes removes any it missed
 
 Chronote keeps a content-free record that a meeting took place: its server and channel identifiers, time, length, status, whether it was auto-recorded, processing outcomes, numeric audio-capture diagnostics, and who deleted it and when. Usage limits count recorded time, so this record keeps a deletion from resetting a server's weekly usage. Deletion does not remove saved Ask questions and answers that already quoted the meeting, logs that follow their own retention below, copies already processed by another provider (such as transcripts and audio in Langfuse engineering traces), or pages already exported to Notion. Database backups that still contain the meeting age out within 35 days.
 

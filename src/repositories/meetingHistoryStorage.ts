@@ -298,7 +298,13 @@ export async function updateMeetingAccessGrants(params: {
  */
 export async function replaceMeetingWithDeletedStub(
   stub: MeetingHistory,
+  observedDeliveryRevision: string | undefined,
 ): Promise<boolean> {
+  // A delivery claimed after the read changes the revision and fails the put.
+  const delivery =
+    observedDeliveryRevision === undefined
+      ? "attribute_not_exists(#delivery)"
+      : "#delivery.#revision = :deliveryRevision";
   try {
     await dynamoDbClient.send(
       new PutItemCommand({
@@ -310,19 +316,28 @@ export async function replaceMeetingWithDeletedStub(
           "attribute_not_exists(#finish)",
           "(attribute_not_exists(#status) OR NOT (#status IN (:starting, :inProgress, :processing)))",
           "(attribute_not_exists(#repair.#kind) OR #repair.#kind <> :running)",
+          delivery,
         ].join(" AND "),
         ExpressionAttributeNames: {
           "#finish": "finish",
           "#status": "status",
           "#repair": "publicationRepair",
           "#kind": "kind",
+          "#delivery": "updateDelivery",
+          ...(observedDeliveryRevision === undefined
+            ? {}
+            : { "#revision": "revision" }),
         },
-        ExpressionAttributeValues: marshall({
-          ":starting": MEETING_STATUS.STARTING,
-          ":inProgress": MEETING_STATUS.IN_PROGRESS,
-          ":processing": MEETING_STATUS.PROCESSING,
-          ":running": "running",
-        }),
+        ExpressionAttributeValues: marshall(
+          {
+            ":starting": MEETING_STATUS.STARTING,
+            ":inProgress": MEETING_STATUS.IN_PROGRESS,
+            ":processing": MEETING_STATUS.PROCESSING,
+            ":running": "running",
+            ":deliveryRevision": observedDeliveryRevision,
+          },
+          { removeUndefinedValues: true },
+        ),
       }),
     );
     return true;

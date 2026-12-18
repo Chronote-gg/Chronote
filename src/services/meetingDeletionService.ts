@@ -1,4 +1,7 @@
-import { PERSONAL_MEDIA_UPLOAD_S3_PREFIX } from "../constants";
+import {
+  PERSONAL_MEDIA_UPLOAD_S3_PREFIX,
+  PERSONAL_MEDIA_UPLOAD_URL_EXPIRY_SECONDS,
+} from "../constants";
 import { getFeedbackRepository } from "../repositories/feedbackRepository";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingShareRepository } from "../repositories/meetingShareRepository";
@@ -6,6 +9,8 @@ import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexR
 import { getNotionIntegrationRepository } from "../repositories/notionIntegrationRepository";
 import { getPersonalMediaUploadRepository } from "../repositories/personalMediaUploadRepository";
 import type { MeetingHistory } from "../types/db";
+import { knownCleanupCandidates } from "../types/meetingUpdateCleanup";
+import { knownCreatedCandidates } from "../types/meetingUpdateDelivery";
 import { meetingDeletionRefusal } from "../utils/meetingDeletion";
 import {
   buildPersonalMeetingGuildId,
@@ -28,6 +33,29 @@ export class MeetingDeletionRefused extends Error {
   }
 }
 
+/** A stored key or id that does not fit the meeting's own folder. Fails closed. */
+export class MeetingArtifactsUnmatched extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MeetingArtifactsUnmatched";
+  }
+}
+
+/** The delete ran out of time part-way; running it again continues it. */
+export class MeetingDeletionTimedOut extends Error {
+  constructor() {
+    super("Deleting is taking longer than expected. Delete again to finish.");
+    this.name = "MeetingDeletionTimedOut";
+  }
+}
+
+/**
+ * The whole delete must finish inside one portal request. The API ALB leaves
+ * its idle timeout at the AWS default of 60 seconds (`_infra/api.tf` sets no
+ * `idle_timeout`), and the tunnel CloudFront origins read for 60 seconds.
+ */
+export const MEETING_DELETION_DEADLINE_MS = 45_000;
+
 export class MeetingNotFoundForDeletion extends Error {
   constructor() {
     super("Meeting not found");
@@ -43,8 +71,9 @@ export class MeetingNotFoundForDeletion extends Error {
 export function buildDeletedMeetingStub(
   row: MeetingHistory,
   deletedByUserId: string,
-  now: string,
+  now: Date,
 ): MeetingHistory {
+  const deletedAt = now.toISOString();
   return {
     guildId: row.guildId,
     channelId_timestamp: row.channelId_timestamp,
@@ -65,9 +94,9 @@ export function buildDeletedMeetingStub(
     audioLoss: row.audioLoss,
     notesDeliveryTiming: row.notesDeliveryTiming,
     participants: [],
-    deletedAt: now,
+    deletedAt,
     deletedByUserId,
-    updatedAt: now,
+    updatedAt: deletedAt,
   };
 }
 
@@ -107,10 +136,14 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
       !hasSingleSegment(uploadId) ||
       row.guildId !== buildPersonalMeetingGuildId(owner)
     )
-      throw new Error("Personal meeting storage identity is invalid");
+      throw new MeetingArtifactsUnmatched(
+        "Personal meeting storage identity is invalid",
+      );
     const processed = `personal/${owner}/${uploadId}/`;
     if (storedFolders.some((folder) => !folder.startsWith(processed)))
-      throw new Error("Personal meeting artifact is outside its folder");
+      throw new MeetingArtifactsUnmatched(
+        "Personal meeting artifact is outside its folder",
+      );
     return [
       processed,
       `${PERSONAL_MEDIA_UPLOAD_S3_PREFIX}${owner}/${uploadId}/`,
@@ -121,7 +154,7 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
     !hasSingleSegment(row.channelId) ||
     !hasSingleSegment(row.meetingId)
   )
-    throw new Error("Meeting storage identity is invalid");
+    throw new MeetingArtifactsUnmatched("Meeting storage identity is invalid");
   const folders = [
     ...new Set([
       getRecordingArtifactFolder({
@@ -135,7 +168,9 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
     ]),
   ];
   if (folders.some((folder) => !isGuildMeetingFolder(row, folder)))
-    throw new Error("Meeting artifact is outside its folder");
+    throw new MeetingArtifactsUnmatched(
+      "Meeting artifact is outside its folder",
+    );
   return folders;
 }
 
@@ -145,6 +180,7 @@ type MessageTarget = { channelId: string; messageId: string };
 export function meetingDiscordMessages(row: MeetingHistory): MessageTarget[] {
   const textChannelId = row.textChannelId;
   const notesChannelId = row.notesChannelId ?? textChannelId;
+  const delivery = row.updateDelivery;
   const targets: Partial<MessageTarget>[] = [
     { channelId: textChannelId, messageId: row.startMessageId },
     { channelId: textChannelId, messageId: row.summaryMessageId },
@@ -152,8 +188,10 @@ export function meetingDiscordMessages(row: MeetingHistory): MessageTarget[] {
       channelId: notesChannelId,
       messageId,
     })),
-    ...(row.updateDelivery?.createdCandidates ?? []),
-    ...(row.updateDelivery?.cleanupCandidates ?? []),
+    ...(delivery?.createdCandidates ?? []),
+    ...(delivery?.cleanupCandidates ?? []),
+    ...(delivery ? knownCreatedCandidates(delivery.progress) : []),
+    ...(delivery ? knownCleanupCandidates(delivery.progress) : []),
   ];
   const seen = new Set<string>();
   return targets.filter((target): target is MessageTarget => {
@@ -170,10 +208,10 @@ export type MeetingDeletionDeps = {
     ReturnType<typeof getMeetingHistoryRepository>,
     "getIncludingDeleted" | "replaceWithDeletedStub"
   >;
-  deleteS3Prefix: (prefix: string) => Promise<unknown>;
+  deleteS3Prefix: (prefix: string, signal: AbortSignal) => Promise<unknown>;
   personalUploads: Pick<
     ReturnType<typeof getPersonalMediaUploadRepository>,
-    "deleteWithSegments"
+    "get" | "deleteWithSegments"
   >;
   userIndex: Pick<ReturnType<typeof getMeetingUserIndexRepository>, "delete">;
   shares: Pick<
@@ -188,30 +226,65 @@ export type MeetingDeletionDeps = {
   deleteDiscordMessage: (
     channelId: string,
     messageId: string,
+    signal: AbortSignal,
   ) => Promise<boolean>;
-  now: () => string;
+  now: () => Date;
+  deadlineMs: number;
 };
 
 const defaultDeps = (): MeetingDeletionDeps => ({
   rows: getMeetingHistoryRepository(),
-  deleteS3Prefix: (prefix) => deleteAllObjectVersionsUnderPrefix(prefix),
+  deleteS3Prefix: (prefix, signal) =>
+    deleteAllObjectVersionsUnderPrefix(prefix, undefined, signal),
   personalUploads: getPersonalMediaUploadRepository(),
   userIndex: getMeetingUserIndexRepository(),
   shares: getMeetingShareRepository(),
   feedback: getFeedbackRepository(),
   notion: getNotionIntegrationRepository(),
   deleteDiscordMessage,
-  now: () => new Date().toISOString(),
+  now: () => new Date(),
+  deadlineMs: MEETING_DELETION_DEADLINE_MS,
 });
+
+const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
+
+/**
+ * A personal upload's presigned POSTs are issued only before the job is
+ * queued and live for PERSONAL_MEDIA_UPLOAD_URL_EXPIRY_SECONDS. Until that
+ * window has passed one could still re-create an upload object after delete.
+ */
+async function personalUploadRefusal(
+  deps: MeetingDeletionDeps,
+  row: MeetingHistory,
+  now: Date,
+): Promise<string | undefined> {
+  if (!isPersonalMeeting(row)) return undefined;
+  const job = await deps.personalUploads.get(row.meetingId);
+  if (!job) return undefined;
+  if (job.status !== "complete" && job.status !== "failed")
+    return "This upload is still being received or processed. Try again once it has finished.";
+  const lastSigning = Date.parse(job.queuedAt ?? job.createdAt);
+  const safeAt = lastSigning + PERSONAL_MEDIA_UPLOAD_URL_EXPIRY_SECONDS * 1000;
+  if (now.getTime() < safeAt)
+    return `This upload finished moments ago. Try again in ${Math.ceil((safeAt - now.getTime()) / 60_000)} minutes.`;
+  return undefined;
+}
 
 async function deleteDiscordPosts(
   deps: MeetingDeletionDeps,
   row: MeetingHistory,
+  signal: AbortSignal,
 ) {
   for (const target of meetingDiscordMessages(row)) {
+    signal.throwIfAborted();
     try {
-      await deps.deleteDiscordMessage(target.channelId, target.messageId);
+      await deps.deleteDiscordMessage(
+        target.channelId,
+        target.messageId,
+        signal,
+      );
     } catch (error) {
+      if (signal.aborted) throw error;
       console.warn("Meeting delete could not remove a Discord message", {
         guildId: row.guildId,
         meetingId: row.meetingId,
@@ -225,11 +298,13 @@ async function deleteSatelliteRows(
   deps: MeetingDeletionDeps,
   row: MeetingHistory,
   userId: string,
+  signal: AbortSignal,
 ) {
   await deps.userIndex.delete([
     ...buildMeetingUserIndexRecords(row),
     ...buildGuildShareIndexRecords(row),
   ]);
+  signal.throwIfAborted();
   const share = await deps.shares.getByMeetingId(
     row.guildId,
     row.channelId_timestamp,
@@ -238,7 +313,9 @@ async function deleteSatelliteRows(
   await deps.feedback.deleteTarget(
     buildFeedbackPk("meeting_summary", row.channelId_timestamp),
     row.guildId,
+    signal,
   );
+  signal.throwIfAborted();
   // Notion pages already exported stay in Notion; only our pointers go.
   await deps.notion.deleteAutomationMeetingExport({
     guildId: row.guildId,
@@ -251,33 +328,58 @@ async function deleteSatelliteRows(
   });
 }
 
-/**
- * Permanently deletes one meeting's content. Each step is idempotent and the
- * row stays visible until the final stub write, so a failure part-way is
- * recovered by running the delete again.
- */
-export async function deleteMeetingPermanently(
+async function refusalFor(
+  deps: MeetingDeletionDeps,
+  row: MeetingHistory,
+  now: Date,
+) {
+  return (
+    meetingDeletionRefusal(row, epochSeconds(now)) ??
+    (await personalUploadRefusal(deps, row, now))
+  );
+}
+
+function artifactPrefixesOrThrow(row: MeetingHistory) {
+  try {
+    return meetingArtifactPrefixes(row);
+  } catch (error) {
+    if (error instanceof MeetingArtifactsUnmatched)
+      console.error("Meeting delete could not match stored files", {
+        guildId: row.guildId,
+        meetingId: row.meetingId,
+        reason: error.message,
+      });
+    throw error;
+  }
+}
+
+async function runDeletion(
   input: { guildId: string; channelIdTimestamp: string; userId: string },
-  deps: MeetingDeletionDeps = defaultDeps(),
-): Promise<void> {
+  deps: MeetingDeletionDeps,
+  signal: AbortSignal,
+) {
   const row = await deps.rows.getIncludingDeleted(
     input.guildId,
     input.channelIdTimestamp,
   );
   if (!row) throw new MeetingNotFoundForDeletion();
   if (row.deletedAt) return;
-  const refusal = meetingDeletionRefusal(row);
+  const refusal = await refusalFor(deps, row, deps.now());
   if (refusal) throw new MeetingDeletionRefused(refusal);
 
-  for (const prefix of meetingArtifactPrefixes(row))
-    await deps.deleteS3Prefix(prefix);
+  for (const prefix of artifactPrefixesOrThrow(row))
+    await deps.deleteS3Prefix(prefix, signal);
   if (isPersonalMeeting(row))
     await deps.personalUploads.deleteWithSegments(row.meetingId);
-  await deleteSatelliteRows(deps, row, input.userId);
-  await deleteDiscordPosts(deps, row);
+  await deleteSatelliteRows(deps, row, input.userId, signal);
+  await deleteDiscordPosts(deps, row, signal);
+  signal.throwIfAborted();
 
   const stub = buildDeletedMeetingStub(row, input.userId, deps.now());
-  if (await deps.rows.replaceWithDeletedStub(stub)) return;
+  if (
+    await deps.rows.replaceWithDeletedStub(stub, row.updateDelivery?.revision)
+  )
+    return;
   const current = await deps.rows.getIncludingDeleted(
     input.guildId,
     input.channelIdTimestamp,
@@ -285,7 +387,25 @@ export async function deleteMeetingPermanently(
   if (!current) throw new MeetingNotFoundForDeletion();
   if (current.deletedAt) return;
   throw new MeetingDeletionRefused(
-    meetingDeletionRefusal(current) ??
+    meetingDeletionRefusal(current, epochSeconds(deps.now())) ??
       "This meeting changed while it was being deleted. Try again.",
   );
+}
+
+/**
+ * Permanently deletes one meeting's content. Each step is idempotent and the
+ * row stays visible until the final stub write, so a failure or the deadline
+ * part-way is recovered by running the delete again.
+ */
+export async function deleteMeetingPermanently(
+  input: { guildId: string; channelIdTimestamp: string; userId: string },
+  deps: MeetingDeletionDeps = defaultDeps(),
+): Promise<void> {
+  const signal = AbortSignal.timeout(deps.deadlineMs);
+  try {
+    await runDeletion(input, deps, signal);
+  } catch (error) {
+    if (signal.aborted) throw new MeetingDeletionTimedOut();
+    throw error;
+  }
 }

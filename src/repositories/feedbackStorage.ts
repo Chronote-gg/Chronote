@@ -131,6 +131,7 @@ export async function listFeedbackByTargetType(params: {
 export async function deleteFeedbackForTarget(
   pk: string,
   guildId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   let ExclusiveStartKey: Record<string, AttributeValue> | undefined;
   do {
@@ -141,6 +142,7 @@ export async function deleteFeedbackForTarget(
         ExpressionAttributeValues: marshall({ ":pk": pk }),
         ExclusiveStartKey,
       }),
+      { abortSignal: signal },
     );
     for (const item of page.Items ?? []) {
       const record = unmarshall(item) as FeedbackRecord;
@@ -150,6 +152,7 @@ export async function deleteFeedbackForTarget(
           TableName: tableName("FeedbackTable"),
           Key: marshall({ pk: record.pk, sk: record.sk }),
         }),
+        { abortSignal: signal },
       );
     }
     ExclusiveStartKey = page.LastEvaluatedKey;

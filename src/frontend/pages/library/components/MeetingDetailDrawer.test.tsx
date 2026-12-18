@@ -517,7 +517,8 @@ describe("MeetingDetailDrawer summary copy", () => {
     const showSpy = jest.spyOn(notifications, "show");
     renderDrawer();
 
-    fireEvent.click(screen.getByTestId("meeting-delete"));
+    fireEvent.click(screen.getByTestId("meeting-more-actions"));
+    fireEvent.click(await screen.findByTestId("meeting-delete"));
     const confirm = await screen.findByTestId("meeting-delete-confirm");
     expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByTestId("meeting-delete-confirm-input"), {
@@ -546,7 +547,8 @@ describe("MeetingDetailDrawer summary copy", () => {
     );
     renderDrawer();
 
-    fireEvent.click(screen.getByTestId("meeting-delete"));
+    fireEvent.click(screen.getByTestId("meeting-more-actions"));
+    fireEvent.click(await screen.findByTestId("meeting-delete"));
     fireEvent.change(
       await screen.findByTestId("meeting-delete-confirm-input"),
       { target: { value: "DELETE" } },
@@ -564,6 +566,21 @@ describe("MeetingDetailDrawer summary copy", () => {
     expect(mockInvalidateMeetingLists).not.toHaveBeenCalled();
     expect(screen.getByTestId("meeting-delete-confirm")).toBeInTheDocument();
     showSpy.mockRestore();
+  });
+
+  it("disables delete with the server's reason while the meeting is busy", async () => {
+    const reason =
+      "Chronote is updating this meeting's Discord posts. Try again in a minute.";
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        meeting: buildMeeting({ deleteRefusal: reason }),
+      }),
+    );
+    renderDrawer();
+    fireEvent.click(screen.getByTestId("meeting-more-actions"));
+    const item = await screen.findByTestId("meeting-delete");
+    expect(item).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
   });
 
   it("does not query Notion export status when Notion is not configured", () => {

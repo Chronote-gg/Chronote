@@ -12,7 +12,9 @@ import {
 import { updateMeeting } from "../../services/meetingUpdateService";
 import {
   deleteMeetingPermanently,
+  MeetingArtifactsUnmatched,
   MeetingDeletionRefused,
+  MeetingDeletionTimedOut,
   MeetingNotFoundForDeletion,
 } from "../../services/meetingDeletionService";
 import type { MeetingAccessGrant, MeetingHistory } from "../../types/db";
@@ -415,8 +417,17 @@ const deleteMeeting = authedProcedure
         userId: ctx.user.id,
       });
     } catch (error) {
-      if (error instanceof MeetingDeletionRefused)
+      if (
+        error instanceof MeetingDeletionRefused ||
+        error instanceof MeetingDeletionTimedOut
+      )
         throw new TRPCError({ code: "CONFLICT", message: error.message });
+      if (error instanceof MeetingArtifactsUnmatched)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message:
+            "This meeting's stored files could not be matched safely, so nothing more was deleted. Contact support.",
+        });
       if (error instanceof MeetingNotFoundForDeletion)
         throw new TRPCError({ code: "NOT_FOUND", message: error.message });
       throw error;

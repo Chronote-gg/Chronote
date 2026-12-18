@@ -89,7 +89,11 @@ export type MeetingHistoryRepository = Pick<
     guildId: string,
     channelIdTimestamp: string,
   ) => Promise<MeetingHistory | undefined>;
-  replaceWithDeletedStub: (stub: MeetingHistory) => Promise<boolean>;
+  /** Fails when the row's update delivery revision is no longer the one observed. */
+  replaceWithDeletedStub: (
+    stub: MeetingHistory,
+    observedDeliveryRevision: string | undefined,
+  ) => Promise<boolean>;
   updateArchive: (params: {
     guildId: string;
     channelId_timestamp: string;
@@ -374,10 +378,15 @@ const mockRepository: MeetingHistoryRepository = {
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
   },
-  async replaceWithDeletedStub(stub) {
+  async replaceWithDeletedStub(stub, observedDeliveryRevision) {
     const items = getMockStore().meetingHistoryByGuild.get(stub.guildId) ?? [];
     const idx = findVisibleMockIndex(items, stub.channelId_timestamp);
-    if (idx === -1 || meetingDeletionRefusal(items[idx])) return false;
+    if (
+      idx === -1 ||
+      items[idx].updateDelivery?.revision !== observedDeliveryRevision ||
+      meetingDeletionRefusal(items[idx], Math.floor(Date.now() / 1000))
+    )
+      return false;
     items[idx] = stub;
     return true;
   },
