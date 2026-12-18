@@ -1,3 +1,4 @@
+import { diagLoad } from "./diagLoad";
 import childProcess, { type ChildProcess } from "node:child_process";
 import type * as DynamoSdk from "@aws-sdk/client-dynamodb";
 import type * as DiscordJs from "discord.js";
@@ -297,7 +298,10 @@ export function installWorkerSeams(
 
 export async function createWorld(): Promise<World> {
   // Loaded here, not at the top, because the worker entry imports this module's seams.
-  const { startScenarioWorker } = await import("./worker");
+  const { startScenarioWorker } = await diagLoad(
+    "createWorld.importWorker",
+    () => import("./worker"),
+  );
   const tables = await createScenarioTables();
   const previousPrefix = process.env.DDB_TABLE_PREFIX;
   process.env.DDB_TABLE_PREFIX = tables.prefix;

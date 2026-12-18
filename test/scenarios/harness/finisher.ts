@@ -1,3 +1,4 @@
+import { diagLoad } from "./diagLoad";
 import type * as MeetingFinish from "../../../src/services/meetingFinish";
 import type * as MeetingFinishInput from "../../../src/services/meetingFinishInput";
 import type * as MeetingFinishRepository from "../../../src/repositories/meetingFinishRepository";
@@ -143,11 +144,13 @@ export function startFinishWorker(
       .isolateModulesAsync(async () => {
         const seams = installWorkerSeams(world, { instanceId, release: 1 });
         const [finish, input, bindings] = await seams.run(() =>
-          Promise.all([
-            import("../../../src/services/meetingFinish"),
-            import("../../../src/services/meetingFinishInput"),
-            import("../../../src/repositories/meetingFinishRepository"),
-          ]),
+          diagLoad("startFinishWorker.import", () =>
+            Promise.all([
+              import("../../../src/services/meetingFinish"),
+              import("../../../src/services/meetingFinishInput"),
+              import("../../../src/repositories/meetingFinishRepository"),
+            ]),
+          ),
         );
         const repository = bindings.getMeetingFinishRepository();
         resolve({

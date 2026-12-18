@@ -139,7 +139,14 @@ export async function until<T>(
   const deadline = Date.now() + waitMs;
   for (;;) {
     const value = await read();
-    if (Date.now() > deadline) throw new Error(`Timed out: ${description}`);
+    // DIAGNOSTIC ONLY, do not merge: report the wait and the event-loop reading.
+    if (Date.now() > deadline) {
+      const message = `Timed out: ${description} (waited ${Date.now() - deadline + waitMs} ms; ${(globalThis as { __diagLoopReading?: () => string }).__diagLoopReading?.() ?? "n/a"})`;
+      process.stderr.write(
+        `[diag-wait-timeout] ${new Date().toISOString()} ${message} test=${expect.getState().currentTestName ?? "-"}\n`,
+      );
+      throw new Error(message);
+    }
     if (value !== undefined) return value;
     await pause(POLL_MS);
   }
