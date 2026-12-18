@@ -361,35 +361,24 @@ describe("meetingShares router", () => {
     expect(mockedBuildSharedPayload).not.toHaveBeenCalled();
   });
 
-  test("archiving while the shared payload loads withholds it", async () => {
-    mockedBuildSharedPayload.mockImplementationOnce(async () => {
-      mockedGetMeetingHistory.mockResolvedValue(
-        buildMeeting({ archivedAt: "2026-01-02T00:00:00.000Z" }),
-      );
-      return sharedPayload;
-    });
-    await expect(
-      buildCaller().meetingShares.getSharedMeeting({
-        serverId: "guild-1",
-        shareId: "share-1",
-      }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-
-  test("rejects a restriction applied while the shared payload is loading", async () => {
-    mockedBuildSharedPayload.mockImplementationOnce(async () => {
-      mockedGetMeetingHistory.mockResolvedValue(
-        buildMeeting({ restrictedUserIds: [], accessVersion: 1 }),
-      );
-      return sharedPayload;
-    });
-    await expect(
-      buildCaller().meetingShares.getSharedMeeting({
-        serverId: "guild-1",
-        shareId: "share-1",
-      }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
+  test.each([
+    ["an archive", { archivedAt: "2026-01-02T00:00:00.000Z" }],
+    ["a restriction", { restrictedUserIds: [], accessVersion: 1 }],
+  ])(
+    "rejects %s applied while the shared payload is loading",
+    async (_, change) => {
+      mockedBuildSharedPayload.mockImplementationOnce(async () => {
+        mockedGetMeetingHistory.mockResolvedValue(buildMeeting(change));
+        return sharedPayload;
+      });
+      await expect(
+        buildCaller().meetingShares.getSharedMeeting({
+          serverId: "guild-1",
+          shareId: "share-1",
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    },
+  );
 
   test("does not publish or rotate a link for a restricted meeting", async () => {
     mockedGetMeetingHistory.mockResolvedValue(
