@@ -45,6 +45,7 @@ import {
   MeetingArtifactsUnmatched,
   MeetingDeletionRefused,
   MeetingDeletionTimedOut,
+  MeetingDiscordUnreachable,
   MeetingNotFoundForDeletion,
 } from "../../src/services/meetingDeletionService";
 
@@ -505,6 +506,12 @@ describe("meetings delete mutation", () => {
       code: "INTERNAL_SERVER_ERROR",
       message:
         "This meeting's stored files could not be matched safely, so nothing more was deleted. Contact support.",
+    },
+    {
+      error: new MeetingDiscordUnreachable(),
+      code: "INTERNAL_SERVER_ERROR",
+      message:
+        "Chronote could not reach Discord to remove this meeting's posts. Nothing more was deleted. Contact support.",
     },
     {
       error: new MeetingNotFoundForDeletion(),

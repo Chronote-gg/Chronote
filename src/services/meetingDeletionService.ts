@@ -46,6 +46,16 @@ export class MeetingArtifactsUnmatched extends Error {
   }
 }
 
+/** Discord rejected our bot token (401); the posts still exist. */
+export class MeetingDiscordUnreachable extends Error {
+  constructor() {
+    super(
+      "Chronote could not reach Discord to remove this meeting's posts. Nothing more was deleted. Contact support.",
+    );
+    this.name = "MeetingDiscordUnreachable";
+  }
+}
+
 /** The delete ran out of time part-way; running it again continues it. */
 export class MeetingDeletionTimedOut extends Error {
   constructor() {
@@ -343,8 +353,8 @@ async function deleteDiscordPost(
         error,
       });
       if (outcome === "done") return true;
-      if (outcome === "stop" || attempt === DISCORD_DELETE_ATTEMPTS)
-        return false;
+      if (outcome === "stop") throw new MeetingDiscordUnreachable();
+      if (attempt === DISCORD_DELETE_ATTEMPTS) return false;
       await sleep(retryDelayMs(error), undefined, { signal });
     }
   }
@@ -395,12 +405,31 @@ async function deleteSatelliteRows(
     guildId: row.guildId,
     meetingId: row.channelId_timestamp,
   });
-  signal.throwIfAborted();
-  // Last: personal meetings are listed only through these pointers.
-  await deps.userIndex.delete([
-    ...buildMeetingUserIndexRecords(row),
-    ...buildGuildShareIndexRecords(row),
-  ]);
+}
+
+/**
+ * Runs after the stub write. A pointer to a stub already reads as missing,
+ * so a failure here leaves a harmless orphan pointer rather than failing a
+ * delete that has finished. The stub lacks the participants and grants the
+ * records derive from, so a re-run cannot rebuild them; the row read before
+ * the stub is used.
+ */
+async function deleteUserIndexPointers(
+  deps: MeetingDeletionDeps,
+  row: MeetingHistory,
+) {
+  try {
+    await deps.userIndex.delete([
+      ...buildMeetingUserIndexRecords(row),
+      ...buildGuildShareIndexRecords(row),
+    ]);
+  } catch (error) {
+    console.error("Meeting delete left user index pointers behind", {
+      guildId: row.guildId,
+      meetingId: row.meetingId,
+      error,
+    });
+  }
 }
 
 async function refusalFor(
@@ -412,6 +441,17 @@ async function refusalFor(
     meetingDeletionRefusal(row, epochSeconds(now)) ??
     (await personalUploadRefusal(deps, row, now))
   );
+}
+
+/**
+ * Why a delete would be refused right now, for display. Server meetings need
+ * no read; personal meetings read their upload job once.
+ */
+export async function currentMeetingDeletionRefusal(
+  row: MeetingHistory,
+): Promise<string | null> {
+  const deps = defaultDeps();
+  return (await refusalFor(deps, row, deps.now())) ?? null;
 }
 
 function artifactPrefixesOrThrow(row: MeetingHistory) {
@@ -465,8 +505,10 @@ async function runDeletion(
   signal.throwIfAborted();
 
   const stub = buildDeletedMeetingStub(row, input.userId, deps.now());
-  if (await deps.rows.replaceWithDeletedStub(stub, deletedStubPins(row)))
+  if (await deps.rows.replaceWithDeletedStub(stub, deletedStubPins(row))) {
+    await deleteUserIndexPointers(deps, row);
     return;
+  }
   const current = await deps.rows.getIncludingDeleted(
     input.guildId,
     input.channelIdTimestamp,
@@ -481,8 +523,9 @@ async function runDeletion(
 
 /**
  * Permanently deletes one meeting's content. Order: S3 folders, personal
- * upload rows, Discord posts, then share, feedback, Notion pointers and the
- * user index (what lists the meeting) immediately before the stub write.
+ * upload rows, Discord posts, share, feedback and Notion pointers, the stub
+ * write, then the user index (what lists personal meetings) once the stub
+ * already hides the meeting.
  * Each step is idempotent and the row stays visible until the stub write,
  * so a failure or the deadline part-way is recovered by deleting again.
  */

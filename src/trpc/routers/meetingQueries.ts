@@ -1,5 +1,5 @@
 import { auditMeetingAccess } from "../../services/meetingAccessAudit";
-import { meetingDeletionRefusal } from "../../utils/meetingDeletion";
+import { currentMeetingDeletionRefusal } from "../../services/meetingDeletionService";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { listGuildChannelsCached } from "../../services/discordCacheService";
@@ -479,9 +479,7 @@ export const detail = authedProcedure
         ...audio,
         archivedAt: history.archivedAt,
         archivedByUserId: history.archivedByUserId,
-        deleteRefusal:
-          meetingDeletionRefusal(history, Math.floor(Date.now() / 1000)) ??
-          null,
+        deleteRefusal: await currentMeetingDeletionRefusal(history),
         summaryFeedback: summaryFeedback?.rating,
         attendees: resolveMeetingAttendees(history),
         events,

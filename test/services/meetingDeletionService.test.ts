@@ -10,6 +10,7 @@ import {
   MeetingArtifactsUnmatched,
   MeetingDeletionRefused,
   MeetingDeletionTimedOut,
+  MeetingDiscordUnreachable,
   MeetingNotFoundForDeletion,
   type MeetingDeletionDeps,
 } from "../../src/services/meetingDeletionService";
@@ -136,8 +137,8 @@ describe("deleteMeetingPermanently", () => {
       "shares",
       "feedback",
       "notion",
-      "userIndex",
       "stub",
+      "userIndex",
     ]);
     expect(h.deps.deleteS3Prefix).toHaveBeenCalledWith(
       FOLDER,
@@ -186,7 +187,23 @@ describe("deleteMeetingPermanently", () => {
     );
   });
 
-  test.each(["s3", "userIndex", "shares", "feedback", "notion", "stub"])(
+  test("a user index failure after the stub still reports the meeting deleted", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const row = guildRow();
+    const h = harness(row);
+    h.failOnce.add("userIndex");
+    await expect(
+      deleteMeetingPermanently(input(row), h.deps),
+    ).resolves.toBeUndefined();
+    expect(h.current()?.deletedAt).toBe(NOW);
+    expect(error).toHaveBeenCalledWith(
+      "Meeting delete left user index pointers behind",
+      expect.objectContaining({ guildId: "guild-1", meetingId: "m1" }),
+    );
+    error.mockRestore();
+  });
+
+  test.each(["s3", "shares", "feedback", "notion", "stub"])(
     "a failure at %s leaves the meeting visible and a second run completes",
     async (failing) => {
       const row = guildRow();
@@ -209,47 +226,48 @@ describe("deleteMeetingPermanently", () => {
       name: "404 already gone",
       first: false,
       later: false,
-      deleted: true,
+      failure: undefined,
       startCalls: 1,
     },
     {
       name: "401 bad bot token",
       first: new DiscordMessageHttpError("notes deletion", 401),
       later: true,
-      deleted: false,
+      failure: MeetingDiscordUnreachable,
       startCalls: 1,
     },
     {
       name: "403 missing access",
       first: new DiscordMessageHttpError("notes deletion", 403),
       later: new DiscordMessageHttpError("notes deletion", 403),
-      deleted: true,
+      failure: undefined,
       startCalls: 1,
     },
     {
       name: "429 then success",
       first: new DiscordMessageHttpError("notes deletion", 429, 0.001),
       later: true,
-      deleted: true,
+      failure: undefined,
       startCalls: 2,
     },
     {
       name: "429 on every attempt",
       first: new DiscordMessageHttpError("notes deletion", 429, 0.001),
       later: new DiscordMessageHttpError("notes deletion", 429, 0.001),
-      deleted: false,
+      failure: MeetingDeletionTimedOut,
       startCalls: 3,
     },
     {
       name: "500 on every attempt",
       first: new DiscordMessageHttpError("notes deletion", 500),
       later: new DiscordMessageHttpError("notes deletion", 500),
-      deleted: false,
+      failure: MeetingDeletionTimedOut,
       startCalls: 3,
     },
-  ])("Discord $name", async ({ first, later, deleted, startCalls }) => {
+  ])("Discord $name", async ({ first, later, failure, startCalls }) => {
     jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
     const row = guildRow();
     const h = harness(row);
     const reply = (value: boolean | Error) =>
@@ -267,11 +285,12 @@ describe("deleteMeetingPermanently", () => {
     const outcome = await settled;
     jest.useRealTimers();
     warn.mockRestore();
-    if (deleted) {
+    error.mockRestore();
+    if (!failure) {
       expect(outcome).toBe("done");
       expect(h.current()?.deletedAt).toBe(NOW);
     } else {
-      expect(outcome).toBeInstanceOf(MeetingDeletionTimedOut);
+      expect(outcome).toBeInstanceOf(failure);
       expect(h.deps.rows.replaceWithDeletedStub).not.toHaveBeenCalled();
       expect(h.current()?.startMessageId).toBe("start-1");
     }

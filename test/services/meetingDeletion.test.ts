@@ -3,7 +3,10 @@ import { config } from "../../src/services/configService";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { getMeetingHistoryRepository } from "../../src/repositories/meetingHistoryRepository";
 import { getMeetingUpdateDeliveryRepository } from "../../src/db";
-import { deleteMeetingPermanently } from "../../src/services/meetingDeletionService";
+import {
+  currentMeetingDeletionRefusal,
+  deleteMeetingPermanently,
+} from "../../src/services/meetingDeletionService";
 import { getRollingUsageForGuild } from "../../src/services/meetingUsageService";
 import { createMeeting } from "../../src/testSupport/mcpMeetingFixture";
 import { MEETING_STATUS } from "../../src/types/meetingLifecycle";
@@ -151,3 +154,36 @@ test.each([
     ).resolves.toBe(true);
   },
 );
+
+test.each([
+  { name: "a server meeting", personal: false, refused: null },
+  {
+    name: "a personal upload queued a minute ago",
+    personal: true,
+    refused: expect.stringContaining("finished moments ago"),
+  },
+])("detail refusal for $name", async ({ personal, refused }) => {
+  const now = new Date().toISOString();
+  if (personal)
+    getMockStore().personalMediaUploadsById.set("upload-1", {
+      uploadId: "upload-1",
+      ownerUserId: "user-1",
+      status: "complete",
+      mediaKind: "audio",
+      sourceS3Key: "personal-media-uploads/user-1/upload-1/source.mp3",
+      contentType: "audio/mpeg",
+      fileSize: 1,
+      createdAt: now,
+      updatedAt: now,
+      queuedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+  const row = personal
+    ? createMeeting("upload-1", {
+        guildId: "personal:user-1",
+        ownershipScope: "personal",
+        ownerUserId: "user-1",
+        status: MEETING_STATUS.COMPLETE,
+      })
+    : meeting("m1", 60);
+  await expect(currentMeetingDeletionRefusal(row)).resolves.toEqual(refused);
+});

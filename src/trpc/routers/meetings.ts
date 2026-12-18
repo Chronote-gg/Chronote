@@ -15,6 +15,7 @@ import {
   MeetingArtifactsUnmatched,
   MeetingDeletionRefused,
   MeetingDeletionTimedOut,
+  MeetingDiscordUnreachable,
   MeetingNotFoundForDeletion,
 } from "../../services/meetingDeletionService";
 import type { MeetingAccessGrant, MeetingHistory } from "../../types/db";
@@ -422,6 +423,11 @@ const deleteMeeting = authedProcedure
         error instanceof MeetingDeletionTimedOut
       )
         throw new TRPCError({ code: "CONFLICT", message: error.message });
+      if (error instanceof MeetingDiscordUnreachable)
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error.message,
+        });
       if (error instanceof MeetingArtifactsUnmatched)
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
