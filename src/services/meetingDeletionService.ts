@@ -327,6 +327,20 @@ const retryDelayMs = (error: unknown) =>
     ? error.retryAfterSeconds * 1000
     : DISCORD_RETRY_FALLBACK_MS;
 
+/** Logs a failed delete; true when the post is gone or not ours to delete. */
+function discordPostIsDone(row: MeetingHistory, error: unknown): boolean {
+  const outcome = classifyDiscordFailure(error);
+  const log = outcome === "stop" ? console.error : console.warn;
+  log("Meeting delete could not remove a Discord message", {
+    guildId: row.guildId,
+    meetingId: row.meetingId,
+    outcome,
+    error,
+  });
+  if (outcome === "stop") throw new MeetingDiscordUnreachable();
+  return outcome === "done";
+}
+
 /** Deletes one message; returns false if it may still exist and a re-run should retry it. */
 async function deleteDiscordPost(
   deps: MeetingDeletionDeps,
@@ -334,7 +348,7 @@ async function deleteDiscordPost(
   target: MessageTarget,
   signal: AbortSignal,
 ): Promise<boolean> {
-  for (let attempt = 1; ; attempt += 1) {
+  for (let attempt = 1; attempt <= DISCORD_DELETE_ATTEMPTS; attempt += 1) {
     try {
       await deps.deleteDiscordMessage(
         target.channelId,
@@ -344,20 +358,12 @@ async function deleteDiscordPost(
       return true;
     } catch (error) {
       if (signal.aborted) throw error;
-      const outcome = classifyDiscordFailure(error);
-      const log = outcome === "stop" ? console.error : console.warn;
-      log("Meeting delete could not remove a Discord message", {
-        guildId: row.guildId,
-        meetingId: row.meetingId,
-        outcome,
-        error,
-      });
-      if (outcome === "done") return true;
-      if (outcome === "stop") throw new MeetingDiscordUnreachable();
-      if (attempt === DISCORD_DELETE_ATTEMPTS) return false;
-      await sleep(retryDelayMs(error), undefined, { signal });
+      if (discordPostIsDone(row, error)) return true;
+      if (attempt < DISCORD_DELETE_ATTEMPTS)
+        await sleep(retryDelayMs(error), undefined, { signal });
     }
   }
+  return false;
 }
 
 /**
