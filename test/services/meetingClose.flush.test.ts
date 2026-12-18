@@ -161,7 +161,7 @@ test("a close at shutdown flushes within the shutdown bound, writes once, and en
   t.deps.finish.recordCaptureEnd.mockRejectedValue(new Error("synthetic"));
   // Reserve time after the flush for the write, notes wake-up, release, and encoder.
   const afterFlush =
-    2 * LIFECYCLE.leaseHeartbeatMs +
+    2 * LIFECYCLE.leaseRequestMs +
     LIFECYCLE.closeNotesWakeupMs +
     LIFECYCLE.closeEncoderMs;
   const deadlineMs = NOW_MS + afterFlush + 7_000;

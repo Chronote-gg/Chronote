@@ -51,7 +51,7 @@ export async function saveStartMessageId(
           meeting,
           messageId,
           expectedStatus,
-          AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
+          AbortSignal.timeout(LIFECYCLE.leaseRequestMs),
         )
       )
         return;

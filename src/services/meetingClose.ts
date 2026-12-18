@@ -59,7 +59,7 @@ import { isEligible } from "./workerRegistry";
 const MS_PER_SECOND = 1000;
 /** A shutdown close still needs a capture-end write, a notes wake-up, the lease release, and the encoder end. */
 const SHUTDOWN_AFTER_FLUSH_MS =
-  2 * LIFECYCLE.leaseHeartbeatMs +
+  2 * LIFECYCLE.leaseRequestMs +
   LIFECYCLE.closeNotesWakeupMs +
   LIFECYCLE.closeEncoderMs;
 const TIMED_OUT = Symbol("timed out");
@@ -388,7 +388,7 @@ export function createMeetingClose(deps: MeetingCloseDeps) {
             claimOwner,
             now: nowSeconds(),
           }),
-          LIFECYCLE.leaseHeartbeatMs,
+          LIFECYCLE.leaseRequestMs,
         );
         if (written === true) {
           logPersistedCaptureEnd(meeting.meetingId, patch.capture);
