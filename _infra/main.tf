@@ -1807,6 +1807,36 @@ resource "aws_iam_role_policy_attachment" "ecs_task_exec_transcripts_policy" {
   policy_arn = aws_iam_policy.transcripts_s3_policy.arn
 }
 
+# Permanent meeting deletion removes every object version under a meeting's
+# folder. Only the task role gets it, not the execution role.
+resource "aws_iam_policy" "transcripts_meeting_delete" {
+  name        = "${local.name_prefix}-bot-transcripts-delete-policy"
+  description = "Allow the app task to delete meeting objects and their versions in the transcripts bucket"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ListMeetingObjectVersions"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucketVersions"]
+        Resource = "arn:aws:s3:::${local.transcripts_bucket_name}"
+      },
+      {
+        Sid      = "DeleteMeetingObjectVersions"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = "arn:aws:s3:::${local.transcripts_bucket_name}/*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_task_transcripts_delete_policy" {
+  role       = aws_iam_role.ecs_task_app_role.name
+  policy_arn = aws_iam_policy.transcripts_meeting_delete.arn
+}
+
 # Update the ECS task definition to include the execution role ARN
 resource "aws_ecs_task_definition" "app_task" {
   family                   = "${local.name_prefix}-bot-task"

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { test, expect } from "@jest/globals";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 test("version-specific artifact readback has the runtime object-version read grant", () => {
   const source = readFileSync("_infra/main.tf", "utf8");
@@ -12,6 +12,20 @@ test("version-specific artifact readback has the runtime object-version read gra
   // the artifact-preservation plan scope does not refresh the bucket.
   expect(policy).toContain('"arn:aws:s3:::${local.transcripts_bucket_name}/*"');
   expect(policy).not.toContain("aws_s3_bucket.transcripts");
+});
+test("only the app task role receives the meeting delete policy", () => {
+  const attachments = readdirSync("_infra")
+    .filter((file) => file.endsWith(".tf"))
+    .flatMap((file) =>
+      readFileSync(`_infra/${file}`, "utf8").split("\nresource ").slice(1),
+    )
+    .filter((block) =>
+      block.includes("aws_iam_policy.transcripts_meeting_delete.arn"),
+    );
+  expect(attachments).toHaveLength(1);
+  expect(attachments[0]).toContain(
+    "role       = aws_iam_role.ecs_task_app_role.name",
+  );
 });
 test("Sandbox artifact authority is independent of application resources", () => {
   const source = readFileSync("_infra/sandbox-artifact-authority.tf", "utf8");
