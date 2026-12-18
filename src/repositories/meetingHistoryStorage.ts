@@ -13,8 +13,14 @@ import type {
   MeetingHistory,
   RecordingTranscript,
 } from "../types/db";
+import { MEETING_STATUS } from "../types/meetingLifecycle";
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { isConditionalCheckFailed } from "./dynamoConditionFailure";
+import {
+  MEETING_NOT_DELETED_CONDITION,
+  visibleMeeting,
+  visibleMeetings,
+} from "../utils/meetingDeletion";
 
 // Write to AccessLog Table
 export async function writeAccessLog(accessLog: AccessLog): Promise<void> {
@@ -94,7 +100,9 @@ async function queryRecentMeetings(
   });
   const result = await dynamoDbClient.send(command, { abortSignal: signal });
   signal?.throwIfAborted();
-  return (result.Items ?? []).map((item) => unmarshall(item) as MeetingHistory);
+  return visibleMeetings(
+    (result.Items ?? []).map((item) => unmarshall(item) as MeetingHistory),
+  );
 }
 
 export async function getRecentMeetingsForChannel(
@@ -134,7 +142,8 @@ export async function getRecentMeetingsForGuild(
   return queryRecentMeetings(params, limit, signal);
 }
 
-export async function getMeetingsForGuildInRange(
+/** Includes deleted stubs, whose durations still count toward usage. */
+export async function getMeetingUsageForGuildInRange(
   guildId: string,
   startTimestamp: string,
   endTimestamp: string,
@@ -178,6 +187,24 @@ export async function getMeetingsForGuildInRange(
   return limit === undefined ? items : items.slice(0, limit);
 }
 
+export async function getMeetingsForGuildInRange(
+  guildId: string,
+  startTimestamp: string,
+  endTimestamp: string,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<MeetingHistory[]> {
+  return visibleMeetings(
+    await getMeetingUsageForGuildInRange(
+      guildId,
+      startTimestamp,
+      endTimestamp,
+      limit,
+      signal,
+    ),
+  );
+}
+
 export async function getMeetingHistory(
   guildId: string,
   channelId_timestamp: string,
@@ -192,10 +219,9 @@ export async function getMeetingHistory(
   const command = new GetItemCommand(params);
   const result = await dynamoDbClient.send(command, { abortSignal: signal });
   signal?.throwIfAborted();
-  if (result.Item) {
-    return unmarshall(result.Item) as MeetingHistory;
-  }
-  return undefined;
+  return result.Item
+    ? visibleMeeting(unmarshall(result.Item) as MeetingHistory)
+    : undefined;
 }
 
 export async function updateMeetingTags(
@@ -219,7 +245,7 @@ export async function updateMeetingTags(
         UpdateExpression: "SET #tags = :tags",
         ExpressionAttributeNames: names,
         ExpressionAttributeValues: marshall(values),
-        ConditionExpression: `attribute_exists(#timestamp) AND ${accessCondition}`,
+        ConditionExpression: `attribute_exists(#timestamp) AND ${MEETING_NOT_DELETED_CONDITION} AND ${accessCondition}`,
       }),
     );
     return true;
@@ -243,7 +269,7 @@ export async function updateMeetingAccessGrants(params: {
     }),
     UpdateExpression:
       "SET #accessGrants = :accessGrants, #updatedAt = :updatedAt",
-    ConditionExpression: "attribute_exists(#channelIdTimestamp)",
+    ConditionExpression: `attribute_exists(#channelIdTimestamp) AND ${MEETING_NOT_DELETED_CONDITION}`,
     ExpressionAttributeNames: {
       "#accessGrants": "accessGrants",
       "#updatedAt": "updatedAt",
@@ -264,4 +290,59 @@ export async function updateMeetingAccessGrants(params: {
     if (isConditionalCheckFailed(error)) return false;
     throw error;
   }
+}
+
+/**
+ * Replaces the whole row with a deleted stub, re-checking the same guards the
+ * delete service checked on read. Returns false when a guard now refuses.
+ */
+export async function replaceMeetingWithDeletedStub(
+  stub: MeetingHistory,
+): Promise<boolean> {
+  try {
+    await dynamoDbClient.send(
+      new PutItemCommand({
+        TableName: tableName("MeetingHistoryTable"),
+        Item: marshall(stub, { removeUndefinedValues: true }),
+        ConditionExpression: [
+          "attribute_exists(channelId_timestamp)",
+          MEETING_NOT_DELETED_CONDITION,
+          "attribute_not_exists(#finish)",
+          "(attribute_not_exists(#status) OR NOT (#status IN (:starting, :inProgress, :processing)))",
+          "(attribute_not_exists(#repair.#kind) OR #repair.#kind <> :running)",
+        ].join(" AND "),
+        ExpressionAttributeNames: {
+          "#finish": "finish",
+          "#status": "status",
+          "#repair": "publicationRepair",
+          "#kind": "kind",
+        },
+        ExpressionAttributeValues: marshall({
+          ":starting": MEETING_STATUS.STARTING,
+          ":inProgress": MEETING_STATUS.IN_PROGRESS,
+          ":processing": MEETING_STATUS.PROCESSING,
+          ":running": "running",
+        }),
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (isConditionalCheckFailed(error)) return false;
+    throw error;
+  }
+}
+
+/** Reads a row including a deleted stub. Only the delete flow needs this. */
+export async function getMeetingHistoryIncludingDeleted(
+  guildId: string,
+  channelId_timestamp: string,
+): Promise<MeetingHistory | undefined> {
+  const result = await dynamoDbClient.send(
+    new GetItemCommand({
+      TableName: tableName("MeetingHistoryTable"),
+      Key: marshall({ guildId, channelId_timestamp }),
+      ConsistentRead: true,
+    }),
+  );
+  return result.Item ? (unmarshall(result.Item) as MeetingHistory) : undefined;
 }

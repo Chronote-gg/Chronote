@@ -50,6 +50,7 @@ import {
 } from "../../../utils/meetingLibrary";
 import MeetingDetailHeader from "./MeetingDetailHeader";
 import MeetingDetailModals from "./MeetingDetailModals";
+import MeetingDeleteModal from "./MeetingDeleteModal";
 import MeetingAudioPanel from "./MeetingAudioPanel";
 import { MeetingSummaryPanel } from "./MeetingSummaryPanel";
 import MeetingNotesEditorModal from "./MeetingNotesEditorModal";
@@ -173,6 +174,7 @@ export default function MeetingDetailDrawer({
   const [archiveNextState, setArchiveNextState] = useState<boolean | null>(
     null,
   );
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
@@ -224,6 +226,7 @@ export default function MeetingDetailDrawer({
   });
 
   const archiveMutation = trpc.meetings.setArchived.useMutation();
+  const deleteMutation = trpc.meetings.delete.useMutation();
   const renameMutation = trpc.meetings.rename.useMutation();
   const feedbackMutation = trpc.feedback.submitSummary.useMutation();
   const correctionModalProps = useMeetingNotesCorrection({
@@ -296,6 +299,7 @@ export default function MeetingDetailDrawer({
     setEndMeetingModalOpen(false);
     setArchiveModalOpen(false);
     setArchiveNextState(null);
+    setDeleteModalOpen(false);
     setRenameModalOpen(false);
     setFeedbackModalOpen(false);
     setFeedbackDraft("");
@@ -400,6 +404,28 @@ export default function MeetingDetailDrawer({
     if (!ok) return;
     setArchiveModalOpen(false);
     setArchiveNextState(null);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedGuildId || !meeting) return;
+    try {
+      await deleteMutation.mutateAsync({
+        serverId: selectedGuildId,
+        meetingId: meeting.id,
+      });
+    } catch (error) {
+      notifications.show({
+        color: "red",
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : "Unable to delete the meeting. Please try again.",
+      });
+      return;
+    }
+    notifications.show({ color: "green", message: "Meeting deleted." });
+    handleCloseDrawer();
+    await invalidateMeetingLists();
   };
 
   const handleRenameSave = async () => {
@@ -585,6 +611,7 @@ export default function MeetingDetailDrawer({
             canManageMeetingMetadata={canManageMeetingMetadata}
             endMeetingPreflightLoading={endMeetingPreflightLoading}
             archivePending={archiveMutation.isPending}
+            deletePending={deleteMutation.isPending}
             sharePending={sharing.sharePending}
             shareDisabled={sharing.shareDisabled}
             manageAccess={manageAccess}
@@ -597,6 +624,7 @@ export default function MeetingDetailDrawer({
               setArchiveNextState(!meeting.archivedAt);
               setArchiveModalOpen(true);
             }}
+            onDelete={() => setDeleteModalOpen(true)}
             onToggleFullScreen={handleToggleFullScreen}
           />
 
@@ -708,6 +736,12 @@ export default function MeetingDetailDrawer({
             onRenameModalClose={() => setRenameModalOpen(false)}
             onRenameSave={handleRenameSave}
             renamePending={renameMutation.isPending}
+          />
+          <MeetingDeleteModal
+            opened={deleteModalOpen}
+            pending={deleteMutation.isPending}
+            onClose={() => setDeleteModalOpen(false)}
+            onConfirm={handleDeleteConfirm}
           />
           {selectedGuildId ? (
             <DictionaryTeachingModal

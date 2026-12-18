@@ -187,6 +187,31 @@ test("delete/recreate and failed deletion keep durable cleanup rows", async () =
   expect([...f.rows.values()][0].status).toBe("tombstone");
 });
 
+test("a deleted stub is projected like a missing row: vectors removed, tombstones kept", async () => {
+  const f = fixture();
+  await f.project(history);
+  expect(f.vectors.size).toBeGreaterThan(0);
+  const embedCalls = f.embed.mock.calls.length;
+  f.setCurrent({
+    guildId: history.guildId,
+    channelId_timestamp: history.channelId_timestamp,
+    meetingId: history.meetingId,
+    channelId: history.channelId,
+    timestamp: history.timestamp,
+    duration: history.duration,
+    transcribeMeeting: true,
+    generateNotes: true,
+    participants: [],
+    deletedAt: "2026-02-01T00:00:00.000Z",
+  });
+  await f.project(history);
+  expect(f.vectors.size).toBe(0);
+  expect(f.embed).toHaveBeenCalledTimes(embedCalls);
+  expect([...f.rows.values()].every((r) => r.status === "tombstone")).toBe(
+    true,
+  );
+});
+
 test("access-only changes reuse unchanged document vectors", async () => {
   const f = fixture();
   await f.project(history);

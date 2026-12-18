@@ -3,7 +3,7 @@ title: Privacy Policy
 slug: /legal/privacy
 ---
 
-Last updated: December 17, 2026
+Last updated: December 18, 2026
 
 This policy explains what Chronote records, what we store, who else processes it, and what you can do about it. It is written to be read by the people it affects, not only by lawyers.
 
@@ -15,7 +15,7 @@ Chronote is operated by BASIC BIT LLC ("we", "us"). If you add Chronote to a Dis
 - While a meeting runs, Chronote captures the voice audio, the text chat in the meeting channel, and who was present.
 - Recordings are transcribed and summarized using OpenAI. Your audio and text pass through their systems to produce the transcript and notes. Once speaker separation begins, the system audio track of a Chronote Desktop recording is also processed by Deepgram to tell speakers apart. That track is everything the computer plays during the recording, which is normally the other people on a call. Your microphone track is not sent to Deepgram.
 - By default, recorded attendees, the owner and Discord Administrators can read saved server meetings in Chronote. Server settings and individual selections can change who qualifies. Discord posts have their own audience.
-- You can archive a meeting so it drops out of your library views, and an authorized requester can ask us to delete Chronote's stored meeting record.
+- You can archive a meeting so it drops out of your library views, or permanently delete its recording, transcript and notes from the web portal. Anyone without portal access to a meeting can ask an authorized requester to delete it, or email us.
 - Product analytics connect website and Discord actions to understand first use, buying difficulties and repeat use. They include elapsed time from capture stop to first and complete Discord notes delivery, timing availability and first-acknowledgement source, recording-limit encounters, notice delivery, introductory-offer visibility, renewal changes, payment recovery and billing outcomes without meeting content or promotion-code values; browser Do Not Track does not apply to the bot.
 - Our API writes one short-lived log line per web request so we can diagnose errors and availability problems. A line records the caller's IP address, the path requested, the user agent and the time. It stays in storage we control, and expires 30 days after it is written.
 - To investigate access concerns, Chronote logs permission checks, changes to reader settings and selected delivery events. These application logs can include the time, decision, reason and hashed identifiers for the account, server, meeting or role. They do not establish whether someone actually read or listened to a meeting. These logs expire after 365 days.
@@ -83,11 +83,21 @@ Chronote depends on the following providers. The table lists the categories each
 
 ## How long we keep things
 
-We keep meetings until an authorized requester asks us to remove them. Ask uses the same accessible retained history on every plan when search is enabled. A meeting recorded on the Free plan is retained the same way a Pro one is.
+We keep meetings until they are deleted from the web portal or an authorized requester asks us to remove them. Ask uses the same accessible retained history on every plan when search is enabled. A meeting recorded on the Free plan is retained the same way a Pro one is.
 
-Archiving a meeting hides it from your default library views and Ask searches. Authorized searches can explicitly include archived meetings. It does not erase the recording, transcript, or notes from storage. To request deletion, email us. For a server meeting, the server's admins authorize deletion; a participant can contact us directly and we will coordinate with them. The account owner authorizes deletion for a personal meeting.
+Archiving a meeting hides it from your default library views and Ask searches. Authorized searches can explicitly include archived meetings. Archived meetings are not served through share links, Remote MCP lookups or the legacy recent-meetings Ask. Archiving does not erase the recording, transcript, or notes from storage, and it can be undone.
 
-Within 30 days after an authorized request, we delete Chronote's meeting record from DynamoDB and S3, including its audio or uploaded source file, transcript, notes, chat log, attendance, correction history, and derived meeting-search indexes in S3 Vectors. Self-service deletion is not available yet. This deadline does not promise deletion of access or operational logs that follow their separate retention below, data someone already copied or exported, or copies previously processed by another provider.
+**Delete permanently** in the web portal removes a meeting's content. The personal meeting's owner can delete it; for a server meeting, a member with **Manage Server** who can read the meeting can delete it. Deletion is refused while the meeting is still recording or processing. It cannot be undone. It removes:
+
+- the audio recording, or the uploaded source file and its processed copies for a personal upload, including every stored version
+- the transcript, chat log, notes, notes history, summary, meeting name and tags
+- who attended, the meeting's reader selections, its share link and summary feedback
+- the meeting's start, summary and notes posts in Discord, when Chronote can still delete them there
+- the meeting's derived search copies in S3 Vectors, which are removed shortly afterwards
+
+Chronote keeps a content-free record that a meeting took place: its server and channel identifiers, time, length, status, whether it was auto-recorded, processing outcomes, numeric audio-capture diagnostics, and who deleted it and when. Usage limits count recorded time, so this record keeps a deletion from resetting a server's weekly usage. Deletion does not remove saved Ask questions and answers that already quoted the meeting, logs that follow their own retention below, copies already processed by another provider (such as transcripts and audio in Langfuse engineering traces), or pages already exported to Notion. Database backups that still contain the meeting age out within 35 days.
+
+If you cannot use the portal, email us to request deletion. For a server meeting, the server's admins authorize deletion; a participant can contact us directly and we will coordinate with them. The account owner authorizes deletion for a personal meeting. Within 30 days after an authorized request, we delete the meeting the same way. This deadline does not promise deletion of access or operational logs that follow their separate retention below, data someone already copied or exported, or copies previously processed by another provider.
 
 Saved Ask questions, answers and private agent tool history do not expire automatically. Deleting or archiving a meeting does not automatically remove evidence already copied into those records. Those retained Ask copies are outside the meeting-record deletion described above; contact us to request their deletion as well. Current meeting and artifact access is rechecked before private agent evidence is reused. Sharing a saved answer does not share its private tool history.
 
@@ -145,7 +155,7 @@ To opt out of account-linked website and Discord analytics, email us and we will
 - **See your data.** Sign in to the web portal to read any meeting you have access to.
 - **Take it with you.** Export the meeting data available to you from the portal. A server admin may make audio recordings or transcripts unavailable for server meetings.
 - **Archive it.** Archive any meeting you own so it drops out of your library views, and unarchive it later if you change your mind.
-- **Have it removed.** Email us to request deletion of Chronote's stored meeting record. Server admins authorize deletion for server meetings; personal meeting owners authorize their own meetings. The scope and provider limitations are described under [How long we keep things](#how-long-we-keep-things).
+- **Delete it.** Use **Delete permanently** on a meeting in the web portal, or email us to request deletion. Members with **Manage Server** can delete server meetings they can read; personal meeting owners can delete their own meetings. What is removed, what is kept and the provider limitations are described under [How long we keep things](#how-long-we-keep-things).
 - **Turn recording off.** Server admins can disable auto-record per channel or entirely, and can remove Chronote from the server at any time, which stops all recording.
 - **Limit artifact access.** Server admins with **Manage Server** can block future retrieval of transcripts, audio recordings, or both while leaving summaries and notes available. This does not delete the artifacts, recall existing copies, or stop the automated notes workflows described above. An issued audio URL remains usable for up to 15 minutes, and an already-open live transcript stream stays connected until the meeting ends or the viewer disconnects.
 - **Correct the record.** Notes can be corrected through the correction and approval flow, so the stored record reflects what actually happened.

@@ -60,6 +60,7 @@
 ## Data model highlights (see `src/types/db.ts`)
 
 - MeetingHistory: guildId, channelId_timestamp, meetingId, notes, `transcriptS3Key`, context, attendees, duration, transcribe/generate flags, notesMessageId/channelId, notesVersion, notesLastEditedBy/At, ownershipScope/ownerUserId/accessGrants for personal meeting ownership and shares, meetingCreatorId, isAutoRecording, `suggestionsHistory`, `notesHistory`.
+- Permanently deleted meetings: `meetings.delete` (`services/meetingDeletionService.ts`) removes the meeting's S3 folders (every version), personal upload rows, MeetingUserIndex, MeetingShare, feedback and Notion pointer rows, and its Discord posts, then replaces the MeetingHistory row with an allowlisted stub carrying `deletedAt`/`deletedByUserId`. Storage read helpers hide stubs; only `listUsageByGuildTimestampRange` (usage counting) returns them.
 - MeetingUserIndex: userId, userTimestamp, guildId, channelId_timestamp, meetingId, timestamp, optional accessReason. This is a pointer index for cross-guild/personal My Meetings views; always re-check MeetingHistory access before returning data.
 - PersonalMediaUploadJob: uploadId, ownerUserId, status, mediaKind, sourceS3Key, file metadata, optional desktop source manifest, optional meeting pointers, error/retry metadata, created/updated/completed timestamps, and upload expiry.
 - PersonalRecordingSegment: per-segment desktop recording state keyed by uploadId and source/sequence, including source label, S3 key, checksum, duration, status, and timestamps.

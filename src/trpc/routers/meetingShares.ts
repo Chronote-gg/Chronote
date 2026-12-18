@@ -157,7 +157,9 @@ async function requireCurrentShare(
   )
     unavailable();
   const history = await requireShareableMeeting(share.guildId, share.meetingId);
-  if (history.accessVersion !== share.accessVersion) unavailable();
+  // Archived meetings are hidden from everyone but the portal detail view.
+  if (history.archivedAt || history.accessVersion !== share.accessVersion)
+    unavailable();
   return { share, history };
 }
 

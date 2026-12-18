@@ -15,6 +15,7 @@ import {
   mockNotionExportStatusQuery,
   mockNotionExportStatusUseQuery,
   mockPendingDelivery,
+  mockDeleteMeeting,
   applyCorrection,
   resetDrawerFixtures,
 } from "./MeetingDetailDrawer.fixture";
@@ -510,6 +511,59 @@ describe("MeetingDetailDrawer summary copy", () => {
     });
 
     expect(screen.getByTestId("meeting-archive")).toBeEnabled();
+  });
+
+  it("deletes a meeting only after DELETE is typed, then closes and refreshes", async () => {
+    const showSpy = jest.spyOn(notifications, "show");
+    renderDrawer();
+
+    fireEvent.click(screen.getByTestId("meeting-delete"));
+    const confirm = await screen.findByTestId("meeting-delete-confirm");
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByTestId("meeting-delete-confirm-input"), {
+      target: { value: "DELETE" },
+    });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(mockDeleteMeeting).toHaveBeenCalledWith({
+        serverId: "g1",
+        meetingId: "m1",
+      }),
+    );
+    await waitFor(() => expect(mockInvalidateMeetingLists).toHaveBeenCalled());
+    expect(showSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ color: "green", message: "Meeting deleted." }),
+    );
+    showSpy.mockRestore();
+  });
+
+  it("keeps the meeting open and shows the error when delete is refused", async () => {
+    const showSpy = jest.spyOn(notifications, "show");
+    mockDeleteMeeting.mockRejectedValueOnce(
+      new Error("This meeting is still being recorded or processed."),
+    );
+    renderDrawer();
+
+    fireEvent.click(screen.getByTestId("meeting-delete"));
+    fireEvent.change(
+      await screen.findByTestId("meeting-delete-confirm-input"),
+      { target: { value: "DELETE" } },
+    );
+    fireEvent.click(screen.getByTestId("meeting-delete-confirm"));
+
+    await waitFor(() =>
+      expect(showSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          color: "red",
+          message: "This meeting is still being recorded or processed.",
+        }),
+      ),
+    );
+    expect(mockInvalidateMeetingLists).not.toHaveBeenCalled();
+    expect(screen.getByTestId("meeting-delete-confirm")).toBeInTheDocument();
+    showSpy.mockRestore();
   });
 
   it("does not query Notion export status when Notion is not configured", () => {

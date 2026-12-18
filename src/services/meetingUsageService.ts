@@ -1,5 +1,5 @@
 import type { MeetingHistory } from "../types/db";
-import { listMeetingsForGuildInRangeService } from "./meetingHistoryService";
+import { listMeetingUsageForGuildInRangeService } from "./meetingHistoryService";
 import { getGrantUsageBoundaries } from "./entitlementUsageService";
 
 const ROLLING_WINDOW_DAYS = 7;
@@ -87,7 +87,7 @@ export async function getRollingUsageForGuild(
   );
   const windowStartIso = new Date(windowStartMs).toISOString();
   const windowEndIso = new Date(windowEndMs).toISOString();
-  const meetings = await listMeetingsForGuildInRangeService(
+  const meetings = await listMeetingUsageForGuildInRangeService(
     guildId,
     windowStartIso,
     windowEndIso,

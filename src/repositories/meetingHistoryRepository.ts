@@ -13,7 +13,10 @@ import type { MeetingUpdateDeliveryRepository } from "./meetingUpdateDeliveryRep
 import { config } from "../services/configService";
 import {
   getMeetingHistory as getMeetingHistoryRecord,
+  getMeetingHistoryIncludingDeleted,
+  replaceMeetingWithDeletedStub,
   getMeetingsForGuildInRange,
+  getMeetingUsageForGuildInRange,
   getMeetingHistoryTimestampPage,
   getRecentMeetingsForChannel,
   getRecentMeetingsForGuild,
@@ -24,6 +27,11 @@ import {
 } from "../db";
 import type { MeetingHistory, MeetingAccessGrant } from "../types/db";
 import { MEETING_STATUS } from "../types/meetingLifecycle";
+import {
+  meetingDeletionRefusal,
+  visibleMeeting,
+  visibleMeetings,
+} from "../utils/meetingDeletion";
 
 import { getMockStore } from "./mockStore";
 
@@ -61,6 +69,12 @@ export type MeetingHistoryRepository = Pick<
     signal?: AbortSignal,
     confirmCurrent?: boolean,
   ) => Promise<MeetingHistory[]>;
+  /** Includes deleted stubs: usage counting is the only reader that sees them. */
+  listUsageByGuildTimestampRange: (
+    guildId: string,
+    startTimestamp: string,
+    endTimestamp: string,
+  ) => Promise<MeetingHistory[]>;
   listRecentByChannel: (
     guildId: string,
     channelId: string,
@@ -71,6 +85,11 @@ export type MeetingHistoryRepository = Pick<
       signal?: AbortSignal;
     },
   ) => Promise<MeetingHistory[]>;
+  getIncludingDeleted: (
+    guildId: string,
+    channelIdTimestamp: string,
+  ) => Promise<MeetingHistory | undefined>;
+  replaceWithDeletedStub: (stub: MeetingHistory) => Promise<boolean>;
   updateArchive: (params: {
     guildId: string;
     channelId_timestamp: string;
@@ -184,6 +203,18 @@ const realRepository: MeetingHistoryRepository = {
       (meeting) => meeting.status !== MEETING_STATUS.CANCELLED,
     );
   },
+  listUsageByGuildTimestampRange: async (
+    guildId,
+    startTimestamp,
+    endTimestamp,
+  ) =>
+    (
+      await getMeetingUsageForGuildInRange(
+        guildId,
+        startTimestamp,
+        endTimestamp,
+      )
+    ).filter((meeting) => meeting.status !== MEETING_STATUS.CANCELLED),
   listRecentByChannel: async (guildId, channelId, limit, options) => {
     const meetings = await getRecentMeetingsForChannel(
       guildId,
@@ -196,10 +227,21 @@ const realRepository: MeetingHistoryRepository = {
     );
     return filterArchivedMeetings(active, options);
   },
+  getIncludingDeleted: getMeetingHistoryIncludingDeleted,
+  replaceWithDeletedStub: replaceMeetingWithDeletedStub,
   updateArchive: updateMeetingArchive,
   updateTags: updateMeetingTags,
   updateAccessGrants: updateMeetingAccessGrants,
 };
+
+const findVisibleMockIndex = (
+  items: MeetingHistory[],
+  channelIdTimestamp: string,
+) =>
+  items.findIndex(
+    (item) =>
+      item.channelId_timestamp === channelIdTimestamp && !item.deletedAt,
+  );
 
 const mockRepository: MeetingHistoryRepository = {
   async inventoryGuildShareMetadataPage() {
@@ -217,9 +259,9 @@ const mockRepository: MeetingHistoryRepository = {
     options.signal?.throwIfAborted();
     if (!Number.isInteger(options.limit) || options.limit <= 0)
       throw new Error("Page limit must be a positive integer");
-    const records = [
-      ...(getMockStore().meetingHistoryByGuild.get(guildId) ?? []),
-    ]
+    const records = visibleMeetings(
+      getMockStore().meetingHistoryByGuild.get(guildId) ?? [],
+    )
       .filter(
         (record) =>
           record.timestamp >= options.startTimestamp &&
@@ -271,14 +313,16 @@ const mockRepository: MeetingHistoryRepository = {
   async get(guildId, channelIdTimestamp, signal) {
     signal?.throwIfAborted();
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
-    return items.find(
-      (item) => item.channelId_timestamp === channelIdTimestamp,
+    return visibleMeeting(
+      items.find((item) => item.channelId_timestamp === channelIdTimestamp),
     );
   },
   async listRecentByGuild(guildId, limit = 10, options) {
     options?.signal?.throwIfAborted();
-    const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
-    const active = [...items].filter(
+    const items = visibleMeetings(
+      getMockStore().meetingHistoryByGuild.get(guildId) ?? [],
+    );
+    const active = items.filter(
       (item) => item.status !== MEETING_STATUS.CANCELLED,
     );
     return filterArchivedMeetings(active, options)
@@ -287,7 +331,9 @@ const mockRepository: MeetingHistoryRepository = {
   },
   async listRecentByChannel(guildId, channelId, limit = 5, options) {
     options?.signal?.throwIfAborted();
-    const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
+    const items = visibleMeetings(
+      getMockStore().meetingHistoryByGuild.get(guildId) ?? [],
+    );
     const active = items
       .filter((item) => item.channelId === channelId)
       .filter((item) => item.status !== MEETING_STATUS.CANCELLED);
@@ -301,7 +347,9 @@ const mockRepository: MeetingHistoryRepository = {
     endTimestamp,
     limit,
   ) {
-    const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
+    const items = visibleMeetings(
+      getMockStore().meetingHistoryByGuild.get(guildId) ?? [],
+    );
     return items
       .filter((item) => {
         if (!item.timestamp) return false;
@@ -313,11 +361,29 @@ const mockRepository: MeetingHistoryRepository = {
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, limit);
   },
-  async updateTags(guildId, channelIdTimestamp, tags, expectedAccessVersion) {
-    const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
-    const idx = items.findIndex(
+  async listUsageByGuildTimestampRange(guildId, startTimestamp, endTimestamp) {
+    return (getMockStore().meetingHistoryByGuild.get(guildId) ?? []).filter(
+      (item) =>
+        item.status !== MEETING_STATUS.CANCELLED &&
+        item.timestamp >= startTimestamp &&
+        item.timestamp <= endTimestamp,
+    );
+  },
+  async getIncludingDeleted(guildId, channelIdTimestamp) {
+    return (getMockStore().meetingHistoryByGuild.get(guildId) ?? []).find(
       (item) => item.channelId_timestamp === channelIdTimestamp,
     );
+  },
+  async replaceWithDeletedStub(stub) {
+    const items = getMockStore().meetingHistoryByGuild.get(stub.guildId) ?? [];
+    const idx = findVisibleMockIndex(items, stub.channelId_timestamp);
+    if (idx === -1 || meetingDeletionRefusal(items[idx])) return false;
+    items[idx] = stub;
+    return true;
+  },
+  async updateTags(guildId, channelIdTimestamp, tags, expectedAccessVersion) {
+    const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
+    const idx = findVisibleMockIndex(items, channelIdTimestamp);
     if (idx === -1 || (items[idx].accessVersion ?? 0) !== expectedAccessVersion)
       return false;
     items[idx] = { ...items[idx], tags };
@@ -332,9 +398,7 @@ const mockRepository: MeetingHistoryRepository = {
     expectedAccessVersion,
   }) {
     const items = getMockStore().meetingHistoryByGuild.get(guildId) ?? [];
-    const idx = items.findIndex(
-      (item) => item.channelId_timestamp === channelId_timestamp,
-    );
+    const idx = findVisibleMockIndex(items, channelId_timestamp);
     if (idx === -1) return false;
     const now = new Date().toISOString();
     const existing = items[idx];
@@ -357,9 +421,7 @@ const mockRepository: MeetingHistoryRepository = {
   async updateAccessGrants(params) {
     const items =
       getMockStore().meetingHistoryByGuild.get(params.guildId) ?? [];
-    const idx = items.findIndex(
-      (item) => item.channelId_timestamp === params.channelId_timestamp,
-    );
+    const idx = findVisibleMockIndex(items, params.channelId_timestamp);
     if (idx === -1) return false;
     items[idx] = {
       ...items[idx],

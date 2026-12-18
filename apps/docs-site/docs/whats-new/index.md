@@ -7,6 +7,11 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ## 2026
 
+### Delete a meeting permanently (December 18)
+
+- Meeting owners and server members with **Manage Server** can now use **Delete permanently** in the web portal to remove a meeting's audio, transcript, notes and its posts in Discord. A content-free record of the meeting's time and length is kept so usage limits stay accurate. See [Archiving and deleting meetings](/features/#archiving-and-deleting-meetings) and the updated [Privacy Policy](/legal/privacy/#how-long-we-keep-things).
+- Archived meetings are no longer served through share links, Remote MCP summary and transcript lookups, or the recent-meetings Ask.
+
 ### Desktop speaker separation privacy notice (December 14)
 
 - Chronote Desktop recordings will soon label the other people on a call as Speaker 1, Speaker 2 and so on. To do that, the system audio track of a desktop recording, which is everything the computer plays during the recording (normally the other people on a call), will be sent to Deepgram for transcription and speaker separation. Your microphone track is not sent to Deepgram. That processing has not started yet. It will not begin in production until at least seven days after this notice is published. See the updated [Privacy Policy](/legal/privacy/#who-else-processes-your-data).

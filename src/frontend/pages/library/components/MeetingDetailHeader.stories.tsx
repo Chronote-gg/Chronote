@@ -34,6 +34,7 @@ const meta: Meta<typeof MeetingDetailHeader> = {
     canManageMeetingMetadata: true,
     endMeetingPreflightLoading: false,
     archivePending: false,
+    deletePending: false,
     sharePending: false,
     shareDisabled: false,
     fullScreen: false,
@@ -41,6 +42,7 @@ const meta: Meta<typeof MeetingDetailHeader> = {
     onDownload: () => undefined,
     onShare: () => undefined,
     onArchiveToggle: () => undefined,
+    onDelete: () => undefined,
     onToggleFullScreen: () => undefined,
   },
 };

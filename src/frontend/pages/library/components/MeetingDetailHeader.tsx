@@ -6,6 +6,7 @@ import {
   IconDownload,
   IconFilter,
   IconLink,
+  IconTrash,
 } from "@tabler/icons-react";
 import { MEETING_STATUS } from "../../../../types/meetingLifecycle";
 import type { LiveMeetingStatus } from "../../../../types/liveMeeting";
@@ -19,6 +20,7 @@ type MeetingDetailHeaderProps = {
   canManageMeetingMetadata: boolean;
   endMeetingPreflightLoading: boolean;
   archivePending: boolean;
+  deletePending: boolean;
   sharePending: boolean;
   shareDisabled: boolean;
   manageAccess?: ReactNode;
@@ -28,6 +30,7 @@ type MeetingDetailHeaderProps = {
   onDownload: () => void;
   onShare: () => void;
   onArchiveToggle: () => void;
+  onDelete: () => void;
   onToggleFullScreen: () => void;
 };
 
@@ -38,6 +41,7 @@ export default function MeetingDetailHeader({
   canManageMeetingMetadata,
   endMeetingPreflightLoading,
   archivePending,
+  deletePending,
   sharePending,
   shareDisabled,
   manageAccess,
@@ -47,6 +51,7 @@ export default function MeetingDetailHeader({
   onDownload,
   onShare,
   onArchiveToggle,
+  onDelete,
   onToggleFullScreen,
 }: MeetingDetailHeaderProps) {
   const actionPadding = mobile ? 8 : undefined;
@@ -98,16 +103,29 @@ export default function MeetingDetailHeader({
         </Button>
         {manageAccess}
         {canManageMeetingMetadata ? (
-          <Button
-            px={actionPadding}
-            variant="subtle"
-            leftSection={<archiveAction.Icon size={16} />}
-            onClick={onArchiveToggle}
-            loading={archivePending}
-            data-testid={archiveAction.testId}
-          >
-            {archiveAction.label}
-          </Button>
+          <>
+            <Button
+              px={actionPadding}
+              variant="subtle"
+              leftSection={<archiveAction.Icon size={16} />}
+              onClick={onArchiveToggle}
+              loading={archivePending}
+              data-testid={archiveAction.testId}
+            >
+              {archiveAction.label}
+            </Button>
+            <Button
+              px={actionPadding}
+              variant="subtle"
+              color="red"
+              leftSection={<IconTrash size={16} />}
+              onClick={onDelete}
+              loading={deletePending}
+              data-testid="meeting-delete"
+            >
+              Delete permanently
+            </Button>
+          </>
         ) : null}
         {!mobile ? (
           <Button

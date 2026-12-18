@@ -34,6 +34,7 @@ import {
 } from "./meetingUpdateDeliveryState";
 import { createMockMeetingUpdateDeliveryRepository } from "./mockMeetingUpdateDeliveryRepository";
 import { getMockStore } from "./mockStore";
+import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 
 type ClaimHolder = {
   key: MeetingUpdateKey;
@@ -360,7 +361,11 @@ function retryUpdate(
 ) {
   const names: Record<string, string> = { "#meeting": "meetingId" };
   const values: Record<string, unknown> = { ":meeting": before.meetingId };
-  const conditions = ["attribute_exists(guildId)", "#meeting = :meeting"];
+  const conditions = [
+    "attribute_exists(guildId)",
+    MEETING_NOT_DELETED_CONDITION,
+    "#meeting = :meeting",
+  ];
   change.pinned.forEach((field, index) => {
     names[`#p${index}`] = field;
     if (before[field] === undefined)

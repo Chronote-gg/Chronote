@@ -7,6 +7,8 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectVersionsCommand,
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { promises as fs } from "node:fs";
@@ -20,6 +22,7 @@ import { MOCK_STORAGE_UPLOAD_PATH } from "../../src/constants";
 import { resetMockStore } from "../../src/repositories/mockStore";
 import { config } from "../../src/services/configService";
 import {
+  deleteAllObjectVersionsUnderPrefix,
   fetchObjectBytesFromS3,
   downloadObjectToFile,
   getSignedUploadPost,
@@ -212,6 +215,67 @@ describe("storageService upload POST signing", () => {
       Object.defineProperty(config.mock, "enabled", originalMockEnabled);
     }
     mockedCreatePresignedPost.mockClear();
+  });
+
+  test("deletes every version and delete marker under a folder prefix, across pages", async () => {
+    useRemoteStorage();
+    const prefix = "guild/channel_m1_2026/";
+    const send = jest.fn(async (command: unknown) => {
+      if (command instanceof ListObjectVersionsCommand)
+        return command.input.KeyMarker
+          ? {
+              IsTruncated: false,
+              Versions: [{ Key: `${prefix}transcript.json`, VersionId: "v3" }],
+            }
+          : {
+              IsTruncated: true,
+              NextKeyMarker: `${prefix}audio.mp3`,
+              NextVersionIdMarker: "v2",
+              Versions: [{ Key: `${prefix}audio.mp3`, VersionId: "v1" }],
+              DeleteMarkers: [{ Key: `${prefix}audio.mp3`, VersionId: "v2" }],
+            };
+      return {};
+    });
+    const client = { send } as unknown as S3Client;
+    await expect(
+      deleteAllObjectVersionsUnderPrefix(prefix, client),
+    ).resolves.toBe(3);
+    const deletes = send.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command instanceof DeleteObjectsCommand);
+    expect(deletes.map((command) => command.input.Delete?.Objects)).toEqual([
+      [
+        { Key: `${prefix}audio.mp3`, VersionId: "v1" },
+        { Key: `${prefix}audio.mp3`, VersionId: "v2" },
+      ],
+      [{ Key: `${prefix}transcript.json`, VersionId: "v3" }],
+    ]);
+    const lists = send.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command instanceof ListObjectVersionsCommand);
+    expect(lists.map((command) => command.input.Prefix)).toEqual([
+      prefix,
+      prefix,
+    ]);
+  });
+
+  test("refuses an unbounded prefix and surfaces per-object S3 errors", async () => {
+    useRemoteStorage();
+    const send = jest.fn(async (command: unknown) =>
+      command instanceof ListObjectVersionsCommand
+        ? { Versions: [{ Key: "a/b/c", VersionId: "v1" }] }
+        : { Errors: [{ Key: "a/b/c", Code: "AccessDenied" }] },
+    );
+    const client = { send } as unknown as S3Client;
+    await expect(
+      deleteAllObjectVersionsUnderPrefix("a/b", client),
+    ).rejects.toThrow("unbounded");
+    await expect(
+      deleteAllObjectVersionsUnderPrefix("/", client),
+    ).rejects.toThrow("unbounded");
+    await expect(
+      deleteAllObjectVersionsUnderPrefix("a/b/", client),
+    ).rejects.toThrow("refused 1");
   });
 
   test("adds content type and content length constraints to presigned POST policy", async () => {

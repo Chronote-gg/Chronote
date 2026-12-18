@@ -1,4 +1,5 @@
 import {
+  deleteFeedbackForTarget,
   getFeedback as getFeedbackRecord,
   listFeedbackByTargetType,
   writeFeedback,
@@ -10,6 +11,7 @@ import { getMockStore } from "./mockStore";
 export type FeedbackRepository = {
   write: (record: FeedbackRecord) => Promise<void>;
   get: (pk: string, sk: string) => Promise<FeedbackRecord | undefined>;
+  deleteTarget: (pk: string, guildId: string) => Promise<void>;
   listByTargetType: (params: {
     targetType: FeedbackTargetType;
     limit?: number;
@@ -21,6 +23,7 @@ export type FeedbackRepository = {
 const realRepository: FeedbackRepository = {
   write: writeFeedback,
   get: getFeedbackRecord,
+  deleteTarget: deleteFeedbackForTarget,
   listByTargetType: listFeedbackByTargetType,
 };
 
@@ -39,6 +42,14 @@ const mockRepository: FeedbackRepository = {
   async get(pk, sk) {
     const items = getMockStore().feedbackByTarget.get(pk) ?? [];
     return items.find((item) => item.sk === sk);
+  },
+  async deleteTarget(pk, guildId) {
+    const store = getMockStore();
+    const kept = (store.feedbackByTarget.get(pk) ?? []).filter(
+      (item) => item.guildId !== guildId,
+    );
+    if (kept.length) store.feedbackByTarget.set(pk, kept);
+    else store.feedbackByTarget.delete(pk);
   },
   async listByTargetType(params) {
     const items: FeedbackRecord[] = [];

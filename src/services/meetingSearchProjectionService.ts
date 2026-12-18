@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getEncoding } from "js-tiktoken";
 import type { MeetingHistory } from "../types/db";
+import { visibleMeeting } from "../utils/meetingDeletion";
 import type {
   MeetingSearchProjectionState,
   MeetingSearchStateRepository,
@@ -183,11 +184,14 @@ export function createMeetingSearchProjector(deps: {
 }) {
   const now = deps.now ?? Date.now;
   const save = (state: MeetingSearchProjectionState) => deps.state.put(state);
+  // A deleted stub projects exactly like a missing row: vectors go, tombstones stay.
+  const read = async (key: SearchProjectionKey, signal?: AbortSignal) =>
+    visibleMeeting(await deps.source.get(key, signal));
   async function canonicalMatches(
     state: MeetingSearchProjectionState,
     signal?: AbortSignal,
   ) {
-    const latest = await deps.source.get(state.meeting, signal);
+    const latest = await read(state.meeting, signal);
     if (!latest || meetingSearchSourceRevision(latest) !== state.revision)
       return false;
     return (
@@ -220,7 +224,7 @@ export function createMeetingSearchProjector(deps: {
   ) {
     signal?.throwIfAborted();
     const states = await deps.state.list(key, deps.generation);
-    const history = await deps.source.get(key, signal);
+    const history = await read(key, signal);
     if (!history) {
       for (const old of states) await cleanup(old, signal);
       return;

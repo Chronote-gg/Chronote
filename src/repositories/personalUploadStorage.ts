@@ -1,5 +1,6 @@
 import {
   type AttributeValue,
+  DeleteItemCommand,
   GetItemCommand,
   PutItemCommand,
   QueryCommand,
@@ -520,4 +521,24 @@ export async function writeClaimedPersonalMediaUploadJob(
     if (isConditionalCheckFailed(error)) return false;
     throw error;
   }
+}
+
+/** Deletes an upload job and every recording segment row under it. */
+export async function deletePersonalUploadRecords(
+  uploadId: string,
+): Promise<void> {
+  for (const segment of await listPersonalRecordingSegments(uploadId)) {
+    await dynamoDbClient.send(
+      new DeleteItemCommand({
+        TableName: tableName("PersonalRecordingSegmentTable"),
+        Key: marshall({ uploadId, segmentKey: segment.segmentKey }),
+      }),
+    );
+  }
+  await dynamoDbClient.send(
+    new DeleteItemCommand({
+      TableName: tableName("PersonalMediaUploadJobTable"),
+      Key: marshall({ uploadId }),
+    }),
+  );
 }

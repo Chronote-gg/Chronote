@@ -348,6 +348,34 @@ describe("meetingShares router", () => {
     },
   );
 
+  test("an archived meeting is not served through its share link", async () => {
+    mockedGetMeetingHistory.mockResolvedValue(
+      buildMeeting({ archivedAt: "2026-01-02T00:00:00.000Z" }),
+    );
+    await expect(
+      buildCaller().meetingShares.getSharedMeeting({
+        serverId: "guild-1",
+        shareId: "share-1",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mockedBuildSharedPayload).not.toHaveBeenCalled();
+  });
+
+  test("archiving while the shared payload loads withholds it", async () => {
+    mockedBuildSharedPayload.mockImplementationOnce(async () => {
+      mockedGetMeetingHistory.mockResolvedValue(
+        buildMeeting({ archivedAt: "2026-01-02T00:00:00.000Z" }),
+      );
+      return sharedPayload;
+    });
+    await expect(
+      buildCaller().meetingShares.getSharedMeeting({
+        serverId: "guild-1",
+        shareId: "share-1",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   test("rejects a restriction applied while the shared payload is loading", async () => {
     mockedBuildSharedPayload.mockImplementationOnce(async () => {
       mockedGetMeetingHistory.mockResolvedValue(

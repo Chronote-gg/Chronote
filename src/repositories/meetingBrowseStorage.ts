@@ -6,6 +6,7 @@ import type {
   MeetingBrowsePageOptions,
 } from "../types/meetingBrowse";
 import { dynamoDbClient, tableName } from "./dynamoClient";
+import { isDeletedMeeting } from "../utils/meetingDeletion";
 
 async function readTimestampPage(
   query: QueryCommandInput,
@@ -45,15 +46,18 @@ export async function getMeetingHistoryTimestampPage(
     },
     options,
   );
+  // Deleted stubs are dropped from the page; the page cursor is unchanged.
   return {
-    items: (result.Items ?? []).map((item) => ({
-      record: unmarshall(item) as MeetingHistory,
-      cursorAfter: {
-        guildId: item.guildId,
-        timestamp: item.timestamp,
-        channelId_timestamp: item.channelId_timestamp,
-      },
-    })),
+    items: (result.Items ?? [])
+      .map((item) => ({
+        record: unmarshall(item) as MeetingHistory,
+        cursorAfter: {
+          guildId: item.guildId,
+          timestamp: item.timestamp,
+          channelId_timestamp: item.channelId_timestamp,
+        },
+      }))
+      .filter((item) => !isDeletedMeeting(item.record)),
     nextCursor: result.LastEvaluatedKey,
   };
 }
