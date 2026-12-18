@@ -45,6 +45,7 @@ export type MeetingHistoryRepository = Pick<
     guildId: string,
     options: MeetingBrowsePageOptions,
   ) => Promise<MeetingBrowsePage<MeetingHistory>>;
+  /** Create-only; fails if the row already exists. */
   write: (history: MeetingHistory) => Promise<void>;
   get: (
     guildId: string,
@@ -307,11 +308,8 @@ const mockRepository: MeetingHistoryRepository = {
     const idx = existing.findIndex(
       (item) => item.channelId_timestamp === history.channelId_timestamp,
     );
-    if (idx >= 0) {
-      existing[idx] = history;
-    } else {
-      existing.push(history);
-    }
+    if (idx >= 0) throw new Error("Meeting history already exists");
+    existing.push(history);
     store.meetingHistoryByGuild.set(history.guildId, existing);
   },
   async get(guildId, channelIdTimestamp, signal) {

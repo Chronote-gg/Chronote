@@ -14,6 +14,7 @@ import {
   type MeetingDeletionDeps,
 } from "../../src/services/meetingDeletionService";
 import { meetingUpdateDeliverySchema } from "../../src/types/meetingUpdateDelivery";
+import { DiscordMessageHttpError } from "../../src/services/discordMessageEditor";
 import type { PersonalMediaUploadJobRecord } from "../../src/types/db";
 import {
   attempt,
@@ -202,18 +203,115 @@ describe("deleteMeetingPermanently", () => {
     },
   );
 
-  test("a Discord failure is logged and does not fail the delete", async () => {
+  // Each row: what the first call returns or throws, then every later call.
+  test.each([
+    {
+      name: "404 already gone",
+      first: false,
+      later: false,
+      deleted: true,
+      startCalls: 1,
+    },
+    {
+      name: "403 missing access",
+      first: new DiscordMessageHttpError("notes deletion", 403),
+      later: new DiscordMessageHttpError("notes deletion", 403),
+      deleted: true,
+      startCalls: 1,
+    },
+    {
+      name: "429 then success",
+      first: new DiscordMessageHttpError("notes deletion", 429, 0.001),
+      later: true,
+      deleted: true,
+      startCalls: 2,
+    },
+    {
+      name: "429 on every attempt",
+      first: new DiscordMessageHttpError("notes deletion", 429, 0.001),
+      later: new DiscordMessageHttpError("notes deletion", 429, 0.001),
+      deleted: false,
+      startCalls: 3,
+    },
+    {
+      name: "500 on every attempt",
+      first: new DiscordMessageHttpError("notes deletion", 500),
+      later: new DiscordMessageHttpError("notes deletion", 500),
+      deleted: false,
+      startCalls: 3,
+    },
+  ])("Discord $name", async ({ first, later, deleted, startCalls }) => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const row = guildRow();
     const h = harness(row);
+    const reply = (value: boolean | Error) =>
+      value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
     jest
       .mocked(h.deps.deleteDiscordMessage)
-      .mockRejectedValue(new Error("Discord message delete failed (403)"));
-    await deleteMeetingPermanently(input(row), h.deps);
-    expect(h.deps.deleteDiscordMessage).toHaveBeenCalledTimes(4);
-    expect(h.current()?.deletedAt).toBe(NOW);
-    expect(warn).toHaveBeenCalledTimes(4);
+      .mockImplementationOnce(() => reply(first))
+      .mockImplementation(() => reply(later));
+    const run = deleteMeetingPermanently(input(row), h.deps);
+    const settled = run.then(
+      () => "done",
+      (error: unknown) => error,
+    );
+    await jest.runAllTimersAsync();
+    const outcome = await settled;
+    jest.useRealTimers();
     warn.mockRestore();
+    if (deleted) {
+      expect(outcome).toBe("done");
+      expect(h.current()?.deletedAt).toBe(NOW);
+    } else {
+      expect(outcome).toBeInstanceOf(MeetingDeletionTimedOut);
+      expect(h.deps.rows.replaceWithDeletedStub).not.toHaveBeenCalled();
+      expect(h.current()?.startMessageId).toBe("start-1");
+    }
+    expect(
+      jest
+        .mocked(h.deps.deleteDiscordMessage)
+        .mock.calls.filter(([, messageId]) => messageId === "start-1").length,
+    ).toBe(startCalls);
+  });
+
+  test("a rate limit longer than the deadline asks for a re-run", async () => {
+    const row = guildRow();
+    const h = harness(row);
+    h.deps.deadlineMs = 20;
+    jest
+      .mocked(h.deps.deleteDiscordMessage)
+      .mockRejectedValue(
+        new DiscordMessageHttpError("notes deletion", 429, 60),
+      );
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(deleteMeetingPermanently(input(row), h.deps)).rejects.toThrow(
+      MeetingDeletionTimedOut,
+    );
+    warn.mockRestore();
+    expect(h.deps.rows.replaceWithDeletedStub).not.toHaveBeenCalled();
+  });
+
+  test("an S3 failure is logged with the meeting and prefix", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const row = guildRow();
+    const h = harness(row);
+    const denied = Object.assign(new Error("Access Denied"), {
+      name: "AccessDenied",
+    });
+    jest.mocked(h.deps.deleteS3Prefix).mockRejectedValue(denied);
+    await expect(deleteMeetingPermanently(input(row), h.deps)).rejects.toBe(
+      denied,
+    );
+    expect(error).toHaveBeenCalledWith(
+      "Meeting delete could not remove stored files",
+      expect.objectContaining({
+        guildId: "guild-1",
+        meetingId: "m1",
+        prefix: FOLDER,
+      }),
+    );
+    error.mockRestore();
   });
 
   test.each([
@@ -440,6 +538,9 @@ describe("meetingArtifactPrefixes", () => {
     const row = guildRow({
       checkpoint: {
         artifactFolder: checkpointFolder,
+        manifest: {
+          key: `${checkpointFolder}checkpoints/v1/1-a/manifest.json`,
+        },
       } as unknown as MeetingHistory["checkpoint"],
       transcriptS3Key: `${checkpointFolder}transcript-retry-job-1.json`,
     });
@@ -453,6 +554,46 @@ describe("meetingArtifactPrefixes", () => {
   ])("refuses a stored key outside the meeting folder: %s", (audioS3Key) => {
     const row = guildRow({ audioS3Key });
     expect(() => meetingArtifactPrefixes(row)).toThrow("outside its folder");
+  });
+
+  test.each([
+    {
+      field: "recoveryTranscript",
+      overrides: {
+        recoveryTranscript: {
+          checkpointRevision: 1,
+          object: { key: "guild-1/other-meeting/recovery.json" },
+        },
+      },
+    },
+    {
+      field: "fixtureTranscript",
+      overrides: { fixtureTranscript: { key: "elsewhere/transcript.json" } },
+    },
+    {
+      field: "checkpoint manifest",
+      overrides: {
+        checkpoint: {
+          artifactFolder: FOLDER,
+          manifest: { key: "guild-1/channel-1_m2_x/manifest.json" },
+        },
+      },
+    },
+  ])("refuses a $field key outside the meeting folders", ({ overrides }) => {
+    const row = guildRow(overrides as unknown as Partial<MeetingHistory>);
+    expect(() => meetingArtifactPrefixes(row)).toThrow(
+      MeetingArtifactsUnmatched,
+    );
+    expect(() =>
+      meetingArtifactPrefixes(
+        guildRow({
+          recoveryTranscript: {
+            checkpointRevision: 1,
+            object: { key: `${FOLDER}checkpoints/recovery.json` },
+          },
+        } as unknown as Partial<MeetingHistory>),
+      ),
+    ).not.toThrow();
   });
 
   test("personal prefixes are bounded by owner and upload", () => {

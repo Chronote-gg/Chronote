@@ -21,7 +21,9 @@ import {
   buildGuildShareIndexRecords,
   buildMeetingUserIndexRecords,
 } from "../utils/meetingUserIndex";
+import { setTimeout as sleep } from "node:timers/promises";
 import { deleteDiscordMessage } from "./discordMessageService";
+import { DiscordMessageHttpError } from "./discordMessageEditor";
 import { buildFeedbackPk } from "./feedbackHelpers";
 import { deleteAllObjectVersionsUnderPrefix } from "./storageService";
 import { getRecordingArtifactFolder } from "./uploadService";
@@ -124,10 +126,28 @@ function isGuildMeetingFolder(row: MeetingHistory, folder: string) {
  * prefix delete cannot reach a sibling meeting whose name shares a leading
  * substring. Throws rather than guess when a stored key falls outside them.
  */
+/** Every S3 key the row records, wherever it sits. Add new key fields here. */
+const storedKeys = (row: MeetingHistory) =>
+  [
+    row.audioS3Key,
+    row.transcriptS3Key,
+    row.chatS3Key,
+    row.checkpoint?.manifest.key,
+    row.recoveryTranscript?.object.key,
+    row.fixtureTranscript?.key,
+  ].filter((key) => key !== undefined);
+
+function assertKeysInside(row: MeetingHistory, folders: string[]) {
+  const outside = storedKeys(row).some(
+    (key) => !folders.some((folder) => key.startsWith(folder)),
+  );
+  if (outside)
+    throw new MeetingArtifactsUnmatched(
+      "Meeting artifact is outside its folder",
+    );
+}
+
 export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
-  const storedFolders = [row.audioS3Key, row.transcriptS3Key, row.chatS3Key]
-    .map(folderOf)
-    .filter((folder) => folder !== undefined);
   if (isPersonalMeeting(row)) {
     const owner = resolveMeetingOwnerUserId(row);
     const uploadId = row.meetingId;
@@ -139,15 +159,12 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
       throw new MeetingArtifactsUnmatched(
         "Personal meeting storage identity is invalid",
       );
-    const processed = `personal/${owner}/${uploadId}/`;
-    if (storedFolders.some((folder) => !folder.startsWith(processed)))
-      throw new MeetingArtifactsUnmatched(
-        "Personal meeting artifact is outside its folder",
-      );
-    return [
-      processed,
+    const personalFolders = [
+      `personal/${owner}/${uploadId}/`,
       `${PERSONAL_MEDIA_UPLOAD_S3_PREFIX}${owner}/${uploadId}/`,
     ];
+    assertKeysInside(row, personalFolders);
+    return personalFolders;
   }
   if (
     !hasSingleSegment(row.guildId) ||
@@ -155,6 +172,9 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
     !hasSingleSegment(row.meetingId)
   )
     throw new MeetingArtifactsUnmatched("Meeting storage identity is invalid");
+  const storedFolders = [row.audioS3Key, row.transcriptS3Key, row.chatS3Key]
+    .map(folderOf)
+    .filter((folder) => folder !== undefined);
   const folders = [
     ...new Set([
       getRecordingArtifactFolder({
@@ -171,6 +191,7 @@ export function meetingArtifactPrefixes(row: MeetingHistory): string[] {
     throw new MeetingArtifactsUnmatched(
       "Meeting artifact is outside its folder",
     );
+  assertKeysInside(row, folders);
   return folders;
 }
 
@@ -270,28 +291,73 @@ async function personalUploadRefusal(
   return undefined;
 }
 
-async function deleteDiscordPosts(
+/** Attempts per Discord message before a re-run is asked for. */
+const DISCORD_DELETE_ATTEMPTS = 3;
+const DISCORD_RETRY_FALLBACK_MS = 1_000;
+
+/**
+ * Gone (404) and not ours to delete (any other 4xx, such as 403 missing
+ * access) are final: retrying cannot change them. Rate limits, server errors
+ * and network failures may succeed later.
+ */
+const isRetryableDiscordFailure = (error: unknown) =>
+  !(error instanceof DiscordMessageHttpError) ||
+  error.status === 429 ||
+  error.status >= 500;
+
+const retryDelayMs = (error: unknown) =>
+  error instanceof DiscordMessageHttpError &&
+  error.retryAfterSeconds !== undefined
+    ? error.retryAfterSeconds * 1000
+    : DISCORD_RETRY_FALLBACK_MS;
+
+/** Deletes one message; returns false if it may still exist and a re-run should retry it. */
+async function deleteDiscordPost(
   deps: MeetingDeletionDeps,
   row: MeetingHistory,
+  target: MessageTarget,
   signal: AbortSignal,
-) {
-  for (const target of meetingDiscordMessages(row)) {
-    signal.throwIfAborted();
+): Promise<boolean> {
+  for (let attempt = 1; ; attempt += 1) {
     try {
       await deps.deleteDiscordMessage(
         target.channelId,
         target.messageId,
         signal,
       );
+      return true;
     } catch (error) {
       if (signal.aborted) throw error;
+      const retryable = isRetryableDiscordFailure(error);
       console.warn("Meeting delete could not remove a Discord message", {
         guildId: row.guildId,
         meetingId: row.meetingId,
+        retryable,
         error,
       });
+      if (!retryable) return true;
+      if (attempt === DISCORD_DELETE_ATTEMPTS) return false;
+      await sleep(retryDelayMs(error), undefined, { signal });
     }
   }
+}
+
+/**
+ * Best effort for posts Chronote can no longer delete, but a post that may
+ * still exist keeps the row's message ids: the delete stops before the stub
+ * so running it again retries them.
+ */
+async function deleteDiscordPosts(
+  deps: MeetingDeletionDeps,
+  row: MeetingHistory,
+  signal: AbortSignal,
+) {
+  let remaining = 0;
+  for (const target of meetingDiscordMessages(row)) {
+    signal.throwIfAborted();
+    if (!(await deleteDiscordPost(deps, row, target, signal))) remaining += 1;
+  }
+  if (remaining > 0) throw new MeetingDeletionTimedOut();
 }
 
 async function deleteSatelliteRows(
@@ -367,8 +433,20 @@ async function runDeletion(
   const refusal = await refusalFor(deps, row, deps.now());
   if (refusal) throw new MeetingDeletionRefused(refusal);
 
-  for (const prefix of artifactPrefixesOrThrow(row))
-    await deps.deleteS3Prefix(prefix, signal);
+  for (const prefix of artifactPrefixesOrThrow(row)) {
+    try {
+      await deps.deleteS3Prefix(prefix, signal);
+    } catch (error) {
+      if (!signal.aborted)
+        console.error("Meeting delete could not remove stored files", {
+          guildId: row.guildId,
+          meetingId: row.meetingId,
+          prefix,
+          error,
+        });
+      throw error;
+    }
+  }
   if (isPersonalMeeting(row))
     await deps.personalUploads.deleteWithSegments(row.meetingId);
   await deleteSatelliteRows(deps, row, input.userId, signal);

@@ -179,14 +179,34 @@ describe("discordMessageService", () => {
       expect(result).toBe(false);
     });
 
-    it("throws on non-404 error", async () => {
-      mockDiscordFetchResponse({ ok: false, status: 500 });
+    it.each([403, 500])(
+      "throws a typed error carrying status %i",
+      async (status) => {
+        mockDiscordFetchResponse({ ok: false, status });
+        const { deleteDiscordMessage } =
+          await import("../../src/services/discordMessageService");
+        const { DiscordMessageHttpError } =
+          await import("../../src/services/discordMessageEditor");
+
+        const failure = deleteDiscordMessage("chan-1", "msg-1");
+        await expect(failure).rejects.toBeInstanceOf(DiscordMessageHttpError);
+        await expect(failure).rejects.toMatchObject({ status });
+      },
+    );
+
+    it("carries Discord's retry delay on 429", async () => {
+      global.fetch = jest.fn<typeof fetch>().mockResolvedValue({
+        ok: false,
+        status: 429,
+        headers: new Headers({ "Retry-After": "2" }),
+        json: async () => ({ retry_after: 1.5 }),
+      } as Response);
       const { deleteDiscordMessage } =
         await import("../../src/services/discordMessageService");
 
-      await expect(deleteDiscordMessage("chan-1", "msg-1")).rejects.toThrow(
-        "Discord message delete failed (500)",
-      );
+      await expect(
+        deleteDiscordMessage("chan-1", "msg-1"),
+      ).rejects.toMatchObject({ status: 429, retryAfterSeconds: 2 });
     });
   });
 });

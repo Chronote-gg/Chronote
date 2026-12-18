@@ -77,12 +77,14 @@ export async function getRecordingTranscript(
 }
 
 // Meeting History operations
+/** Creates a row; never overwrites one, so it cannot put content back onto a deleted stub. */
 export async function writeMeetingHistory(
   history: MeetingHistory,
 ): Promise<void> {
   const params = {
     TableName: tableName("MeetingHistoryTable"),
     Item: marshall(history, { removeUndefinedValues: true }),
+    ConditionExpression: "attribute_not_exists(channelId_timestamp)",
   };
   const command = new PutItemCommand(params);
   await dynamoDbClient.send(command);
