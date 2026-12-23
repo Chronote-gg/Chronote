@@ -3,10 +3,43 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deployFinishWorkers } from "../../scripts/deployment/deploy-finish-workers.cjs";
+import {
+  deployFinishWorkers,
+  formatAwsFailure,
+} from "../../scripts/deployment/deploy-finish-workers.cjs";
 
 beforeEach(() => jest.spyOn(console, "log").mockImplementation(() => {}));
 afterEach(() => jest.restoreAllMocks());
+
+test.each(["", "aws: [ERROR]: "])(
+  "retains only the AWS error code from stderr with prefix %j",
+  (prefix) => {
+    const stderr =
+      prefix +
+      "An error occurred (AccessDeniedException) when calling the UpdateFunctionCode operation: private error message";
+    assert.equal(
+      formatAwsFailure(
+        ["lambda", "update-function-code", "--image-uri", "private argument"],
+        { stderr, status: 254 },
+      ),
+      "AWS lambda update-function-code failed (AccessDeniedException)",
+    );
+  },
+);
+
+test("unknown AWS output exposes only a valid numeric exit status", () => {
+  const args = ["lambda", "update-function-code"];
+  const stderr =
+    "private runtime detail\nAn error occurred (InjectedCode) when calling the UpdateFunctionCode operation: private error message";
+  assert.equal(
+    formatAwsFailure(args, { stderr, status: 255 }),
+    "AWS lambda update-function-code failed (CLI exit 255)",
+  );
+  assert.equal(
+    formatAwsFailure(args, { stderr, status: "private status" }),
+    "AWS lambda update-function-code failed",
+  );
+});
 
 const prefix = "meeting-notes-prod";
 const env = {
