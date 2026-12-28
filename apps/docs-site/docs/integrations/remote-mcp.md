@@ -1,27 +1,69 @@
 ---
-title: Remote MCP
+title: Connect Chronote to an AI assistant
+sidebar_label: Remote MCP
 slug: /integrations/remote-mcp
 ---
 
-Chronote exposes a remote MCP (Model Context Protocol) endpoint for AI assistants and agents that need meeting context or want to control live recordings.
+Use MCP, short for Model Context Protocol, to find meetings and read Chronote notes without leaving your AI assistant. Start with read access. Reading transcripts and controlling recordings require additional permissions.
 
-The endpoint uses OAuth with Discord sign-in. Chronote checks the same meeting access rules used by the web portal before returning data, and write tools require separate consent scopes.
+In the Chronote web portal, you can return to this guide through **Workspace → Connect an AI assistant**.
 
-For an unattended agent that cannot complete a browser sign-in, see [Service Accounts](/integrations/service-accounts).
+## Connect with OpenCode
 
-## Endpoint
+Chronote's remote Streamable HTTP endpoint is `https://api.chronote.gg/mcp`. Sign in with Discord through OAuth. You don't need to copy a token or API key.
 
-Use the API MCP endpoint:
+Check `opencode --version` first. This example uses OpenCode **1.19.6**. OpenCode 2 uses [a different configuration format](https://opencode.ai/docs/mcp-servers/) with server names under `mcp.servers`. Don't use the JSON below for version 2.
 
-```text
-https://api.chronote.gg/mcp
-```
+1. In your project folder, create `opencode.json` with the configuration below. If the file already exists, merge the `chronote` entry into its `mcp` section and keep your other settings.
 
-Self-hosted deployments should use their own API base URL plus `/mcp`.
+   ```json
+   {
+     "mcp": {
+       "chronote": {
+         "type": "remote",
+         "url": "https://api.chronote.gg/mcp",
+         "oauth": {}
+       }
+     }
+   }
+   ```
 
-Remote MCP requires Discord OAuth and `OAUTH_SECRET` to be configured. Set `MCP_PUBLIC_BASE_URL` to the externally reachable API origin if it differs from the server's internal URL.
+2. Run `opencode mcp auth chronote` to open the authorization page in your browser. If OpenCode already opened it, continue there.
+3. Sign in with the Discord account you use for Chronote. On **Authorize Chronote MCP**, check the client name and requested scopes. For this quickstart, choose **Authorize** only if the request is for `meetings:read` alone. Choose **Deny** if it asks for more.
+4. In the same folder, run `opencode mcp list` to check that `chronote` is connected.
 
-## Available Tools
+Other clients need remote Streamable HTTP and browser-based OAuth. We haven't verified OpenCode 2 or other clients with Chronote. For an agent that cannot sign in through a browser, see [Service accounts](./service-accounts.md).
+
+Self-hosted deployments use their own public API origin plus `/mcp` and need Discord OAuth and `OAUTH_SECRET` configured. Set `MCP_PUBLIC_BASE_URL` if the externally reachable API origin differs from the internal one.
+
+## Try a read-only request
+
+Ask your assistant:
+
+> List up to three Chronote meetings I attended in the past seven days. Don't fetch transcripts or change anything.
+
+The assistant should use `list_my_meetings` with `mode: "attended"`, `range: "past_7_days"`, and `limit: 3`. An empty list is fine if you haven't attended any accessible meetings in that period. This request needs only `meetings:read`.
+
+## Permissions and privacy
+
+Chronote checks your current meeting access before returning content. Authorizing a client does not give you access to more meetings. Transcript access also depends on the server's settings. See [Access rules](#access-rules) for details, including the stricter rules for restricted tokens.
+
+The connected client receives the results of the tools it calls, which may include private meeting notes or transcripts. Check the client's privacy and retention policies before connecting, and grant only the scopes you need. Don't paste credentials into a prompt.
+
+To remove the saved sign-in from OpenCode, run `opencode mcp logout chronote`. This does not erase results the client already received.
+
+## Troubleshoot a connection
+
+| Symptom                                                                                   | What to check                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The client gets a 404 or an HTML page instead of connecting                               | Use `https://api.chronote.gg/mcp`, not the portal or docs URL. Choose remote Streamable HTTP, not a local command.                                                                                                                                    |
+| OpenCode reports `No MCP servers configured`                                              | Run `opencode --version` and check that you're in the folder with `opencode.json`. The configuration above places `chronote` under `mcp` for version 1, not `mcp.servers` as in version 2.                                                            |
+| No browser opens, or the sign-in does not return to OpenCode                              | Retry `opencode mcp auth chronote` from the same machine and follow the browser prompt. Make sure you open it in a browser that can reach the client's callback.                                                                                      |
+| The client keeps getting `401 unauthorized`                                               | A 401 before sign-in starts OAuth. If it persists after sign-in, check that `opencode mcp list` shows `chronote` as connected and reauthorize if needed.                                                                                              |
+| A tool fails with `403 insufficient_scope`                                                | The connection lacks a scope required by that tool. Reauthorize only if you intend to grant it. See [OAuth scopes](#oauth-scopes).                                                                                                                    |
+| A meeting is missing, or the tool says `Meeting access required.` or `Meeting not found.` | Check the Discord account, the date range and whether that account can open the meeting in Chronote. For follow-up calls, use the list item's `id`, not its `meetingId`. Reconnecting does not override meeting access or server transcript settings. |
+
+## Available tools
 
 - `list_servers`: Lists Discord servers where the authenticated user can access Chronote data.
 - `search_meetings`: Searches accessible retained meeting titles, summaries and complete current notes. Results include the complete meeting notes and search-coverage status.
@@ -59,7 +101,7 @@ When search is enabled, every plan can search the same accessible retained histo
 
 Search applies current meeting access, transcript settings, OAuth scopes and service-account server/channel restrictions. A meeting reference identifies a record; it does not grant access.
 
-## Live Control Tips
+## Live control tips
 
 - Join the Discord voice channel before calling `start_meeting` without explicit IDs.
 - If you are connected in multiple servers, pass `serverId`.
@@ -67,13 +109,13 @@ Search applies current meeting access, transcript settings, OAuth scopes and ser
 - Write and live tools may return `requestStatus: "pending"` with a `requestId` while a bot worker completes the command. Call `get_meeting_control_request` with that `requestId` to check the result.
 - `stop_meeting` can be used by the meeting creator or members with meeting-management permissions.
 
-## Date Range Tips
+## Date range tips
 
 - For preset My Meetings ranges, send `range: "all"`, `range: "today"`, or `range: "past_7_days"` and omit `startDate` and `endDate`.
 - For explicit windows, send `range: "custom"` with `startDate`, and optionally `endDate`.
 - Chronote rejects mixed inputs such as `range: "past_7_days"` with a manual `startDate`.
 
-## OAuth Scopes
+## OAuth scopes
 
 - `meetings:read`: Required for server lists, meeting lists, meeting search and meeting summaries.
 - `transcripts:read`: Required in addition to `meetings:read` for transcript text and transcript search.
@@ -81,25 +123,9 @@ Search applies current meeting access, transcript settings, OAuth scopes and ser
 - `meetings:stop`: Required to stop recordings through MCP.
 - `get_meeting_control_request` requires the same signed-in user and scopes as the original command.
 
-If a tool returns `insufficient_scope`, your MCP client should follow the `WWW-Authenticate` challenge, run OAuth step-up authorization for the listed scopes, and retry the request. During step-up, Chronote may require a fresh browser authorization instead of refreshing the existing token so the new scopes are explicitly approved. If your client does not support step-up authorization, reconnect Chronote MCP and approve the read, transcript, start, and stop scopes you need.
+If a tool returns `insufficient_scope`, a client that supports OAuth step-up can ask you to approve the additional scope and retry. Chronote may require fresh browser approval. If your client does not support step-up, reconnect and approve only the scopes you need. If the client cannot request the needed scope, use the portal for that action.
 
-## OpenCode Example
-
-```json
-{
-  "mcp": {
-    "chronote": {
-      "type": "remote",
-      "url": "https://api.chronote.gg/mcp",
-      "oauth": {}
-    }
-  }
-}
-```
-
-When your MCP client connects, it opens a Chronote authorization flow in the browser. Sign in with Discord, review the requested scopes, and approve the client.
-
-## Access Rules
+## Access rules
 
 Sign in with a Discord account that still belongs to the server and can browse it. The [server and meeting rules](../admin/setup-and-access.md#web-portal-access) apply to each saved meeting.
 

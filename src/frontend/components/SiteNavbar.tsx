@@ -14,6 +14,7 @@ import {
   IconCalendarEvent,
   IconCreditCard,
   IconMessageCircle,
+  IconPlug,
   IconSettings,
   IconUserCog,
   IconSparkles,
@@ -104,6 +105,7 @@ const SERVER_NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const MCP_SETUP_URL = "https://docs.chronote.gg/integrations/remote-mcp";
 const SUPPORT_EMAIL = "basic@basicbit.net";
 const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
   "Chronote support",
@@ -249,7 +251,25 @@ export function SiteNavbarView({
     >
       <Stack gap="lg" p="md">
         <NavSection label="Workspace">
-          <Stack gap={4}>{PERSONAL_NAV_ITEMS.map(renderNavItem)}</Stack>
+          <Stack gap={4}>
+            {PERSONAL_NAV_ITEMS.map(renderNavItem)}
+            {isAuthenticated ? (
+              <NavLink
+                href={MCP_SETUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                label="Connect an AI assistant"
+                description="Use Chronote meeting notes in your AI assistant with MCP."
+                leftSection={
+                  <ThemeIcon variant="transparent" color="gray" size={34}>
+                    <IconPlug size={18} />
+                  </ThemeIcon>
+                }
+                onClick={onClose}
+                style={{ borderRadius: navRadius }}
+              />
+            ) : null}
+          </Stack>
         </NavSection>
 
         <Divider />

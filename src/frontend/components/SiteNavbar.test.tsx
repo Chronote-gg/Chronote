@@ -91,6 +91,35 @@ describe("SiteNavbar", () => {
     expect(navigateMock).toHaveBeenCalledWith({ to: "/portal/settings" });
   });
 
+  it("links directly to MCP setup without a selected server", () => {
+    renderNavbar();
+
+    const setup = screen.getByRole("link", {
+      name: /Connect an AI assistant/,
+    });
+    expect(setup).toHaveAttribute(
+      "href",
+      "https://docs.chronote.gg/integrations/remote-mcp",
+    );
+    expect(setup).toHaveAttribute("target", "_blank");
+    expect(setup).toHaveTextContent(
+      "Use Chronote meeting notes in your AI assistant with MCP.",
+    );
+  });
+
+  it("does not advertise MCP setup in the signed-out workspace", () => {
+    jest.mocked(useAuth).mockReturnValue({
+      ...authenticatedAuth(),
+      state: "unauthenticated",
+      user: null,
+    });
+    renderNavbar();
+
+    expect(
+      screen.queryByRole("link", { name: /Connect an AI assistant/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("labels server settings separately from personal settings", () => {
     jest.mocked(useGuildContext).mockReturnValue({
       guilds: [{ id: "guild-1", name: "Guild 1", canManage: true }],

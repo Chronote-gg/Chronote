@@ -3,6 +3,31 @@ import { assertPageCanScroll } from "./scrollAssertions";
 import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
 
 for (const width of [390, 1280]) {
+  test(`opens MCP setup from the workspace at ${width}px`, async ({ page }) => {
+    const setupUrl = "https://docs.chronote.gg/integrations/remote-mcp";
+    await page.setViewportSize({ width, height: 844 });
+    await page.context().route(setupUrl, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>MCP setup</title>",
+      }),
+    );
+    await mockUnifiedMeetings(page, { member: true });
+    await page.goto("/portal/meetings");
+    if (width === 390) {
+      await page.getByRole("button", { name: "Open navigation" }).click();
+    }
+    const setup = page.getByRole("link", { name: /Connect an AI assistant/ });
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      width === 390 ? setup.click() : setup.press("Enter"),
+    ]);
+    await expect(popup).toHaveURL(setupUrl);
+    await expect(page).toHaveURL(/\/portal\/meetings/);
+  });
+}
+
+for (const width of [390, 1280]) {
   test(`chapters jump to the transcript and share playback at ${width}px`, async ({
     page,
     libraryPage,
