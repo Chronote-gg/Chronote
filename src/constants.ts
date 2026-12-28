@@ -10,9 +10,19 @@ export const MAX_SNIPPET_LENGTH = 60000; // maximum amount of time to put into a
 
 export const MINIMUM_TRANSCRIPTION_LENGTH = 0.3;
 
-export const FOUR_HOUR_MEETING_DURATION_MS = 4 * 60 * 60 * 1000;
-export const MAXIMUM_MEETING_DURATION = 7_200_000; // Max meeting duration of 2 hours
-export const MAXIMUM_MEETING_DURATION_PRETTY = "2 hours"; // Max meeting duration of 2 hours
+const freeMeetingMinutes = 90;
+const paidMeetingHours = 4;
+export const FREE_MEETING_DURATION_MS = freeMeetingMinutes * 60_000;
+export const FOUR_HOUR_MEETING_DURATION_MS = paidMeetingHours * 60 * 60_000;
+export const DISCORD_MEETING_LENGTHS = {
+  free: `${freeMeetingMinutes} minutes`,
+  basic: `${paidMeetingHours} hours`,
+  pro: `${paidMeetingHours} hours`,
+};
+
+// Desktop recordings and calls without an explicit Discord tier use the two-hour cap.
+export const MAXIMUM_MEETING_DURATION = 7_200_000;
+export const MAXIMUM_MEETING_DURATION_PRETTY = "2 hours";
 
 export const TRANSCRIPTION_MAX_RETRIES = 3;
 export const TRANSCRIPTION_RETRY_INITIAL_DELAY_MS = 128;

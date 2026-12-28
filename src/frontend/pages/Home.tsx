@@ -26,6 +26,7 @@ import PricingCard from "../components/PricingCard";
 import classes from "./UpgradeServerSelect.module.css";
 import { trpc } from "../services/trpc";
 import { track } from "../services/analytics";
+import { DISCORD_MEETING_LENGTHS } from "../../constants";
 import type { BillingInterval, PaidTier } from "../../types/pricing";
 import {
   buildPaidPlanLookup,
@@ -56,9 +57,7 @@ const PRICING_ROWS: PricingRow[] = [
   },
   {
     label: "Longest meeting",
-    free: "90 minutes",
-    basic: "2 hours",
-    pro: "2 hours",
+    ...DISCORD_MEETING_LENGTHS,
   },
   {
     label: "Ask searches",

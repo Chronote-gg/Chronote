@@ -1,9 +1,13 @@
+import { DISCORD_MEETING_LENGTHS } from "../../constants";
 import type {
   BasicIntroOffer,
   BillingInterval,
   PaidPlan,
   PaidTier,
 } from "../../types/pricing";
+
+export const meetingLengthFeature = (tier: "free" | PaidTier) =>
+  `Up to ${DISCORD_MEETING_LENGTHS[tier]} per meeting`;
 
 export type PaidPlanLookup = Record<
   PaidTier,

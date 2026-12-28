@@ -60,11 +60,8 @@ Returning from Stripe takes you back to the same server's Billing page.
 | Limit                             | Free                        | Basic                       | Pro                         |
 | --------------------------------- | --------------------------- | --------------------------- | --------------------------- |
 | Recording time per rolling 7 days | 4 hours                     | 20 hours                    | No weekly limit             |
-| Maximum meeting length            | 90 minutes                  | 2 hours by default          | 2 hours by default          |
+| Maximum meeting length            | 90 minutes                  | 4 hours                     | 4 hours                     |
 | Meetings eligible for Ask         | Accessible retained history | Accessible retained history | Accessible retained history |
-
-Selected Basic and Pro servers in the four-hour pilot can record up to 4 hours
-per meeting. Basic keeps its 20-hour recording allowance per rolling seven days.
 
 Ask uses the same accessible retained history on every plan when search is
 enabled. Review available billing changes before confirming payment.

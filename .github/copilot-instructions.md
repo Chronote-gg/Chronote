@@ -115,7 +115,7 @@ This file provides Copilot review context. AGENTS.md remains the source of truth
 - Token leaks: don't reintroduce secret re-exports in `constants.ts`; use `configService`.
 - Discord interaction timing: modal/button handlers must reply within 3s; correction flow already uses direct replies.
 - Diff output is intentionally minimal (line diff, capped length); LLM output is stripped of code fences to avoid code-block embeds.
-- Meeting duration capped at 2h (`MAXIMUM_MEETING_DURATION`).
+- Discord recording uses the server's tier at start (90 minutes on Free, 4 hours on Basic and Pro). Desktop keeps its separate 2-hour limit per source.
 - Auto-record will end meeting if channel empties.
 - Use the shared meeting access decision for each server resource. Verify current membership and separate browsing, direct links, restricted clients, management and publication. Keep the [access reference](../docs/meeting-access.md) and authorization tests synchronized.
 - Server meeting transcript and audio access controls are enforced at read-time delivery boundaries. They apply retroactively to guild meetings, do not alter storage or internal notes processing, and do not apply to personal meetings.

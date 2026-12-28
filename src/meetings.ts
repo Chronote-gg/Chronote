@@ -927,7 +927,7 @@ function scheduleMeetingTimeout(
           limitSurface: "duration_stop",
           outcome: "ended_session",
           limitMinutes: durationLimitMs / 60000,
-          message: `Recording stopped at the ${durationPretty} limit for this meeting. Your recording will finish processing as usual.`,
+          message: `This meeting reached its recording limit of ${durationPretty}. Chronote will process the recording as usual.`,
         },
         textChannel,
         state,

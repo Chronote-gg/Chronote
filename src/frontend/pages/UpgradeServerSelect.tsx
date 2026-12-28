@@ -34,6 +34,7 @@ import {
   billingLabelForInterval,
   formatPlanPrice,
   introOfferPrice,
+  meetingLengthFeature,
 } from "../utils/pricing";
 import classes from "./UpgradeServerSelect.module.css";
 
@@ -42,17 +43,17 @@ type UpgradePurchase = ReturnType<typeof useUpgradePurchase>;
 const FEATURES = {
   free: [
     "4 recording hours per rolling week",
-    "Up to 90 minutes per meeting",
+    meetingLengthFeature("free"),
     "Ask across accessible meeting history",
   ],
   basic: [
     "20 recording hours per rolling week",
-    "Up to 2 hours per meeting",
+    meetingLengthFeature("basic"),
     "Ask across accessible meeting history",
   ],
   pro: [
     "No weekly recording limit",
-    "Up to 2 hours per meeting",
+    meetingLengthFeature("pro"),
     "Ask across accessible meeting history",
   ],
 };
