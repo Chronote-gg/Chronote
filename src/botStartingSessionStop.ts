@@ -88,7 +88,7 @@ export async function stopStartingSession(
   await interaction.deferReply({ ephemeral: true });
   const lease = await getActiveMeetingLease(
     guildId,
-    AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
+    AbortSignal.timeout(LIFECYCLE.leaseRequestMs),
   );
   if (!lease || lease.meetingId !== meetingId) {
     await interaction.editReply(

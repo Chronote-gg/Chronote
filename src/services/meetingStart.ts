@@ -261,7 +261,7 @@ export function createMeetingStart(deps: MeetingStartDeps) {
             updatedAt: new Date(deps.nowMs()).toISOString(),
           },
           // The start signal may be the reason for failing, so the write gets its own bound.
-          signal: AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
+          signal: AbortSignal.timeout(LIFECYCLE.leaseRequestMs),
         });
         if (outcome === "applied") return terminal.status;
       } catch (error) {

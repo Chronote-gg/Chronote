@@ -143,7 +143,7 @@ async function answerForGoneOwner(
   try {
     lease = await getActiveMeetingLeaseForGuild(
       input.serverId,
-      AbortSignal.timeout(LIFECYCLE.leaseHeartbeatMs),
+      AbortSignal.timeout(LIFECYCLE.leaseRequestMs),
     );
   } catch (error) {
     console.warn("Control command owner lease read failed", {
