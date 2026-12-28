@@ -2,6 +2,18 @@
 
 ## Frontend
 
+### Home and meeting search
+
+At `/`, the router waits for the initial identity check and sends authenticated visitors to `/portal`. Explicit `/#home` and `/#plans` links stay on the public site. The public question box uses local fixtures. It shares keyboard handling and layout with Ask and never queries private meetings.
+
+The homepage shows recording limits without fetching prices. Both pricing links open `/upgrade` with purchase source `homepage_pricing`. Signed-out visitors see public monthly and annual prices and introductory terms. Once signed in, a server's billing response determines its offer. A public quote cannot authorize checkout.
+
+Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+
+The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.
+
+Ask loads channel and person suggestions on demand from `ask.references`. A label adds text to a question and grants no access. The [portal Ask scope decision](../adr-20261228-portal-ask-scope.md) covers server policy, personal recordings and source checks.
+
 ### Portal session recovery
 
 `AuthContext` owns identity checks and a bounded recovery episode. Private layouts use `ProtectedSessionBoundary`; state-owning editors and uploads register `useAuthNavigationBlocker` so a paused session does not unmount local work before warning. The tRPC observer and live REST controls distinguish session rejection from permission and transport failures. Public routes do not initiate automatic sign-in.
@@ -10,7 +22,7 @@ Stream transport failures check identity in the background without spending the 
 
 A successful authenticated operation on the rejected path ends its recovery episode. This includes a mutation the user deliberately retries; failed mutations are never replayed automatically.
 
-Ordinary Discord login uses `prompt=none`; interactive recovery and Switch account use `consent`. The shared atomic OAuth state store keeps login and install transactions in separate namespaces and preserves each attempt's return target across session regeneration. Session lifetime and scopes are unchanged. Callback outcomes and browser recovery metadata are never proof of authentication.
+Ordinary Discord login uses `prompt=none`; interactive recovery and Switch account use `consent`. The shared atomic OAuth state store keeps login and install transactions in separate namespaces and preserves each attempt's return target across session regeneration. [Session expiry](configuration.md) rolls with activity. Callback outcomes and browser recovery metadata are never proof of authentication.
 
 ## Frontend tooling
 

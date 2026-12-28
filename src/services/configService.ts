@@ -40,6 +40,12 @@ const textModelEnv = (name: string, fallback: string) => {
 class ConfigService {
   readonly mock = {
     enabled: isMockMode,
+    get fixedNowMs() {
+      const value = isMockMode
+        ? Date.parse(process.env.MOCK_FIXED_NOW ?? "")
+        : NaN;
+      return Number.isFinite(value) ? value : undefined;
+    },
   };
 
   readonly runtime = {
@@ -327,10 +333,9 @@ class ConfigService {
     // that tells a new installer to run /startmeeting.
     onboardingEnabled: process.env.ENABLE_ONBOARDING !== "false",
     npmPackageVersion: process.env.npm_package_version || "unknown",
-    sessionTtlSeconds: parseInt(
-      process.env.SESSION_TTL_SECONDS || `${60 * 60 * 24 * 7}`,
-      10,
-    ),
+    sessionTtlSeconds:
+      parseOptionalNonNegativeInteger(process.env.SESSION_TTL_SECONDS) ??
+      30 * 24 * 60 * 60,
     // future: rate limit/budget configs per API route can live here
   };
 

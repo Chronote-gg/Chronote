@@ -1,7 +1,9 @@
 import {
-  ActionIcon,
+  UnstyledButton,
   Badge,
   Button,
+  CloseButton,
+  Drawer,
   Group,
   ScrollArea,
   SegmentedControl,
@@ -9,12 +11,8 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import {
-  IconMessage,
-  IconPlus,
-  IconSearch,
-  IconUsers,
-} from "@tabler/icons-react";
+import { useRef } from "react";
+import { IconPlus, IconSearch, IconUsers } from "@tabler/icons-react";
 import Surface from "../../components/Surface";
 import type {
   AskConversation,
@@ -25,23 +23,28 @@ import {
   resolveListMode,
   type ListMode,
 } from "../../utils/askLinks";
-import { uiColors, uiEffects, uiSpacing } from "../../uiTokens";
+import { uiColors, uiSpacing } from "../../uiTokens";
+import type { AskHistoryRow } from "./askPageState";
+import classes from "./ConversationListPanel.module.css";
 
 type ConversationListPanelProps = {
+  drawer?: boolean;
   listMode: ListMode;
   onListModeChange: (mode: ListMode) => void;
   query: string;
   onQueryChange: (value: string) => void;
-  mineConversations: AskConversation[];
-  archivedConversations: AskConversation[];
+  mineConversations: AskHistoryRow[];
+  archivedConversations: AskHistoryRow[];
   sharedConversations: AskSharedConversation[];
   listBusy: boolean;
   listError: unknown;
   activeId: string | null;
+  activeServerId: string | null;
   onNewConversation: () => void;
   navigateToConversation: (
     conversationId: string | null,
     mode: ListMode,
+    serverId?: string,
   ) => void;
   sharingEnabled: boolean;
   askAccessAllowed: boolean;
@@ -62,10 +65,8 @@ function renderConversationSharing(
       </Group>
     );
   }
-  if (listMode !== "mine") return null;
-  const displayVisibility =
-    "visibility" in conv ? (conv.visibility ?? "private") : "shared";
-
+  if (listMode !== "mine" || !("id" in conv)) return null;
+  const displayVisibility = conv.visibility ?? "private";
   if (displayVisibility === "private") return null;
   return (
     <Badge
@@ -81,7 +82,15 @@ function renderConversationSharing(
 function renderEmptyConversationList(
   listMode: ListMode,
   sharingEnabled: boolean,
+  filtering: boolean,
 ) {
+  if (filtering) {
+    return (
+      <Text size="sm" c="dimmed" ta="center" py="md" role="status">
+        No matching chats.
+      </Text>
+    );
+  }
   const emptyTone = listMode === "archived" ? "default" : "soft";
   return (
     <Surface p="lg" tone={emptyTone} style={{ textAlign: "center" }}>
@@ -105,6 +114,7 @@ function renderEmptyConversationList(
 
 function renderConversationList({
   listMode,
+  query,
   mineConversations,
   archivedConversations,
   sharedConversations,
@@ -112,6 +122,7 @@ function renderConversationList({
   listError,
   sharingEnabled,
   activeId,
+  activeServerId,
   navigateToConversation,
 }: ConversationListPanelProps) {
   if (listError) {
@@ -145,54 +156,66 @@ function renderConversationList({
     );
   }
   if (listItems.length === 0) {
-    return renderEmptyConversationList(listMode, sharingEnabled);
+    return renderEmptyConversationList(
+      listMode,
+      sharingEnabled,
+      Boolean(query.trim()),
+    );
   }
 
   return listItems.map((conv) => {
     const convId = "conversationId" in conv ? conv.conversationId : conv.id;
-    const isActive = convId === activeId;
-    const isArchived = "archivedAt" in conv ? Boolean(conv.archivedAt) : false;
+    const serverId = "serverId" in conv ? conv.serverId : activeServerId;
+    const isActive = convId === activeId && serverId === activeServerId;
     return (
-      <Surface
-        key={convId}
-        p="sm"
-        withBorder
+      <UnstyledButton
+        key={JSON.stringify([serverId, convId])}
+        className={classes.row}
+        aria-current={isActive || undefined}
         data-testid="ask-conversation-item"
         data-conversation-id={convId}
-        style={{
-          cursor: "pointer",
-          boxShadow: isActive ? uiEffects.activeInset : undefined,
-          borderColor: isActive ? uiColors.highlightBorderSoft : undefined,
-        }}
-        onClick={() => {
-          navigateToConversation(convId, listMode);
-        }}
+        onClick={() =>
+          navigateToConversation(convId, listMode, serverId ?? undefined)
+        }
       >
-        <Stack gap={6}>
-          <Group justify="space-between" align="center">
-            <Text fw={600}>{conv.title}</Text>
-            {listMode === "mine" ? (
-              <Text size="xs" c="dimmed" fw={600}>
-                {formatUpdated(conv.updatedAt)}
-              </Text>
-            ) : null}
-          </Group>
-          <Text size="sm" c="dimmed" lineClamp={2}>
-            {conv.summary || "Ask Chronote about a meeting."}
+        <Text
+          span
+          fw={600}
+          size="sm"
+          lineClamp={2}
+          className={classes.title}
+          title={conv.title}
+        >
+          {conv.title}
+        </Text>
+        {conv.summary && (
+          <Text span size="sm" c="dimmed" truncate className={classes.preview}>
+            {conv.summary}
           </Text>
+        )}
+        <span className={classes.meta}>
+          {"sourceLabel" in conv && conv.sourceLabel && (
+            <Text span size="xs" truncate title={conv.sourceLabel}>
+              {conv.sourceLabel}
+            </Text>
+          )}
           {renderConversationSharing(conv, listMode)}
-          {listMode === "archived" || isArchived ? (
+          {listMode === "archived" || conv.archivedAt ? (
             <Badge size="xs" variant="light" color="gray">
               Archived
             </Badge>
           ) : null}
-        </Stack>
-      </Surface>
+          <Text span size="xs" c="dimmed" className={classes.date}>
+            {formatUpdated(conv.updatedAt)}
+          </Text>
+        </span>
+      </UnstyledButton>
     );
   });
 }
 
 export function ConversationListPanel(props: ConversationListPanelProps) {
+  const searchRef = useRef<HTMLInputElement>(null);
   const {
     listMode,
     onListModeChange,
@@ -206,34 +229,25 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
   return (
     <Surface
       p="md"
-      withBorder
+      withBorder={!props.drawer}
+      radius={props.drawer ? 0 : undefined}
       style={{
         position: "relative",
-        height: "100%",
+        height: props.drawer ? "100dvh" : "100%",
         maxHeight: "100%",
       }}
     >
       <Stack gap="md" style={{ height: "100%", maxHeight: "100%" }}>
-        <Group justify="space-between" align="center" wrap="wrap">
-          <Group gap="sm" align="center">
-            <Surface
-              p="sm"
-              radius="md"
-              tone="soft"
-              style={{
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <IconMessage size={18} />
-            </Surface>
-            <Stack gap={2} style={{ lineHeight: 1 }}>
-              <Text fw={700}>Ask Chronote</Text>
-              <Text size="xs" c="dimmed">
-                Search meeting knowledge
-              </Text>
-            </Stack>
-          </Group>
+        <Group align="center" gap="sm" wrap={props.drawer ? "nowrap" : "wrap"}>
+          {props.drawer ? (
+            <Drawer.Title fw={600} flex={1}>
+              Chats
+            </Drawer.Title>
+          ) : (
+            <Text fw={600} flex={1}>
+              Conversations
+            </Text>
+          )}
           <Button
             size="xs"
             leftSection={<IconPlus size={14} />}
@@ -243,6 +257,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
           >
             New chat
           </Button>
+          {props.drawer && <Drawer.CloseButton aria-label="Close chats" />}
         </Group>
         <SegmentedControl
           fullWidth
@@ -251,19 +266,32 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
           data-testid="ask-list-mode"
           data={[
             { label: "My chats", value: "mine" },
-            { label: "Shared", value: "shared", disabled: !sharingEnabled },
+            ...(sharingEnabled ? [{ label: "Shared", value: "shared" }] : []),
             { label: "Archived", value: "archived" },
           ]}
         />
         <TextInput
+          ref={searchRef}
+          aria-label="Search chats"
           placeholder="Search chats"
           leftSection={<IconSearch size={14} />}
+          rightSection={
+            query ? (
+              <CloseButton
+                aria-label="Clear search"
+                onClick={() => {
+                  onQueryChange("");
+                  searchRef.current?.focus();
+                }}
+              />
+            ) : null
+          }
           value={query}
           onChange={(event) => onQueryChange(event.currentTarget.value)}
           data-testid="ask-search"
         />
         <ScrollArea
-          style={{ flex: 1 }}
+          style={{ flex: 1, minHeight: 0 }}
           offsetScrollbars
           type="always"
           scrollbarSize={10}
@@ -275,30 +303,9 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
             },
           }}
         >
-          <Stack gap="xs">{renderConversationList(props)}</Stack>
+          <Stack gap={4}>{renderConversationList(props)}</Stack>
         </ScrollArea>
       </Stack>
-      <ActionIcon
-        variant="light"
-        color="gray"
-        style={{ display: "none" }}
-        aria-hidden
-        // Placeholder to keep overlay space parity with original layout
-      />
-      <ActionIcon
-        variant="transparent"
-        aria-hidden
-        style={{ display: "none" }}
-      />
-      {/* Loading overlay retained for parity */}
-      <div>
-        <ActionIcon
-          variant="transparent"
-          aria-hidden
-          style={{ display: "none" }}
-        />
-      </div>
-      {/* Mantine LoadingOverlay not needed here; parent handles */}
     </Surface>
   );
 }

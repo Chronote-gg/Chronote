@@ -65,31 +65,35 @@ const isGuildMember = t.middleware(
     }
     const resolvedInput = input ?? (await getRawInput());
     const guildId = requireGuildId(resolvedInput);
-    const { resolveGuildReader } =
-      await import("../services/guildReaderService");
-    const meetingAccessContext: MeetingAccessContext = new Map();
-    const reader = await resolveGuildReader(
-      guildId,
-      ctx.user.id,
-      meetingAccessContext,
-    );
-    if (reader === null) {
-      throw new TRPCError({
-        code: "TOO_MANY_REQUESTS",
-        message: "Discord rate limited. Please retry.",
-        cause: { reason: PERMISSION_REASONS.discordRateLimited },
-      });
-    }
-    if (!reader || !reader.canBrowse) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "Server portal access required",
-        cause: { reason: PERMISSION_REASONS.guildMemberRequired },
-      });
-    }
+    const meetingAccessContext = await requireGuildBrowse(ctx.user.id, guildId);
     return next({ ctx: { meetingAccessContext } });
   },
 );
+
+export async function requireGuildBrowse(userId: string, guildId: string) {
+  const { resolveGuildReader } = await import("../services/guildReaderService");
+  const meetingAccessContext: MeetingAccessContext = new Map();
+  const reader = await resolveGuildReader(
+    guildId,
+    userId,
+    meetingAccessContext,
+  );
+  if (reader === null) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Discord rate limited. Please retry.",
+      cause: { reason: PERMISSION_REASONS.discordRateLimited },
+    });
+  }
+  if (!reader || !reader.canBrowse) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Server portal access required",
+      cause: { reason: PERMISSION_REASONS.guildMemberRequired },
+    });
+  }
+  return meetingAccessContext;
+}
 
 const isSuperAdminAccess = t.middleware(({ ctx, next }) => {
   if (!isSuperAdmin(ctx.user?.id)) {

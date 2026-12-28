@@ -5,6 +5,7 @@ import type { MeetingUpdatePublicDelivery } from "../../../src/services/meetingU
 import type { RenewalRecoveryView } from "../../../src/types/renewalRecovery";
 import type {
   AskConversation,
+  AskHistoryEntry,
   AskMessage,
   AskSharedConversation,
 } from "../../../src/types/ask";
@@ -140,7 +141,7 @@ export type ChannelsData = {
   voiceChannels: ChannelSummary[];
   textChannels: ChannelSummary[];
 };
-export type AskListData = { conversations: AskConversation[] };
+export type AskListData = { conversations: AskHistoryEntry[] };
 export type AskConversationData = {
   conversation: AskConversation | null;
   messages: AskMessage[];

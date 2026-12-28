@@ -7,6 +7,11 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ## 2026
 
+### Finding a meeting and comparing plans (December 28)
+
+- If you're signed in, [Chronote](https://chronote.gg/) opens your recent meetings. Ask a question across meetings you can access, or choose a server to narrow your search and chat history.
+- [Try a sample meeting](https://chronote.gg/#home) or [compare recording limits](https://chronote.gg/#plans). Select **See pricing** to check monthly and annual prices before signing in. We moved introductory offers to the pricing page and updated the [Privacy Policy](/legal/privacy/) to match.
+
 ### Four-hour Discord meetings (December 28)
 
 - Basic and Pro servers can now record up to 4 hours per Discord meeting. Basic still includes 20 hours per rolling week. Pro has no weekly limit. See [server plans](/features/#server-plans).

@@ -1,0 +1,41 @@
+.picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  color: var(--home-ink, var(--mantine-color-text));
+  font-size: 14px;
+  font-weight: 560;
+  border-radius: 7px;
+}
+.picker:focus-within {
+  outline: 2px solid var(--interactive, var(--mantine-primary-color-filled));
+  outline-offset: 3px;
+}
+.picker > svg {
+  flex: none;
+  color: var(--detail, var(--mantine-color-dimmed));
+}
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.picker:has(select:enabled):hover {
+  color: var(--interactive, var(--mantine-primary-color-text));
+}
+.picker select:disabled {
+  cursor: default;
+}

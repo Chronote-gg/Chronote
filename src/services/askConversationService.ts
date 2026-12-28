@@ -1,9 +1,13 @@
 import { v4 as uuid } from "uuid";
+import { ALL_MEETINGS, type AskMeetingSelection } from "../types/ask";
+import { readAccountAskMeeting, resolveAskPrincipal } from "./askAccessService";
+import { runInBatches } from "../utils/runInBatches";
 import { answerQuestionService } from "./askService";
 import { getAskConversationRepository } from "../repositories/askConversationRepository";
 import type {
   AskConversation,
   AskConversationVisibility,
+  AskHistoryEntry,
   AskMessage,
   AskSharedConversation,
 } from "../types/ask";
@@ -139,18 +143,23 @@ async function readableSource(
   return decision.allowed === true;
 }
 
-export async function canReadSavedAskSourceRefs(
+async function canReadSavedAskSourceRefs(
   sources: MeetingRef[],
-  viewerUserId?: string,
-  reads = sourceReads(),
-  shared = false,
+  viewerUserId: string | undefined,
+  reads: SavedAskSourceReads,
+  mode: "account" | "private" | "shared",
 ) {
   if (!viewerUserId) return sources.length === 0;
   for (const ref of sources) {
-    const key = JSON.stringify([ref.serverId, ref.id, viewerUserId, shared]);
+    const key = JSON.stringify([ref.serverId, ref.id, viewerUserId, mode]);
     let pending = reads.sources.get(key);
     if (!pending) {
-      pending = readableSource(ref, viewerUserId, reads.context, shared);
+      pending =
+        mode === "account"
+          ? readAccountAskMeeting(viewerUserId, ref, reads.context).then(
+              Boolean,
+            )
+          : readableSource(ref, viewerUserId, reads.context, mode === "shared");
       reads.sources.set(key, pending);
     }
     if (!(await pending)) return false;
@@ -162,52 +171,71 @@ async function filterConversationList<T>(
   list: T[],
   canRead: (entry: T) => Promise<boolean>,
 ): Promise<T[]> {
-  const allowed: T[] = [];
-  const batchSize = 8;
-  for (let offset = 0; offset < list.length; offset += batchSize) {
-    const batch = list.slice(offset, offset + batchSize);
-    const decisions = await Promise.all(batch.map(canRead));
-    allowed.push(...batch.filter((_, index) => decisions[index]));
+  const decisions = await runInBatches(list, 8, canRead);
+  return list.filter((_, index) => decisions[index]);
+}
+
+type SavedSources = Pick<
+  AskMessage,
+  "sourceMeetingIds" | "sourceMeetings" | "citations"
+>;
+
+function resolveSavedRefs(guildId: string, message: SavedSources) {
+  const refs = [...(message.sourceMeetings ?? [])];
+  for (const citation of message.citations ?? []) {
+    if (guildId === ALL_MEETINGS && !citation.serverId) return null;
+    refs.push({
+      serverId: citation.serverId ?? guildId,
+      id: citation.meetingId,
+    });
   }
-  return allowed;
+  // Bare IDs belong to old server conversations. Never guess an account source.
+  const qualified = new Set(refs.map((ref) => ref.id));
+  for (const id of message.sourceMeetingIds ?? []) {
+    if (qualified.has(id)) continue;
+    if (guildId === ALL_MEETINGS) return null;
+    refs.push({ serverId: guildId, id });
+  }
+  return refs;
 }
 
 export async function canReadSavedAskSources(
   guildId: string,
-  messages: Array<Pick<AskMessage, "sourceMeetingIds" | "citations">>,
+  messages: SavedSources[],
   viewerUserId?: string,
   reads = sourceReads(),
   shared = false,
 ) {
+  if (guildId === ALL_MEETINGS && shared) return false;
+  const mode =
+    guildId === ALL_MEETINGS ? "account" : shared ? "shared" : "private";
   const sources: MeetingRef[] = [];
   for (const message of messages) {
-    const cited = new Set<string>();
-    for (const citation of message.citations ?? []) {
-      cited.add(citation.meetingId);
-      sources.push({
-        serverId: citation.serverId ?? guildId,
-        id: citation.meetingId,
-      });
-    }
-    for (const id of message.sourceMeetingIds ?? [])
-      if (!cited.has(id)) sources.push({ serverId: guildId, id });
+    const refs = resolveSavedRefs(guildId, message);
+    if (!refs) return false;
+    sources.push(...refs);
   }
-  return canReadSavedAskSourceRefs(sources, viewerUserId, reads, shared);
+  return canReadSavedAskSourceRefs(sources, viewerUserId, reads, mode);
 }
 
-export async function listAskConversations(userId: string, guildId: string) {
+export async function listAskConversations(
+  userId: string,
+  guildId: string,
+): Promise<AskHistoryEntry[]> {
   const repo = getAskConversationRepository();
-  const conversations = await repo.listConversations(userId, guildId);
+  const { serverIds } = await resolveAskPrincipal(userId, guildId);
+  const scopes =
+    guildId === ALL_MEETINGS ? [ALL_MEETINGS, ...serverIds] : serverIds;
+  const lists = await runInBatches(scopes, 4, async (serverId) => {
+    const conversations = await repo.listConversations(userId, serverId);
+    return conversations.map((conversation) => ({ ...conversation, serverId }));
+  });
   const reads = sourceReads();
   const readable = await filterConversationList(
-    conversations,
-    async (conversation) => {
-      const messages = await repo.listMessageSources(
-        userId,
-        guildId,
-        conversation.id,
-      );
-      return canReadSavedAskSources(guildId, messages, userId, reads);
+    lists.flat(),
+    async ({ serverId, id }) => {
+      const messages = await repo.listMessageSources(userId, serverId, id);
+      return canReadSavedAskSources(serverId, messages, userId, reads);
     },
   );
   return readable.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -387,6 +415,7 @@ export async function setAskConversationVisibility(params: {
 }) {
   const repo = getAskConversationRepository();
   const { userId, guildId, conversationId, visibility, sharedByTag } = params;
+  if (guildId === ALL_MEETINGS && visibility !== "private") return undefined;
   const existing = await repo.getConversation(userId, guildId, conversationId);
   if (!existing) {
     return undefined;
@@ -480,7 +509,7 @@ export async function askWithConversation(params: {
   tags?: string[];
   scope?: "guild" | "channel";
   viewerUserId?: string;
-  contextMeetingIds?: string[];
+  contextMeetingIds?: AskMeetingSelection[];
 }) {
   const repo = getAskConversationRepository();
   const {
@@ -524,6 +553,7 @@ export async function askWithConversation(params: {
   const {
     answer: rawAnswer,
     sourceMeetingIds,
+    sourceMeetings,
     citations,
   } = await answerQuestionService({
     guildId,
@@ -550,6 +580,7 @@ export async function askWithConversation(params: {
     text: rawAnswer,
     createdAt: nowIso(),
     sourceMeetingIds,
+    sourceMeetings,
     citations: resolvedCitations,
   };
   await repo.writeMessage(userId, guildId, conversation.id, replyMessage);
@@ -623,6 +654,7 @@ export async function persistCompletedAskRun(params: {
     answer: string;
     citations?: import("../types/ask").AskCitation[];
     sourceMeetingIds?: string[];
+    sourceMeetings?: MeetingRef[];
   };
 }) {
   const { userId, guildId, conversationId, requestId, result } = params;
@@ -654,6 +686,7 @@ export async function persistCompletedAskRun(params: {
       createdAt: params.completedAt,
       citations,
       sourceMeetingIds,
+      sourceMeetings: result.sourceMeetings,
     },
   ];
   for (const message of messages)

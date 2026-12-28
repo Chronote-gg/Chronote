@@ -1,3 +1,4 @@
+import type { MeetingRef } from "./meetingSearch";
 import type { RecordingCheckpoint } from "./recordingCheckpoint";
 import { Participant } from "./participants";
 import type { MeetingDelivery } from "./meetingDelivery";
@@ -622,10 +623,12 @@ export interface AskMessageRecord {
   text: string;
   createdAt: string;
   sourceMeetingIds?: string[];
+  sourceMeetings?: MeetingRef[];
   citations?: AskCitationRecord[];
 }
 
 export interface AskCitationRecord {
+  serverId?: string;
   index: number;
   meetingId: string;
   eventId?: string;

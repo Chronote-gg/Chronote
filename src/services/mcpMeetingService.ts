@@ -1,3 +1,4 @@
+import { runInBatches } from "../utils/runInBatches";
 import { auditMeetingAccess } from "./meetingAccessAudit";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexRepository";
@@ -180,7 +181,7 @@ const resolveMeetingDuration = (meeting: MeetingHistory) => {
   return meeting.duration;
 };
 
-const resolveChannelMap = async (guildId: string) => {
+export const resolveChannelMap = async (guildId: string) => {
   try {
     const channels = await listGuildChannelsCached(guildId);
     return new Map(channels.map((channel) => [channel.id, channel.name]));
@@ -278,20 +279,6 @@ const meetingMatchesListFilters = (
 
 const normalizeMcpMeetingLimit = (limit?: number) =>
   Math.max(0, Math.min(limit ?? DEFAULT_MEETING_LIMIT, MAX_MEETING_LIMIT));
-
-const runInBatches = async <Item, Result>(
-  items: Item[],
-  batchSize: number,
-  task: (item: Item) => Promise<Result>,
-) => {
-  const results: Result[] = [];
-  for (let index = 0; index < items.length; index += batchSize) {
-    results.push(
-      ...(await Promise.all(items.slice(index, index + batchSize).map(task))),
-    );
-  }
-  return results;
-};
 
 function recordResponses(
   actor: string,
@@ -485,6 +472,12 @@ function matchesBrowseScope(
   )
     return false;
   if (filters.serverIds?.length && !filters.serverIds.includes(meeting.guildId))
+    return false;
+  if (
+    !personal &&
+    input.eligibleGuildIds &&
+    !input.eligibleGuildIds.includes(meeting.guildId)
+  )
     return false;
   if (browse.scope.kind === "personal" && !personal) return false;
   if (

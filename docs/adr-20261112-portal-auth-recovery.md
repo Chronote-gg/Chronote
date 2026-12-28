@@ -20,7 +20,12 @@ step when their previous grant could be reused.
   account use `consent`.
 - Bind each validated return destination and optional recovery ID to an atomic,
   single-use OAuth state record. Login and install records use separate
-  namespaces in the existing session table and retain its expiry policy.
+  namespaces in the existing session table with separate short expiries.
+- On a visit to `/`, send a verified signed-in visitor to portal Home and leave
+  the public page available to everyone else. Preserve explicit public links.
+  Renew the session cookie and store expiry on activity, defaulting to a 30-day
+  window. Reject expired rows even if DynamoDB has yet to remove them. An
+  ordinary session touch must not recreate a deleted row or replace tokens.
 - Keep unfinished local work mounted during same-actor recovery. Warn before
   leaving for sign-in, disable authenticated actions while paused, and discard
   the retained subtree when the actor changes.
@@ -36,8 +41,9 @@ metadata prevents repeated automatic redirects when cookies are unavailable.
 Callback outcome hints never establish authentication. Public routes remain
 available without starting automatic recovery.
 
-Session lifetime, OAuth scopes, CSRF protection and existing DynamoDB session and
-install payloads remain compatible. Draft content stays in memory. Choosing to
+The longer inactivity window keeps returning users signed in on shared devices
+until they sign out or the session expires. OAuth scopes, CSRF protection and
+existing DynamoDB payloads remain compatible. Draft content stays in memory. Choosing to
 leave can discard it after the warning; persistent draft restoration is deferred.
 
 ## Alternatives Considered
@@ -47,6 +53,9 @@ identity. Longer sessions postpone expiry without repairing recovery. A new auth
 framework or persistent draft storage would expand this change unnecessarily.
 
 ## Notes
+
+The 2026-12-28 revision adds rolling expiry and signed-in homepage routing.
+Deployments can override the inactivity window with `SESSION_TTL_SECONDS`.
 
 See the [approved design](superpowers/specs/2026-11-12-portal-auth-recovery-design.md)
 and [implementation plan](superpowers/plans/2026-11-12-portal-auth-recovery.md).

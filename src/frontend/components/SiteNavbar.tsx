@@ -12,6 +12,7 @@ import {
 import { usePrevious } from "@mantine/hooks";
 import {
   IconCalendarEvent,
+  IconHome,
   IconCreditCard,
   IconMessageCircle,
   IconPlug,
@@ -51,6 +52,7 @@ type SiteNavbarViewProps = SiteNavbarProps & {
 type NavItem = {
   label: string;
   value:
+    | "home"
     | "meetings"
     | "upload"
     | "personal-settings"
@@ -64,6 +66,20 @@ type NavItem = {
 };
 
 const PERSONAL_NAV_ITEMS: NavItem[] = [
+  {
+    label: "Home",
+    value: "home",
+    icon: IconHome,
+    requiresAuth: true,
+    to: "/portal",
+  },
+  {
+    label: "Ask",
+    value: "ask",
+    icon: IconSparkles,
+    requiresAuth: true,
+    to: "/portal/ask",
+  },
   {
     label: "Meetings",
     value: "meetings",
@@ -88,7 +104,6 @@ const PERSONAL_NAV_ITEMS: NavItem[] = [
 ];
 
 const SERVER_NAV_ITEMS: NavItem[] = [
-  { label: "Ask", value: "ask", icon: IconSparkles, requiresAuth: true },
   {
     label: "Billing",
     value: "billing",
@@ -119,12 +134,33 @@ const NavSection = ({
   children: ReactNode;
 }) => (
   <Stack gap={6}>
-    <Text size="xs" fw={700} c="dimmed">
+    <Text size="xs" fw={700} c="dimmed" truncate="end">
       {label}
     </Text>
     {children}
   </Stack>
 );
+
+function resolveNavigationScope({
+  pathname,
+  scope,
+  selectedGuildId,
+}: Pick<SiteNavbarViewProps, "pathname" | "scope" | "selectedGuildId">) {
+  const serverIdFromPath = pathname.match(/\/portal\/server\/([^/]+)/)?.[1];
+  const activeScope: MeetingBrowseScope =
+    scope ??
+    (serverIdFromPath
+      ? { kind: "guild", serverId: serverIdFromPath }
+      : { kind: "all" });
+  const accountPage = /^\/portal(?:\/ask)?\/?$/.test(pathname);
+  const activeServerId =
+    activeScope.kind === "guild"
+      ? activeScope.serverId
+      : accountPage
+        ? selectedGuildId
+        : null;
+  return { activeScope, accountPage, activeServerId };
+}
 
 export function SiteNavbarView({
   authState,
@@ -132,6 +168,7 @@ export function SiteNavbarView({
   onClose,
   onNavigate,
   pathname,
+  selectedGuildId,
   scope,
   sources = guilds.filter((guild) => guild.canBrowse !== false),
   onSelect,
@@ -153,14 +190,11 @@ export function SiteNavbarView({
     }
   }, [wasOnMeetings, onMeetings]);
 
-  const serverIdFromPath = pathname.match(/\/portal\/server\/([^/]+)/)?.[1];
-  const activeScope: MeetingBrowseScope =
-    scope ??
-    (serverIdFromPath
-      ? { kind: "guild", serverId: serverIdFromPath }
-      : { kind: "all" });
-  const activeServerId =
-    activeScope.kind === "guild" ? activeScope.serverId : null;
+  const { activeScope, accountPage, activeServerId } = resolveNavigationScope({
+    pathname,
+    scope,
+    selectedGuildId,
+  });
   const resolvedGuild = guilds.find((guild) => guild.id === activeServerId);
   const canManage = resolvedGuild?.canManage ?? false;
   const canBrowse = resolvedGuild && resolvedGuild.canBrowse !== false;
@@ -175,7 +209,7 @@ export function SiteNavbarView({
     new RegExp(`^/portal/server/[^/]+/${page}(?:/|$)`).test(pathname);
   const resolveItemDescription = (item: NavItem) => {
     if (item.to) return undefined;
-    if (!activeServerId) return "Choose a server first";
+    if (!activeServerId) return undefined;
     if (item.requiresManage && !canManage) return "Requires Manage Server";
     if (!canBrowse && item.value !== "settings") return "Settings access only";
     return undefined;
@@ -191,9 +225,11 @@ export function SiteNavbarView({
   };
   const renderNavItem = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive = item.to
-      ? pathname === item.to || pathname.startsWith(`${item.to}/`)
-      : isServerNavActive(item.value);
+    const isActive =
+      (item.value === "ask" && isServerNavActive("ask")) ||
+      (item.to
+        ? pathname.replace(/\/$/, "") === item.to
+        : isServerNavActive(item.value));
     const destination = resolveDestination(item);
     const disabled = destination === undefined;
     return (
@@ -210,7 +246,7 @@ export function SiteNavbarView({
           <ThemeIcon
             variant={isActive ? "light" : "transparent"}
             color={isActive ? "brand" : "gray"}
-            size={34}
+            size={28}
           >
             <Icon size={18} />
           </ThemeIcon>
@@ -249,7 +285,7 @@ export function SiteNavbarView({
       offsetScrollbars
       data-visual-scroll
     >
-      <Stack gap="lg" p="md">
+      <Stack gap="sm" p="md">
         <NavSection label="Workspace">
           <Stack gap={4}>
             {PERSONAL_NAV_ITEMS.map(renderNavItem)}
@@ -275,7 +311,9 @@ export function SiteNavbarView({
         <Divider />
 
         <Box visibleFrom={pathname === "/portal/meetings" ? "sm" : undefined}>
-          <NavSection label="Sources">
+          <NavSection
+            label={pathname.endsWith("/ask") ? "Meeting library" : "Sources"}
+          >
             <MeetingSources
               sources={sources}
               scope={activeScope}
@@ -286,9 +324,18 @@ export function SiteNavbarView({
             />
           </NavSection>
         </Box>
-        <NavSection label="Server">
-          <Stack gap={4}>{SERVER_NAV_ITEMS.map(renderNavItem)}</Stack>
-        </NavSection>
+        {(!accountPage || activeServerId) && (
+          <NavSection
+            label={resolvedGuild && accountPage ? resolvedGuild.name : "Server"}
+          >
+            {!activeServerId && (
+              <Text size="xs" c="dimmed">
+                Choose a server first
+              </Text>
+            )}
+            <Stack gap={4}>{SERVER_NAV_ITEMS.map(renderNavItem)}</Stack>
+          </NavSection>
+        )}
 
         <Divider />
 

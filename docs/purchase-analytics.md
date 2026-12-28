@@ -99,9 +99,11 @@ describes the original fixed subscription cohort. No offer category authorizes
 a purchase or proves a particular invoice was discounted.
 
 `basic_intro_offer_exposed` has event version 1, fixed `offer` excluding `none`,
-`interval` (`month` or `year`) and `surface` (`homepage_pricing`, `upgrade` or
-`portal_billing`). An authenticated resolved server uses the existing `guild_id`;
-homepage exposure adds no guild. The existing signed-in browser identity applies.
+`interval` (`month` or `year`) and `surface` (`upgrade` or `portal_billing`).
+The homepage links to pricing with source `homepage_pricing`. Earlier releases
+also reported that value as a surface. Public pricing now counts on `upgrade`
+without a guild. An authenticated resolved server uses the existing `guild_id`.
+The existing signed-in browser identity applies.
 There are no new stable identifiers or price/content properties.
 
 Its counting unit is one distinct displayed offer per mounted page entry and
@@ -144,7 +146,7 @@ provider-table and What's New notice must publish before new capture takes effec
 | Event                       | Boundary                                                                       | Safe properties beyond environment/surface/identity                                                                                 |
 | --------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `upgrade_arrived`           | Once per mounted purchase-route entry                                          | source, canceled, event_version=1                                                                                                   |
-| `basic_intro_offer_exposed` | Fully visible actual terms once per distinct offer per page/server entry       | offer, interval, surface=homepage_pricing/upgrade/portal_billing, event_version=1                                                   |
+| `basic_intro_offer_exposed` | Fully visible actual terms once per distinct offer per page/server entry       | offer, interval, surface=upgrade/portal_billing, event_version=1                                                                    |
 | `upgrade_auth_started`      | Explicit purchase-page sign-in action                                          | source, promo_present, event_version=1                                                                                              |
 | `upgrade_blocked`           | Displayed blocking reason changes                                              | source, requested tier/interval, promo_present, reason, event_version=1                                                             |
 | `upgrade_ready`             | Authenticated manageable server, fresh billing and exact requested price       | source, tier/interval, promo_present, offer, event_version=1                                                                        |

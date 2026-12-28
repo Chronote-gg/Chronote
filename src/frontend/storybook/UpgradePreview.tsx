@@ -476,13 +476,17 @@ export function UpgradePreview({
   return (
     <AuthenticatedPreviewProviders client={client} queryClient={queryClient}>
       <div
-        style={{
-          padding: 16,
-          maxWidth: width ?? 1100,
-          marginInline: "auto",
-          background: "var(--mantine-color-body)",
-          minHeight: "100vh",
-        }}
+        style={
+          path === "/"
+            ? undefined
+            : {
+                padding: 16,
+                maxWidth: width ?? 1100,
+                marginInline: "auto",
+                background: "var(--mantine-color-body)",
+                minHeight: "100vh",
+              }
+        }
       >
         <RouterProvider router={router} />
       </div>

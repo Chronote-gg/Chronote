@@ -4,7 +4,12 @@ import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../trpc/router";
 import { trpc } from "../../services/trpc";
-import type { AskContextMeeting } from "./AskStartingState";
+import {
+  contextKey,
+  contextSelection,
+  type AskContextMeeting,
+} from "./AskStartingState";
+import { ALL_MEETINGS } from "../../../types/ask";
 
 type StartingData = inferRouterOutputs<AppRouter>["ask"]["startingContext"];
 type SearchData = inferRouterOutputs<AppRouter>["ask"]["searchMeetings"];
@@ -45,12 +50,12 @@ function useSelectedContext({
 }: SelectedContext) {
   const selected = contextMeetings.length > 0;
   const query = trpc.ask.contextAccess.useQuery(
-    { serverId, meetingIds: contextMeetings.map((item) => item.id) },
+    { serverId, meetingIds: contextMeetings.map(contextSelection) },
     { enabled: enabled && selected, ...refreshAccess },
   );
   const current = currentPickerResult(enabled && selected, query);
   const verifiedContext = contextMeetings.filter((item) =>
-    current.data?.includes(item.id),
+    current.data?.includes(contextKey(item)),
   );
   const removed = verifiedContext.length !== contextMeetings.length;
   useEffect(() => {
@@ -68,6 +73,7 @@ function useSelectedContext({
 }
 
 function pickerData(
+  serverId: string,
   query: string,
   debouncedQuery: string,
   starting: Query<StartingData>,
@@ -84,6 +90,7 @@ function pickerData(
     };
   return {
     meetings: (search.data?.hits ?? []).map((hit) => ({
+      serverId: serverId === ALL_MEETINGS ? hit.meeting.serverId : undefined,
       id: hit.meeting.id,
       title: hit.title,
       timestamp: hit.startedAt,
@@ -185,6 +192,7 @@ export function useAskMeetingPicker({
   const startingContextQuery = currentPickerResult(showStarting, starting);
   const meetingSearchQuery = currentPickerResult(showSearch, search);
   const data = pickerData(
+    serverId,
     meetingQuery,
     debouncedMeetingQuery,
     startingContextQuery,
@@ -200,7 +208,7 @@ export function useAskMeetingPicker({
     onLoadMore: data.nextCursor
       ? () => setMeetingCursor(data.nextCursor ?? undefined)
       : undefined,
-    selectedIds: contextMeetings.map((meeting) => meeting.id),
+    selectedIds: contextMeetings.map(contextKey),
     onRetry: () => {
       void (meetingQuery.trim()
         ? meetingSearchQuery.refetch()
@@ -212,7 +220,7 @@ export function useAskMeetingPicker({
     },
     onSelect: (meeting: AskContextMeeting) => {
       setContextMeetings((current) =>
-        current.some((item) => item.id === meeting.id)
+        current.some((item) => contextKey(item) === contextKey(meeting))
           ? current
           : [...current, meeting].slice(0, 3),
       );

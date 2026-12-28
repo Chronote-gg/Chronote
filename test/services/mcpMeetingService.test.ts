@@ -32,6 +32,7 @@ import {
 
 jest.mock("../../src/services/configService", () => ({
   config: {
+    mock: { fixedNowMs: undefined },
     server: { sessionSecret: "test-secret" },
     frontend: { siteUrl: "https://app.example.com" },
     cache: {

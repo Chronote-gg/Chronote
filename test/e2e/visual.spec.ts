@@ -1,3 +1,4 @@
+import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import type { Page } from "@playwright/test";
 import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -185,15 +186,36 @@ test.describe("visual regression", () => {
     });
   };
 
-  test("home page @visual", async ({ homePage, page }) => {
-    for (const mode of visualModes) {
-      await page.goto(withVisualMode("/", mode));
-      await expect(homePage.hero()).toBeVisible();
-      await expectVisualScreenshot(page, "home", mode);
-    }
-  });
-
   for (const viewport of marketingViewports) {
+    test(`home page ${viewport.name} @visual`, async ({ homePage, page }) => {
+      await mockFirstMeetingRequests(page, { "auth.me": () => null });
+      await page.setViewportSize(viewport);
+      await page.goto(withVisualMode("/", "full"));
+      await expect(homePage.hero()).toBeVisible();
+      await expect(
+        page.getByRole("listbox", { name: "Channels" }),
+      ).toBeVisible();
+      await expectVisualScreenshot(
+        page,
+        viewport.name === "desktop" ? "home" : "home-mobile",
+        "full",
+      );
+    });
+    test(`portal dashboard ${viewport.name} @visual`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto(withVisualMode("/portal", "viewport"));
+      await expect(page.getByTestId("ask-input")).toBeVisible();
+      await expect(
+        page
+          .getByTestId("portal-home")
+          .getByRole("link", { name: /Meeting in Tabletop/ }),
+      ).toBeVisible();
+      await expectVisualScreenshot(
+        page,
+        "portal-home-" + viewport.name,
+        "viewport",
+      );
+    });
     test(`join page ${viewport.name} @visual`, async ({ joinPage, page }) => {
       await page.setViewportSize(viewport);
       for (const mode of visualModes) {
@@ -227,7 +249,7 @@ test.describe("visual regression", () => {
     }
   });
 
-  test("portal home and personal settings @visual", async ({ page }) => {
+  test("meeting archive and personal settings @visual", async ({ page }) => {
     let notionState: NotionVisualState = {
       connected: true,
       exported: false,

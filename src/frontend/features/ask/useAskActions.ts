@@ -2,6 +2,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import { notifications } from "@mantine/notifications";
 import type {
   AskConversation,
+  AskMeetingSelection,
   AskConversationVisibility,
   AskMessage,
   AskSharedConversation,
@@ -22,9 +23,11 @@ import type { AskArchiveModalProps } from "./AskArchiveModal";
 import type { AskConversationPaneProps } from "./AskConversationPane";
 import type { AskShareModalProps } from "./AskShareModal";
 import { exportAskThread } from "./askExportActions";
+import { ALL_MEETINGS } from "../../../types/ask";
 
 type AskActionsOptions = {
-  contextMeetingIds?: string[];
+  historyScope: string;
+  contextMeetingIds?: AskMeetingSelection[];
   checkingContext?: boolean;
   onAskAccepted?: () => void;
   onNewRun?: () => void;
@@ -92,7 +95,7 @@ type AskActionsOptions = {
       serverId: string;
       conversationId?: string;
       question: string;
-      contextMeetingIds?: string[];
+      contextMeetingIds?: AskMeetingSelection[];
     }) => Promise<{
       conversationId: string;
       conversation: AskConversation;
@@ -228,13 +231,9 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
       options.onAskAccepted?.();
       setDraft("");
       navigateToConversation(result.conversationId, "mine");
-      setIsCreatingNew(false);
       setOptimisticMessages([]);
       setOptimisticConversation(null);
-      trpcUtils.ask.listConversations.setData(
-        { serverId: selectedGuildId },
-        buildConversationListUpdate(result.conversation),
-      );
+      updateHistory(result.conversation, selectedGuildId);
       trpcUtils.ask.getConversation.setData(
         {
           serverId: selectedGuildId,
@@ -268,7 +267,7 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
       });
       await Promise.all([
         trpcUtils.ask.listConversations.invalidate({
-          serverId: selectedGuildId,
+          serverId: options.historyScope,
         }),
         trpcUtils.ask.getConversation.invalidate({
           serverId: selectedGuildId,
@@ -347,12 +346,16 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
     }
   };
 
+  const updateHistory = (conversation: AskConversation, serverId: string) => {
+    trpcUtils.ask.listConversations.setData(
+      { serverId: options.historyScope },
+      buildConversationListUpdate(conversation, serverId),
+    );
+  };
+
   const updateConversationCaches = (conversation: AskConversation) => {
     const serverId = selectedGuildId ?? "";
-    trpcUtils.ask.listConversations.setData(
-      { serverId },
-      buildConversationListUpdate(conversation),
-    );
+    updateHistory(conversation, serverId);
     trpcUtils.ask.getConversation.setData(
       { serverId, conversationId: conversation.id },
       buildConversationDetailUpdate(conversation),
@@ -388,6 +391,10 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
   };
 
   const maybeExitArchivedView = (conversationId: string, archived: boolean) => {
+    if (archived && options.historyScope === ALL_MEETINGS) {
+      navigateToConversation(null, "mine");
+      return;
+    }
     if (!archived && listMode === "archived") {
       navigateToConversation(conversationId, "mine");
     }

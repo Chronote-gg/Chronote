@@ -9,12 +9,14 @@ import type {
 } from "../../../types/ask";
 import type { ListMode } from "../../utils/askLinks";
 import { uiOverlays } from "../../uiTokens";
-import { AskComposer } from "./AskComposer";
+import { AskComposer, type AskComposerProps } from "./AskComposer";
 import { AskConversationHeader } from "./AskConversationHeader";
 import { AskConversationNotices } from "./AskConversationNotices";
+import classes from "./AskConversationPane.module.css";
 import { AskMessageList } from "./AskMessageList";
 
 type AskConversationPaneProps = {
+  referenceProps?: AskComposerProps["referenceProps"];
   startingContent?: ReactNode;
   modeNotice?: ReactNode;
   historyDescription?: string;
@@ -73,6 +75,7 @@ type AskConversationPaneProps = {
 };
 
 export function AskConversationPane({
+  referenceProps,
   startingContent,
   modeNotice,
   historyDescription,
@@ -149,7 +152,7 @@ export function AskConversationPane({
         overlayProps={uiOverlays.loading}
         loaderProps={{ size: "md" }}
       />
-      <Stack gap="md" style={{ height: "100%", minHeight: 0 }}>
+      <Stack gap="md" className={classes.content}>
         <AskConversationHeader
           listMode={listMode}
           activeConversation={activeConversation}
@@ -188,6 +191,7 @@ export function AskConversationPane({
         {modeNotice}
         <Divider />
         <AskMessageList
+          serverId={selectedGuildId}
           emptyContent={startingContent}
           askAccessAllowed={askAccessAllowed}
           listMode={listMode}
@@ -206,6 +210,7 @@ export function AskConversationPane({
         />
         <Divider />
         <AskComposer
+          referenceProps={referenceProps}
           contextChips={contextChips}
           checkingContext={checkingContext}
           historyDescription={historyDescription}

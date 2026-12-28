@@ -9,6 +9,8 @@ import {
 } from "@mantine/core";
 import { buildInstallUrl } from "../utils/discordInvite";
 
+import styles from "./SiteFooter.module.css";
+
 const DOCS_URL = "https://docs.chronote.gg";
 
 type FooterLink = {
@@ -59,7 +61,7 @@ function FooterLinks() {
 
 function FooterAttribution() {
   return (
-    <Text size="sm" c="dimmed">
+    <Text size="sm" className={styles.attribution} c="dimmed">
       Chronote by{" "}
       <Anchor
         href="https://basicbit.net/"
@@ -76,9 +78,14 @@ function FooterAttribution() {
 export function SiteFooter({ variant = "default" }: SiteFooterProps) {
   const isCompact = variant === "compact";
   const content = (
-    <Container size={isCompact ? undefined : "xl"} fluid={isCompact} py="md">
+    <Container
+      className={isCompact ? styles.compact : undefined}
+      size={isCompact ? undefined : "xl"}
+      fluid={isCompact}
+      py="md"
+    >
       {isCompact ? (
-        <Group justify="center" gap="lg" wrap="wrap">
+        <Group justify="center" className={styles.links} gap="lg" wrap="wrap">
           <FooterAttribution />
           <FooterLinks />
         </Group>
@@ -98,7 +105,7 @@ export function SiteFooter({ variant = "default" }: SiteFooterProps) {
   }
 
   return (
-    <Stack gap="md" mt="xl">
+    <Stack className={styles.standard} gap="md" mt="xl">
       <Divider />
       {content}
     </Stack>

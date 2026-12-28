@@ -326,8 +326,7 @@ export default function AdminEntitlements() {
               granting.
             </Text>
             <Button
-              variant="gradient"
-              gradient={{ from: "brand", to: "violet" }}
+              variant="filled"
               onClick={handleSubmit}
               loading={createGrant.isPending}
               disabled={!guildId.trim()}

@@ -2,11 +2,12 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { ConversationListPanel } from "../ConversationListPanel";
 import type {
-  AskConversation,
+  AskHistoryEntry,
   AskSharedConversation,
 } from "../../../../types/ask";
 
-const baseConversation: AskConversation = {
+const baseConversation: AskHistoryEntry = {
+  serverId: "example",
   id: "1",
   title: "First chat",
   summary: "Summary",
@@ -42,6 +43,7 @@ describe("ConversationListPanel", () => {
         listBusy={false}
         listError={null}
         activeId={"1"}
+        activeServerId="example"
         onNewConversation={noop}
         navigateToConversation={navigate}
         sharingEnabled={true}
@@ -50,8 +52,10 @@ describe("ConversationListPanel", () => {
     );
 
     const item = screen.getByTestId("ask-conversation-item");
+    expect(item).toHaveAttribute("aria-current", "true");
+    expect(item).not.toHaveTextContent("Shared");
     fireEvent.click(item);
-    expect(navigate).toHaveBeenCalledWith("1", "mine");
+    expect(navigate).toHaveBeenCalledWith("1", "mine", "example");
   });
 
   it("shows shared conversations list when mode is shared", () => {
@@ -67,6 +71,7 @@ describe("ConversationListPanel", () => {
         listBusy={false}
         listError={null}
         activeId={"s1"}
+        activeServerId="example"
         onNewConversation={noop}
         navigateToConversation={noop}
         sharingEnabled={true}
@@ -93,6 +98,7 @@ describe("ConversationListPanel", () => {
         listBusy={false}
         listError={null}
         activeId={"archived-1"}
+        activeServerId="example"
         onNewConversation={noop}
         navigateToConversation={noop}
         sharingEnabled={true}

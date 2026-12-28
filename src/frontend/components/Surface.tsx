@@ -5,7 +5,7 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import type { ComponentPropsWithoutRef } from "react";
-import { uiGradients, uiRadii, uiSurfaces } from "../uiTokens";
+import { uiRadii, uiSurfaces } from "../uiTokens";
 
 type SurfaceProps = PaperProps &
   ComponentPropsWithoutRef<"div"> & {
@@ -35,10 +35,11 @@ export function Surface({ tone = "default", style, ...props }: SurfaceProps) {
       radius={uiRadii.surface}
       shadow={tone === "raised" ? undefined : "sm"}
       style={{
-        backgroundColor,
-        backgroundImage:
-          tone === "soft" ? uiGradients.surfaceSoft(isDark) : undefined,
-        borderColor,
+        backgroundColor:
+          tone === "soft"
+            ? `var(--surface-soft, ${backgroundColor})`
+            : `var(--surface-panel, ${backgroundColor})`,
+        borderColor: `var(--surface-border, ${borderColor})`,
         boxShadow: shadow,
         ...style,
       }}

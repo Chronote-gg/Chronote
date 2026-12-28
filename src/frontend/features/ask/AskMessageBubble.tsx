@@ -124,6 +124,7 @@ export function AskMessageBubble({
       style={{
         alignSelf: message.role === "user" ? "flex-end" : "flex-start",
         maxWidth: "88%",
+        overflowWrap: "anywhere",
         border: highlighted
           ? `1px solid ${uiColors.highlightBorderSoft}`
           : undefined,

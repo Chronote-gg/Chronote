@@ -289,14 +289,14 @@ describe("frontend components", () => {
     expect(screen.getByText("Guild One")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("nav-ask"));
     expect(navigateSpy).toHaveBeenCalledWith({
-      to: "/portal/server/g1/ask",
+      to: "/portal/ask",
     });
     fireEvent.click(screen.getByTestId("nav-support"));
     expect(openSpy).toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
-  test("SiteNavbar falls back to server select when no guild is selected", () => {
+  test("SiteNavbar keeps Ask available without selecting a server", () => {
     authState.state = "authenticated";
     computedScheme = "light";
     guildState.selectedGuildId = null;
@@ -312,8 +312,8 @@ describe("frontend components", () => {
       0,
     );
     fireEvent.click(screen.getByTestId("nav-ask"));
-    expect(navigateSpy).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(navigateSpy).toHaveBeenCalledWith({ to: "/portal/ask" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   test("SiteNavbar disables nav items when unauthenticated", () => {

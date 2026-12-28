@@ -1,4 +1,7 @@
-import type { Guild } from "../../contexts/GuildContext";
+import { useDisclosure } from "@mantine/hooks";
+import { useMemo, useState } from "react";
+import { useGuildContext, type Guild } from "../../contexts/GuildContext";
+import { ALL_MEETINGS } from "../../../types/ask";
 import { trpc } from "../../services/trpc";
 import type { ListMode } from "../../utils/askLinks";
 import { resolveListState } from "./askPageState";
@@ -15,18 +18,16 @@ export const refreshAccess = {
 type AskQueryOptions = {
   selectedGuildId: string | null;
   guilds: Guild[];
+  history: ReturnType<typeof useAskHistory>;
   listMode: ListMode;
   activeId: string | null;
 };
 
-function useAskAccess({
+export function useAskAccess({
   selectedGuildId,
   guilds,
 }: Pick<AskQueryOptions, "selectedGuildId" | "guilds">) {
-  const selectedGuild = selectedGuildId
-    ? (guilds.find((guild) => guild.id === selectedGuildId) ?? null)
-    : null;
-  const canManage = selectedGuild?.canManage ?? false;
+  const selectedGuild = guilds.find((guild) => guild.id === selectedGuildId);
 
   const settingsQuery = trpc.ask.settings.useQuery(
     { serverId: selectedGuildId ?? "" },
@@ -36,13 +37,16 @@ function useAskAccess({
     settingsQuery.data,
   );
   const askMembersEnabled = settingsQuery.data?.askMembersEnabled ?? true;
-  const askSharingPolicy = settingsQuery.data?.askSharingPolicy ?? "server";
+  const askSharingPolicy =
+    selectedGuildId === ALL_MEETINGS
+      ? "off"
+      : (settingsQuery.data?.askSharingPolicy ?? "server");
   const sharingEnabled = askSharingPolicy !== "off";
   const publicSharingEnabled = askSharingPolicy === "public";
   const askAccessAllowed =
     !settingsQuery.error &&
     selectedGuild?.canBrowse !== false &&
-    (canManage || askMembersEnabled);
+    (selectedGuild?.canManage || askMembersEnabled);
 
   return {
     settingsQuery,
@@ -51,6 +55,12 @@ function useAskAccess({
     sharingEnabled,
     publicSharingEnabled,
     askAccessAllowed,
+    verifiedServerId:
+      settingsQuery.isSuccess &&
+      settingsQuery.isFetchedAfterMount &&
+      askAccessAllowed
+        ? selectedGuildId
+        : null,
   };
 }
 
@@ -62,8 +72,40 @@ function authorizedData<T>(
   return query.data;
 }
 
+export function useAskHistory(serverId: string, chatScope: string) {
+  const { guilds } = useGuildContext();
+  const allHistory = serverId === ALL_MEETINGS;
+  const labels = useMemo(() => {
+    if (!allHistory) return null;
+    const names = new Map(guilds.map((guild) => [guild.id, guild.name]));
+    names.set(ALL_MEETINGS, "All meetings");
+    return names;
+  }, [allHistory, guilds]);
+  const replyServer =
+    chatScope === serverId
+      ? undefined
+      : (labels?.get(chatScope) ?? "this server");
+  const drawer = useDisclosure(false);
+  const [query, setQuery] = useState("");
+  const listQuery = trpc.ask.listConversations.useQuery(
+    { serverId },
+    refreshAccess,
+  );
+  return {
+    serverId,
+    allHistory,
+    listQuery,
+    drawer,
+    query,
+    setQuery,
+    labels,
+    replyServer,
+  };
+}
+
 export function useAskConversationQueries(options: AskQueryOptions) {
-  const { selectedGuildId, activeId, listMode } = options;
+  const { selectedGuildId, activeId, listMode, history } = options;
+  const { listQuery } = history;
   const access = useAskAccess(options);
   const serverId = selectedGuildId ?? "";
   const conversationId = activeId ?? "";
@@ -71,10 +113,6 @@ export function useAskConversationQueries(options: AskQueryOptions) {
   const canListShared =
     canList && access.sharingEnabled && listMode === "shared";
 
-  const listQuery = trpc.ask.listConversations.useQuery(
-    { serverId },
-    { enabled: canList, ...refreshAccess },
-  );
   const sharedListQuery = trpc.ask.listSharedConversations.useQuery(
     { serverId },
     { enabled: canListShared, ...refreshAccess },
@@ -94,7 +132,8 @@ export function useAskConversationQueries(options: AskQueryOptions) {
     },
   );
   const mineConversations =
-    authorizedData(canList, listQuery)?.conversations ?? [];
+    authorizedData(history.allHistory || canList, listQuery)?.conversations ??
+    [];
   const sharedConversations =
     authorizedData(canListShared, sharedListQuery)?.conversations ?? [];
   const listState = resolveListState({
@@ -107,6 +146,7 @@ export function useAskConversationQueries(options: AskQueryOptions) {
 
   return {
     ...access,
+    referenceServerId: listMode === "mine" ? access.verifiedServerId : null,
     mineConversations,
     sharedConversations,
     listState,

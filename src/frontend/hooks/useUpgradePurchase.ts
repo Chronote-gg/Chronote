@@ -140,9 +140,17 @@ function useUpgradePricing(entry: UpgradeEntry) {
   const proPlan = resolvePaidPlan(planLookup, "pro", interval);
   const billing =
     serverReady && !billingQuery.isError ? billingQuery.data : undefined;
+  // A public quote is only for comparison. A selected server always uses its own eligibility.
+  const publicPricing =
+    from === "/upgrade" && entry.authState === "unauthenticated";
   const refreshEligibility = () =>
-    Promise.allSettled([billingQuery.refetch(), pricingQuery.refetch()]);
-  const liveOffers = useIntroOfferExpiry(billing, refreshEligibility);
+    serverReady
+      ? Promise.allSettled([billingQuery.refetch(), pricingQuery.refetch()])
+      : pricingQuery.refetch();
+  const liveOffers = useIntroOfferExpiry(
+    publicPricing ? pricingQuery.data : billing,
+    refreshEligibility,
+  );
   const offerChoice: IntroOfferChoice = promoCode.trim()
     ? (search.offerChoice ?? "automatic")
     : "automatic";
@@ -168,10 +176,12 @@ function useUpgradePricing(entry: UpgradeEntry) {
   );
   useIntroOfferExposure({
     offer: displayedOffer,
-    entry: `${from}:${selectedServerId ?? "unresolved"}`,
+    entry: publicPricing
+      ? "public"
+      : `${from}:${selectedServerId ?? "unresolved"}`,
     surface: "upgrade",
     guildId: serverReady ? (selectedServerId ?? undefined) : undefined,
-    enabled: serverReady && !changingServer,
+    enabled: publicPricing || (serverReady && !changingServer),
   });
   return {
     billing,

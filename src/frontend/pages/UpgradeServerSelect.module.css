@@ -1,3 +1,15 @@
+.purchase {
+  --mantine-color-dimmed: var(--mantine-color-gray-7);
+  --mantine-color-brand-filled: var(--mantine-color-brand-7);
+  --mantine-color-brand-filled-hover: var(--mantine-color-brand-8);
+  --mantine-primary-color-filled: var(--mantine-color-brand-filled);
+  --mantine-primary-color-filled-hover: var(--mantine-color-brand-filled-hover);
+}
+
+:global([data-mantine-color-scheme="dark"]) .purchase {
+  --mantine-color-dimmed: var(--mantine-color-dark-1);
+}
+
 .billingPeriod {
   width: 100%;
   max-width: 260px;

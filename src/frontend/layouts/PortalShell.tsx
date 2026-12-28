@@ -1,6 +1,8 @@
 import { AppShell, Container } from "@mantine/core";
 import { useFocusReturn } from "@mantine/hooks";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import "../features/home/brand.css";
+import classes from "./PortalShell.module.css";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import SiteNavbar from "../components/SiteNavbar";
@@ -15,6 +17,7 @@ import { usePortalShellStyles } from "./portalShellStyles";
 type PortalShellProps = {
   children: ReactNode;
   pathname: string;
+  flowFooter: boolean;
   visualMode: boolean;
   useInnerScroll: boolean;
   showNavbar: boolean;
@@ -55,6 +58,7 @@ function useNavigationOverlay(
 export default function PortalShell({
   children,
   pathname,
+  flowFooter,
   visualMode,
   useInnerScroll,
   showNavbar,
@@ -64,12 +68,11 @@ export default function PortalShell({
   onNavbarClose,
   headerContext,
 }: PortalShellProps) {
-  const meetingsPage = pathname === "/portal/meetings";
   const { desktopNavbar, style, styles } = usePortalShellStyles(
     visualMode,
     layoutNavbar,
     useInnerScroll,
-    meetingsPage,
+    flowFooter,
   );
   const overlay = useNavigationOverlay(
     desktopNavbar,
@@ -79,9 +82,11 @@ export default function PortalShell({
   return (
     <AppShell
       ref={overlay.shellRef}
+      data-brand="chronote"
+      className={classes.workspace}
       padding={0}
       header={{ height: shellHeights.header }}
-      footer={meetingsPage ? undefined : { height: shellHeights.footer }}
+      footer={flowFooter ? undefined : { height: shellHeights.footer }}
       style={style}
       navbar={
         showNavbar
@@ -115,8 +120,8 @@ export default function PortalShell({
       >
         <Container
           size="xl"
-          w={meetingsPage ? "100%" : undefined}
-          flex={meetingsPage ? "1 0 auto" : undefined}
+          w={flowFooter ? "100%" : undefined}
+          flex={flowFooter ? "1 0 auto" : undefined}
           px={pagePaddingX}
           pt={pagePaddingY}
           pb={{
@@ -132,9 +137,9 @@ export default function PortalShell({
         >
           {children}
         </Container>
-        {meetingsPage ? <SiteFooter variant="compact" /> : null}
+        {flowFooter ? <SiteFooter variant="compact" /> : null}
       </AppShell.Main>
-      {meetingsPage ? null : (
+      {flowFooter ? null : (
         <AppShell.Footer inert={overlay.coversPage}>
           <SiteFooter variant="compact" />
         </AppShell.Footer>

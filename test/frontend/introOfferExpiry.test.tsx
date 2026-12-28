@@ -3,7 +3,7 @@ import "./mocks/mockRouter";
 import "./mocks/trpc";
 import React from "react";
 import { act, cleanup, screen } from "@testing-library/react";
-import Home from "../../src/frontend/pages/Home";
+import Upgrade from "../../src/frontend/pages/Upgrade";
 import Billing from "../../src/frontend/pages/Billing";
 import UpgradeServerSelect from "../../src/frontend/pages/UpgradeServerSelect";
 import {
@@ -76,7 +76,19 @@ afterEach(() => {
   cleanup();
   jest.useRealTimers();
 });
-test.each([Home, UpgradeServerSelect, Billing])(
+test("public pricing drops an expired offer without a billing request", async () => {
+  authState.state = "unauthenticated";
+  setRouteSearch({ source: "homepage_pricing" });
+  renderWithMantine(<Upgrade />);
+  expect(screen.getByTestId("basic-intro-discount")).toBeVisible();
+  await act(async () => {
+    jest.advanceTimersByTime(1000);
+  });
+  expect(screen.queryByTestId("basic-intro-discount")).toBeNull();
+  expect(pricingQuery.refetch).toHaveBeenCalledTimes(1);
+  expect(billingQuery.refetch).not.toHaveBeenCalled();
+});
+test.each([UpgradeServerSelect, Billing])(
   "fresh page closes enrollment at the exact deadline without waiting for a refetch",
   async (Component) => {
     renderWithMantine(<Component />);
@@ -94,8 +106,7 @@ test.each([Home, UpgradeServerSelect, Billing])(
     });
     expect(screen.queryByTestId("basic-intro-discount")).toBeNull();
     expect(pricingQuery.refetch).toHaveBeenCalledTimes(1);
-    if (Component !== Home)
-      expect(billingQuery.refetch).toHaveBeenCalledTimes(1);
+    expect(billingQuery.refetch).toHaveBeenCalledTimes(1);
   },
 );
 test.each([UpgradeServerSelect, Billing])(

@@ -1,0 +1,11 @@
+.content {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 700px) and (max-height: 670px) {
+  .content {
+    row-gap: 8px;
+  }
+}

@@ -7,7 +7,7 @@ import {
   useMantineTheme,
 } from "@mantine/core";
 import { Outlet } from "@tanstack/react-router";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import { useVisualMode } from "../hooks/useVisualMode";
@@ -21,6 +21,20 @@ import {
 } from "../uiTokens";
 
 export default function MarketingLayout() {
+  return (
+    <MarketingShell size="xl">
+      <Outlet />
+    </MarketingShell>
+  );
+}
+
+export function MarketingShell({
+  children,
+  size,
+}: {
+  children: ReactNode;
+  size: "xl" | "md";
+}) {
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme("dark");
   const isDark = colorScheme === "dark";
@@ -79,11 +93,13 @@ export default function MarketingLayout() {
         />
       </AppShell.Header>
       <AppShell.Main>
-        <Box py={{ base: "xl", md: "xl" }}>
-          <Container size="xl" px={pagePaddingX}>
-            <Outlet />
+        <Box py="xl">
+          <Container size={size} px={pagePaddingX}>
+            {children}
           </Container>
-          <SiteFooter />
+          <footer>
+            <SiteFooter />
+          </footer>
         </Box>
       </AppShell.Main>
     </AppShell>

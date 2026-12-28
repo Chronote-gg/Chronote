@@ -172,6 +172,7 @@ export function setupWebServer(
       secret: config.server.sessionSecret,
       resave: false,
       saveUninitialized: false,
+      rolling: true,
       cookie: {
         httpOnly: true,
         // In dev on localhost we can't set Secure; in prod we should.
@@ -179,7 +180,7 @@ export function setupWebServer(
         // SameSite=None is required for cross-origin cookies, but Chrome requires Secure.
         // When developing on localhost over http, fall back to lax so cookies are accepted.
         sameSite: getCrossSiteCookieMode(isLocalhost),
-        maxAge: 1000 * 60 * 60 * 24 * 7,
+        maxAge: config.server.sessionTtlSeconds * 1000,
       },
     }),
   );

@@ -20,15 +20,12 @@ import type { TranscriptPayload } from "../types/transcript";
 import { fetchJsonFromS3 } from "./storageService";
 import { config } from "./configService";
 import { auditMeetingAccess } from "./meetingAccessAudit";
-import {
-  ensureMcpMeetingAccess,
-  type McpMeetingAccessContext,
-} from "./mcpMeetingAccess";
-import { McpMeetingAccessError } from "./mcpMeetingErrors";
-import { listMcpMyMeetings } from "./mcpMeetingService";
+import type { McpMeetingAccessContext } from "./mcpMeetingAccess";
+import { accessForPass, ensureSearchAccess } from "./meetingSearchAccess";
+import { listMcpMyMeetings, resolveChannelMap } from "./mcpMeetingService";
+import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { createMeetingMentionReplacer } from "./meetingMentionService";
 import { projectMeetingCapture } from "../utils/meetingCaptureNotice";
-import { isPersonalMeeting } from "../utils/meetingOwnership";
 import { resolveMeetingArtifactAccess } from "./meetingArtifactAccessService";
 import { meetingSearchSourceRevision } from "./meetingSearchProjectionService";
 import { embedSearchText } from "./searchEmbeddingService";
@@ -146,44 +143,6 @@ function matches(meeting: MeetingHistory, filters: MeetingSearchFilters) {
     )
   );
 }
-function matchesPrincipalScope(
-  principal: MeetingSearchPrincipal,
-  meeting: MeetingHistory,
-) {
-  const personal = isPersonalMeeting(meeting);
-  if (principal.scope?.kind === "personal") return personal;
-  if (principal.scope?.kind === "all") {
-    return personal || principal.serverIds.includes(meeting.guildId);
-  }
-  return (
-    principal.serverIds.includes(meeting.guildId) &&
-    (principal.scope?.kind !== "guild" ||
-      (!personal && principal.scope.serverId === meeting.guildId))
-  );
-}
-function matchesTokenRestriction(
-  principal: MeetingSearchPrincipal,
-  meeting: MeetingHistory,
-) {
-  const restriction = principal.restriction;
-  if (!restriction) return true;
-  const voiceChannelId =
-    meeting.channelId?.trim() || meeting.channelId_timestamp.split("#")[0];
-  return (
-    !isPersonalMeeting(meeting) &&
-    restriction.guildId === meeting.guildId &&
-    (!restriction.channelIds || restriction.channelIds.includes(voiceChannelId))
-  );
-}
-function accessForPass(
-  principal: MeetingSearchPrincipal,
-): McpMeetingAccessContext {
-  return {
-    restricted: Boolean(principal.restriction),
-    accessContext: new Map(),
-  };
-}
-
 // Reuse Discord and policy reads within a phase, never across ranking, response checks or pages.
 function pageReaders(principal: MeetingSearchPrincipal) {
   return { read: accessForPass(principal), delivery: accessForPass(principal) };
@@ -227,9 +186,9 @@ async function canonical(
   signal?.throwIfAborted();
   if (
     !meeting ||
+    meeting.guildId !== ref.serverId ||
+    meeting.channelId_timestamp !== ref.id ||
     meeting.status === "cancelled" ||
-    !matchesTokenRestriction(principal, meeting) ||
-    !matchesPrincipalScope(principal, meeting) ||
     !matches(meeting, {
       channelId: principal.channelId,
       tags: principal.tags,
@@ -237,22 +196,7 @@ async function canonical(
     })
   )
     throw new MeetingSearchError("not_available", "Meeting is unavailable.");
-  try {
-    await ensureMcpMeetingAccess({
-      guildId: ref.serverId,
-      userId: principal.userId,
-      meeting,
-      restricted: Boolean(principal.restriction),
-      accessContext,
-    });
-  } catch (error) {
-    if (
-      error instanceof McpMeetingAccessError &&
-      ["forbidden", "not_found"].includes(error.code)
-    )
-      throw new MeetingSearchError("not_available", "Meeting is unavailable.");
-    throw error;
-  }
+  await ensureSearchAccess(principal, meeting, accessContext);
   signal?.throwIfAborted();
   return meeting;
 }
@@ -307,6 +251,19 @@ async function verifiedRevision(
   signal?.throwIfAborted();
   return current;
 }
+async function meetingTitle(meeting: MeetingHistory, forAsk?: boolean) {
+  const title = meeting.meetingName?.trim() || meeting.summaryLabel?.trim();
+  if (title) return title;
+  if (!forAsk) return "Meeting";
+  if (meeting.summarySentence?.trim()) return meeting.summarySentence.trim();
+  if (isPersonalMeeting(meeting)) return "Personal recording";
+  const channels = await resolveChannelMap(meeting.guildId);
+  const channel = channels.get(
+    meeting.channelId || meeting.channelId_timestamp.split("#")[0],
+  );
+  return channel ? "Meeting in " + channel : "Meeting";
+}
+
 export async function readMeetingNotesForUser(
   principal: MeetingSearchPrincipal,
   input: { meeting: MeetingRef },
@@ -322,6 +279,7 @@ export async function readMeetingNotesForUser(
   const revision = meetingSearchSourceRevision(meeting);
   const display = await createMeetingMentionReplacer(meeting);
   const artifactAccess = await resolveMeetingArtifactAccess(meeting);
+  const title = await meetingTitle(meeting, principal.forAsk);
   await authorizeMeetingSearchSource(
     principal,
     input.meeting,
@@ -332,9 +290,7 @@ export async function readMeetingNotesForUser(
   );
   return {
     meeting: input.meeting,
-    title: display.toText(
-      meeting.meetingName ?? meeting.summaryLabel ?? "Meeting",
-    ),
+    title: display.toText(title),
     startedAt: meeting.timestamp,
     tags: meeting.tags ?? [],
     archived: Boolean(meeting.archivedAt),
@@ -529,6 +485,7 @@ function restoreCursor(
         principal.userId,
         [...principal.serverIds].sort(),
         principal.scope,
+        ...(principal.forAsk ? ["ask"] : []),
         principal.restriction,
         principal.channelId,
         principal.tags,
@@ -577,6 +534,10 @@ async function discover(
     range: "all",
     limit: 25,
     cursor: state.browse,
+    eligibleGuildIds:
+      principal.forAsk && principal.scope?.kind === "all"
+        ? principal.serverIds
+        : undefined,
     ...(principal.scope
       ? { browse: { scope: principal.scope, attendedOnly: false } }
       : { serverIds: principal.serverIds }),

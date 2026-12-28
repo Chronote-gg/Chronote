@@ -49,7 +49,6 @@ export const theme = createTheme({
   primaryColor: "brand",
   primaryShade: { light: 6, dark: 5 },
   defaultRadius: uiRadii.base,
-  defaultGradient: { from: "brand", to: "violet", deg: 135 },
   colors: {
     brand,
     accent,

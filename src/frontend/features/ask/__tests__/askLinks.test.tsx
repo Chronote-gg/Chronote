@@ -10,18 +10,24 @@ import {
 import type { AskMessage } from "../../../../types/ask";
 
 describe("askLinks helpers", () => {
-  it("builds ask URL with list mode and optional messageId", () => {
-    const url = buildAskUrl({
-      origin: "https://example.com",
-      serverId: "123",
-      conversationId: "abc",
-      listMode: "shared",
-      messageId: "mid",
-    });
-    expect(url).toBe(
-      "https://example.com/portal/server/123/ask?conversationId=abc&list=shared&messageId=mid",
-    );
-  });
+  it.each([
+    ["123", "shared", "/portal/server/123/ask"],
+    ["all", "mine", "/portal/ask"],
+  ] as const)(
+    "builds a %s chat link with its list and message",
+    (serverId, listMode, path) => {
+      const url = buildAskUrl({
+        origin: "https://example.com",
+        serverId,
+        conversationId: "abc",
+        listMode,
+        messageId: "mid",
+      });
+      expect(url).toBe(
+        `https://example.com${path}?conversationId=abc&list=${listMode}&messageId=mid`,
+      );
+    },
+  );
 
   it("builds public ask URL", () => {
     const url = buildPublicAskUrl({

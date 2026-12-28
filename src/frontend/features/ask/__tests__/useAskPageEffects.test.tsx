@@ -21,6 +21,7 @@ function Harness({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatViewportRef = useRef<HTMLDivElement>(viewport ?? null);
   useAskPageEffects({
+    autoSelect: true,
     focusReady: ready,
     selectedGuildId: "guild",
     askAccessAllowed: true,

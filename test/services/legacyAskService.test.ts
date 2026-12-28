@@ -5,6 +5,14 @@ import { getMeetingHistoryRepository } from "../../src/repositories/meetingHisto
 import { ensureUserCanAccessMeeting } from "../../src/services/meetingAccessService";
 import { getLangfuseChatPrompt } from "../../src/services/langfusePromptService";
 import { generateOpenAIText } from "../../src/services/openaiTextService";
+const mockRecentAccountMeetings = jest.fn();
+const mockReadAccountMeeting = jest.fn();
+jest.mock("../../src/services/askAccessService", () => ({
+  recentAccountMeetings: (...args: unknown[]) =>
+    mockRecentAccountMeetings(...args),
+  readAccountAskMeeting: (...args: unknown[]) =>
+    mockReadAccountMeeting(...args),
+}));
 
 jest.mock("../../src/services/configService", () => ({
   config: { mock: { enabled: false }, langfuse: { askPromptName: "ask" } },
@@ -237,3 +245,41 @@ test.each(["missing", "denied", "outside-channel", "archived"])(
     expect(generateOpenAIText).not.toHaveBeenCalled();
   },
 );
+
+test("account fallback keeps selected and recent meeting references distinct even for equal IDs", async () => {
+  const id = recent.channelId_timestamp;
+  const first = { serverId: "source-a", id };
+  const second = { serverId: "source-b", id };
+  mockRecentAccountMeetings.mockResolvedValue([first, second]);
+  mockReadAccountMeeting.mockImplementation(async (_userId, ref) => ({
+    ...recent,
+    guildId: ref.serverId,
+  }));
+  const result = await answerLegacyAskQuestion({
+    ...signedInRequest(),
+    guildId: "all",
+    contextMeetingIds: [second],
+  });
+  expect(listRecentMeetingsForGuildService).not.toHaveBeenCalled();
+  expect(mockRecentAccountMeetings).toHaveBeenCalledWith("user", 25);
+  expect(result.sourceMeetings).toEqual([second, first]);
+  expect(result.citations).toEqual([
+    { index: 1, meetingId: id, serverId: second.serverId },
+  ]);
+  expect(getLangfuseChatPrompt).toHaveBeenCalledWith(
+    expect.objectContaining({
+      variables: expect.objectContaining({ dictionaryBlock: "None." }),
+    }),
+  );
+});
+
+test("rejects an explicit context from a different server before any fallback reads", async () => {
+  await expect(
+    answerLegacyAskQuestion({
+      ...signedInRequest(),
+      contextMeetingIds: [{ serverId: "other", id: "key" }],
+    }),
+  ).rejects.toThrow("not available in this scope");
+  expect(getStrong).not.toHaveBeenCalled();
+  expect(generateOpenAIText).not.toHaveBeenCalled();
+});

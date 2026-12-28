@@ -170,7 +170,7 @@ test("mobile keeps results visible and secondary filters available on demand", a
   page,
   libraryPage,
 }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 720 });
   const animatedIcon =
     "https://cdn.discordapp.com/icons/engineering/a_sandbox_qa.gif?size=128";
   await page.route(animatedIcon, (route) =>
@@ -299,7 +299,7 @@ test("desktop navigation is interactive from its first portal render", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await mockUnifiedMeetings(page);
-  await page.goto("/");
+  await page.goto("/#home");
   const portal = page.getByTestId("portal-cta").first();
   await expect(portal).toHaveAttribute("href", "/portal");
   const initiallyInert = page.evaluate(
@@ -379,6 +379,10 @@ test("mobile portal navigation keeps focus above the page and closes on Escape",
     page.getByRole("button", { name: "Close navigation" }),
   ).toBeVisible();
   await account.focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("nav-home")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("nav-ask")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByTestId("nav-meetings")).toBeFocused();
   await page.keyboard.press("Tab");

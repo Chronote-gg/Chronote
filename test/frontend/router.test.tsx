@@ -89,7 +89,7 @@ jest.mock("../../src/frontend/stores/portalStore", () => ({
 import { router } from "../../src/frontend/router";
 
 describe("router", () => {
-  test("portal index redirects to My Meetings", () => {
+  test("portal index renders home without a redirect to the archive", () => {
     const portalRoute = router.routeTree.children.find(
       (child) => child.path === "portal",
     );
@@ -107,9 +107,8 @@ describe("router", () => {
     guildState.guilds = [{ id: "g1", canManage: true }];
     portalState.lastServerId = "g2";
     render(<PortalIndexComponent />);
-    const node = screen.getByTestId("navigate");
-    expect(node).toHaveAttribute("data-to", "/portal/meetings");
-    expect(node).toHaveAttribute("data-server", "");
+    expect(screen.getByTestId("lazy-route")).toBeInTheDocument();
+    expect(screen.queryByTestId("navigate")).not.toBeInTheDocument();
   });
 
   test("portal includes direct meeting detail route", () => {

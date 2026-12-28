@@ -10,14 +10,24 @@ export function resolveAskCapabilities(
     searchEnabled: settings?.searchEnabled ?? false,
   };
 }
+function describeHistory(agentEnabled: boolean, server?: string) {
+  if (server)
+    return agentEnabled
+      ? `Searches ${server} only.`
+      : `Uses recent meetings in ${server} only.`;
+  return agentEnabled ? undefined : "Uses recent accessible meeting history.";
+}
+
 export function useAskRequest({
   agentEnabled,
+  replyServer,
   serverId,
   conversationId,
   errorMessage,
   setErrorMessage,
 }: {
   agentEnabled: boolean;
+  replyServer?: string;
   serverId: string | null;
   conversationId: string | null;
   errorMessage: string | null;
@@ -43,9 +53,7 @@ export function useAskRequest({
         recoveryError: null,
       };
   const paneProps = {
-    historyDescription: agentEnabled
-      ? undefined
-      : "Uses recent accessible meeting history.",
+    historyDescription: describeHistory(agentEnabled, replyServer),
     errorMessage: errorMessage ?? askMutation.recoveryError,
     activity: askMutation.isPending ? askMutation.activity : undefined,
     onStop: agentEnabled

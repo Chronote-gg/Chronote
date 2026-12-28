@@ -18,6 +18,61 @@ export const Loading: Story = { args: { scenario: "loading" } };
 export const Error: Story = { args: { scenario: "error" } };
 export const NotesPending: Story = { args: { scenario: "no-notes" } };
 export const SubmissionFailure: Story = { args: { submissionFails: true } };
+export const AllMeetings: Story = {
+  args: { allMeetings: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const scope = () => canvas.findByRole("combobox", { name: "Ask scope" });
+    await expect(await scope()).toHaveValue("all");
+    await userEvent.click(
+      (await canvas.findAllByRole("button", { name: "Add to context" }))[0],
+    );
+    await expect(
+      await canvas.findByRole("button", { name: "Added" }),
+    ).toBeDisabled();
+    await userEvent.type(
+      canvas.getByTestId("ask-input"),
+      "What did we decide?",
+    );
+    await userEvent.selectOptions(await scope(), "example");
+    await expect(await canvas.findByText("Shared")).toBeVisible();
+    await expect(await scope()).toHaveValue("example");
+    await expect(canvas.getByTestId("ask-input")).toHaveValue(
+      "What did we decide?",
+    );
+    await expect(canvas.queryByRole("button", { name: "Added" })).toBeNull();
+  },
+};
+
+export const CombinedHistory: Story = {
+  args: { allMeetings: true, scenario: "history" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const server = () =>
+      canvas.findByRole("button", { name: /Release review/ });
+    const account = () => canvas.getByRole("button", { name: /Next playtest/ });
+    await expect(await server()).toBeVisible();
+    const search = canvas.getByRole("textbox", { name: "Search chats" });
+    await userEvent.type(search, "unmatched");
+    await expect(await canvas.findByText("No matching chats.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Clear search" }));
+    await expect(search).toHaveFocus();
+    await expect(search).toHaveValue("");
+    await expect(canvas.getByTestId("ask-title")).toHaveTextContent("New chat");
+    await userEvent.click(await server());
+    await expect(await canvas.findByTestId("ask-share")).toBeVisible();
+    await expect(await server()).toHaveAttribute("aria-current", "true");
+    await expect(account()).not.toHaveAttribute("aria-current");
+    await userEvent.click(account());
+    await expect(
+      await within(canvas.getByTestId("ask-pane")).findByText(
+        "Friday at noon.",
+      ),
+    ).toBeVisible();
+    await expect(canvas.queryByTestId("ask-share")).toBeNull();
+  },
+};
+
 export const SelectedContext: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

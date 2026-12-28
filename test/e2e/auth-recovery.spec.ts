@@ -106,11 +106,15 @@ test("landing-to-portal navigation recovers an expired session without a manual 
   page,
 }) => {
   const session = await sessionFixture(page);
-  await page.goto("/");
+  await page.goto("/#home");
   await expect(page.getByTestId("portal-cta")).toBeVisible();
   await expect(page.getByTestId("logout-cta")).toBeVisible();
   session.expire();
+  const recovered = page.waitForURL(/\/portal\?[^#]*authOutcome=ok/);
   await page.getByTestId("portal-cta").click();
+  await recovered;
+  await expect(page.getByTestId("portal-home")).toBeVisible();
+  await page.getByRole("link", { name: "View all meetings" }).click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page.getByTestId("library-meeting-row").first()).toBeVisible();
   expect(session.navigations).toHaveLength(1);

@@ -8,7 +8,6 @@ import { useMediaQuery } from "@mantine/hooks";
 import type { CSSProperties } from "react";
 import {
   appBackground,
-  portalBackground,
   shellBorder,
   shellFooterBackground,
   shellHeaderBackground,
@@ -19,12 +18,11 @@ type StyleInput = {
   visualMode: boolean;
   visualNavbar: boolean;
   useInnerScroll: boolean;
-  meetingsPage: boolean;
+  flowFooter: boolean;
   theme: MantineTheme;
   isDark: boolean;
 };
 function shellStyle({ visualMode, visualNavbar, theme, isDark }: StyleInput) {
-  const portalBackgroundImage = portalBackground(isDark);
   const gridTemplateAreas = visualNavbar
     ? `"header header" "navbar main" "footer footer"`
     : `"header" "main" "footer"`;
@@ -42,7 +40,6 @@ function shellStyle({ visualMode, visualNavbar, theme, isDark }: StyleInput) {
     gridTemplateRows: visualMode ? "auto 1fr auto" : undefined,
     gridTemplateAreas: visualMode ? gridTemplateAreas : undefined,
     backgroundColor: appBackground(theme, isDark),
-    backgroundImage: portalBackgroundImage,
   };
 
   return appShellStyle;
@@ -51,7 +48,7 @@ function shellSectionStyles({
   visualMode,
   visualNavbar,
   useInnerScroll,
-  meetingsPage,
+  flowFooter,
   theme,
   isDark,
 }: StyleInput) {
@@ -103,9 +100,9 @@ function shellSectionStyles({
         }
       : {
           overflow: useInnerScroll ? "hidden" : "auto",
-          display: meetingsPage ? "flex" : undefined,
-          flexDirection: meetingsPage ? "column" : undefined,
-          height: meetingsPage
+          display: flowFooter ? "flex" : undefined,
+          flexDirection: flowFooter ? "column" : undefined,
+          height: flowFooter
             ? "100dvh"
             : "calc(100dvh - var(--app-shell-header-offset) - var(--app-shell-footer-offset))",
         },
@@ -120,7 +117,7 @@ export function usePortalShellStyles(
   visualMode: boolean,
   showNavbar: boolean,
   useInnerScroll: boolean,
-  meetingsPage: boolean,
+  flowFooter: boolean,
 ) {
   const theme = useMantineTheme();
   const isDark = useComputedColorScheme("dark") === "dark";
@@ -133,7 +130,7 @@ export function usePortalShellStyles(
     visualMode,
     visualNavbar: showNavbar && desktopNavbar,
     useInnerScroll,
-    meetingsPage,
+    flowFooter,
     theme,
     isDark,
   };

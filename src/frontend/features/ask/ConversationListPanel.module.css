@@ -1,0 +1,38 @@
+.row {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  padding: 9px 10px;
+  border-radius: var(--mantine-radius-md);
+  text-align: left;
+}
+.row:hover {
+  background: var(--mantine-color-default-hover);
+}
+.row[aria-current] {
+  background: var(--mantine-primary-color-light);
+  box-shadow: inset 3px 0 var(--mantine-primary-color-filled);
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+  color: var(--mantine-color-dimmed);
+}
+.title {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.preview {
+  display: block;
+  margin-top: 2px;
+}
+.date {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+.meta :global(.mantine-Badge-root) {
+  flex-shrink: 0;
+}

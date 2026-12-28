@@ -1,6 +1,12 @@
 import { format } from "date-fns";
 import { resolveNowMs } from "./now";
 import type { AskConversation, AskMessage } from "../../types/ask";
+import { ALL_MEETINGS } from "../../types/ask";
+
+export function askLocation(serverId: string) {
+  if (serverId === ALL_MEETINGS) return { to: "/portal/ask" } as const;
+  return { to: "/portal/server/$serverId/ask", params: { serverId } } as const;
+}
 
 export type ListMode = "mine" | "shared" | "archived";
 
@@ -24,7 +30,12 @@ export const buildAskUrl = (options: {
   messageId?: string | null;
 }) => {
   const { origin, serverId, conversationId, listMode, messageId } = options;
-  const url = new URL(`/portal/server/${serverId}/ask`, origin);
+  const url = new URL(
+    serverId === ALL_MEETINGS
+      ? "/portal/ask"
+      : `/portal/server/${serverId}/ask`,
+    origin,
+  );
   url.searchParams.set("conversationId", conversationId);
   url.searchParams.set("list", listMode);
   if (messageId) {
