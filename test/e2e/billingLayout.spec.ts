@@ -1,4 +1,10 @@
-import { useFreeBilling, useIntroBilling } from "./billingMocks";
+import { useFreeBilling } from "./billingMocks";
+import {
+  introPlans,
+  monthlyIntroOffer,
+  annualIntroOffer,
+} from "../../src/frontend/pages/basicIntroFixtures";
+import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import { expect, test } from "./fixtures";
 import { mockGuilds } from "./mockData";
 import {
@@ -6,117 +12,90 @@ import {
   expectDocumentScrolls,
 } from "./documentLayout";
 
-test("mobile Home stacks complete plans and keeps direct purchase actions", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await useIntroBilling(page);
-  await page.goto("/#plans");
-  const cards = page.getByTestId("home-pricing-cards");
-  await expect(cards).toBeVisible();
-  const values = [
-    [
-      "free",
-      "Free",
-      "$0",
-      "4 hours a week",
-      "90 minutes",
-      "All accessible meetings",
-      "50 a month",
-      "No",
-    ],
-    [
-      "basic",
-      "Basic",
-      "$6 / mo",
-      "20 hours a week",
-      "4 hours",
-      "All accessible meetings",
-      "1,000 a month",
-      "Yes",
-    ],
-    [
-      "pro",
-      "Pro",
-      "$24 / mo",
-      "No weekly limit",
-      "4 hours",
-      "All accessible meetings",
-      "Unlimited",
-      "Yes",
-    ],
-  ];
-  const labels = [
-    "Recording",
-    "Longest meeting",
-    "Ask searches",
-    "Text to speech",
-    "Live voice",
-  ];
-  for (const [tier, title, price, ...features] of values) {
-    const card = page.getByTestId(`home-plan-${tier}`);
-    await expect(
-      card.getByRole("heading", { name: title, exact: true }),
-    ).toBeVisible();
-    await expect(card.getByText(price, { exact: true })).toBeVisible();
-    for (const [index, value] of features.entries())
-      await expect(
-        card.getByText(`${labels[index]}: ${value}`, { exact: true }),
-      ).toBeVisible();
-  }
-  await expect(page.getByTestId("basic-intro-terms")).toHaveCount(1);
-  await expect(page.getByTestId("home-cta-basic")).toHaveCount(1);
-  await expect(page.getByTestId("home-cta-pro")).toHaveCount(1);
-  await expect(
-    page.getByText("Scroll sideways to compare all plans."),
-  ).toHaveCount(0);
-  const bounds = await cards
-    .locator(":scope > [data-testid]")
-    .evaluateAll((elements) =>
-      elements.map((element) => {
-        const box = element.getBoundingClientRect();
-        return {
-          top: box.top,
-          bottom: box.bottom,
-          left: box.left,
-          right: box.right,
-        };
+for (const width of [320, 390, 768, 1280]) {
+  test(`Home explains recording limits and links straight to pricing at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (/pricing\.plans|billing\.(me|checkout)/.test(request.url()))
+        requests.push(request.url());
+    });
+    await mockFirstMeetingRequests(page, {
+      "auth.me": () => null,
+      "pricing.plans": () => ({
+        plans: introPlans,
+        introOffer: monthlyIntroOffer,
+        annualIntroOffer,
       }),
+    });
+    await page.goto("/#plans");
+    const summary = page.getByRole("region", { name: "Plans" });
+    await expect(summary).toBeInViewport({ ratio: 1 });
+    await expect(summary).toContainText("Record up to 4 hours per meeting");
+    for (const [tier, weekly] of [
+      ["Basic", "20 hours a week"],
+      ["Pro", "No weekly limit"],
+    ]) {
+      const row = summary.locator("dl > div").filter({ hasText: tier });
+      await expect(row.getByRole("definition")).toHaveText(weekly);
+    }
+    await expect(page.getByTestId("home-hero")).toContainText(
+      "Free · 90 minutes per meeting · 4 hours a week",
     );
-  expect(bounds).toHaveLength(3);
-  expect(bounds[1].top).toBeGreaterThan(bounds[0].bottom);
-  expect(bounds[2].top).toBeGreaterThan(bounds[1].bottom);
-  expect(bounds.every((box) => box.left >= 0 && box.right <= 390)).toBe(true);
-  await expectDocumentFitsViewport(page);
-  const scroll = await page.evaluate(() => {
-    const element = document.scrollingElement!;
-    const before = element.scrollTop;
-    element.scrollTop = before + 100;
-    return {
-      height: element.scrollHeight,
-      client: element.clientHeight,
-      before,
-      after: element.scrollTop,
-    };
+    const pricing = page.getByRole("link", { name: "Pricing", exact: true });
+    await expect(pricing).toBeVisible();
+    const logo = await page.getByTestId("site-logo").boundingBox();
+    expect(logo!.x + logo!.width).toBeLessThan(
+      (await pricing.boundingBox())!.x,
+    );
+    await expect(pricing).toHaveAttribute(
+      "href",
+      "/upgrade?source=homepage_pricing",
+    );
+    await expectDocumentFitsViewport(page);
+    await expectDocumentScrolls(page);
+    expect(requests).toEqual([]);
+    const link =
+      width === 320
+        ? pricing
+        : summary.getByRole("link", { name: "See pricing" });
+    await link.click();
+    await expect(page).toHaveURL(/\/upgrade\?source=homepage_pricing$/);
+    const basic = page.getByTestId("upgrade-plan-basic");
+    const pro = page.getByTestId("upgrade-plan-pro");
+    const period = page.getByTestId("upgrade-billing-period");
+    await expect(basic).toContainText("$6 / mo");
+    await expect(pro).toContainText("$24 / mo");
+    await expect(basic).toContainText("Live voice mode");
+    await expect(pro).toContainText("Live voice mode");
+    await expect(page.getByTestId("upgrade-plan-free")).not.toContainText(
+      "Live voice mode",
+    );
+    await expect(period).toBeInViewport();
+    await expect(page.getByTestId("basic-intro-terms")).toContainText(
+      "$6/month for your first 3 months",
+    );
+    await period.getByText("Annual", { exact: true }).click();
+    await expect(basic).toContainText("$60 / yr");
+    await expect(pro).toContainText("$240 / yr");
+    await expect(page.getByTestId("basic-intro-terms")).toContainText(
+      "$60 for your first year",
+    );
+    await expectDocumentFitsViewport(page);
+    expect(requests.some((url) => url.includes("billing."))).toBe(false);
+    await page.route("**/auth/discord?**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Sign-in fixture" }),
+    );
+    await basic.getByRole("button", { name: "Continue with Basic" }).click();
+    await page.waitForURL("**/auth/discord?**");
+    const redirect = new URL(new URL(page.url()).searchParams.get("redirect")!);
+    expect(redirect.searchParams.get("source")).toBe("homepage_pricing");
+    expect(redirect.searchParams.get("interval")).toBe("year");
+    expect(redirect.searchParams.get("plan")).toBe("basic");
   });
-  expect(scroll.height).toBeGreaterThan(scroll.client);
-  expect(scroll.after).toBeGreaterThan(scroll.before);
-  await page.getByTestId("home-cta-pro").click();
-  await expect(page).toHaveURL(
-    /plan=pro.*interval=month.*source=homepage_pricing/,
-  );
-  await page.goto("/#plans");
-  await page
-    .getByTestId("home-billing-period")
-    .getByText("Annual", { exact: true })
-    .click();
-  await expect(page.getByTestId("home-plan-basic")).toContainText("$60 / yr");
-  await expect(page.getByTestId("home-plan-pro")).toContainText("$240 / yr");
-  await page.getByTestId("home-cta-basic").click();
-  await expect(page).toHaveURL(
-    /plan=basic.*interval=year.*source=homepage_pricing/,
-  );
-});
+}
 
 for (const width of [320, 768, 993, 1199, 1201, 1280]) {
   test(`purchase keeps three equal cards or one stack and reachable header at ${width}px`, async ({
@@ -219,24 +198,25 @@ for (const width of [320, 768, 993, 1199, 1201, 1280]) {
 }
 
 for (const width of [390, 1280]) {
-  test(`Home retries unavailable offer pricing at ${width}px`, async ({
+  test(`public pricing retries an unavailable Basic offer at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });
-    const options: { status: "unavailable" | "inactive" } = {
-      status: "unavailable",
-    };
-    await useIntroBilling(page, options);
-    await page.goto("/#plans");
-    await expect(page.getByTestId("home-cta-pro")).toBeEnabled();
-    await expect(page.getByTestId("home-cta-basic")).toBeDisabled();
-    options.status = "inactive";
-    await page
-      .getByRole("button", { name: "Retry Basic offer", exact: true })
-      .click();
-    await expect(page.getByTestId("home-cta-basic")).toBeEnabled();
+    let status = "unavailable";
+    await mockFirstMeetingRequests(page, {
+      "auth.me": () => null,
+      "pricing.plans": () => ({ plans: introPlans, introOffer: { status } }),
+    });
+    await page.goto("/upgrade?source=homepage_pricing");
+    const basic = page.getByRole("button", { name: "Continue with Basic" });
     await expect(
-      page.getByRole("button", { name: "Retry Basic offer", exact: true }),
-    ).toHaveCount(0);
+      page.getByRole("button", { name: "Continue with Pro" }),
+    ).toBeEnabled();
+    await expect(basic).toBeDisabled();
+    status = "inactive";
+    const retry = page.getByRole("button", { name: "Refresh offers" });
+    await retry.click();
+    await expect(basic).toBeEnabled();
+    await expect(retry).toHaveCount(0);
   });
 }

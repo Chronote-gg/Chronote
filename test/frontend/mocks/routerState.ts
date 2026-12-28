@@ -21,6 +21,7 @@ type RouteSearch = {
   conversationId?: string;
   messageId?: string;
   promo?: string;
+  source?: string;
   historyId?: string;
   serverId?: string;
   plan?: string;

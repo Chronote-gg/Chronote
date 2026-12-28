@@ -190,7 +190,7 @@ test.describe("visual regression", () => {
     test(`home page ${viewport.name} @visual`, async ({ homePage, page }) => {
       await mockFirstMeetingRequests(page, { "auth.me": () => null });
       await page.setViewportSize(viewport);
-      await page.goto(withVisualMode("/", "viewport"));
+      await page.goto(withVisualMode("/", "full"));
       await expect(homePage.hero()).toBeVisible();
       await expect(
         page.getByRole("listbox", { name: "Channels" }),
@@ -198,7 +198,7 @@ test.describe("visual regression", () => {
       await expectVisualScreenshot(
         page,
         viewport.name === "desktop" ? "home" : "home-mobile",
-        "viewport",
+        "full",
       );
     });
     test(`portal dashboard ${viewport.name} @visual`, async ({ page }) => {

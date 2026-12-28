@@ -12,7 +12,7 @@ export function useIntroOfferExposure({
 }: {
   offer: ExpectedIntroOffer;
   entry: string;
-  surface: "homepage_pricing" | "upgrade" | "portal_billing";
+  surface: "upgrade" | "portal_billing";
   guildId?: string;
   enabled?: boolean;
   observationKey?: string;

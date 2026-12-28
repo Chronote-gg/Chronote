@@ -2,12 +2,14 @@ import { useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { Button } from "@bitrate-labs/design-system/ui/button";
 import {
   IconArrowDown,
+  IconArrowRight,
   IconArrowUpRight,
   IconMoon,
   IconSun,
 } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { DISCORD_MEETING_LENGTHS } from "../../../constants";
 import AddToDiscordButton from "../../components/AddToDiscordButton";
 import { useAuth } from "../../contexts/AuthContext";
 import { resetAnalyticsIdentity } from "../../services/analytics";
@@ -15,6 +17,11 @@ import { DiscordNotes, RecentExamples, SampleDialog } from "./SampleNotes";
 import { SampleQuestion } from "./SampleQuestion";
 import type { SampleMeeting } from "./sampleMeetings";
 import styles from "./Landing.module.css";
+
+const pricing = {
+  to: "/upgrade",
+  search: { source: "homepage_pricing" },
+} as const;
 
 function Header() {
   const { state, loginUrl, logoutUrl, user } = useAuth();
@@ -72,9 +79,7 @@ function Header() {
         >
           {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
         </Button>
-        <a href="#plans" className={styles.plans}>
-          Plans
-        </a>
+        <Link {...pricing}>Pricing</Link>
         {signedIn ? (
           <Link data-testid="portal-cta" to="/portal" className={styles.portal}>
             {cta}
@@ -86,6 +91,32 @@ function Header() {
         )}
       </nav>
     </header>
+  );
+}
+
+function PlanSummary() {
+  return (
+    <section id="plans" aria-label="Plans" className={styles.planSummary}>
+      <div>
+        <h2>
+          Record up to <span>{DISCORD_MEETING_LENGTHS.basic}</span> per meeting
+        </h2>
+        <p>One subscription covers your whole server.</p>
+      </div>
+      <dl>
+        <div>
+          <dt>Basic</dt>
+          <dd>20 hours a week</dd>
+        </div>
+        <div>
+          <dt>Pro</dt>
+          <dd>No weekly limit</dd>
+        </div>
+      </dl>
+      <Link {...pricing} className={styles.seePricing}>
+        See pricing <IconArrowRight size={17} aria-hidden />
+      </Link>
+    </section>
   );
 }
 
@@ -133,6 +164,9 @@ export function Landing() {
               See notes <IconArrowDown size={15} />
             </Button>
           </div>
+          <p className={styles.freeLimits}>
+            Free · {DISCORD_MEETING_LENGTHS.free} per meeting · 4 hours a week
+          </p>
         </div>
         <div
           className={styles.examples}
@@ -144,6 +178,7 @@ export function Landing() {
         </div>
         <DiscordNotes open={setMeeting} anchor={anchor} />
       </main>
+      <PlanSummary />
       {meeting && (
         <SampleDialog
           meeting={meeting}

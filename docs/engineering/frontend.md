@@ -6,6 +6,8 @@
 
 At `/`, the router waits for the initial identity check and sends authenticated visitors to `/portal`. Explicit `/#home` and `/#plans` links stay on the public site. The public question box uses local fixtures. It shares keyboard handling and layout with Ask and never queries private meetings.
 
+The homepage shows recording limits without fetching prices. Both pricing links open `/upgrade` with purchase source `homepage_pricing`. Signed-out visitors see public monthly and annual prices and introductory terms. Once signed in, a server's billing response determines its offer. A public quote cannot authorize checkout.
+
 Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
 
 The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.

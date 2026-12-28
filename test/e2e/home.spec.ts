@@ -64,8 +64,9 @@ test("the person picker edits the right token and supports multiline input", asy
   await field.press("Shift+Enter");
   await field.pressSequentially("next line");
   await expect(field).toHaveValue("What did @maya say in #ca\nnext line");
-  await page.getByRole("link", { name: "Plans", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Plans" })).toBeInViewport();
+  await expect(
+    page.getByRole("link", { name: "Pricing", exact: true }),
+  ).toHaveAttribute("href", "/upgrade?source=homepage_pricing");
   for (const path of ["privacy", "terms"]) {
     await expect(
       page.getByRole("link", { name: new RegExp("^" + path + "$", "i") }),

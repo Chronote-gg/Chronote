@@ -59,7 +59,9 @@ Chronote processes the recording:
 
 ## Sign in to the portal
 
-Select **Open portal** on the website or follow a private meeting link. If you're already signed in, visiting [Chronote](https://chronote.gg/) opens your portal. You can still [try the sample meetings](https://chronote.gg/#home) or [compare plans](https://chronote.gg/#plans). The examples use fictional meetings and answer questions locally in your browser.
+Select **Open portal** on the website or follow a private meeting link. If you're already signed in, visiting [Chronote](https://chronote.gg/) opens your portal. You can still [try the sample meetings](https://chronote.gg/#home). The examples use fictional meetings and answer questions locally in your browser.
+
+[Compare recording limits](https://chronote.gg/#plans) or [see monthly and annual prices](https://chronote.gg/upgrade) before signing in. One subscription covers the whole server. When you choose a server, Chronote checks which offers it qualifies for before you pay.
 
 If your session has expired, the portal takes you through Discord and returns to the page you requested. Discord can skip another approval click when you already granted access in that browser. First-time authorization, a revoked grant or a signed-out Discord browser can still require interaction. Adding the bot to a server has its own permission approval.
 

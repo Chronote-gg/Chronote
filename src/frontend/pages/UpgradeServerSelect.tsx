@@ -50,11 +50,13 @@ const FEATURES = {
     "20 recording hours per rolling week",
     meetingLengthFeature("basic"),
     "Ask across accessible meeting history",
+    "Live voice mode",
   ],
   pro: [
     "No weekly recording limit",
     meetingLengthFeature("pro"),
     "Ask across accessible meeting history",
+    "Live voice mode",
   ],
 };
 
@@ -311,7 +313,7 @@ function UpgradePlanCards({
         ctaDisabled={upgradeActionDisabled(
           authState === "unauthenticated",
           authLoading,
-          Boolean(basicPlan),
+          Boolean(basicPlan) && shownOffer.status !== "unavailable",
           pricingFetching,
           basicActionEnabled,
         )}
@@ -473,6 +475,7 @@ export default function UpgradeServerSelect({
   const { offer, retryCheckout, refreshOffers } = promotion;
   return (
     <Container
+      className={classes.purchase}
       size={1040}
       py={{ base: "md", md: "xl" }}
       px={0}

@@ -3,7 +3,7 @@ import "./mocks/mockRouter";
 import "./mocks/trpc";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
-import Home from "../../src/frontend/pages/Home";
+import Upgrade from "../../src/frontend/pages/Upgrade";
 import Billing from "../../src/frontend/pages/Billing";
 import UpgradeServerSelect from "../../src/frontend/pages/UpgradeServerSelect";
 import {
@@ -135,8 +135,24 @@ function expose(ratio = 1) {
     ),
   );
 }
+test("a public offer reached from Home has no server attribution", () => {
+  authState.state = "unauthenticated";
+  setRouteSearch({ source: "homepage_pricing" });
+  renderWithMantine(<Upgrade />);
+  expose(0.75);
+  expect(track).not.toHaveBeenCalledWith(
+    "basic_intro_offer_exposed",
+    expect.anything(),
+  );
+  expose();
+  expect(track).toHaveBeenCalledWith("basic_intro_offer_exposed", {
+    surface: "upgrade",
+    offer: "basic_intro_v1",
+    interval: "month",
+    event_version: 1,
+  });
+});
 test.each([
-  ["homepage_pricing", Home],
   ["upgrade", UpgradeServerSelect],
   ["portal_billing", Billing],
 ] as const)(

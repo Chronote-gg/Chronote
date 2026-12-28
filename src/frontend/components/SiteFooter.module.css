@@ -1,3 +1,8 @@
+:global([data-mantine-color-scheme="light"]) .standard {
+  --mantine-color-dimmed: var(--mantine-color-gray-7);
+  --mantine-color-anchor: var(--mantine-color-brand-7);
+}
+
 .compact {
   container-type: inline-size;
   color: var(--mantine-color-dimmed);

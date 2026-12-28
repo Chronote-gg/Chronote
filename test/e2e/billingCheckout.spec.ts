@@ -387,8 +387,8 @@ test("homepage plan link reaches the same comparison without auto-checkout", asy
 }) => {
   await useFreeBilling(page);
   await page.goto("/#plans");
-  await page.getByTestId("home-cta-pro").click();
-  await expect(page).toHaveURL(/upgrade\/select-server.*plan=pro/);
+  await page.getByRole("link", { name: "See pricing" }).click();
+  await expect(page).toHaveURL(/\/upgrade\?source=homepage_pricing$/);
   await expect(page.getByTestId("upgrade-plan-free")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue with Pro" }),

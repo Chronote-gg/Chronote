@@ -25,8 +25,10 @@
   --primary-action: #acaaff;
   --action-label: #101023;
 }
-.landing {
+.website {
   --gutter: clamp(24px, 6.1vw, 112px);
+}
+.landing {
   min-height: 100dvh;
   background: var(--page);
 }
@@ -70,7 +72,9 @@
   text-underline-offset: 4px;
 }
 .header,
-.lead {
+.lead,
+.planSummary,
+.website footer {
   width: min(calc(100% - 2 * var(--gutter)), 1232px);
   margin-inline: auto;
 }
@@ -606,7 +610,7 @@
   }
 }
 @media (max-width: 1080px) {
-  .landing {
+  .website {
     --gutter: 4vw;
   }
   .lead {
@@ -673,7 +677,7 @@
   }
 }
 @media (max-width: 700px) {
-  .landing {
+  .website {
     --gutter: clamp(16px, 5vw, 32px);
   }
   .header {
@@ -726,8 +730,18 @@
   }
 }
 @media (max-width: 389px) {
-  .header .plans {
+  .website footer :global(.mantine-Group-root) {
+    column-gap: 10px;
+  }
+  .portal svg {
     display: none;
+  }
+  .header nav {
+    gap: 9px;
+    font-size: 13px;
+  }
+  .brand {
+    font-size: 17px;
   }
   .brand img {
     width: 28px;
@@ -787,9 +801,9 @@
   --mantine-color-anchor: var(--link-color);
   background: var(--page);
 }
-.website footer {
-  max-width: 1264px;
-  margin: auto;
+.website footer :global(.mantine-Container-root) {
+  width: 100%;
+  padding-inline: 0;
 }
 .website footer a {
   color: var(--link-color);
@@ -800,48 +814,115 @@
 .website footer :global(.mantine-Divider-root) {
   border-color: var(--panel-edge);
 }
-.plansSection {
+.landing .freeLimits {
+  margin-top: 14px;
+  color: var(--muted-ink);
+  font-size: clamp(14px, 2vw, 15px);
+  text-wrap: balance;
+}
+.planSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr);
+  column-gap: 6%;
   border-top: 1px solid var(--panel-edge);
-  --mantine-primary-color-filled: #5355be;
-  --mantine-primary-color-filled-hover: #484ba7;
+  margin-top: clamp(24px, 5vw, 64px);
+  padding-block: clamp(28px, 4vw, 50px) 12px;
 }
-.plansSection :global(.mantine-Paper-root) {
-  border-color: var(--panel-edge);
-  background-color: var(--page);
-  background-image: none;
-}
-.plansSection tr {
-  border-color: var(--panel-edge);
-}
-.plansSection .primaryPlan:not(:disabled) {
-  background: var(--primary-action);
-  color: var(--action-label);
-}
-.plansSection .primaryPlan:not(:disabled):hover {
-  filter: brightness(1.08);
-}
-.period h2 {
+.planSummary h2 {
+  font-size: clamp(24px, 2.35vw, 32px);
+  font-weight: 635;
+  line-height: 1.18;
   letter-spacing: -0.04em;
+  text-wrap: balance;
 }
-.period :global(.mantine-SegmentedControl-root) {
-  background: var(--soft);
-  border-color: var(--panel-edge);
+.planSummary h2 span {
+  white-space: nowrap;
 }
-.period :global(.mantine-SegmentedControl-label) {
+.planSummary p {
+  margin-top: 8px;
+  font-size: 15px;
   color: var(--muted-ink);
 }
-.period :global(.mantine-SegmentedControl-label[data-active]) {
-  color: var(--ink);
+.planSummary dl {
+  width: 100%;
+  max-width: 530px;
+  justify-self: end;
+  align-self: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
 }
-.period :global(.mantine-SegmentedControl-indicator) {
-  background: var(--page);
+.planSummary dl div + div {
+  border-inline-start: 1px solid var(--panel-edge);
+  padding-inline-start: clamp(20px, 3vw, 48px);
 }
-@media (max-width: 500px) {
-  .website .period {
-    justify-content: center;
+.planSummary dt {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted-ink);
+}
+.planSummary dd {
+  margin: 4px 0 0;
+  font-size: clamp(20px, 1.9vw, 25px);
+  font-weight: 605;
+  line-height: 1.24;
+  letter-spacing: -0.035em;
+}
+.planSummary .seePricing {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-self: start;
+  min-height: 44px;
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--link-color);
+}
+.seePricing:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 970px) {
+  .planSummary {
+    grid-template-columns: 1fr auto;
+    column-gap: 24px;
   }
-  .period h2 {
-    flex: 1 0 100%;
-    text-align: center;
+  .planSummary dl {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .planSummary dl div {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    align-items: baseline;
+  }
+  .planSummary dl div + div {
+    border: 0;
+    padding: 0;
+  }
+  .planSummary dd {
+    margin: 0;
+  }
+}
+@media (max-width: 700px) {
+  .website footer {
+    max-width: 495px;
+  }
+  .planSummary {
+    grid-template-columns: 1fr;
+    max-width: 495px;
+    margin-top: 0;
+    padding-bottom: 0;
+  }
+  .planSummary dl {
+    margin-block: 22px 8px;
+  }
+  .planSummary p {
+    font-size: 14px;
+  }
+  .landing .freeLimits {
+    margin-top: 12px;
+    font-size: clamp(13px, 3.55vw, 15px);
   }
 }

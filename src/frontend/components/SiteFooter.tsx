@@ -105,7 +105,7 @@ export function SiteFooter({ variant = "default" }: SiteFooterProps) {
   }
 
   return (
-    <Stack gap="md" mt="xl">
+    <Stack className={styles.standard} gap="md" mt="xl">
       <Divider />
       {content}
     </Stack>
