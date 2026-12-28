@@ -31,9 +31,9 @@ Chronote's primary interface. All meeting controls, notes, and interactions happ
 
 ### Remote MCP
 
-Chronote exposes a read-only MCP (Model Context Protocol) endpoint for AI assistants and agents. It uses OAuth with Discord sign-in and respects the same meeting access rules as the portal.
+Connect an AI assistant to find meetings and read notes you can access in Chronote. Sign in with Discord and review what the assistant requests. Reading transcripts and starting or stopping recordings require additional permission.
 
-See [Remote MCP](/integrations/remote-mcp) for setup and available tools.
+Use **Workspace → Connect an AI assistant** in the portal or open the [Remote MCP setup guide](./remote-mcp.md).
 
 ## Integration principles
 
