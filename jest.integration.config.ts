@@ -26,12 +26,15 @@ process.env.AWS_REGION = "local";
 const config: Config.InitialOptions = {
   preset: "ts-jest",
   transform: {
-    "^.+\\.(ts|tsx)$": "ts-jest",
+    // DIAGNOSTIC ONLY, do not merge: ts-jest wrapped to time each transform.
+    "^.+\\.(ts|tsx)$": "<rootDir>/test/deployment/diagTransformer.cjs",
     "^.+\\.(js|jsx|mjs)$": "babel-jest",
   },
   transformIgnorePatterns: ["node_modules/(?!cockatiel/)"],
   testEnvironment: "node",
   setupFiles: ["<rootDir>/test/deployment/integrationSetup.ts"],
+  // DIAGNOSTIC ONLY, do not merge.
+  setupFilesAfterEnv: ["<rootDir>/test/deployment/integrationDiagnostics.ts"],
   testMatch: ["**/test/**/*.integration.test.ts"],
   testTimeout: 180000,
   collectCoverage: false,
