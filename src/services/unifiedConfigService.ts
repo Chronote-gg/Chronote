@@ -36,11 +36,9 @@ type OverrideMaps = {
   meeting: Map<string, unknown>;
 };
 
-// Meeting and server snapshots can be visible outside the guilds named in these settings.
+// Snapshots can be visible outside the server named in the demo configuration.
 const SNAPSHOT_CONFIG_ENTRIES = CONFIG_REGISTRY.filter(
-  (entry) =>
-    entry.key !== CONFIG_KEYS.demo.channels &&
-    entry.key !== CONFIG_KEYS.features.fourHourMeetingGuilds,
+  (entry) => entry.key !== CONFIG_KEYS.demo.channels,
 );
 
 const EMPTY_MAP = new Map<string, unknown>();

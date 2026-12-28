@@ -8,11 +8,9 @@
  *   npx ts-node scripts/retry-meeting-processing.ts --from <iso> --to <iso> \
  *     --operator-user-id <discordUserId> [--guild-id <id>] [--apply]
  *
- * The window matches each meeting's start time, not the time its processing
- * failed, and both ends are inclusive. A meeting can run for up to the
- * 2 hour maximum meeting duration before it is processed, so move --from back
- * by 2 hours from the incident start to catch meetings already running when
- * it began.
+ * The window includes meetings that started at or between the two timestamps.
+ * To include Discord meetings already in progress when the incident began,
+ * set --from at least 4 hours before the incident start.
  *
  * The default is a dry run. With --apply the exit code is 1 when any
  * request was not queued, and a final line tallies results by kind. It needs

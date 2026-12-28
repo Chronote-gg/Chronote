@@ -92,17 +92,17 @@ If an auto-recorded meeting produces too little content (e.g., someone briefly j
 
 ## Meeting duration limit
 
-Free servers can record up to 90 minutes per meeting. Basic and Pro servers
-can record up to 2 hours. Selected Basic and Pro servers in the four-hour
-pilot can record up to 4 hours per meeting. When a meeting reaches its limit,
-Chronote ends the recording and starts processing it.
+Free servers can record up to 90 minutes per Discord meeting. Basic and Pro
+servers can record up to 4 hours. Chronote sets the limit when recording
+starts. When the meeting reaches that limit, Chronote stops recording and
+starts processing it.
 
 ## Weekly minutes limit
 
-Free and Basic have rolling seven-day recording allowances. If a server reaches
-its allowance, new meetings can start once enough older recording time falls
-outside that window. Chronote posts a warning when the server approaches or
-reaches its allowance. Basic's 20-hour allowance also applies during the pilot.
+Free includes 4 hours of recording per rolling seven days and Basic includes
+20 hours. Pro has no weekly limit. Chronote warns the server when it approaches
+or reaches its allowance. Once the server reaches its allowance, new meetings
+can start when enough older recording time falls outside that window.
 
 ## Context and quality factors
 

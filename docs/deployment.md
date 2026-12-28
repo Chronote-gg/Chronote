@@ -41,7 +41,7 @@ An eligible worker picks up those meetings on its next finisher scan. A worker t
 
 Protection covers captures only, never processing.
 
-- Before joining voice for a recording, a worker asks ECS for task protection that expires 10 minutes after the latest moment any of its leases may be renewed. A lease is never renewed past the meeting duration cap plus 15 minutes, so protection ends at most 25 minutes after the cap. For a full four-hour pilot meeting, that is 265 minutes after start.
+- Before joining voice for a recording, a worker asks ECS for task protection that expires 10 minutes after the latest moment any of its leases may be renewed. A lease is never renewed past the meeting duration cap plus 15 minutes, so protection ends at most 25 minutes after the cap. For a full four-hour meeting, that is 265 minutes after start.
 - While a capture is live and the call has not succeeded, the worker retries once a minute. It publishes the confirmed expiry as `protectedUntil` in its registry item.
 - It never extends protection without an unexpired lease, whatever the process believes about its captures.
 - When its last capture closes it clears protection, retrying until the call succeeds.
@@ -272,7 +272,7 @@ task definition without the worker environment variables. Keep both Lambdas and
 the mapping until pending jobs settle, then remove the digest through a separate
 reviewed plan.
 
-#### Four-hour meeting pilot
+#### Four-hour Discord meetings
 
 Deploy recovery readers that understand both cumulative and incremental
 transcript checkpoints before deploying a writer that emits incremental
@@ -285,13 +285,9 @@ legacy reader until all writers emit deltas and no recoverable meeting still
 depends on a cumulative snapshot, including failed meetings eligible for
 manual retry. Migrate affected checkpoints if they still need recovery.
 
-After the compatible reader, writer, and longer drain are deployed, a
-superadmin can list selected Basic and Pro server IDs under **Four-hour meeting
-pilot** in global configuration. The list is empty by default. Basic servers
-keep their 20-hour rolling weekly allowance and the existing admission check
-when starting a meeting. Changes apply when a new meeting starts. Clear the
-list to restore the normal limit for future meetings without interrupting an
-active pilot meeting.
+New Discord recordings on Basic and Pro have a four-hour limit. Workers ignore
+the retired pilot list in AppConfig. Recordings already in progress keep the
+limit set when they started.
 
 The backend needs a five-hour AWS session for the drain. Apply
 the deployment role's new maximum session duration in each environment before
