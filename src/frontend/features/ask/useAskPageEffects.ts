@@ -9,6 +9,7 @@ import type { ListMode } from "../../utils/askLinks";
 import { resolveNextConversationId } from "./askPageState";
 
 type AskPageEffectsOptions = {
+  autoSelect: boolean;
   focusReady?: boolean;
   selectedGuildId: string | null;
   askAccessAllowed: boolean;
@@ -143,7 +144,8 @@ const canAllowMissingFromList = ({
 >) => {
   if (!activeConversation || activeConversation.id !== activeId) return false;
   if (listMode === "shared") return true;
-  return listMode === "archived" && Boolean(activeConversation.archivedAt);
+  // A newly opened thread can be readable before it appears in the history list.
+  return (listMode === "archived") === Boolean(activeConversation.archivedAt);
 };
 
 const syncActiveConversation = ({
@@ -238,6 +240,7 @@ const requestInputFocus = (
 
 export const useAskPageEffects = ({
   focusReady = true,
+  autoSelect,
   selectedGuildId,
   askAccessAllowed,
   listMode,
@@ -354,6 +357,7 @@ export const useAskPageEffects = ({
   }, [listMode]);
 
   useEffect(() => {
+    if (!autoSelect) return;
     syncActiveConversation({
       selectedGuildId,
       askAccessAllowed,
@@ -371,6 +375,7 @@ export const useAskPageEffects = ({
       navigateToConversation,
     });
   }, [
+    autoSelect,
     selectedGuildId,
     askAccessAllowed,
     listMode,

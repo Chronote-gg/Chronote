@@ -1,0 +1,46 @@
+.workspace {
+  --mantine-font-family: var(--font-sans);
+  --mantine-font-family-headings: var(--font-sans);
+  --mantine-color-dimmed: #565972;
+  --mantine-color-anchor: #504dc2;
+  --mantine-primary-color-filled: #5457c5;
+  --mantine-primary-color-filled-hover: #484ba7;
+  --surface-border: #dde0ed;
+  --surface-soft: #eff0fa;
+  --surface-panel: white;
+}
+:global([data-mantine-color-scheme="dark"]) .workspace {
+  --mantine-color-text: #f2f2fc;
+  --mantine-color-dimmed: #b1b5ce;
+  --mantine-color-anchor: #bdbdff;
+  --mantine-color-default: #202438;
+  --mantine-color-default-hover: #2d314b;
+  --mantine-color-default-border: #454961;
+  --mantine-color-dark-4: #424862;
+  --mantine-color-dark-5: #2e334a;
+  --mantine-color-dark-6: #1c2032;
+  --mantine-color-dark-7: #141827;
+  --surface-border: #30354b;
+  --surface-soft: #1c2134;
+  --surface-panel: #161a2a;
+}
+.workspace :global(.mantine-AppShell-header) {
+  box-shadow: none;
+}
+.workspace :is(h1, h2) {
+  letter-spacing: -0.035em;
+}
+.workspace :global(.mantine-Input-input) {
+  border-color: var(--mantine-color-default-border);
+}
+.workspace :global(.mantine-Input-input):focus {
+  border-color: var(--mantine-primary-color-filled);
+}
+.workspace :global(.mantine-AppShell-navbar) :global(.mantine-NavLink-root) {
+  padding-block: 5px;
+}
+@media (min-width: 48em) and (max-height: 800px) {
+  .workspace :global(.mantine-AppShell-navbar) :global(.mantine-NavLink-root) {
+    padding-block: 3px;
+  }
+}

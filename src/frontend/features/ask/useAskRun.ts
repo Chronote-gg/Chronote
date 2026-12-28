@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { trpc } from "../../services/trpc";
-import type { AskConversation, AskMessage } from "../../../types/ask";
+import type {
+  AskConversation,
+  AskMessage,
+  AskMeetingSelection,
+} from "../../../types/ask";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../trpc/router";
 
@@ -14,7 +18,7 @@ type Send = {
   serverId: string;
   conversationId?: string;
   question: string;
-  contextMeetingIds?: string[];
+  contextMeetingIds?: AskMeetingSelection[];
 };
 type Snapshot = inferRouterOutputs<AppRouter>["ask"]["startRun"];
 type Scope = {

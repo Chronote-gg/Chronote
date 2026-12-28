@@ -2,9 +2,8 @@ import { describe, expect, test } from "@jest/globals";
 import { DEFAULT_THEME } from "@mantine/core";
 import {
   appBackground,
-  portalBackground,
   shellBorder,
-  uiGradients,
+  uiSurfaces,
 } from "../../src/frontend/uiTokens";
 
 describe("uiTokens", () => {
@@ -22,9 +21,8 @@ describe("uiTokens", () => {
     expect(appBackground(DEFAULT_THEME, false)).toBe(
       DEFAULT_THEME.colors.gray[0],
     );
-    expect(uiGradients.billingPanel(true)).not.toBe(
-      uiGradients.billingPanel(false),
+    expect(uiSurfaces.softBackground(true)).not.toBe(
+      uiSurfaces.softBackground(false),
     );
-    expect(portalBackground(true)).not.toBe(portalBackground(false));
   });
 });

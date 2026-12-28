@@ -116,9 +116,7 @@ const mockUser: AuthedProfile = {
 } as AuthedProfile;
 
 function buildDefaultStore(): MockStore {
-  const fixedNowIso = process.env.MOCK_FIXED_NOW;
-  const fixedNowMs = fixedNowIso ? Date.parse(fixedNowIso) : Number.NaN;
-  const baseNowMs = Number.isFinite(fixedNowMs) ? fixedNowMs : Date.now();
+  const baseNowMs = config.mock.fixedNowMs ?? Date.now();
   const baseNowIso = new Date(baseNowMs).toISOString();
   const permissions = (BigInt(MANAGE_GUILD) | BigInt(ADMIN)).toString();
   const userGuilds: DiscordGuild[] = [

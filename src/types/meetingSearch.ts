@@ -4,6 +4,7 @@ export type MeetingRef = { serverId: string; id: string };
 export type MeetingSearchPrincipal = {
   userId: string;
   scope?: MeetingBrowseScope;
+  forAsk?: boolean;
   restriction?: McpTokenRestriction;
   serverIds: string[];
   channelId?: string;

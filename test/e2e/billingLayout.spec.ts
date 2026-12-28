@@ -11,7 +11,7 @@ test("mobile Home stacks complete plans and keeps direct purchase actions", asyn
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await useIntroBilling(page);
-  await page.goto("/");
+  await page.goto("/#plans");
   const cards = page.getByTestId("home-pricing-cards");
   await expect(cards).toBeVisible();
   const values = [
@@ -105,7 +105,7 @@ test("mobile Home stacks complete plans and keeps direct purchase actions", asyn
   await expect(page).toHaveURL(
     /plan=pro.*interval=month.*source=homepage_pricing/,
   );
-  await page.goto("/");
+  await page.goto("/#plans");
   await page
     .getByTestId("home-billing-period")
     .getByText("Annual", { exact: true })
@@ -227,7 +227,7 @@ for (const width of [390, 1280]) {
       status: "unavailable",
     };
     await useIntroBilling(page, options);
-    await page.goto("/");
+    await page.goto("/#plans");
     await expect(page.getByTestId("home-cta-pro")).toBeEnabled();
     await expect(page.getByTestId("home-cta-basic")).toBeDisabled();
     options.status = "inactive";

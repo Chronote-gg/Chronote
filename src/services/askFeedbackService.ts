@@ -1,4 +1,5 @@
 import { getFeedbackRepository } from "../repositories/feedbackRepository";
+import { ALL_MEETINGS } from "../types/ask";
 import { captureEvent } from "./analyticsService";
 import type {
   FeedbackRating,
@@ -68,7 +69,7 @@ export async function submitAskFeedback(params: {
 
   captureEvent("feedback_submitted", {
     userId: params.userId,
-    guildId: params.guildId,
+    guildId: params.guildId === ALL_MEETINGS ? undefined : params.guildId,
     properties: {
       target: "ask_answer",
       rating: params.rating,

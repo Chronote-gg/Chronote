@@ -1,6 +1,7 @@
 import type {
   AskConversation,
   AskConversationVisibility,
+  AskHistoryEntry,
   AskMessage,
   AskSharedConversation,
 } from "../../../types/ask";
@@ -43,13 +44,26 @@ const pickExistingOrFirst = <T>(
   return items[0] ? getId(items[0]) : null;
 };
 
-export const prependOptimisticConversation = (
-  conversations: AskConversation[],
-  optimisticConversation: AskConversation | null,
-): AskConversation[] =>
-  optimisticConversation
-    ? [optimisticConversation, ...conversations]
-    : conversations;
+export type AskHistoryRow = AskHistoryEntry & { sourceLabel?: string };
+
+export function historyRows(
+  conversations: AskHistoryEntry[],
+  labels: Map<string, string> | null,
+  query: string,
+): AskHistoryRow[] {
+  const rows = conversations.map((chat) => ({
+    ...chat,
+    sourceLabel: labels
+      ? (labels.get(chat.serverId) ?? "Unavailable server")
+      : undefined,
+  }));
+  return filterConversationsByQuery({
+    query,
+    source: rows,
+    toSearchText: (chat) =>
+      [chat.title, chat.summary, chat.sourceLabel].join(" "),
+  });
+}
 
 export const filterConversationsByQuery = <T>(options: {
   query: string;
@@ -57,8 +71,8 @@ export const filterConversationsByQuery = <T>(options: {
   toSearchText: (item: T) => string;
 }): T[] => {
   const { query, source, toSearchText } = options;
-  if (!query) return source;
-  const needle = query.toLowerCase();
+  const needle = query.trim().toLowerCase();
+  if (!needle) return source;
   return source.filter((item) =>
     toSearchText(item).toLowerCase().includes(needle),
   );

@@ -1,6 +1,9 @@
 import { Button, Modal, Pill, Stack, Text } from "@mantine/core";
+import styles from "./AskStartingState.module.css";
 import {
   AskStartingState,
+  contextKey,
+  contextSourceLabel,
   type AskStartingStateProps,
   type AskContextMeeting,
 } from "./AskStartingState";
@@ -80,12 +83,14 @@ export function AskContextAction({
 }
 export function AskContextChips({
   meetings,
+  sources,
   listMode,
   isArchived,
   pending,
   onRemove,
 }: {
   meetings: AskContextMeeting[];
+  sources?: AskStartingStateProps["sources"];
   listMode: ListMode;
   isArchived: boolean;
   pending: boolean;
@@ -98,16 +103,37 @@ export function AskContextChips({
         Included with your next question as meeting context
       </Text>
       <Pill.Group>
-        {meetings.map((meeting) => (
-          <Pill
-            key={meeting.id}
-            withRemoveButton
-            onRemove={() => onRemove(meeting.id)}
-            disabled={pending}
-          >
-            {meeting.title}
-          </Pill>
-        ))}
+        {meetings.map((meeting) => {
+          const source = contextSourceLabel(meeting.serverId, sources);
+          const description = source
+            ? `${meeting.title} · ${source}`
+            : meeting.title;
+          return (
+            <Pill
+              key={contextKey(meeting)}
+              title={description}
+              withRemoveButton
+              removeButtonProps={{
+                "aria-hidden": false,
+                tabIndex: 0,
+                disabled: pending,
+                "aria-label": `Remove ${description} from context`,
+              }}
+              onRemove={() => onRemove(contextKey(meeting))}
+              disabled={pending}
+            >
+              <span className={styles.chip}>
+                <span>{meeting.title}</span>
+                {source && (
+                  <>
+                    {" "}
+                    · <span>{source}</span>
+                  </>
+                )}
+              </span>
+            </Pill>
+          );
+        })}
       </Pill.Group>
     </Stack>
   );

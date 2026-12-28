@@ -1,10 +1,23 @@
+import {
+  ALL_MEETINGS,
+  askMeetingKey,
+  askMeetingRef,
+  matchesAskScope,
+  type AskMeetingSelection,
+} from "../../types/ask";
+import {
+  readAccountAskMeeting,
+  resolveAskPrincipal,
+  resolveAskSettings,
+} from "../../services/askAccessService";
+import { privateAskProcedure, serverAskProcedure } from "../askProcedure";
+import { readAskReferences } from "./accessibleGuildMeetings";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
 import { ensureUserCanAccessMeeting } from "../../services/meetingAccessService";
 import { watchGuildAccess } from "../../services/guildAccessWatch";
 import { resolveGuildReader } from "../../services/guildReaderService";
 import { isAskRunActive } from "../../types/askRun";
 import type { AuthedProfile, TrpcContext } from "../context";
-import { config } from "../../services/configService";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   getAskApplicationRunByRequest,
@@ -18,7 +31,6 @@ import {
 } from "../../services/meetingSearchService";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { CONFIG_KEYS } from "../../config/keys";
 import {
   askWithConversation,
   getAskConversationWithMessages,
@@ -30,37 +42,31 @@ import {
   setAskConversationVisibility,
 } from "../../services/askConversationService";
 import {
-  getSnapshotBoolean,
-  getSnapshotEnum,
-  resolveConfigSnapshot,
-} from "../../services/unifiedConfigService";
-import {
   ensureManageGuildWithUserToken,
   type GuildSessionCache,
 } from "../../services/guildAccessService";
 import { isDiscordRateLimitedError } from "../../services/discordRateLimitError";
-import { guildMemberProcedure, publicProcedure, router } from "../trpc";
+import { publicProcedure, router } from "../trpc";
 import { PERMISSION_REASONS } from "../permissions";
 
-const resolveAskSettings = async (guildId: string) => {
-  const snapshot = await resolveConfigSnapshot({ guildId }, { strict: true });
-  const askMembersEnabled = getSnapshotBoolean(
-    snapshot,
-    CONFIG_KEYS.ask.membersEnabled,
-  );
-  const askSharingPolicy =
-    getSnapshotEnum(snapshot, CONFIG_KEYS.ask.sharingPolicy, [
-      "off",
-      "server",
-      "public",
-    ]) ?? "server";
-  return {
-    askMembersEnabled,
-    askSharingPolicy,
-    agentEnabled: config.mock.enabled || config.ask.agentEnabled,
-    searchEnabled: config.mock.enabled || config.search.enabled,
-  };
-};
+const meetingRef = z.object({
+  serverId: z.string().min(1),
+  id: z.string().min(1),
+});
+const contextSelections = z
+  .array(z.union([z.string().min(1), meetingRef]))
+  .max(3);
+
+function validateContext(
+  serverId: string,
+  selections: AskMeetingSelection[] = [],
+) {
+  if (selections.some((selection) => !matchesAskScope(serverId, selection)))
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Selected meeting is not available in this scope.",
+    });
+}
 
 const resolveAskAccess = async (options: {
   accessToken: string;
@@ -69,6 +75,7 @@ const resolveAskAccess = async (options: {
   session?: GuildSessionCache;
 }) => {
   const settings = await resolveAskSettings(options.guildId);
+  if (options.guildId === ALL_MEETINGS) return { settings, isManager: false };
   let isManager = false;
   const manageCheck = await ensureManageGuildWithUserToken(
     options.accessToken,
@@ -126,24 +133,24 @@ const ensureSharingAllowed = (
   }
 };
 
-const settings = guildMemberProcedure
-  .input(z.object({ serverId: z.string() }))
-  .query(async ({ input }) => resolveAskSettings(input.serverId));
+const settings = privateAskProcedure.query(async ({ input }) =>
+  resolveAskSettings(input.serverId),
+);
 
-const ask = guildMemberProcedure
+const ask = privateAskProcedure
   .input(
     z.object({
-      serverId: z.string(),
       question: z.string().min(1),
       conversationId: z.string().optional(),
       tags: z.array(z.string()).optional(),
       scope: z.enum(["guild", "channel"]).optional(),
       channelId: z.string().optional(),
-      contextMeetingIds: z.array(z.string().min(1)).max(3).optional(),
+      contextMeetingIds: contextSelections.optional(),
     }),
   )
   .mutation(async ({ ctx, input }) => {
     await resolveAskRouteAccess(ctx, input.serverId);
+    validateContext(input.serverId, input.contextMeetingIds);
     try {
       const result = await askWithConversation({
         userId: ctx.user.id,
@@ -169,18 +176,13 @@ const ask = guildMemberProcedure
     }
   });
 
-const listConversations = guildMemberProcedure
-  .input(z.object({ serverId: z.string() }))
-  .query(async ({ ctx, input }) => {
-    await resolveAskRouteAccess(ctx, input.serverId);
-    const conversations = await listAskConversations(
-      ctx.user.id,
-      input.serverId,
-    );
-    return { conversations };
-  });
+const listConversations = privateAskProcedure.query(async ({ ctx, input }) => {
+  await resolveAskRouteAccess(ctx, input.serverId);
+  const conversations = await listAskConversations(ctx.user.id, input.serverId);
+  return { conversations };
+});
 
-const listSharedConversations = guildMemberProcedure
+const listSharedConversations = serverAskProcedure
   .input(z.object({ serverId: z.string() }))
   .query(async ({ ctx, input }) => {
     const { settings } = await resolveAskRouteAccess(ctx, input.serverId);
@@ -192,8 +194,8 @@ const listSharedConversations = guildMemberProcedure
     return { conversations };
   });
 
-const getConversation = guildMemberProcedure
-  .input(z.object({ serverId: z.string(), conversationId: z.string() }))
+const getConversation = privateAskProcedure
+  .input(z.object({ conversationId: z.string() }))
   .query(async ({ ctx, input }) => {
     await resolveAskRouteAccess(ctx, input.serverId);
     const result = await getAskConversationWithMessages(
@@ -210,7 +212,7 @@ const getConversation = guildMemberProcedure
     return result;
   });
 
-const getSharedConversation = guildMemberProcedure
+const getSharedConversation = serverAskProcedure
   .input(z.object({ serverId: z.string(), conversationId: z.string() }))
   .query(async ({ ctx, input }) => {
     const { settings } = await resolveAskRouteAccess(ctx, input.serverId);
@@ -252,10 +254,9 @@ const getPublicConversation = publicProcedure
     return result;
   });
 
-const rename = guildMemberProcedure
+const rename = privateAskProcedure
   .input(
     z.object({
-      serverId: z.string(),
       conversationId: z.string(),
       title: z.string().min(1).max(120),
     }),
@@ -277,7 +278,7 @@ const rename = guildMemberProcedure
     return { conversation: updated };
   });
 
-const setVisibility = guildMemberProcedure
+const setVisibility = serverAskProcedure
   .input(
     z.object({
       serverId: z.string(),
@@ -307,10 +308,9 @@ const setVisibility = guildMemberProcedure
     return { conversation: updated };
   });
 
-const setArchived = guildMemberProcedure
+const setArchived = privateAskProcedure
   .input(
     z.object({
-      serverId: z.string(),
       conversationId: z.string(),
       archived: z.boolean(),
     }),
@@ -333,16 +333,12 @@ const setArchived = guildMemberProcedure
   });
 
 const runAddress = z.object({
-  serverId: z.string().min(1),
   conversationId: z.string().min(1).max(128),
   runId: z.string().min(1).max(128),
 });
 const searchFilters = z.object({
   serverIds: z.array(z.string().min(1)).nonempty().optional(),
-  meetingIds: z
-    .array(z.object({ serverId: z.string().min(1), id: z.string().min(1) }))
-    .nonempty()
-    .optional(),
+  meetingIds: z.array(meetingRef).nonempty().optional(),
   from: z.string().datetime().optional(),
   before: z.string().datetime().optional(),
   channelId: z.string().min(1).optional(),
@@ -350,18 +346,31 @@ const searchFilters = z.object({
   archive: z.enum(["active", "all", "archived"]).optional(),
 });
 
-const contextAccess = guildMemberProcedure
+const contextAccess = privateAskProcedure
   .input(
     z.object({
-      serverId: z.string().min(1),
-      meetingIds: z.array(z.string().min(1)).min(1).max(3),
+      meetingIds: contextSelections.min(1),
     }),
   )
   .query(async ({ ctx, input }) => {
     const guildId = input.serverId;
     await resolveAskRouteAccess(ctx, guildId);
+    validateContext(guildId, input.meetingIds);
     const allowed: string[] = [];
-    for (const id of new Set(input.meetingIds)) {
+    for (const selection of input.meetingIds) {
+      const ref = askMeetingRef(guildId, selection);
+      if (guildId === ALL_MEETINGS) {
+        if (
+          await readAccountAskMeeting(
+            ctx.user.id,
+            ref,
+            ctx.meetingAccessContext,
+          )
+        )
+          allowed.push(askMeetingKey(ref));
+        continue;
+      }
+      const { id } = ref;
       const meeting = await getMeetingHistoryRepository().getStrong({
         guildId,
         channelId_timestamp: id,
@@ -374,17 +383,32 @@ const contextAccess = guildMemberProcedure
         purpose: "browse",
         accessContext: ctx.meetingAccessContext,
       });
-      if (access) allowed.push(id);
+      if (access) allowed.push(askMeetingKey(selection));
     }
     return allowed;
   });
 
+function watchAskAccess(serverId: string, userId: string) {
+  if (serverId === ALL_MEETINGS) return null;
+  return watchGuildAccess(serverId, async () => {
+    const reader = await resolveGuildReader(serverId, userId);
+    return !!reader && reader.canBrowse;
+  });
+}
+
+async function waitForAskUpdate(signal?: AbortSignal) {
+  try {
+    await delay(1000, undefined, { signal });
+  } catch {
+    if (!signal?.aborted) throw new Error("Ask stream interrupted");
+  }
+}
+
 export const askRouter = router({
   contextAccess,
-  searchMeetings: guildMemberProcedure
+  searchMeetings: privateAskProcedure
     .input(
       z.object({
-        serverId: z.string(),
         query: z.string().min(1).max(2000),
         filters: searchFilters.optional(),
         pageSize: z.number().int().min(1).max(25).optional(),
@@ -394,14 +418,13 @@ export const askRouter = router({
     .query(async ({ ctx, input }) => {
       await resolveAskRouteAccess(ctx, input.serverId);
       return searchMeetingsForUser(
-        { userId: ctx.user.id, serverIds: [input.serverId] },
+        await resolveAskPrincipal(ctx.user.id, input.serverId),
         input,
       );
     }),
-  startRun: guildMemberProcedure
+  startRun: privateAskProcedure
     .input(
       z.object({
-        serverId: z.string(),
         conversationId: z.string().min(1).max(128),
         requestId: z.string().min(1).max(128),
         question: z.string().trim().min(1).max(10000),
@@ -417,21 +440,21 @@ export const askRouter = router({
             }
           }, "Invalid timezone")
           .optional(),
-        contextMeetingIds: z.array(z.string().min(1)).max(3).optional(),
+        contextMeetingIds: contextSelections.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       await resolveAskRouteAccess(ctx, input.serverId);
+      validateContext(input.serverId, input.contextMeetingIds);
       return startAskApplicationRun({
         ...input,
         userId: ctx.user.id,
         guildId: input.serverId,
       });
     }),
-  getRunByRequest: guildMemberProcedure
+  getRunByRequest: privateAskProcedure
     .input(
       z.object({
-        serverId: z.string(),
         conversationId: z.string().min(1).max(128),
         requestId: z.string().min(1).max(128),
       }),
@@ -444,7 +467,7 @@ export const askRouter = router({
         guildId: input.serverId,
       });
     }),
-  getRun: guildMemberProcedure
+  getRun: privateAskProcedure
     .input(runAddress)
     .query(async ({ ctx, input }) => {
       await resolveAskRouteAccess(ctx, input.serverId);
@@ -454,7 +477,7 @@ export const askRouter = router({
         guildId: input.serverId,
       });
     }),
-  stopRun: guildMemberProcedure
+  stopRun: privateAskProcedure
     .input(runAddress)
     .mutation(async ({ ctx, input }) => {
       await resolveAskRouteAccess(ctx, input.serverId);
@@ -464,7 +487,7 @@ export const askRouter = router({
         guildId: input.serverId,
       });
     }),
-  watchRun: guildMemberProcedure
+  watchRun: privateAskProcedure
     .input(runAddress)
     .subscription(async function* ({ ctx, input, signal }) {
       const address = {
@@ -472,53 +495,52 @@ export const askRouter = router({
         userId: ctx.user.id,
         guildId: input.serverId,
       };
-      const access = watchGuildAccess(input.serverId, async () => {
-        const reader = await resolveGuildReader(input.serverId, ctx.user.id);
-        return !!reader && reader.canBrowse;
-      });
+      const access = watchAskAccess(input.serverId, ctx.user.id);
       try {
         let version = "";
         while (!signal?.aborted) {
-          if (!(await access.allowed()))
+          if (access && !(await access.allowed()))
             throw new TRPCError({ code: "FORBIDDEN" });
           await resolveAskRouteAccess(ctx, input.serverId);
           const snapshot = await getAskApplicationRun(address);
-          if (!access.current()) throw new TRPCError({ code: "FORBIDDEN" });
+          if (access && !access.current())
+            throw new TRPCError({ code: "FORBIDDEN" });
           const next = JSON.stringify(snapshot);
           if (next !== version) {
             version = next;
             yield snapshot;
           }
           if (!isAskRunActive(snapshot.status)) return;
-          try {
-            await delay(1000, undefined, { signal });
-          } catch {
-            if (signal?.aborted) return;
-            throw new Error("Ask stream interrupted");
-          }
+          await waitForAskUpdate(signal);
         }
       } finally {
-        access.close();
+        access?.close();
       }
     }),
-  startingContext: guildMemberProcedure
-    .input(z.object({ serverId: z.string() }))
-    .query(async ({ ctx, input }) => {
-      await resolveAskRouteAccess(ctx, input.serverId);
-      const page = await listMeetingsForUser(
-        { userId: ctx.user.id, serverIds: [input.serverId] },
-        { pageSize: 3 },
-      );
-      return {
-        // A browse page is not a total-library count.
-        coverage: page.coverage,
-        meetings: page.meetings.map((meeting) => ({
-          id: meeting.meeting.id,
-          title: meeting.title,
-          timestamp: meeting.startedAt,
-        })),
-      };
-    }),
+  references: privateAskProcedure.query(async ({ ctx, input }) => {
+    await resolveAskRouteAccess(ctx, input.serverId);
+    return readAskReferences(ctx, input.serverId);
+  }),
+  startingContext: privateAskProcedure.query(async ({ ctx, input }) => {
+    await resolveAskRouteAccess(ctx, input.serverId);
+    const page = await listMeetingsForUser(
+      await resolveAskPrincipal(ctx.user.id, input.serverId),
+      { pageSize: 3 },
+    );
+    return {
+      // A browse page is not a total-library count.
+      coverage: page.coverage,
+      meetings: page.meetings.map((meeting) => ({
+        id: meeting.meeting.id,
+        serverId:
+          input.serverId === ALL_MEETINGS
+            ? meeting.meeting.serverId
+            : undefined,
+        title: meeting.title,
+        timestamp: meeting.startedAt,
+      })),
+    };
+  }),
   settings,
   ask,
   listConversations,

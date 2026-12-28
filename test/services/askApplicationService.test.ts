@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import { CONFIG_KEYS } from "../../src/config/keys";
+import { setConfigOverrideForScope } from "../../src/services/configOverridesService";
+import { ALL_MEETINGS } from "../../src/types/ask";
 import { currentMember } from "../../src/testSupport/meetingReader";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
@@ -236,4 +239,79 @@ it("withholds a completed run whose source is restricted during persistence", as
   } finally {
     hook.mockRestore();
   }
+});
+
+it("rechecks uncited account evidence on replay and hides the saved chat after a server disables Ask", async () => {
+  const { user, userGuilds, meetingHistoryByGuild } = getMockStore();
+  const [first, second] = userGuilds;
+  const source = meetingHistoryByGuild.get(first.id)![0];
+  source.additionalReaderIds = [user.id];
+  meetingHistoryByGuild.set(second.id, [{ ...source, guildId: second.id }]);
+  const sources = [first, second].map((guild) => ({
+    serverId: guild.id,
+    id: source.channelId_timestamp,
+  }));
+  const setPolicy = (guildId: string, enabled: boolean) =>
+    setConfigOverrideForScope(
+      { scope: "server", guildId },
+      CONFIG_KEYS.ask.membersEnabled,
+      enabled,
+      "manager",
+    );
+  await setPolicy(first.id, true);
+  await setPolicy(second.id, true);
+  const input = {
+    userId: user.id,
+    guildId: ALL_MEETINGS,
+    conversationId: "two-sources",
+    requestId: "send",
+    question: "Compare these meetings",
+  };
+  jest.mocked(answerQuestionService).mockResolvedValueOnce({
+    answer: 'Both sources <chronote:cite index="1"/>',
+    citations: [
+      { serverId: first.id, index: 1, meetingId: source.channelId_timestamp },
+    ],
+    sourceMeetingIds: [source.channelId_timestamp],
+    sourceMeetings: sources,
+  });
+  const accepted = await startAskApplicationRun(input);
+  const run = { ...input, runId: accepted.runId };
+  const { listAskConversations, getAskConversationWithMessages } =
+    await import("../../src/services/askConversationService");
+  const read = () =>
+    getAskConversationWithMessages(
+      input.userId,
+      input.guildId,
+      input.conversationId,
+    );
+  let current = accepted;
+  for (
+    let attempt = 0;
+    attempt < 30 && current.status !== "completed";
+    attempt++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    current = await getAskApplicationRun(run);
+  }
+  expect(current.result?.answer).toContain(
+    "/portal/meetings/" + first.id + "/",
+  );
+  expect((await read())?.messages[1].sourceMeetings).toEqual(sources);
+  await setPolicy(second.id, false);
+  await expect(getAskApplicationRun(run)).resolves.toMatchObject({
+    status: "failed",
+    text: "",
+    result: undefined,
+  });
+  await expect(read()).resolves.toBeUndefined();
+  expect(
+    (await listAskConversations(input.userId, input.guildId)).map(
+      (item) => item.id,
+    ),
+  ).not.toContain(input.conversationId);
+  await setPolicy(second.id, true);
+  expect((await read())?.conversation.visibility).toBe("private");
+  meetingHistoryByGuild.set(second.id, []);
+  await expect(read()).resolves.toBeUndefined();
 });

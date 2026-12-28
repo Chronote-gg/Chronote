@@ -75,3 +75,15 @@
     max-height: 18rem;
   }
 }
+
+@media (min-width: 48em) and (max-height: 800px) {
+  .grid {
+    gap: 2px;
+  }
+  .source {
+    padding-block: 3px;
+  }
+  .container {
+    max-height: min(32vh, 16rem);
+  }
+}

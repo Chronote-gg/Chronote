@@ -1,5 +1,9 @@
 import { buildQueryState, resetQueryState, type QueryState } from "./trpcState";
 import type { inferRouterOutputs } from "@trpc/server";
+import {
+  askMeetingKey,
+  type AskMeetingSelection,
+} from "../../../src/types/ask";
 import type { AppRouter } from "../../../src/trpc/router";
 export type AskSettingsData = {
   askMembersEnabled: boolean;
@@ -37,6 +41,7 @@ export function resetAskQueries() {
 }
 
 export const askQueryMocks = {
+  references: { useQuery: () => buildQueryState({ channels: [], people: [] }) },
   settings: {
     useQuery: () => ({
       ...askSettingsQuery,
@@ -46,8 +51,8 @@ export const askQueryMocks = {
   startingContext: { useQuery: () => askStartingContextQuery },
   searchMeetings: { useQuery: () => askSearchQuery },
   contextAccess: {
-    useQuery: ({ meetingIds }: { meetingIds: string[] }) =>
-      buildQueryState(meetingIds),
+    useQuery: ({ meetingIds }: { meetingIds: AskMeetingSelection[] }) =>
+      buildQueryState(meetingIds.map(askMeetingKey)),
   },
 };
 export const setAskSettingsQuery = (

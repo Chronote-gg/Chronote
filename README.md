@@ -190,8 +190,9 @@ Portal sign-in reconnects expired sessions and returns to the requested page. It
 - Vite + React 19 + Mantine 8 UI under `src/frontend/`, builds to `build/frontend/`.
 - Public product docs use Docusaurus under `apps/docs-site`, builds to `build/docs-site/`.
 - Routing/data/state: TanStack Router + TanStack Query + tRPC + Zustand.
-- Marketing site is public at `/`; the authenticated portal lives under `/portal/*`:
-  - `/portal` -> `/portal/meetings`
+- The public homepage at `/` opens the portal for signed-in visitors. The examples at `/#home` and pricing at `/#plans` remain public.
+  - `/portal` opens Home with recent meetings and a question box
+  - `/portal/ask` opens your chat history across servers and a new private chat. Choose a server to narrow both history and meeting search
   - `/portal/meetings` opens My Meetings with All time results and a Load more control
   - `/portal/meetings/:serverId/:meetingId`
   - `/portal/settings` opens Personal settings for account-owned integrations

@@ -18,7 +18,6 @@ import {
   appBackground,
   pagePaddingX,
   pagePaddingY,
-  portalBackground,
   shellBorder,
   shellFooterBackground,
   shellHeaderBackground,
@@ -96,13 +95,7 @@ export default function SuperAdminLayout() {
         />
       </AppShell.Header>
       <AppShell.Main>
-        <Box
-          py={pagePaddingY}
-          style={{
-            backgroundImage: portalBackground(isDark),
-            minHeight: "100%",
-          }}
-        >
+        <Box py={pagePaddingY} mih="100%">
           <Container size="xl" px={pagePaddingX}>
             {content}
           </Container>

@@ -19,7 +19,7 @@ import {
   RECORDING_LIMIT_SURFACES,
 } from "../utils/purchaseAnalytics";
 import MarketingLayout from "./layouts/MarketingLayout";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useAuth } from "./contexts/AuthContext";
 
 const PortalLayout = lazyRouteComponent(() => import("./layouts/PortalLayout"));
@@ -30,7 +30,7 @@ const PortalServerLayout = lazyRouteComponent(
   () => import("./layouts/PortalServerLayout"),
 );
 const ServerSelect = lazyRouteComponent(() => import("./pages/ServerSelect"));
-const Home = lazyRouteComponent(() => import("./pages/Home"));
+const Home = lazy(() => import("./pages/Home"));
 const Join = lazyRouteComponent(() => import("./pages/Join"));
 const PromoLanding = lazyRouteComponent(() => import("./pages/PromoLanding"));
 const Upgrade = lazyRouteComponent(() => import("./pages/Upgrade"));
@@ -40,6 +40,7 @@ const UpgradeServerSelect = lazyRouteComponent(
 const UpgradeSuccess = lazyRouteComponent(
   () => import("./pages/UpgradeSuccess"),
 );
+const PortalHome = lazyRouteComponent(() => import("./pages/PortalHome"));
 const MyMeetings = lazyRouteComponent(() => import("./pages/MyMeetings"));
 const PersonalUpload = lazyRouteComponent(
   () => import("./pages/PersonalUpload"),
@@ -120,10 +121,24 @@ const recordingLimitSearch = {
   limitSurface: z.enum(RECORDING_LIMIT_SURFACES).optional().catch(undefined),
 };
 
+function HomeEntry() {
+  const { state } = useAuth();
+  const { pathname, hash } = useRouterState({ select: (s) => s.location });
+  if (pathname === "/" && hash !== "home" && hash !== "plans") {
+    if (state === "unknown") return null;
+    if (state === "authenticated") return <Navigate to="/portal" replace />;
+  }
+  return (
+    <Suspense fallback={null}>
+      <Home />
+    </Suspense>
+  );
+}
+
 const homeRoute = new Route({
-  getParentRoute: () => marketingRoute,
+  getParentRoute: () => rootRoute,
   path: "/",
-  component: Home,
+  component: HomeEntry,
 });
 
 const joinSearchSchema = z.object({
@@ -234,19 +249,17 @@ const portalRoute = new Route({
   component: PortalLayout,
 });
 
-function PortalIndexRedirect() {
-  return (
-    <Navigate
-      to="/portal/meetings"
-      search={meetingBrowseSearchSchema.parse({})}
-    />
-  );
-}
-
 const portalIndexRoute = new Route({
   getParentRoute: () => portalRoute,
   path: "/",
-  component: PortalIndexRedirect,
+  component: PortalHome,
+  validateSearch: z.object({
+    range: z.coerce
+      .string()
+      .pipe(z.enum(["today", "7", "30"]))
+      .optional()
+      .catch(undefined),
+  }).parse,
 });
 
 const portalSelectRoute = new Route({
@@ -304,13 +317,22 @@ const portalLibraryRoute = new Route({
 });
 
 const askSearchSchema = z.object({
+  newChat: optionalBooleanParam,
   list: z.enum(["mine", "shared", "archived"]).optional(),
   conversationId: z.string().optional(),
+  conversationServerId: optionalStringParam,
   messageId: z.string().optional(),
   meetingId: optionalStringParam,
   eventId: optionalStringParam,
   fullScreen: optionalBooleanParam,
 }).parse;
+
+const portalAccountAskRoute = new Route({
+  getParentRoute: () => portalRoute,
+  path: "ask",
+  component: Ask,
+  validateSearch: askSearchSchema,
+});
 
 const portalAskRoute = new Route({
   getParentRoute: () => portalServerRoute,
@@ -420,8 +442,8 @@ const contactFeedbackRoute = new Route({
 });
 
 const routeTree = rootRoute.addChildren([
+  homeRoute,
   marketingRoute.addChildren([
-    homeRoute,
     joinRoute,
     promoRoute,
     upgradeRoute,
@@ -442,6 +464,7 @@ const routeTree = rootRoute.addChildren([
     portalIndexRoute,
     portalSelectRoute,
     portalMyMeetingsRoute,
+    portalAccountAskRoute,
     portalPersonalUploadRoute,
     portalPersonalSettingsRoute,
     portalMeetingDetailRoute,

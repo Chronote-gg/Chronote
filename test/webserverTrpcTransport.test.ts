@@ -66,3 +66,26 @@ test.each([true, false])(
     );
   },
 );
+
+test("the web session cookie rolls on activity with the configured lifetime", async () => {
+  config.mock.enabled = true;
+  const application = await serveWebApplication();
+  server = application.server;
+  const url = application.origin + "/api/csrf-token";
+  const initial = await fetch(url);
+  const cookie = initial.headers
+    .getSetCookie()
+    .find((value) => value.startsWith("connect.sid="));
+  expect(cookie).toBeDefined();
+  const renewed = await fetch(url, {
+    headers: { cookie: cookie!.split(";")[0] },
+  });
+  const header = renewed.headers
+    .getSetCookie()
+    .find((value) => value.startsWith("connect.sid="));
+  expect(header).toContain("HttpOnly");
+  const expires = Date.parse(/Expires=([^;]+)/.exec(header ?? "")?.[1] ?? "");
+  expect(
+    Math.abs(expires - Date.now() - config.server.sessionTtlSeconds * 1000),
+  ).toBeLessThan(3000);
+});

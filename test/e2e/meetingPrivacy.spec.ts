@@ -173,8 +173,8 @@ test("Manage Server reaches settings only and can remove a channel reader while 
   await expect(page).toHaveURL(new RegExp("/server/" + server + "/settings"));
   await expect(page.getByTestId("server-access")).toBeVisible();
   await expect(page.getByTestId("nav-ask")).toHaveAttribute(
-    "data-disabled",
-    "true",
+    "href",
+    "/portal/ask",
   );
   await page.getByRole("button", { name: "Edit Planning room" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit channel settings" });

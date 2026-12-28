@@ -25,6 +25,12 @@ const show = (overrides = {}) =>
     </MantineProvider>,
   );
 describe("Ask starting state", () => {
+  test("a ready search shows meetings directly when there is no count", () => {
+    show({ count: undefined, coverage: "ready" });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText(meeting.title)).toBeInTheDocument();
+  });
+
   test("distinguishes scope from note-bearing records and adds context without navigation", () => {
     show();
     expect(screen.getByRole("status")).toHaveTextContent(

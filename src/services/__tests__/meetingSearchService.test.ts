@@ -19,6 +19,9 @@ import { queryMeetingSearchCandidates } from "../../repositories/meetingSearchRe
 import { embedSearchText } from "../searchEmbeddingService";
 import { resolveMeetingArtifactAccess } from "../meetingArtifactAccessService";
 import { McpMeetingAccessError } from "../mcpMeetingErrors";
+import { canAskInServer } from "../askAccessService";
+
+jest.mock("../askAccessService", () => ({ canAskInServer: jest.fn() }));
 
 jest.mock("../configService", () => ({
   config: {
@@ -439,3 +442,48 @@ test.each(["x".repeat(2400), "x".repeat(1200) + "\n\n" + "x".repeat(1198)])(
     expect(passage.text).toBe(transcript.slice(0, chunk.length + 300));
   },
 );
+
+test("account Ask checks the current Ask policy before exposing a selected server meeting", async () => {
+  const account = {
+    ...principal,
+    scope: { kind: "all" as const },
+    forAsk: true,
+  };
+  jest.mocked(canAskInServer).mockResolvedValue(false);
+  await expect(
+    readMeetingNotesForUser(account, { meeting: ref }),
+  ).rejects.toMatchObject({ code: "not_available" });
+  expect(canAskInServer).toHaveBeenCalledWith(
+    principal.userId,
+    ref.serverId,
+    expect.any(Map),
+  );
+  expect(ensureMcpMeetingAccess).not.toHaveBeenCalled();
+  await expect(listMeetingsForUser(account, {})).resolves.toMatchObject({
+    meetings: [],
+  });
+  expect(listMcpMyMeetings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eligibleGuildIds: principal.serverIds,
+      browse: { scope: { kind: "all" }, attendedOnly: false },
+    }),
+  );
+});
+
+test("an empty Ask server list still allows personal meetings after the normal access check", async () => {
+  const account = {
+    userId: principal.userId,
+    serverIds: [],
+    scope: { kind: "all" as const },
+    forAsk: true,
+  };
+  await expect(
+    readMeetingNotesForUser(account, { meeting: ref }),
+  ).rejects.toMatchObject({ code: "not_available" });
+  const personal = mockPersonalMeeting();
+  await expect(
+    readMeetingNotesForUser(account, { meeting: personal }),
+  ).resolves.toMatchObject({ meeting: personal });
+  expect(canAskInServer).not.toHaveBeenCalled();
+  expect(ensureMcpMeetingAccess).toHaveBeenCalled();
+});

@@ -1,11 +1,10 @@
-import { Button, Drawer, Grid, Stack } from "@mantine/core";
-import { useDisclosure, useMediaQuery } from "@mantine/hooks";
-import PageHeader from "../../components/PageHeader";
+import { Box, Button, Drawer, Grid, Group, Stack, Title } from "@mantine/core";
+import type { ReactNode } from "react";
+import { type useDisclosure, useMediaQuery } from "@mantine/hooks";
+import shell from "../../layouts/PortalShell.module.css";
 import { ConversationListPanel } from "./ConversationListPanel";
-import type {
-  AskConversation,
-  AskSharedConversation,
-} from "../../../types/ask";
+import type { AskSharedConversation } from "../../../types/ask";
+import type { AskHistoryRow } from "./askPageState";
 import type { ListMode } from "../../utils/askLinks";
 import { AskArchiveModal, type AskArchiveModalProps } from "./AskArchiveModal";
 import {
@@ -15,13 +14,15 @@ import {
 import { AskShareModal, type AskShareModalProps } from "./AskShareModal";
 
 type AskPageLayoutProps = {
+  drawer: ReturnType<typeof useDisclosure>;
+  scopePicker: ReactNode;
   shareModalProps: AskShareModalProps;
   archiveModalProps: AskArchiveModalProps;
   listMode: ListMode;
   query: string;
   onQueryChange: (value: string) => void;
-  mineConversations: AskConversation[];
-  archivedConversations: AskConversation[];
+  mineConversations: AskHistoryRow[];
+  archivedConversations: AskHistoryRow[];
   sharedConversations: AskSharedConversation[];
   listBusy: boolean;
   listError: unknown;
@@ -30,6 +31,7 @@ type AskPageLayoutProps = {
   onNavigateConversation: (
     conversationId: string | null,
     mode: ListMode,
+    serverId?: string,
   ) => void;
   onListModeChange: (mode: ListMode) => void;
   sharingEnabled: boolean;
@@ -38,6 +40,8 @@ type AskPageLayoutProps = {
 };
 
 export function AskPageLayout({
+  drawer: [chatsOpened, chats],
+  scopePicker,
   shareModalProps,
   archiveModalProps,
   listMode,
@@ -57,9 +61,9 @@ export function AskPageLayout({
   conversationPaneProps,
 }: AskPageLayoutProps) {
   const desktop = useMediaQuery("(min-width: 62em)");
-  const [chatsOpened, chats] = useDisclosure(false);
   const conversationList = (
     <ConversationListPanel
+      drawer={!desktop}
       listMode={listMode}
       onListModeChange={onListModeChange}
       query={query}
@@ -70,13 +74,14 @@ export function AskPageLayout({
       listBusy={listBusy}
       listError={listError}
       activeId={activeId}
+      activeServerId={conversationPaneProps.selectedGuildId}
       onNewConversation={() => {
         chats.close();
         onNewConversation();
       }}
-      navigateToConversation={(id, mode) => {
+      navigateToConversation={(id, mode, serverId) => {
         chats.close();
-        onNavigateConversation(id, mode);
+        onNavigateConversation(id, mode, serverId);
       }}
       sharingEnabled={sharingEnabled}
       askAccessAllowed={askAccessAllowed}
@@ -88,31 +93,34 @@ export function AskPageLayout({
       style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
       data-testid="ask-page"
     >
-      <PageHeader
-        title="Ask"
-        description="Ask about accessible meetings with links back to your notes. Conversations stay scoped to the selected server."
-      />
-
-      <AskShareModal {...shareModalProps} />
-      <AskArchiveModal {...archiveModalProps} />
-      {!desktop ? (
-        <>
+      <Group gap="sm" wrap="nowrap">
+        <Title order={1} size="h2">
+          Ask
+        </Title>
+        <Box flex={1} miw={0}>
+          {scopePicker}
+        </Box>
+        {!desktop && (
           <Button variant="light" size="xs" onClick={chats.open}>
             Chats
           </Button>
-          <Drawer opened={chatsOpened} onClose={chats.close} title="Chats">
-            <div
-              style={{
-                height: "calc(100dvh - 100px)",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
-              {conversationList}
-            </div>
-          </Drawer>
-        </>
-      ) : null}
+        )}
+      </Group>
+
+      <AskShareModal {...shareModalProps} />
+      <AskArchiveModal {...archiveModalProps} />
+      {!desktop && (
+        <Drawer.Root opened={chatsOpened} onClose={chats.close} padding={0}>
+          <Drawer.Overlay />
+          <Drawer.Content
+            className={shell.workspace}
+            data-brand="chronote"
+            c="var(--mantine-color-text)"
+          >
+            {conversationList}
+          </Drawer.Content>
+        </Drawer.Root>
+      )}
 
       <div
         style={{

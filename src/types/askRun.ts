@@ -1,4 +1,4 @@
-import type { AskCitation } from "./ask";
+import type { AskCitation, AskMeetingSelection } from "./ask";
 import type { MeetingRef } from "./meetingSearch";
 
 export type AskRunStatus =
@@ -11,12 +11,13 @@ export type AskRunScope = {
 export type AskRunInput = AskRunScope & {
   requestId: string;
   question: string;
-  contextMeetingIds?: string[];
+  contextMeetingIds?: AskMeetingSelection[];
   timezone?: string;
 };
 export type AskRunResult = {
   answer: string;
   citations?: AskCitation[];
+  sourceMeetings?: MeetingRef[];
   [key: string]: unknown;
 };
 export type AskRunSnapshot = {

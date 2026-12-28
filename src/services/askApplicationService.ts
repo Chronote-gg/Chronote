@@ -9,7 +9,6 @@ import {
 } from "../types/askRun";
 import {
   canReadSavedAskSources,
-  canReadSavedAskSourceRefs,
   persistCompletedAskRun,
 } from "./askConversationService";
 import { config } from "./configService";
@@ -41,6 +40,7 @@ function service() {
           answer: answer.answer,
           citations: answer.citations,
           sourceMeetingIds: answer.sourceMeetingIds,
+          sourceMeetings: answer.sourceMeetings,
         },
         privateState: {
           history: answer.history,
@@ -65,7 +65,11 @@ async function project(
     const allowText =
       run.text &&
       streamSources &&
-      (await canReadSavedAskSourceRefs(streamSources, scope.userId));
+      (await canReadSavedAskSources(
+        scope.guildId,
+        [{ sourceMeetings: streamSources }],
+        scope.userId,
+      ));
     return { ...visible, text: allowText ? run.text : "", result: undefined };
   }
   const sourceMeetingIds = Array.isArray(run.result.sourceMeetingIds)
@@ -74,7 +78,11 @@ async function project(
       )
     : [];
   const sourceMessages = [
-    { sourceMeetingIds, citations: run.result.citations },
+    {
+      sourceMeetingIds,
+      sourceMeetings: run.result.sourceMeetings,
+      citations: run.result.citations,
+    },
   ];
   const canRead = () =>
     canReadSavedAskSources(scope.guildId, sourceMessages, scope.userId);
@@ -94,6 +102,7 @@ async function project(
     result: {
       answer: run.result.answer,
       citations: run.result.citations,
+      sourceMeetings: run.result.sourceMeetings,
       sourceMeetingIds,
     },
   });

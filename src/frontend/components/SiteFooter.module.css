@@ -1,0 +1,24 @@
+.compact {
+  container-type: inline-size;
+  color: var(--mantine-color-dimmed);
+}
+.compact .links a {
+  color: var(--mantine-color-anchor);
+}
+@container (width < 40rem) {
+  .compact .links {
+    column-gap: clamp(9px, 3cqi, 20px);
+    row-gap: 2px;
+  }
+  .compact .links a {
+    font-size: 13px;
+  }
+  .compact .attribution {
+    display: none;
+  }
+}
+@container (width < 19rem) {
+  .compact .links a[href*="github.com"] {
+    display: none;
+  }
+}

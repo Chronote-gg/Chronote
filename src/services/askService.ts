@@ -1,5 +1,11 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import type { AskCitation } from "../types/ask";
+import {
+  ALL_MEETINGS,
+  askMeetingRef,
+  type AskCitation,
+  type AskMeetingSelection,
+} from "../types/ask";
+import { resolveAskPrincipal } from "./askAccessService";
 import type { MeetingRef } from "../types/meetingSearch";
 import type { AskAgentProvenance } from "./askAgentTools";
 import { executeAskAgent } from "./askAgentService";
@@ -15,7 +21,7 @@ export interface AskRequest {
   viewerUserId?: string;
   scope?: AskScope;
   tags?: string[];
-  contextMeetingIds?: string[];
+  contextMeetingIds?: AskMeetingSelection[];
   history?: { role: "user" | "chronote"; text: string }[];
   agentHistory?: AgentMessage[];
   provenance?: AskAgentProvenance;
@@ -29,6 +35,7 @@ export interface AskRequest {
 export interface AskResponse {
   answer: string;
   sourceMeetingIds?: string[];
+  sourceMeetings?: MeetingRef[];
   citations?: AskCitation[];
   history?: AgentMessage[];
   provenance?: AskAgentProvenance;
@@ -42,11 +49,15 @@ export async function answerQuestionService(
   if (req.scope === "channel" && !req.channelId)
     throw new Error("Channel scope requires a channel.");
   req.signal?.throwIfAborted();
+  const account = req.guildId === ALL_MEETINGS;
+  const selectedMeetings = req.contextMeetingIds?.map((item) =>
+    askMeetingRef(req.guildId, item),
+  );
   captureEvent("ask_question_asked", {
     userId: req.viewerUserId,
-    guildId: req.guildId,
+    guildId: account ? undefined : req.guildId,
     properties: {
-      scope: req.scope ?? "guild",
+      scope: account ? "all" : (req.scope ?? "guild"),
       has_tag_filter: Boolean(req.tags?.length),
       question_length: req.question.length,
     },
@@ -59,18 +70,15 @@ export async function answerQuestionService(
     };
   if (!config.ask.agentEnabled) return answerLegacyAskQuestion(req);
   return executeAskAgent({
-    principal: { userId: req.viewerUserId, serverIds: [req.guildId] },
+    principal: await resolveAskPrincipal(req.viewerUserId, req.guildId),
     question: req.question,
-    guildId: req.guildId,
+    guildId: account ? undefined : req.guildId,
     channelId: req.channelId,
     scope: req.scope,
     tags: req.tags,
     conversationId: req.conversationId,
     timezone: req.timezone,
-    selectedMeetings: req.contextMeetingIds?.map((id) => ({
-      serverId: req.guildId,
-      id,
-    })),
+    selectedMeetings,
     // Legacy answers have no source provenance. Reconstruct context through tools instead.
     history: req.agentHistory,
     provenance: req.provenance,

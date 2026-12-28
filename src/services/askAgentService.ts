@@ -1,4 +1,5 @@
 import type { Agent, AgentMessage } from "@mariozechner/pi-agent-core";
+import { askMeetingKey } from "../types/ask";
 import { propagateAttributes, startActiveObservation } from "@langfuse/tracing";
 import { isLangfuseTracingEnabled } from "./langfuseClient";
 import { toLangfuseAttributeMetadata } from "../observability/langfuseMetadata";
@@ -48,7 +49,7 @@ export async function executeAskAgent(options: ExecuteAskAgentInput) {
       userId: options.principal.userId,
       tags: ["feature:ask"],
       metadata: toLangfuseAttributeMetadata({
-        scope: options.scope ?? "guild",
+        scope: options.principal.scope?.kind ?? options.scope ?? "guild",
         selectedMeetingCount: options.selectedMeetings?.length ?? 0,
         historyMessageCount: options.history?.length ?? 0,
         api: "responses",
@@ -132,6 +133,7 @@ async function finishAskAgent(
   tools: ReturnType<typeof createAskAgentTools>,
   signal: AbortSignal,
   usage: ReturnType<typeof emptyAskUsage>,
+  principal: MeetingSearchPrincipal,
 ) {
   signal.throwIfAborted();
   if (agent.state.error) throw new Error(agent.state.error);
@@ -147,13 +149,19 @@ async function finishAskAgent(
     .map((part) => part.text)
     .join("\n");
   if (!answer.trim()) throw new Error("Ask returned no answer.");
+  const provenance = tools.snapshot();
+  const sources = new Map(
+    provenance.evidence.map(({ meeting }) => [askMeetingKey(meeting), meeting]),
+  );
   return {
     ...tools.normalizeCitations(answer),
     sourceMeetingIds: [
-      ...new Set(tools.snapshot().evidence.map((item) => item.meeting.id)),
+      ...new Set(provenance.evidence.map((item) => item.meeting.id)),
     ],
+    sourceMeetings:
+      principal.scope?.kind === "all" ? [...sources.values()] : undefined,
     history: agent.state.messages,
-    provenance: tools.snapshot(),
+    provenance,
     usage,
   };
 }
@@ -233,7 +241,9 @@ async function executeAskAgentInner(options: ExecuteAskAgentInput) {
   ]);
   signal.throwIfAborted();
   const context = {
-    guildId: options.guildId ?? options.principal.serverIds[0],
+    guildId: options.principal.scope
+      ? undefined
+      : (options.guildId ?? options.principal.serverIds[0]),
     channelId: options.channelId,
     userId: options.principal.userId,
   };
@@ -260,7 +270,10 @@ async function executeAskAgentInner(options: ExecuteAskAgentInput) {
     generationName: "ask-agent",
     sessionId: options.conversationId,
     tags: ["feature:ask"],
-    metadata: { scope: options.scope ?? "guild", api: "responses" },
+    metadata: {
+      scope: options.principal.scope?.kind ?? options.scope ?? "guild",
+      api: "responses",
+    },
   });
   const principal = boundAskPrincipal(options);
   let contextChars = 0;
@@ -352,7 +365,7 @@ async function executeAskAgentInner(options: ExecuteAskAgentInput) {
       modelChoice.model,
     );
     await agent.prompt(timedQuestion(options.question, history));
-    return await finishAskAgent(agent, tools, signal, usage);
+    return await finishAskAgent(agent, tools, signal, usage, principal);
   } finally {
     signal.removeEventListener("abort", abort);
   }

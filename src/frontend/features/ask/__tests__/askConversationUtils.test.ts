@@ -1,6 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import type { AskConversation, AskMessage } from "../../../../types/ask";
 import {
+  buildConversationListUpdate,
   buildConversationMessagesUpdate,
   buildOptimisticConversation,
   buildOptimisticUserMessage,
@@ -40,6 +41,17 @@ describe("askConversationUtils", () => {
     expect(optimisticConversation.id).toBe("pending");
     expect(optimisticConversation.updatedAt).toBe(createdAt);
     expect(optimisticConversation.title.endsWith("...")).toBe(true);
+  });
+
+  test("updating a server chat preserves same-ID conversations in the combined history", () => {
+    const account = { ...baseConversation, serverId: "all" };
+    const original = { ...baseConversation, serverId: "one" };
+    const other = { ...baseConversation, serverId: "two" };
+    const updated = { ...baseConversation, title: "Decisions" };
+    const apply = buildConversationListUpdate(updated, "one");
+    expect(
+      apply({ conversations: [account, original, other] }).conversations,
+    ).toEqual([{ ...updated, serverId: "one" }, account, other]);
   });
 
   test("dedupes merged messages", () => {

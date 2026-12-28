@@ -16,7 +16,7 @@ Ask opens ready for a question. Recent cards and direct meeting links supply con
 
 Until the agent and index are enabled, the existing notes-only Ask path remains available as explicitly labelled recent-history mode. It considers the same operational limit of 25 recent candidates for every tier plus explicitly selected meetings. It does not claim full-library search.
 
-Default scope remains the selected server. Personal/cross-server scope uses the existing source model and must be explicitly selected. Pi cannot widen it. Selected meetings are prioritized context, not a restriction against finding other meetings in the permitted scope.
+The [portal Ask scope decision](../../adr-20261228-portal-ask-scope.md) supersedes the original selected-server default. Web Ask starts across eligible sources and can be narrowed to a server. Discord stays server-scoped. Pi cannot widen the selected scope. Selected meetings are prioritized context, not a restriction against finding other meetings in the permitted scope.
 
 ### Find evidence and answer a question
 

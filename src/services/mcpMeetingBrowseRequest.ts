@@ -1,3 +1,4 @@
+import { config } from "./configService";
 import type { MeetingAccessContext } from "./guildReaderService";
 import { createHash } from "node:crypto";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
@@ -20,6 +21,8 @@ export type McpMyMeetingsRange = "all" | "today" | "past_7_days" | "custom";
 
 export type ListMcpMyMeetingsInput = {
   browse?: MeetingBrowseFilters;
+  // Optional service-side restriction on guild records. Personal grants are independent.
+  eligibleGuildIds?: string[];
   userId: string;
   mode?: McpMyMeetingsMode;
   range?: McpMyMeetingsRange;
@@ -175,7 +178,7 @@ const assertMyMeetingsDateRangeOrder = (startDate: string, endDate: string) => {
 };
 
 const resolveMyMeetingsDateRange = (input: ListMcpMyMeetingsInput) => {
-  const nowMs = Date.now();
+  const nowMs = config.mock.fixedNowMs ?? Date.now();
   const decodedCursor = decodeMyMeetingsCursor(input.cursor);
   const requestedEndDate = input.endDate
     ? normalizeInputDateIso(input.endDate)
@@ -235,6 +238,7 @@ function browseRequestFingerprint(
         timeZoneOffsetMinutes: input.timeZoneOffsetMinutes ?? 0,
         limit,
         serverIds: [...new Set(filters.serverIds ?? [])].sort(),
+        eligibleGuildIds: input.eligibleGuildIds?.slice().sort(),
         tags: [
           ...new Set((filters.tags ?? []).map((tag) => tag.toLowerCase())),
         ].sort(),
@@ -323,6 +327,8 @@ function meetingBrowseSources(
   if (!input.restriction)
     sources.push({ kind: "user", id: input.userId, exhausted: false });
   for (const server of servers) {
+    if (input.eligibleGuildIds && !input.eligibleGuildIds.includes(server.id))
+      continue;
     if (
       browse.scope.kind !== "personal" &&
       (browse.scope.kind !== "guild" || browse.scope.serverId === server.id)

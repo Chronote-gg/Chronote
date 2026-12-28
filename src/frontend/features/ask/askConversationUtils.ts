@@ -1,14 +1,20 @@
-import type { AskConversation, AskMessage } from "../../../types/ask";
+import type {
+  AskConversation,
+  AskHistoryEntry,
+  AskMessage,
+} from "../../../types/ask";
 import { truncate, type ListMode } from "../../utils/askLinks";
 
 const ASK_TITLE_MAX_LENGTH = 48;
 
 export const buildConversationListUpdate =
-  (conversation: AskConversation) =>
-  (prev?: { conversations: AskConversation[] } | null) => {
+  (conversation: AskConversation, serverId: string) =>
+  (prev?: { conversations: AskHistoryEntry[] } | null) => {
     const existing = prev?.conversations ?? [];
-    const updated = existing.filter((conv) => conv.id !== conversation.id);
-    return { conversations: [conversation, ...updated] };
+    const updated = existing.filter(
+      (conv) => conv.id !== conversation.id || conv.serverId !== serverId,
+    );
+    return { conversations: [{ ...conversation, serverId }, ...updated] };
   };
 
 export const buildConversationDetailUpdate =

@@ -13,14 +13,30 @@ import {
   askMutation as legacyAskMutation,
   trpcUtils,
 } from "./mocks/trpc";
-import { setRouteSearch } from "./mocks/routerState";
+import { setRouteParams, setRouteSearch } from "./mocks/routerState";
 import * as askRun from "../../src/frontend/features/ask/useAskRun";
 import Ask from "../../src/frontend/pages/Ask";
+import { AskDraftProvider } from "../../src/frontend/features/ask/AskDraft";
 import type { AskConversation, AskMessage } from "../../src/types/ask";
+
+function renderAsk() {
+  return renderWithMantine(
+    <AskDraftProvider>
+      <Ask />
+    </AskDraftProvider>,
+  );
+}
+
+function selectServerRoute() {
+  guildState.selectedGuildId = "g1";
+  guildState.guilds = [{ id: "g1", name: "Example server" }];
+  setRouteParams({ serverId: "g1" });
+}
 
 function renderConversation(
   details: Pick<AskConversation, "title" | "summary" | "visibility">,
   messages: AskMessage[],
+  serverId = "g1",
 ) {
   const conversation = {
     id: "c1",
@@ -28,13 +44,13 @@ function renderConversation(
     createdAt: "2025-12-01T00:00:00.000Z",
     updatedAt: "2025-12-02T00:00:00.000Z",
   };
-  setAskListQuery({ data: { conversations: [{ ...conversation }] } });
+  setAskListQuery({ data: { conversations: [{ ...conversation, serverId }] } });
   setAskConversationQuery({ data: { conversation, messages } });
-  renderWithMantine(<Ask />);
+  renderAsk();
 }
 
 function renderWeeklySync() {
-  guildState.selectedGuildId = "g1";
+  selectServerRoute();
   setRouteSearch({ conversationId: "c1" });
   renderConversation({ title: "Weekly sync", summary: "Team updates" }, [
     {
@@ -57,7 +73,7 @@ async function openShareModal(
   title: string,
   summary: string,
 ) {
-  guildState.selectedGuildId = "g1";
+  selectServerRoute();
   setRouteSearch({ conversationId: "c1" });
   setAskSettingsQuery({ data: { askMembersEnabled: true, askSharingPolicy } });
   renderConversation({ title, summary, visibility: "public" }, []);
@@ -72,14 +88,39 @@ describe("Ask page", () => {
     resetFrontendMocks();
   });
 
-  test("prompts to select a server when none is selected", () => {
-    guildState.selectedGuildId = null;
+  test("an empty server list keeps personal Ask available", () => {
     setAskListQuery({ data: { conversations: [] } });
-    renderWithMantine(<Ask />);
-    expect(
-      screen.getByText(/Select a server to ask questions/i),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("ask-input")).toBeDisabled();
+    renderAsk();
+    expect(screen.getByText("All meetings")).toBeInTheDocument();
+    expect(screen.getByTestId("ask-input")).toBeEnabled();
+    expect(screen.queryByRole("combobox", { name: "Ask scope" })).toBeNull();
+  });
+
+  test("remembered management scope never changes an account conversation", async () => {
+    guildState.selectedGuildId = "g1";
+    guildState.guilds = [{ id: "g1", name: "Example server" }];
+    setRouteSearch({ conversationId: "c1" });
+    renderConversation(
+      { title: "Question", summary: "Both sources" },
+      [
+        {
+          id: "m1",
+          role: "chronote",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          text: "An account answer.",
+        },
+      ],
+      "all",
+    );
+    expect(screen.getByRole("combobox", { name: "Ask scope" })).toHaveValue(
+      "all",
+    );
+    expect(screen.getByText("An account answer.")).toBeInTheDocument();
+    expect(screen.queryByTestId("ask-share")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+    expect(await screen.findByTestId("ask-list-mode")).not.toHaveTextContent(
+      "Shared",
+    );
   });
 
   test("renders conversation messages for selected server", async () => {
@@ -144,7 +185,7 @@ describe("Ask page", () => {
   });
 
   test("shows shared list mode as read only with owner", async () => {
-    guildState.selectedGuildId = "g1";
+    selectServerRoute();
     setRouteSearch({ conversationId: "c2", list: "shared" });
     setAskSettingsQuery({
       data: { askMembersEnabled: true, askSharingPolicy: "server" },
@@ -187,7 +228,7 @@ describe("Ask page", () => {
       },
     });
 
-    renderWithMantine(<Ask />);
+    renderAsk();
 
     await waitFor(() => {
       expect(screen.getByText(/Shared by Grace Hopper/i)).toBeInTheDocument();
@@ -200,7 +241,7 @@ describe("Ask page", () => {
 
 test("recovered run merges its final pair with cached history and refreshes canonical history", () => {
   resetFrontendMocks();
-  guildState.selectedGuildId = "g1";
+  selectServerRoute();
   setRouteSearch({ conversationId: "c1" });
   const conversation = {
     id: "c1",
@@ -230,7 +271,9 @@ test("recovered run merges its final pair with cached history and refreshes cano
     },
   ];
   setAskConversationQuery({ data: { conversation, messages: [oldMessage] } });
-  setAskListQuery({ data: { conversations: [conversation] } });
+  setAskListQuery({
+    data: { conversations: [{ ...conversation, serverId: "g1" }] },
+  });
   const recoveredResult = {
     conversationId: "c1",
     conversation,
@@ -248,7 +291,7 @@ test("recovered run merges its final pair with cached history and refreshes cano
     reset: () => undefined,
   });
   try {
-    renderWithMantine(<Ask />);
+    renderAsk();
     const [, update] =
       trpcUtils.ask.getConversation.setData.mock.calls.at(-1) ?? [];
     expect(update).toEqual(expect.any(Function));
@@ -269,7 +312,7 @@ test("recovered run merges its final pair with cached history and refreshes cano
 
 test("recent history mode sends through the existing Ask route and never restores an agent run", async () => {
   resetFrontendMocks();
-  guildState.selectedGuildId = "g1";
+  selectServerRoute();
   authState.user = { id: "fallback-user" };
   setAskSettingsQuery({
     data: {
@@ -313,7 +356,7 @@ test("recent history mode sends through the existing Ask route and never restore
     sourceMeetingIds: [],
   });
   try {
-    renderWithMantine(<Ask />);
+    renderAsk();
     expect(screen.getByRole("note")).toHaveTextContent(
       "Recent history mode: answers use up to 25 recent accessible meetings. Full history search is not enabled yet.",
     );

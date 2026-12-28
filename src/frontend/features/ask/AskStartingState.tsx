@@ -1,12 +1,28 @@
-import { Button, Group, Paper, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
+import { askMeetingKey, type AskMeetingSelection } from "../../../types/ask";
+import { IconCheck, IconPlus } from "@tabler/icons-react";
+import styles from "./AskStartingState.module.css";
+import { isPersonalMeeting } from "../../../utils/meetingOwnership";
 
 export type AskContextMeeting = {
+  serverId?: string;
   id: string;
   title: string;
   timestamp: string;
 };
 
+export function contextSelection({
+  serverId,
+  id,
+}: AskContextMeeting): AskMeetingSelection {
+  return serverId ? { serverId, id } : id;
+}
+
+export const contextKey = (item: AskContextMeeting) =>
+  askMeetingKey(contextSelection(item));
+
 export type AskStartingStateProps = {
+  sources?: { id: string; name: string }[];
   hideScope?: boolean;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
@@ -38,8 +54,7 @@ function scopeText({
   if (count !== undefined)
     return `${count} accessible meetings in this view${notesCount === undefined ? "" : ` (${notesCount} with notes)`}`;
   if (searchQuery.trim()) return "Matching accessible meetings";
-  if (coverage === "ready")
-    return "Ask about accessible retained meeting history.";
+  if (coverage === "ready") return null;
   return "Meeting coverage is not yet confirmed.";
 }
 function CoverageNotice({ coverage, semanticCoverage }: AskStartingStateProps) {
@@ -59,8 +74,19 @@ function CoverageNotice({ coverage, semanticCoverage }: AskStartingStateProps) {
     );
   return null;
 }
+export function contextSourceLabel(
+  serverId?: string,
+  sources?: AskStartingStateProps["sources"],
+) {
+  if (!serverId) return null;
+  if (isPersonalMeeting({ guildId: serverId })) return "Personal";
+  const source = sources?.find((item) => item.id === serverId);
+  return source?.name ?? null;
+}
+
 function ContextCards({
   meetings,
+  sources,
   hideScope,
   loading,
   failed,
@@ -84,30 +110,47 @@ function ContextCards({
           Meetings
         </Text>
       ) : null}
-      {meetings.map((meeting) => (
-        <Paper key={meeting.id} withBorder p="xs">
-          <Group justify="space-between" wrap="nowrap">
-            <Stack gap={0}>
-              <Text size="sm" fw={500}>
+      {meetings.map((meeting) => {
+        const key = contextKey(meeting);
+        const source = contextSourceLabel(meeting.serverId, sources);
+        const added = selectedIds.includes(key);
+        const label = added ? "Added" : "Add to context";
+        return (
+          <div key={key} className={styles.row}>
+            <div className={styles.info}>
+              <Text size="sm" fw={550} lineClamp={2}>
                 {meeting.title}
               </Text>
-              <Text size="xs" c="dimmed">
-                {new Date(meeting.timestamp).toLocaleDateString()}
+              <Text size="xs" c="dimmed" className={styles.detail}>
+                {source && (
+                  <>
+                    <span title={source}>{source}</span> ·{" "}
+                  </>
+                )}
+                <time dateTime={meeting.timestamp}>
+                  {new Date(meeting.timestamp).toLocaleDateString()}
+                </time>
               </Text>
-            </Stack>
+            </div>
             <Button
               size="xs"
               variant="light"
-              disabled={
-                selectedIds.includes(meeting.id) || selectedIds.length >= 3
-              }
+              aria-label={label}
+              title={label}
+              className={styles.add}
+              disabled={added || selectedIds.length >= 3}
               onClick={() => onSelect(meeting)}
             >
-              {selectedIds.includes(meeting.id) ? "Added" : "Add to context"}
+              {added ? (
+                <IconCheck size={15} aria-hidden />
+              ) : (
+                <IconPlus size={15} aria-hidden />
+              )}
+              <span>{label}</span>
             </Button>
-          </Group>
-        </Paper>
-      ))}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -122,11 +165,12 @@ export function AskStartingState(props: AskStartingStateProps) {
     onExample,
     onLoadMore,
   } = props;
+  const scope = scopeText(props);
   return (
     <Stack gap={4} w="100%" maw={640} mx="auto">
-      {!hideScope || loading || failed ? (
+      {scope && (!hideScope || loading || failed) ? (
         <Text size="sm" role="status">
-          {scopeText(props)}
+          {scope}
         </Text>
       ) : null}
       {failed ? (

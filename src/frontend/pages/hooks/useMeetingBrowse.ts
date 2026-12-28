@@ -1,3 +1,4 @@
+import { resolveNowMs } from "../../utils/now";
 import { useMemo, useState } from "react";
 import type { MeetingBrowseScope } from "../../../types/meetingBrowse";
 import { useAuth } from "../../contexts/AuthContext";
@@ -32,7 +33,7 @@ function meetingBrowseRangeInput(search: MeetingBrowseSearch) {
     };
   if (search.range === "7") return { range: "past_7_days" as const };
   if (search.range === "30" || search.range === "90") {
-    const now = new Date();
+    const now = new Date(resolveNowMs());
     return {
       range: "custom" as const,
       startDate: new Date(
@@ -144,7 +145,7 @@ export function useMeetingBrowse(
       summary: deriveMeetingSummary(meeting),
       dateLabel: formatDateLabel(row.timestamp),
       durationLabel: formatMeetingDurationLabel(meeting),
-      recencyLabel: formatRelativeRecencyLabel(row.timestamp),
+      recencyLabel: formatRelativeRecencyLabel(row.timestamp, resolveNowMs()),
     };
   });
   const latest = showResults
@@ -176,7 +177,7 @@ export function useMeetingBrowse(
       if (!canBrowse) return Promise.resolve(undefined);
       if (
         (search.range === "30" || search.range === "90") &&
-        rangeInput.endDate !== new Date().toISOString()
+        rangeInput.endDate !== new Date(resolveNowMs()).toISOString()
       ) {
         setRefreshVersion((version) => version + 1);
         return Promise.resolve(undefined);

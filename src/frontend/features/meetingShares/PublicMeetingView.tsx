@@ -1,40 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { MeetingCaptureNotice } from "../../components/MeetingCaptureNotice";
 import type { MeetingCapturePresentation } from "../../../utils/meetingCaptureNotice";
-import {
-  AppShell,
-  Box,
-  Container,
-  LoadingOverlay,
-  Stack,
-  Text,
-  useComputedColorScheme,
-  useMantineTheme,
-} from "@mantine/core";
-import type { MantineTheme } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import PageHeader from "../../components/PageHeader";
 import AuthBanner from "../../components/AuthBanner";
-import SiteFooter from "../../components/SiteFooter";
-import SiteHeader from "../../components/SiteHeader";
+import { PublicShareLayout } from "../../layouts/PublicShareLayout";
 import Surface from "../../components/Surface";
 import MeetingTimeline from "../../components/MeetingTimeline";
 import MarkdownBody from "../../components/MarkdownBody";
-import { useVisualMode } from "../../hooks/useVisualMode";
-import { useSharePageMeta } from "../../hooks/useSharePageMeta";
 import type {
   MeetingEvent,
   MeetingEventType,
 } from "../../../types/meetingTimeline";
-import {
-  appBackground,
-  pagePaddingX,
-  portalBackground,
-  shellBorder,
-  shellHeaderBackground,
-  shellHeights,
-  shellShadow,
-  uiOverlays,
-} from "../../uiTokens";
 
 type PublicMeeting = MeetingCapturePresentation & {
   title: string;
@@ -59,46 +36,6 @@ type PublicMeetingViewProps = {
   hasError: boolean;
   needsAuthHint: boolean;
 };
-
-const buildHeaderStyles = (
-  theme: MantineTheme,
-  isDark: boolean,
-  visualMode: boolean,
-) =>
-  visualMode
-    ? {
-        borderBottom: shellBorder(theme, isDark),
-        backgroundColor: shellHeaderBackground(isDark),
-        backdropFilter: "blur(16px)",
-        boxShadow: shellShadow(isDark),
-        position: "static" as const,
-      }
-    : {
-        borderBottom: shellBorder(theme, isDark),
-        backgroundColor: shellHeaderBackground(isDark),
-        backdropFilter: "blur(16px)",
-        boxShadow: shellShadow(isDark),
-      };
-
-const buildMainStyles = (
-  theme: MantineTheme,
-  isDark: boolean,
-  visualMode: boolean,
-) =>
-  visualMode
-    ? {
-        backgroundColor: appBackground(theme, isDark),
-        paddingTop: 0,
-        paddingBottom: 0,
-        paddingInlineStart: 0,
-        paddingInlineEnd: 0,
-        minHeight: "auto",
-        height: "auto",
-        overflow: "visible",
-      }
-    : {
-        backgroundColor: appBackground(theme, isDark),
-      };
 
 const formatDuration = (seconds: number) => {
   const safe = Math.max(0, Math.floor(seconds));
@@ -199,73 +136,11 @@ export function PublicMeetingBody({
   );
 }
 
-export function PublicMeetingView({
-  meeting,
-  share,
-  isLoading,
-  hasError,
-  needsAuthHint,
-}: PublicMeetingViewProps) {
-  const theme = useMantineTheme();
-  const colorScheme = useComputedColorScheme("dark");
-  const isDark = colorScheme === "dark";
-  const visualMode = useVisualMode();
-
-  useSharePageMeta();
-
-  const headerStyles = buildHeaderStyles(theme, isDark, visualMode);
-  const mainStyles = buildMainStyles(theme, isDark, visualMode);
-
+export function PublicMeetingView(props: PublicMeetingViewProps) {
   return (
-    <AppShell
-      padding={0}
-      header={{ height: shellHeights.header }}
-      style={{
-        minHeight: visualMode ? "100vh" : undefined,
-        height: visualMode ? "auto" : undefined,
-        overflow: visualMode ? "visible" : undefined,
-      }}
-      styles={{
-        header: headerStyles,
-        main: mainStyles,
-      }}
-    >
-      <AppShell.Header p="md">
-        <SiteHeader
-          showNavbarToggle={false}
-          navbarOpened={false}
-          onNavbarToggle={() => {}}
-          context="marketing"
-        />
-      </AppShell.Header>
-      <AppShell.Main>
-        <Box
-          py={{ base: "xl", md: "xl" }}
-          style={{ backgroundImage: portalBackground(isDark) }}
-        >
-          <Container size="md" px={pagePaddingX}>
-            <Surface
-              p="lg"
-              style={{ position: "relative", overflow: "hidden" }}
-            >
-              <LoadingOverlay
-                visible={isLoading}
-                overlayProps={uiOverlays.loading}
-                loaderProps={{ size: "md" }}
-              />
-              <PublicMeetingBody
-                meeting={meeting}
-                share={share}
-                isLoading={isLoading}
-                hasError={hasError}
-                needsAuthHint={needsAuthHint}
-              />
-            </Surface>
-          </Container>
-          <SiteFooter />
-        </Box>
-      </AppShell.Main>
-    </AppShell>
+    <PublicShareLayout isLoading={props.isLoading}>
+      <PublicMeetingBody {...props} />
+    </PublicShareLayout>
   );
 }
 

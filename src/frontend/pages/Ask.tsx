@@ -1,7 +1,15 @@
+import { useAskReferences } from "../features/ask/useAskReferences";
+import { useAskDraft } from "../features/ask/AskDraft";
+import { AskScopePicker } from "../features/ask/AskScopePicker";
+import { ALL_MEETINGS } from "../../types/ask";
 import { useAuthNavigationBlocker } from "../hooks/useAuthNavigationBlocker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Group, Modal, Stack, Textarea } from "@mantine/core";
-import type { AskContextMeeting } from "../features/ask/AskStartingState";
+import {
+  contextKey,
+  contextSelection,
+  type AskContextMeeting,
+} from "../features/ask/AskStartingState";
 import {
   AskModeNotice,
   AskStartingContext,
@@ -11,11 +19,14 @@ import {
 } from "../features/ask/AskContextControls";
 import { useDebouncedValue } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { AskPageLayout } from "../features/ask/AskPageLayout";
 import { buildConversationMessagesUpdate } from "../features/ask/askConversationUtils";
 import { useAskRequest } from "../features/ask/useAskRequest";
-import { useAskConversationQueries } from "../features/ask/useAskConversationQueries";
+import {
+  useAskConversationQueries,
+  useAskHistory,
+} from "../features/ask/useAskConversationQueries";
 import {
   canShowAskStarting,
   useAskMeetingPicker,
@@ -26,6 +37,7 @@ import { trpc } from "../services/trpc";
 import { useGuildContext } from "../contexts/GuildContext";
 import type { AskConversation, AskMessage } from "../../types/ask";
 import {
+  askLocation,
   buildDisplayMessages,
   resolveListMode,
   type ListMode,
@@ -33,7 +45,7 @@ import {
 import {
   resolveAskFocusReady,
   filterConversationsByQuery,
-  prependOptimisticConversation,
+  historyRows,
   resolveAllowOptimistic,
   resolveCanExport,
   resolveConversationData,
@@ -54,25 +66,41 @@ function conversationReady(state: {
 }
 
 export default function Ask() {
-  const { selectedGuildId, guilds } = useGuildContext();
+  const { serverId = ALL_MEETINGS } = useParams({ strict: false });
+  const location = useAskLocation(serverId);
+  const history = useAskHistory(serverId, location.chatScope);
+  return (
+    <AskWorkspace
+      key={location.chatScope}
+      history={history}
+      location={location}
+    />
+  );
+}
+
+function AskWorkspace({
+  history,
+  location,
+}: {
+  history: ReturnType<typeof useAskHistory>;
+  location: ReturnType<typeof useAskLocation>;
+}) {
+  const { query, setQuery, allHistory, labels } = history;
+  const { guilds } = useGuildContext();
   const trpcUtils = trpc.useUtils();
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as {
-    list?: "mine" | "shared" | "archived";
-    conversationId?: string;
-    messageId?: string;
-    meetingId?: string;
-    eventId?: string;
-  };
-  const listMode = resolveListMode(search.list ?? null);
-  const highlightedMessageId = search.messageId ?? null;
-  const searchConversationId = search.conversationId || null;
-  const [query, setQuery] = useState("");
+  const {
+    listMode,
+    highlightedMessageId,
+    searchConversationId,
+    newChat,
+    chatScope: selectedGuildId,
+  } = location;
   const [meetingQuery, setMeetingQuery] = useState("");
   const [debouncedMeetingQuery] = useDebouncedValue(meetingQuery, 300);
   const [meetingCursor, setMeetingCursor] = useState<string | undefined>();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useAskDraft();
   const [contextMeetings, setContextMeetings] = useState<AskContextMeeting[]>(
     [],
   );
@@ -80,14 +108,14 @@ export default function Ask() {
   const [renameDraft, setRenameDraft] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [isCreatingNew, setIsCreatingNew] = useState(newChat);
   useEffect(() => {
     setContextMeetings([]);
     setMeetingQuery("");
     setMeetingCursor(undefined);
     setPickerOpen(false);
-    if (searchConversationId) setIsCreatingNew(false);
-  }, [selectedGuildId, searchConversationId, listMode]);
+    if (searchConversationId || newChat) setIsCreatingNew(newChat);
+  }, [selectedGuildId, searchConversationId, listMode, newChat]);
   const [newConversationRequested, setNewConversationRequested] =
     useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -118,6 +146,7 @@ export default function Ask() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const activeId = isCreatingNew ? null : searchConversationId;
   const {
+    referenceServerId,
     settingsQuery,
     agentEnabled,
     searchEnabled,
@@ -131,12 +160,15 @@ export default function Ask() {
     sharedConversationData,
   } = useAskConversationQueries({
     selectedGuildId,
+    history,
     guilds,
     listMode,
     activeId,
   });
+  const referenceProps = useAskReferences(referenceServerId);
   const askMutation = useAskRequest({
     agentEnabled,
+    replyServer: history.replyServer,
     serverId: selectedGuildId,
     conversationId: activeId,
     errorMessage,
@@ -155,8 +187,11 @@ export default function Ask() {
     () => mineConversations.filter((conv) => conv.archivedAt),
     [mineConversations],
   );
-  const { listBusy, conversationBusy, listError, conversationError } =
-    listState;
+  const { conversationBusy, conversationError } = listState;
+  // A new account chat has no automatic selection to wait for.
+  const { listBusy, listError } = allHistory
+    ? { listBusy: false, listError: null }
+    : listState;
   const { activeConversation, activeMessages, sharedMeta } =
     resolveConversationData({
       listMode,
@@ -167,26 +202,30 @@ export default function Ask() {
     });
 
   const navigateToConversation = useCallback(
-    (conversationId: string | null, mode: ListMode) => {
-      if (!selectedGuildId) return;
+    (
+      conversationId: string | null,
+      mode: ListMode,
+      serverId = selectedGuildId,
+    ) => {
       navigate({
-        to: "/portal/server/$serverId/ask",
-        params: { serverId: selectedGuildId },
-        search: (prev) => ({
-          ...prev,
+        ...askLocation(history.serverId),
+        search: {
           list: mode,
           conversationId: conversationId ?? undefined,
-          messageId: undefined,
-        }),
+          conversationServerId:
+            conversationId && serverId !== history.serverId
+              ? serverId
+              : undefined,
+        },
       });
     },
-    [navigate, selectedGuildId],
+    [navigate, selectedGuildId, history.serverId],
   );
 
   useEffect(() => {
     const result = askMutation.recoveredResult;
     if (!result || !selectedGuildId) return;
-    trpcUtils.ask.listConversations.invalidate({ serverId: selectedGuildId });
+    trpcUtils.ask.listConversations.invalidate({ serverId: history.serverId });
     trpcUtils.ask.getConversation.setData(
       { serverId: selectedGuildId, conversationId: result.conversationId },
       buildConversationMessagesUpdate(result.conversation, result.messages),
@@ -196,10 +235,10 @@ export default function Ask() {
       conversationId: result.conversationId,
     });
     navigateToConversation(result.conversationId, "mine");
-    setIsCreatingNew(false);
     setOptimisticMessages([]);
   }, [
     askMutation.recoveredResult,
+    history.serverId,
     selectedGuildId,
     trpcUtils,
     navigateToConversation,
@@ -225,6 +264,12 @@ export default function Ask() {
     (mode: ListMode) => {
       setIsCreatingNew(false);
       setNewConversationRequested(false);
+      if (allHistory) {
+        const archived =
+          mode === "archived" ? archivedConversations[0] : undefined;
+        navigateToConversation(archived?.id ?? null, mode, archived?.serverId);
+        return;
+      }
       const nextId = resolveNextConversationId({
         mode,
         activeId,
@@ -235,6 +280,7 @@ export default function Ask() {
       navigateToConversation(nextId, mode);
     },
     [
+      allHistory,
       activeId,
       activeConversations,
       archivedConversations,
@@ -256,25 +302,28 @@ export default function Ask() {
 
   const filteredMine = useMemo(
     () =>
-      filterConversationsByQuery({
+      historyRows(
+        optimisticConversation
+          ? [
+              { ...optimisticConversation, serverId: selectedGuildId },
+              ...activeConversations,
+            ]
+          : activeConversations,
+        labels,
         query,
-        source: prependOptimisticConversation(
-          activeConversations,
-          optimisticConversation,
-        ),
-        toSearchText: (conv) => `${conv.title} ${conv.summary}`,
-      }),
-    [query, activeConversations, optimisticConversation],
+      ),
+    [
+      query,
+      activeConversations,
+      optimisticConversation,
+      selectedGuildId,
+      labels,
+    ],
   );
 
   const filteredArchived = useMemo(
-    () =>
-      filterConversationsByQuery({
-        query,
-        source: archivedConversations,
-        toSearchText: (conv) => `${conv.title} ${conv.summary}`,
-      }),
-    [query, archivedConversations],
+    () => historyRows(archivedConversations, labels, query),
+    [query, archivedConversations, labels],
   );
 
   const filteredShared = useMemo(
@@ -389,7 +438,7 @@ export default function Ask() {
   });
   const {
     startingContextQuery,
-    pickerProps,
+    pickerProps: picker,
     verifiedContext,
     checkingContext,
   } = useAskMeetingPicker({
@@ -415,7 +464,9 @@ export default function Ask() {
     pickerOpen,
   });
 
+  const pickerProps = { ...picker, sources: guilds };
   useAskPageEffects({
+    autoSelect: !allHistory,
     focusReady: resolveAskFocusReady({
       ready: settingsQuery.isSuccess,
       listError,
@@ -522,9 +573,10 @@ export default function Ask() {
     setFeedbackDraft("");
   }, [feedbackDraft, pendingFeedback, submitAskFeedback]);
   const actions = useAskActions({
+    historyScope: history.serverId,
     onNewRun: askMutation.reset,
     onAskAccepted: () => setContextMeetings([]),
-    contextMeetingIds: verifiedContext.map((meeting) => meeting.id),
+    contextMeetingIds: verifiedContext.map(contextSelection),
     checkingContext,
     selectedGuildId,
     listMode,
@@ -590,6 +642,19 @@ export default function Ask() {
   return (
     <>
       <AskPageLayout
+        drawer={history.drawer}
+        scopePicker={
+          <AskScopePicker
+            value={history.serverId}
+            disabled={askMutation.isPending}
+            onChange={(scope) =>
+              void navigate({
+                ...askLocation(scope),
+                search: { newChat: true },
+              })
+            }
+          />
+        }
         shareModalProps={actions.shareModalProps}
         archiveModalProps={actions.archiveModalProps}
         listMode={listMode}
@@ -598,27 +663,27 @@ export default function Ask() {
         mineConversations={filteredMine}
         archivedConversations={filteredArchived}
         sharedConversations={filteredShared}
-        listBusy={listBusy}
-        listError={listError}
+        listBusy={listState.listBusy}
+        listError={listState.listError}
         activeId={activeId}
         onNewConversation={() => {
           setContextMeetings([]);
           actions.handleNewConversation();
         }}
-        onNavigateConversation={(id, mode) => {
+        onNavigateConversation={(id, mode, serverId) => {
           setContextMeetings([]);
-          setIsCreatingNew(false);
-          navigateToConversation(id, mode);
+          navigateToConversation(id, mode, serverId);
         }}
         onListModeChange={(mode) => {
           setContextMeetings([]);
           handleListModeChange(mode);
         }}
-        sharingEnabled={sharingEnabled}
-        askAccessAllowed={askAccessAllowed}
+        sharingEnabled={!allHistory && sharingEnabled}
+        askAccessAllowed={allHistory || askAccessAllowed}
         conversationPaneProps={{
           ...actions.conversationPaneProps,
           ...askMutation.paneProps,
+          referenceProps,
           modeNotice: (
             <AskModeNotice
               ready={settingsQuery.isSuccess}
@@ -644,15 +709,17 @@ export default function Ask() {
           ),
           contextChips: (
             <AskContextChips
+              sources={guilds}
               meetings={verifiedContext}
               listMode={listMode}
               isArchived={isArchived}
               pending={askMutation.isPending}
-              onRemove={(id) =>
+              onRemove={(id) => {
                 setContextMeetings((current) =>
-                  current.filter((item) => item.id !== id),
-                )
-              }
+                  current.filter((item) => contextKey(item) !== id),
+                );
+                inputRef.current?.focus({ preventScroll: true });
+              }}
             />
           ),
         }}
@@ -706,4 +773,21 @@ export default function Ask() {
       </Modal>
     </>
   );
+}
+
+function useAskLocation(historyScope: string) {
+  const search = useSearch({ strict: false });
+  const listMode = resolveListMode(search.list ?? null);
+  const searchConversationId = search.conversationId || null;
+  const unified = historyScope === ALL_MEETINGS;
+  return {
+    chatScope:
+      unified && searchConversationId
+        ? search.conversationServerId || ALL_MEETINGS
+        : historyScope,
+    listMode: unified && listMode === "shared" ? ("mine" as const) : listMode,
+    highlightedMessageId: search.messageId ?? null,
+    searchConversationId,
+    newChat: Boolean(search.newChat && !searchConversationId),
+  };
 }

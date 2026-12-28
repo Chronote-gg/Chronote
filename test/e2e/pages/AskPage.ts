@@ -8,6 +8,10 @@ export class AskPage {
     return this.page.getByTestId(testIds.ask.page);
   }
 
+  scope(): Locator {
+    return this.page.getByRole("combobox", { name: "Ask scope" });
+  }
+
   async startNewChat(): Promise<void> {
     await this.page.getByTestId(testIds.ask.new).click();
   }

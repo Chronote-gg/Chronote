@@ -29,7 +29,7 @@ export async function getAskConversation(
 
 type AskMessageSources = Pick<
   AskMessageRecord,
-  "sourceMeetingIds" | "citations"
+  "sourceMeetingIds" | "sourceMeetings" | "citations"
 >;
 
 async function queryAskMessages<T extends AskMessageSources>(
@@ -76,5 +76,5 @@ export const listAskMessageSources = (
     userId,
     guildId,
     conversationId,
-    "sourceMeetingIds, citations",
+    "sourceMeetingIds, sourceMeetings, citations",
   );

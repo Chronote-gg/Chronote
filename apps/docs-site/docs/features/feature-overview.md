@@ -345,7 +345,7 @@ This feature requires a Basic plan or higher.
 The Chronote web portal provides a browser-based interface for:
 
 - Browsing meeting history with search and filters.
-- Viewing **My Meetings** as your portal home, with All time results, a **Load more** control for older meetings, and direct links to meetings across servers you can access.
+- Asking questions about meetings across servers and personal recordings.
 - Uploading personal audio or video files for transcription and notes.
 - Configuring personal Notion automation from **Personal Settings** for uploaded and personal meetings.
 - Reading full transcripts and notes.
@@ -355,7 +355,7 @@ The Chronote web portal provides a browser-based interface for:
 - Managing server settings (context, dictionary, auto-record, Notion automation).
 - Archiving or permanently deleting meetings.
 
-Access the portal from the **Open in Chronote** button on any meeting summary, or open the portal directly to start from **My Meetings**. The sidebar separates **Personal** flows from **Server** flows: use **My Meetings**, **Upload Media**, and **Personal Settings** for account-owned work, then choose a server in the **Server** section before opening Library, Ask, Billing, or Server Settings. Use **Support** in the portal sidebar to email Chronote support.
+Open the portal to see recent meetings on **Home**. Choose **Meetings** to browse the full list, or use **Open in Chronote** on a Discord summary to go straight to a meeting. Select a server to manage its settings or billing. **Support** in the sidebar opens an email to Chronote support.
 
 ### Archiving and deleting meetings
 
@@ -368,11 +368,15 @@ Deleting keeps a record that a meeting took place, with its time and length, so 
 
 ### Starting a question in Ask
 
-Choose a server and open **Ask**. A new chat shows meetings available
-to Ask and example questions you can edit before sending. Choose **Add to
-context** on a meeting card to include it with your next question without leaving
-the page. Remove its chip above the input to leave it out. Choose **Add meeting
-context** to search titles, summaries and notes in the meeting picker. Ask reads
+On **Home** or in **Ask**, type a question to search **All meetings**. This includes personal recordings you can access and meetings from servers where you have permission to use Ask. These chats are private.
+
+**My chats** shows your conversations across servers, most recent first. On a phone, tap **Chats** to see the list. Search by server name, title or summary. Older chats you archived appear under **Archived**.
+
+Open a chat to continue with its original meeting access and sharing settings. For example, if the chat started in one server, follow-up questions search only that server. Choose **New chat** to ask across all meetings again.
+
+To narrow both the history and new questions, open **All meetings** and choose a server. Switching the filter keeps your draft and clears attached meetings. Choose a server to see chats others have shared there. In Discord, `/ask` stays in the current server.
+
+Choose **Add to context** beside a meeting to include it with your next question. Remove its chip above the input to leave it out. Choose **Add meeting context** to search titles, summaries and notes. Ask reads
 complete current notes and can investigate transcripts within selected meetings,
 subject to your current access and server transcript settings.
 

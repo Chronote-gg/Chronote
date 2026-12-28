@@ -1,9 +1,10 @@
 import { meetingBrowseSearchSchema } from "../../utils/meetingBrowseSearch";
 import { Center, ScrollArea, Stack, Text } from "@mantine/core";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent, RefObject, ReactNode } from "react";
 import { useMemo } from "react";
 import type { AskMessage } from "../../../types/ask";
+import { ALL_MEETINGS } from "../../../types/ask";
 import { type ListMode } from "../../utils/askLinks";
 import { uiSpacing } from "../../uiTokens";
 import { AskMessageBubble } from "./AskMessageBubble";
@@ -14,6 +15,7 @@ import {
 } from "../../utils/portalLinks";
 
 type AskMessageListProps = {
+  serverId: string | null;
   emptyContent?: ReactNode;
   askAccessAllowed: boolean;
   listMode: ListMode;
@@ -40,7 +42,8 @@ const isPlainLeftClick = (event: MouseEvent<HTMLAnchorElement>) =>
 
 const resolvePortalLink = (href: string, serverId: string, origin: string) => {
   const link = parsePortalMeetingLink(href, origin);
-  if (!link || link.serverId !== serverId) return null;
+  if (!link || (serverId !== ALL_MEETINGS && link.serverId !== serverId))
+    return null;
   return link;
 };
 
@@ -49,7 +52,10 @@ const resolvePortalHref = (href: string, serverId: string, origin: string) => {
   if (!link) return href;
   return buildMeetingLinkForLocation({
     pathname: "/portal/meetings",
-    search: `?scope=guild&serverId=${encodeURIComponent(link.serverId)}`,
+    search:
+      serverId === ALL_MEETINGS
+        ? "?scope=all"
+        : `?scope=guild&serverId=${encodeURIComponent(link.serverId)}`,
     meetingServerId: link.serverId,
     meetingId: link.meetingId,
     eventId: link.eventId,
@@ -81,8 +87,8 @@ const handlePortalLinkClick = (options: {
   options.navigate({
     to: "/portal/meetings",
     search: meetingBrowseSearchSchema.parse({
-      scope: "guild",
-      serverId: link.serverId,
+      scope: options.serverId === ALL_MEETINGS ? "all" : "guild",
+      serverId: options.serverId === ALL_MEETINGS ? undefined : link.serverId,
       meetingServerId: link.serverId,
       meetingId: link.meetingId,
       eventId: link.eventId,
@@ -126,6 +132,7 @@ function renderEmptyContent(emptyContent: ReactNode, listMode: ListMode) {
 }
 
 export function AskMessageList({
+  serverId,
   emptyContent,
   askAccessAllowed,
   listMode,
@@ -142,8 +149,7 @@ export function AskMessageList({
   onFeedbackDown,
   viewportRef,
 }: AskMessageListProps) {
-  const { serverId } = useParams({ from: "/portal/server/$serverId/ask" });
-  const navigate = useNavigate({ from: "/portal/server/$serverId/ask" });
+  const navigate = useNavigate();
 
   const linkHandler = useMemo<MarkdownLinkHandler | undefined>(() => {
     if (!serverId || typeof window === "undefined") return undefined;
@@ -157,7 +163,7 @@ export function AskMessageList({
 
   return (
     <ScrollArea
-      style={{ flex: 1, minHeight: 0 }}
+      style={{ flex: 1, minHeight: 96 }}
       viewportRef={viewportRef}
       type="always"
       offsetScrollbars

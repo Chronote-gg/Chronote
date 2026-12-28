@@ -1,3 +1,4 @@
+import { ALL_MEETINGS } from "../../../types/ask";
 import {
   Badge,
   Button,
@@ -21,6 +22,7 @@ import type {
 } from "../../../types/ask";
 import type { ListMode } from "../../utils/askLinks";
 import { AskExportMenu } from "./AskExportMenu";
+import classes from "./AskConversationHeader.module.css";
 
 type AskConversationHeaderProps = {
   listMode: ListMode;
@@ -89,7 +91,13 @@ const AskConversationTitle = ({
   isArchived,
 }: AskConversationTitleProps) => (
   <Group gap="xs" align="center" wrap="wrap">
-    <Text fw={600} data-testid="ask-title">
+    <Text
+      fw={600}
+      data-testid="ask-title"
+      title={displayTitle}
+      lineClamp={2}
+      className={classes.title}
+    >
       {displayTitle}
     </Text>
     {isShared ? (
@@ -135,6 +143,7 @@ const AskConversationRenameInput = ({
 );
 
 const AskConversationPrimaryActions = ({
+  selectedGuildId,
   shareActionDisabled,
   isArchived,
   archiveLoading,
@@ -144,6 +153,7 @@ const AskConversationPrimaryActions = ({
   onExport,
 }: Pick<
   AskConversationActionsProps,
+  | "selectedGuildId"
   | "shareActionDisabled"
   | "isArchived"
   | "archiveLoading"
@@ -153,16 +163,18 @@ const AskConversationPrimaryActions = ({
   | "onExport"
 >) => (
   <>
-    <Button
-      size="xs"
-      variant="subtle"
-      leftSection={<IconShare2 size={14} />}
-      onClick={onShareOpen}
-      disabled={shareActionDisabled}
-      data-testid="ask-share"
-    >
-      Share
-    </Button>
+    {selectedGuildId !== ALL_MEETINGS && (
+      <Button
+        size="xs"
+        variant="subtle"
+        leftSection={<IconShare2 size={14} />}
+        onClick={onShareOpen}
+        disabled={shareActionDisabled}
+        data-testid="ask-share"
+      >
+        Share
+      </Button>
+    )}
     <Button
       size="xs"
       variant="subtle"
@@ -182,7 +194,6 @@ const AskConversationPrimaryActions = ({
 const AskConversationRenameAction = ({
   showRename,
   renaming,
-  selectedGuildId,
   renameLoading,
   onRenameSave,
   onRenameCancel,
@@ -191,19 +202,11 @@ const AskConversationRenameAction = ({
   AskConversationActionsProps,
   | "showRename"
   | "renaming"
-  | "selectedGuildId"
   | "renameLoading"
   | "onRenameSave"
   | "onRenameCancel"
   | "onRenameStart"
 >) => {
-  if (!selectedGuildId) {
-    return (
-      <Text size="xs" c="dimmed">
-        Select a server to ask questions.
-      </Text>
-    );
-  }
   if (!showRename) return null;
   if (renaming) {
     return (
@@ -262,9 +265,10 @@ const AskConversationActions = ({
   const canEditConversation =
     listMode !== "shared" && Boolean(activeConversation);
   return (
-    <Group gap="xs" align="center" wrap="wrap">
+    <Group gap="xs" align="center" wrap="wrap" className={classes.actions}>
       {canEditConversation ? (
         <AskConversationPrimaryActions
+          selectedGuildId={selectedGuildId}
           shareActionDisabled={shareActionDisabled}
           isArchived={isArchived}
           archiveLoading={archiveLoading}
@@ -277,7 +281,6 @@ const AskConversationActions = ({
       <AskConversationRenameAction
         showRename={showRename}
         renaming={renaming}
-        selectedGuildId={selectedGuildId}
         renameLoading={renameLoading}
         onRenameSave={onRenameSave}
         onRenameCancel={onRenameCancel}
@@ -311,8 +314,13 @@ export const AskConversationHeader = ({
   onArchiveOpen,
   onExport,
 }: AskConversationHeaderProps) => (
-  <Group justify="space-between" align="center" wrap="wrap">
-    <Group gap="sm" align="center" wrap="wrap">
+  <Group
+    justify="space-between"
+    align="center"
+    wrap="wrap"
+    className={classes.header}
+  >
+    <Group gap="sm" align="center" wrap="nowrap" miw={0} maw="100%">
       <ThemeIcon variant="light" color="brand">
         <IconMessage size={16} />
       </ThemeIcon>

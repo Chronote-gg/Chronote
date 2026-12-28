@@ -8,17 +8,14 @@ import {
   listMcpMyMeetings,
   McpMeetingAccessError,
 } from "../../services/mcpMeetingService";
-import {
-  ensureUserCanAccessMeeting,
-  type MeetingAccessDecision,
-} from "../../services/meetingAccessService";
+import { type MeetingAccessDecision } from "../../services/meetingAccessService";
 import {
   resolveMeetingArtifactAccess,
   resolveServerMeetingArtifactAccess,
 } from "../../services/meetingArtifactAccessService";
 import { projectMeetingAudio } from "../../services/meetingAudioProjection";
 import { meetingBrowseFiltersSchema } from "../../services/meetingBrowseCursor";
-import { listRecentMeetingsForGuildService } from "../../services/meetingHistoryService";
+
 import {
   buildMeetingMentionReplacer,
   createMeetingMentionReplacer,
@@ -46,21 +43,17 @@ import {
   resolveMeetingOwnerUserId,
 } from "../../utils/meetingOwnership";
 import { authedProcedure, guildMemberProcedure } from "../trpc";
-import { requireBotInGuild } from "./ensureBotPresence";
+import {
+  readAccessibleGuildMeetings,
+  resolveMeetingListChannelId,
+  type MeetingSummary,
+} from "./accessibleGuildMeetings";
 import {
   assertPortalMeetingAccessVersion,
   ensurePortalUserCanAccessMeeting,
   getMeetingOrThrow,
   parseChannelIdTimestamp,
 } from "./meetingEditPermissions";
-
-type MeetingSummary = Awaited<
-  ReturnType<typeof listRecentMeetingsForGuildService>
->[number];
-
-const resolveMeetingListChannelId = (meeting: MeetingSummary): string =>
-  meeting.channelId ??
-  parseChannelIdTimestamp(meeting.channelId_timestamp).channelId;
 
 const resolveMeetingListChannelName = (
   meeting: MeetingSummary,
@@ -109,53 +102,10 @@ export const list = guildMemberProcedure
     }),
   )
   .query(async ({ ctx, input }) => {
-    await requireBotInGuild(input.serverId);
-
-    const meetings = await listRecentMeetingsForGuildService(
-      input.serverId,
-      input.limit ?? 25,
-      {
-        archivedOnly: input.archivedOnly,
-        includeArchived: input.includeArchived,
-        confirmCurrent: true,
-      },
+    const { allowedMeetings, channelMap } = await readAccessibleGuildMeetings(
+      ctx,
+      input,
     );
-
-    const accessContext = ctx.meetingAccessContext;
-    const allowedMeetings: MeetingSummary[] = [];
-    for (const meeting of meetings) {
-      const allowed = await ensureUserCanAccessMeeting({
-        purpose: "browse",
-        guildId: input.serverId,
-        meeting,
-        userId: ctx.user.id,
-        accessContext,
-      });
-      if (allowed === null) {
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: "Discord rate limited. Please retry.",
-        });
-      }
-      if (allowed) {
-        allowedMeetings.push(meeting);
-      }
-    }
-
-    let channels: Array<{ id: string; name: string; type: number }>;
-    try {
-      channels = await listGuildChannelsCached(input.serverId);
-    } catch (err) {
-      if (isDiscordApiError(err) && err.status === 429) {
-        throw new TRPCError({
-          code: "TOO_MANY_REQUESTS",
-          message: "Discord rate limited. Please retry.",
-        });
-      }
-      console.warn("Unable to resolve guild channels for meeting list", err);
-      channels = [];
-    }
-    const channelMap = new Map(channels.map(({ id, name }) => [id, name]));
     const roleNamesByGuildId = new Map([
       [input.serverId, await resolveGuildRoleNames(input.serverId)],
     ]);
@@ -165,14 +115,6 @@ export const list = guildMemberProcedure
 
     return {
       meetings: allowedMeetings.map((meeting) => {
-        auditMeetingAccess({
-          action: "result",
-          outcome: "allow",
-          actor: ctx.user.id,
-          guildId: input.serverId,
-          resource: meeting.channelId_timestamp,
-          version: meeting.accessVersion ?? 0,
-        });
         const channelId = resolveMeetingListChannelId(meeting);
         const resolveMentions = buildMeetingMentionReplacer(
           meeting,

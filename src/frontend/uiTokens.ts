@@ -77,17 +77,6 @@ export const uiOverlays = {
   },
 } as const;
 
-export const uiGradients = {
-  billingPanel: (isDark: boolean) =>
-    isDark
-      ? "linear-gradient(135deg, rgba(42, 46, 68, 0.8), rgba(30, 30, 40, 0.6))"
-      : "linear-gradient(135deg, rgba(94, 100, 242, 0.08), rgba(139, 92, 246, 0.06))",
-  surfaceSoft: (isDark: boolean) =>
-    isDark
-      ? "linear-gradient(140deg, rgba(34, 211, 238, 0.08), rgba(99, 102, 241, 0.06))"
-      : "linear-gradient(140deg, rgba(34, 211, 238, 0.12), rgba(99, 102, 241, 0.06))",
-} as const;
-
 export const uiSurfaces = {
   softBackground: (isDark: boolean) =>
     isDark ? "rgba(22, 26, 36, 0.66)" : "rgba(248, 250, 255, 0.95)",
@@ -96,16 +85,6 @@ export const uiSurfaces = {
       ? "0 18px 40px rgba(0, 0, 0, 0.45)"
       : "0 18px 40px rgba(15, 23, 42, 0.12)",
 } as const;
-
-export const portalBackground = (isDark: boolean) =>
-  isDark
-    ? "radial-gradient(920px 420px at 12% -12%, rgba(99, 102, 241, 0.32), transparent 60%), radial-gradient(820px 380px at 85% -18%, rgba(168, 85, 247, 0.24), transparent 60%), radial-gradient(600px 240px at 55% 0%, rgba(34, 211, 238, 0.18), transparent 60%)"
-    : "radial-gradient(920px 420px at 12% -12%, rgba(99, 102, 241, 0.14), transparent 60%), radial-gradient(820px 380px at 85% -18%, rgba(168, 85, 247, 0.12), transparent 60%), radial-gradient(600px 240px at 55% 0%, rgba(34, 211, 238, 0.1), transparent 60%)";
-
-export const heroBackground = (isDark: boolean) =>
-  isDark
-    ? "radial-gradient(900px 360px at 10% -10%, rgba(34, 211, 238, 0.24), transparent 60%), radial-gradient(900px 380px at 90% -20%, rgba(168, 85, 247, 0.26), transparent 60%), linear-gradient(135deg, rgba(94, 100, 242, 0.42), rgba(12, 15, 24, 0.22))"
-    : "radial-gradient(900px 360px at 10% -10%, rgba(34, 211, 238, 0.14), transparent 60%), radial-gradient(900px 380px at 90% -20%, rgba(168, 85, 247, 0.14), transparent 60%), linear-gradient(135deg, rgba(94, 100, 242, 0.16), rgba(255, 255, 255, 0.6))";
 
 export const shellBorder = (theme: MantineTheme, isDark: boolean) =>
   `1px solid ${isDark ? theme.colors.dark[4] : theme.colors.gray[2]}`;

@@ -1,7 +1,8 @@
 import type { AuthedProfile } from "../context";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { guildMemberProcedure, manageGuildProcedure, router } from "../trpc";
+import { privateAskProcedure } from "../askProcedure";
+import { manageGuildProcedure, router } from "../trpc";
 import { getAskConversationRepository } from "../../repositories/askConversationRepository";
 import { submitAskFeedback } from "../../services/askFeedbackService";
 import { submitMeetingSummaryFeedback } from "../../services/summaryFeedbackService";
@@ -46,10 +47,11 @@ const submitSummary = manageGuildProcedure
     return { ok: true };
   });
 
-// Ask feedback is scoped to the requesting member, so member access is enough.
-const submitAsk = guildMemberProcedure
+const submitAsk = privateAskProcedure
   .input(
-    feedbackInput.extend({ conversationId: z.string(), messageId: z.string() }),
+    feedbackInput
+      .omit({ serverId: true })
+      .extend({ conversationId: z.string(), messageId: z.string() }),
   )
   .mutation(async ({ ctx, input }) => {
     const userId = ctx.user.id;

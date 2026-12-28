@@ -1,15 +1,16 @@
+import homeStyles from "../features/home/Landing.module.css";
+import { Landing } from "../features/home/Landing";
+import SiteFooter from "../components/SiteFooter";
 import { useIntroOfferExpiry } from "../hooks/useIntroOfferExpiry";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIntroOfferExposure } from "../hooks/useIntroOfferExposure";
 import {
   Alert,
   Button,
   Container,
   Group,
-  List,
   Paper,
   SegmentedControl,
-  SimpleGrid,
   Stack,
   Table,
   Text,
@@ -19,12 +20,10 @@ import {
 import { useMediaQuery } from "@mantine/hooks";
 import { useNavigate } from "@tanstack/react-router";
 import AddToDiscordButton from "../components/AddToDiscordButton";
-import SampleSummary from "../components/SampleSummary";
 import BasicIntroTerms from "../components/BasicIntroTerms";
 import IntroPriceComparison from "../components/IntroPriceComparison";
 import PricingCard from "../components/PricingCard";
 import classes from "./UpgradeServerSelect.module.css";
-import Wordmark from "../components/Wordmark";
 import { trpc } from "../services/trpc";
 import { track } from "../services/analytics";
 import type { BillingInterval, PaidTier } from "../../types/pricing";
@@ -38,23 +37,6 @@ import {
 
 const PRICING_TABLE_MIN_WIDTH = 560;
 const RECOMMENDED_TIER_TINT = "rgba(111, 117, 255, 0.08)";
-
-const CAPABILITIES = [
-  "Ask what was decided and get the quote with its timestamp",
-  "Auto-record the channels you pick",
-  "Captures chat and attendance too",
-  "Corrections, approved by your team",
-  "A dictionary for your server's jargon",
-  "Export audio, transcript, and notes",
-  "Send notes to Notion",
-  "Replies out loud, and reads typed messages aloud",
-  "MCP access for Claude and other clients",
-];
-
-const CAPABILITY_COLUMNS = [
-  CAPABILITIES.slice(0, Math.ceil(CAPABILITIES.length / 2)),
-  CAPABILITIES.slice(Math.ceil(CAPABILITIES.length / 2)),
-];
 
 type PricingRow = {
   label: string;
@@ -101,6 +83,28 @@ const PRICING_ROWS: PricingRow[] = [
 const recommendedCell = { backgroundColor: RECOMMENDED_TIER_TINT };
 
 export default function Home() {
+  useEffect(() => {
+    if (window.location.hash === "#plans")
+      document.getElementById("plans")?.scrollIntoView();
+  }, []);
+  return (
+    <div className={homeStyles.website}>
+      <Landing />
+      <section
+        id="plans"
+        aria-label="Plans"
+        className={homeStyles.plansSection}
+      >
+        <HomePricing />
+      </section>
+      <footer>
+        <SiteFooter />
+      </footer>
+    </div>
+  );
+}
+
+function HomePricing() {
   const navigate = useNavigate();
   const theme = useMantineTheme();
   const showCards = !useMediaQuery(`(min-width: ${theme.breakpoints.sm})`);
@@ -146,63 +150,18 @@ export default function Home() {
   });
 
   return (
-    <Container size={720} pt={{ base: 28, md: 48 }} pb={{ base: 48, md: 96 }}>
-      <Stack gap={96}>
-        <Stack gap="xl" align="center" ta="center" data-testid="home-hero">
-          <Wordmark fz={{ base: 26, md: 34 }} />
-          <Title
-            order={1}
-            fw={600}
-            fz={{ base: 34, md: 48 }}
-            lh={1.1}
-            style={{ letterSpacing: "-0.03em", textWrap: "balance" }}
-          >
-            Writes down notes so you don&apos;t have to.
-          </Title>
-          <Text size="lg" c="dimmed" maw={560}>
-            Chronote joins your Discord voice calls and posts the summary back
-            to the channel.
-          </Text>
-          <AddToDiscordButton location="hero" testId="home-cta-discord" />
-        </Stack>
-
+    <Container size={900} pt={{ base: 28, md: 44 }} pb={32}>
+      <Stack gap="xl">
         <Stack gap="md">
-          <Title order={2} fz={22} fw={600}>
-            What comes back
-          </Title>
-          <Text size="sm" c="dimmed">
-            An example of the summary Chronote posts to your channel.
-          </Text>
-          <SampleSummary />
-        </Stack>
-
-        <Stack gap="md">
-          <Title order={2} fz={22} fw={600}>
-            Also
-          </Title>
-          <SimpleGrid
-            cols={{ base: 1, sm: 2 }}
-            spacing="xl"
-            verticalSpacing={0}
-          >
-            {CAPABILITY_COLUMNS.map((column) => (
-              <List key={column[0]} spacing="sm" size="md" withPadding>
-                {column.map((capability) => (
-                  <List.Item key={capability}>{capability}</List.Item>
-                ))}
-              </List>
-            ))}
-          </SimpleGrid>
-        </Stack>
-
-        <Stack gap="md">
-          <Stack align="center" gap="md">
-            <Title order={2} fz={22} fw={600}>
+          <Group justify="space-between" gap="md" className={homeStyles.period}>
+            <Title order={2} fz={28} fw={600}>
               Pricing
             </Title>
             <SegmentedControl
               value={billingInterval}
-              onChange={(value) => setBillingInterval(value as BillingInterval)}
+              onChange={(value) =>
+                setBillingInterval(value === "year" ? "year" : "month")
+              }
               data={[
                 { label: "Monthly", value: "month" },
                 {
@@ -220,7 +179,7 @@ export default function Home() {
                 label: classes.label,
               }}
             />
-          </Stack>
+          </Group>
           <Text size="sm" c="dimmed">
             Per server, not per member.
           </Text>
@@ -283,6 +242,11 @@ export default function Home() {
                     tier === "free"
                       ? undefined
                       : {
+                          variant: tier === "basic" ? "filled" : "outline",
+                          className:
+                            tier === "basic"
+                              ? homeStyles.primaryPlan
+                              : undefined,
                           onClick: () => startUpgrade(tier),
                           "data-testid": `home-cta-${tier}`,
                         }
@@ -292,16 +256,16 @@ export default function Home() {
               ))}
             </Stack>
           ) : (
-            <Paper withBorder radius="md" p="lg">
+            <Paper withBorder radius="lg" p="md">
               <Table.ScrollContainer
                 minWidth={PRICING_TABLE_MIN_WIDTH}
                 data-testid="home-pricing-scroll"
                 type="native"
               >
-                <Table verticalSpacing="sm" horizontalSpacing="md" fz="sm">
+                <Table verticalSpacing="xs" horizontalSpacing="md" fz="sm">
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th />
+                      <Table.Th>Features</Table.Th>
                       <Table.Th>Free</Table.Th>
                       <Table.Th style={recommendedCell}>Basic</Table.Th>
                       <Table.Th>Pro</Table.Th>
@@ -339,6 +303,7 @@ export default function Home() {
                           radius="md"
                           fw={600}
                           aria-label="Upgrade to Basic"
+                          className={homeStyles.primaryPlan}
                           data-testid="home-cta-basic"
                           disabled={basicDisabled}
                           onClick={() => startUpgrade("basic")}
@@ -368,7 +333,10 @@ export default function Home() {
         </Stack>
 
         <Group justify="center">
-          <AddToDiscordButton location="footer-cta" />
+          <AddToDiscordButton
+            className={homeStyles.join}
+            location="footer-cta"
+          />
         </Group>
       </Stack>
     </Container>

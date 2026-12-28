@@ -23,8 +23,7 @@ type ButtonVariant =
   | "transparent"
   | "white"
   | "subtle"
-  | "default"
-  | "gradient";
+  | "default";
 
 type PricingCtaProps = Omit<ButtonProps, "children"> & {
   "data-testid"?: string;
@@ -55,14 +54,7 @@ type PricingCardProps = {
 const resolveButtonVariant = (
   highlighted: boolean,
   ctaProps?: PricingCtaProps,
-): ButtonVariant => ctaProps?.variant ?? (highlighted ? "gradient" : "outline");
-
-const resolveButtonGradient = (
-  highlighted: boolean,
-  ctaProps?: PricingCtaProps,
-) =>
-  ctaProps?.gradient ??
-  (highlighted ? { from: "brand", to: "violet" } : undefined);
+): ButtonVariant => ctaProps?.variant ?? (highlighted ? "filled" : "outline");
 
 const resolveButtonDisabled = (
   ctaProps?: PricingCtaProps,
@@ -102,7 +94,6 @@ export function PricingCard({
   introOffer,
 }: PricingCardProps) {
   const buttonVariant = resolveButtonVariant(highlighted, ctaProps);
-  const buttonGradient = resolveButtonGradient(highlighted, ctaProps);
   const buttonDisabled = resolveButtonDisabled(ctaProps, ctaDisabled);
   const computedTone = resolveTone(highlighted, tone);
   const computedBorderWidth = resolveBorderWidth(highlighted, borderWidth);
@@ -151,9 +142,6 @@ export function PricingCard({
           {cta ? (
             <Button
               variant={buttonVariant}
-              gradient={
-                buttonVariant === "gradient" ? buttonGradient : undefined
-              }
               fullWidth
               {...ctaProps}
               disabled={buttonDisabled}

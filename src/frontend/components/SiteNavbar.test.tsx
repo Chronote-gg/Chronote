@@ -156,7 +156,7 @@ it("uses URL scope instead of stored guild management rights", () => {
   );
   fireEvent.click(screen.getByTestId("nav-ask"));
   expect(navigateMock).toHaveBeenCalledWith({
-    to: "/portal/server/member/ask",
+    to: "/portal/ask",
   });
   fireEvent.click(screen.getByRole("button", { name: "All meetings" }));
   expect(navigateMock).toHaveBeenLastCalledWith({
@@ -184,7 +184,7 @@ it.each<import("../../types/meetingBrowse").MeetingBrowseScope>([
       />
     </MantineProvider>,
   );
-  for (const action of ["ask", "billing", "settings"]) {
+  for (const action of ["billing", "settings"]) {
     fireEvent.click(screen.getByTestId("nav-" + action));
     expect(screen.getByTestId("nav-" + action)).toHaveAttribute(
       "data-disabled",
@@ -192,6 +192,8 @@ it.each<import("../../types/meetingBrowse").MeetingBrowseScope>([
     );
   }
   expect(onNavigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("nav-ask"));
+  expect(onNavigate).toHaveBeenLastCalledWith("/portal/ask");
   fireEvent.click(screen.getByTestId("nav-upload"));
   expect(onNavigate).toHaveBeenLastCalledWith("/portal/upload");
   fireEvent.click(screen.getByTestId("nav-personal-settings"));
@@ -238,7 +240,7 @@ it("enables manager actions only for the selected source and revokes them on sou
   );
 });
 
-it("takes a manager outside the audience to settings without granting Ask or browsing", () => {
+it("keeps account Ask available without granting a settings-only server as a source", () => {
   const navigate = jest.fn();
   render(
     <MantineProvider>
@@ -259,10 +261,7 @@ it("takes a manager outside the audience to settings without granting Ask or bro
       />
     </MantineProvider>,
   );
-  expect(screen.getByTestId("nav-ask")).toHaveAttribute(
-    "data-disabled",
-    "true",
-  );
+  expect(screen.getByTestId("nav-ask")).toHaveAttribute("href", "/portal/ask");
   expect(
     screen.queryByRole("button", { name: "Settings only" }),
   ).not.toBeInTheDocument();

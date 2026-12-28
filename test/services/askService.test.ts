@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { ALL_MEETINGS } from "../../src/types/ask";
+import * as askAccess from "../../src/services/askAccessService";
 import { answerQuestionService } from "../../src/services/askService";
 import { executeAskAgent } from "../../src/services/askAgentService";
 import { config } from "../../src/services/configService";
@@ -81,10 +83,46 @@ test("passes scope and explicitly selected canonical context to the same agent u
   expect(result.answer).toBe("Answer");
   expect(executeAskAgent).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      principal: { userId: "user", serverIds: ["g"] },
+      principal: { userId: "user", serverIds: ["g"], forAsk: true },
       scope: "channel",
       channelId: "v",
       selectedMeetings: [{ serverId: "g", id: "v#2020-01-01T00:00:00.000Z" }],
     }),
   );
+});
+
+test("account Ask passes all eligible sources and selected personal context to a single agent", async () => {
+  config.mock.enabled = false;
+  config.ask.agentEnabled = true;
+  const principal = {
+    userId: "user",
+    serverIds: ["first", "second"],
+    scope: { kind: "all" as const },
+    forAsk: true,
+  };
+  const selected = { serverId: "personal:user", id: "session" };
+  const identity = jest
+    .spyOn(askAccess, "resolveAskPrincipal")
+    .mockResolvedValueOnce(principal);
+  jest.mocked(executeAskAgent).mockClear();
+  try {
+    await answerQuestionService({
+      guildId: ALL_MEETINGS,
+      channelId: "",
+      viewerUserId: "user",
+      question: "Compare the decisions",
+      contextMeetingIds: [selected],
+    });
+    expect(identity).toHaveBeenCalledWith("user", ALL_MEETINGS);
+    expect(executeAskAgent).toHaveBeenCalledTimes(1);
+    expect(executeAskAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        principal,
+        guildId: undefined,
+        selectedMeetings: [selected],
+      }),
+    );
+  } finally {
+    identity.mockRestore();
+  }
 });

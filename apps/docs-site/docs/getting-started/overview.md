@@ -59,13 +59,21 @@ Chronote processes the recording:
 
 ## Sign in to the portal
 
-Open **Open portal** on the website, or follow a private meeting link. If your Chronote session has expired, the portal takes you through Discord and returns to the page you requested. Discord can skip another approval click when you already granted access in that browser. First-time authorization, a revoked grant or a signed-out Discord browser can still require interaction. Adding the bot to a server has its own permission approval.
+Select **Open portal** on the website or follow a private meeting link. If you're already signed in, visiting [Chronote](https://chronote.gg/) opens your portal. You can still [try the sample meetings](https://chronote.gg/#home) or [compare plans](https://chronote.gg/#plans). The examples use fictional meetings and answer questions locally in your browser.
+
+If your session has expired, the portal takes you through Discord and returns to the page you requested. Discord can skip another approval click when you already granted access in that browser. First-time authorization, a revoked grant or a signed-out Discord browser can still require interaction. Adding the bot to a server has its own permission approval.
 
 If signing in would discard unfinished edits or an upload, Chronote warns before leaving the page. **Stay here** keeps that local work in the tab with saving paused. **Continue to sign in** leaves the page and discards that unfinished work. It does not automatically repeat a failed save or purchase.
 
 If Chronote cannot check your session, use **Retry**. A sign-in or connection error does not mean your meetings were deleted. Use **Switch account** when you want an interactive account change.
 
-## What to set up next
+## Find a meeting or ask a question
+
+**Home** shows up to five recent meetings you can open across your servers and personal recordings. It starts with **7 days**. Choose **Today** or **30 days** to change the window. Open a meeting to read the notes, or select **View all** for the full list.
+
+Ask a question on **Home** or open **Ask** in the sidebar. **All meetings** includes personal recordings you can access and meetings from servers where you can use Ask. Open **All meetings** to narrow the question to one server. The date range above the question box only changes the recent meetings list.
+
+Type `#` for a channel or `@` for a person from recent meetings. Use the arrow keys and **Enter** to add the name to your question without notifying anyone.
 
 Open **Meetings** in the portal to browse recordings you can access across servers and personal recordings. It starts with all sources, all time and active meetings. Choose a server or **Personal recordings** in the source list. On mobile, the sources appear above the list, and **Filters** opens the date, archive, tag and channel controls. Personal recordings includes recordings shared with you.
 
@@ -74,6 +82,8 @@ Check **Only meetings I attended** to show conversations you participated in. Cr
 Use **Clear filters** to reset your search and filters while keeping the selected source. This action appears when a filter or search is active.
 
 Select a meeting to read its notes and transcript. With a keyboard, press **Tab** to move between meetings, **Enter** to open one and **Escape** to return to its row. Old server Library links and direct meeting links still open the matching destination. Uploads, personal settings, Ask, billing and server settings remain available with their existing permissions.
+
+## What to set up next
 
 Before recording, check who can see posts in your Discord notes channel. The owner, Administrators and members with **Manage Server** can review **Server access** on the first-meeting guide or in **Server Settings**. By default, the owner, Administrators and recorded attendees, including voice channel chat participants, can read saved server meetings. [Review the access rules](../admin/setup-and-access.md#web-portal-access).
 

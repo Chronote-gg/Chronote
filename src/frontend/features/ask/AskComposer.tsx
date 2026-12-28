@@ -1,9 +1,12 @@
-import { Button, Group, Stack, Text, Textarea } from "@mantine/core";
-import { IconSparkles } from "@tabler/icons-react";
+import { Button, Group, Stack, Text } from "@mantine/core";
+import { IconArrowUp } from "@tabler/icons-react";
+import { QuestionComposer } from "./QuestionComposer";
+import type { useAskReferences } from "./useAskReferences";
 import type { RefObject, ReactNode } from "react";
 import type { ListMode } from "../../utils/askLinks";
 
 type AskComposerProps = {
+  referenceProps?: ReturnType<typeof useAskReferences>;
   contextChips?: ReactNode;
   checkingContext?: boolean;
   historyDescription?: string;
@@ -23,6 +26,7 @@ type AskComposerProps = {
 };
 
 export function AskComposer({
+  referenceProps,
   contextChips,
   checkingContext,
   historyDescription = "Searches accessible meeting history.",
@@ -55,26 +59,23 @@ export function AskComposer({
       ) : (
         contextChips
       )}
-      <Textarea
+      <QuestionComposer
+        mode="thread"
+        references={[]}
+        {...referenceProps}
         placeholder={
           listMode === "shared"
             ? "Shared threads are read only."
             : isArchived
               ? "Archived chats are read only."
-              : "Ask about decisions, action items, or what was discussed..."
+              : "Ask about a meeting, #channel or @person…"
         }
-        minRows={3}
         value={draft}
-        onChange={(event) => onDraftChange(event.currentTarget.value)}
+        onChange={onDraftChange}
         disabled={disabled}
-        ref={inputRef}
-        data-testid="ask-input"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-            event.preventDefault();
-            if (!checkingContext) void onAsk();
-          }
-        }}
+        inputRef={inputRef}
+        onSend={onAsk}
+        sendDisabled={checkingContext}
       />
       {activity ? (
         <Text size="xs" role="status">
@@ -87,8 +88,18 @@ export function AskComposer({
         </Text>
       ) : null}
       <Group justify="space-between" align="center" wrap="wrap">
-        <Text size="xs" c="dimmed" style={{ flex: "1 1 240px", minWidth: 0 }}>
-          {historyDescription} Press Ctrl+Enter to send.
+        <Text
+          size="xs"
+          c="dimmed"
+          lineClamp={2}
+          title={historyDescription}
+          style={{ flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere" }}
+        >
+          {historyDescription}
+          <Text span inherit visibleFrom="sm">
+            {" "}
+            Press Ctrl+Enter to send.
+          </Text>
         </Text>
         {contextAction}
         {askPending && onStop ? (
@@ -97,9 +108,8 @@ export function AskComposer({
           </Button>
         ) : (
           <Button
-            variant="gradient"
-            gradient={{ from: "brand", to: "violet" }}
-            leftSection={<IconSparkles size={16} />}
+            variant="filled"
+            leftSection={<IconArrowUp size={16} />}
             onClick={onAsk}
             disabled={!draft.trim() || disabled || checkingContext}
             loading={askPending}

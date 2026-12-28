@@ -135,8 +135,12 @@ export default function UnifiedMeetingsPage() {
       data-testid="unified-meetings-page"
     >
       <Group justify="space-between" gap="xs">
-        <Title order={2}>Meetings</Title>
-        <Button onClick={openUpload}>Upload media</Button>
+        <Title order={1} size="h2">
+          Meetings
+        </Title>
+        <Button color="brand.7" onClick={openUpload}>
+          Upload media
+        </Button>
       </Group>
       <MeetingSourcePicker
         sources={browse.sources}

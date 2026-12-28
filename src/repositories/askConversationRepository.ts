@@ -52,6 +52,7 @@ const toMessage = (record: AskMessageRecord): AskMessage => ({
   text: record.text,
   createdAt: record.createdAt,
   sourceMeetingIds: record.sourceMeetingIds,
+  sourceMeetings: record.sourceMeetings,
   citations: record.citations,
 });
 
@@ -261,6 +262,7 @@ const realRepository: AskConversationRepository = {
       text: message.text,
       createdAt: message.createdAt,
       sourceMeetingIds: message.sourceMeetingIds,
+      sourceMeetings: message.sourceMeetings,
       citations: message.citations,
     };
     await writeAskMessage(record);
@@ -327,8 +329,9 @@ const mockRepository: AskConversationRepository = {
   },
   async listMessageSources(userId, guildId, conversationId) {
     const messages = await this.listMessages(userId, guildId, conversationId);
-    return messages.map(({ sourceMeetingIds, citations }) => ({
+    return messages.map(({ sourceMeetingIds, sourceMeetings, citations }) => ({
       sourceMeetingIds,
+      sourceMeetings,
       citations,
     }));
   },

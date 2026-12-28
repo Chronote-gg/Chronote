@@ -8,6 +8,8 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { ALL_MEETINGS, askMeetingKey } from "../../types/ask";
+import type { AskConversation } from "../../types/ask";
 import Ask from "../pages/Ask";
 import PortalLayout from "../layouts/PortalLayout";
 import { useGuildContext } from "../contexts/GuildContext";
@@ -26,13 +28,42 @@ function PreviewServerSelection() {
   return <Outlet />;
 }
 
+function previewChats(
+  scenario: string,
+  base: AskConversation,
+  scope: (path: string) => string | undefined,
+) {
+  if (scenario !== "history") return { conversations: [], selected: base };
+  const server = {
+    ...base,
+    serverId: "example",
+    title: "Release review",
+    summary: "Open issues for the next build.",
+  };
+  const account = {
+    ...base,
+    serverId: ALL_MEETINGS,
+    title: "Next playtest",
+    summary: "Friday at noon.",
+  };
+  return {
+    conversations:
+      scope("ask.listConversations") === ALL_MEETINGS
+        ? [server, account]
+        : [server],
+    selected: scope("ask.getConversation") === "example" ? server : account,
+  };
+}
+
 export function AskPreview({
+  allMeetings = false,
   scenario = "ready",
   submissionFails = false,
   agentEnabled = true,
   searchEnabled = true,
 }: {
-  scenario?: "ready" | "empty" | "loading" | "error" | "no-notes";
+  allMeetings?: boolean;
+  scenario?: "ready" | "empty" | "loading" | "error" | "no-notes" | "history";
   submissionFails?: boolean;
   agentEnabled?: boolean;
   searchEnabled?: boolean;
@@ -44,10 +75,11 @@ export function AskPreview({
         httpBatchLink({
           url: "/trpc",
           fetch: async (url) => {
-            const paths = new URL(String(url), window.location.origin).pathname
-              .split("/")
-              .at(-1)!
-              .split(",");
+            const request = new URL(String(url), window.location.origin);
+            const inputs: Record<string, { serverId?: string }> = JSON.parse(
+              request.searchParams.get("input") ?? "{}",
+            );
+            const paths = request.pathname.split("/").at(-1)!.split(",");
             if (paths.includes("ask.startingContext")) {
               if (scenario === "loading") await new Promise(() => {});
               if (scenario === "error")
@@ -55,7 +87,7 @@ export function AskPreview({
             }
             if (submissionFails && paths.includes("ask.startRun"))
               throw new Error("Preview: question could not be sent");
-            const conversation = {
+            const conversation: AskConversation = {
               id: "preview-chat",
               title: "Preview question",
               summary: "Preview answer",
@@ -77,6 +109,19 @@ export function AskPreview({
                 createdAt: conversation.createdAt,
               },
             ];
+            const scope = (path: string) =>
+              inputs[paths.indexOf(path)]?.serverId;
+            const { conversations, selected } = previewChats(
+              scenario,
+              conversation,
+              scope,
+            );
+            messages[0].text = selected.title;
+            messages[1].text = selected.summary;
+            const source =
+              scope("ask.startingContext") === ALL_MEETINGS
+                ? "example"
+                : undefined;
             const data: Record<string, unknown> = {
               "auth.me": {
                 id: "story-user",
@@ -92,9 +137,11 @@ export function AskPreview({
                 agentEnabled,
                 searchEnabled,
                 askMembersEnabled: true,
-                askSharingPolicy: "server",
+                askSharingPolicy:
+                  scope("ask.settings") === ALL_MEETINGS ? "off" : "server",
               },
-              "ask.listConversations": { conversations: [] },
+              "ask.references": { channels: [], people: [] },
+              "ask.listConversations": { conversations },
               "ask.ask": {
                 conversationId: conversation.id,
                 answer: "Preview answer",
@@ -124,7 +171,11 @@ export function AskPreview({
                 "team",
                 "launch",
                 "old-planning",
-              ],
+              ].map((id) =>
+                scope("ask.contextAccess") === ALL_MEETINGS
+                  ? askMeetingKey({ serverId: "example", id })
+                  : id,
+              ),
               "ask.searchMeetings": {
                 hits: [
                   {
@@ -136,7 +187,7 @@ export function AskPreview({
                 nextCursor: null,
                 coverage: { status: "partial" },
               },
-              "ask.getConversation": { conversation, messages },
+              "ask.getConversation": { conversation: selected, messages },
               "ask.startingContext": {
                 coverage: {
                   status: "ready",
@@ -151,16 +202,19 @@ export function AskPreview({
                     ? []
                     : [
                         {
+                          serverId: source,
                           id: "planning",
                           title: "Product planning",
                           timestamp: "2026-11-16T14:00:00Z",
                         },
                         {
+                          serverId: source,
                           id: "team",
                           title: "Weekly team catch-up",
                           timestamp: "2026-11-15T14:00:00Z",
                         },
                         {
+                          serverId: source,
                           id: "launch",
                           title: "Launch review",
                           timestamp: "2026-11-14T14:00:00Z",
@@ -200,12 +254,20 @@ export function AskPreview({
       component: Ask,
       validateSearch: (search) => search,
     });
+    const accountAsk = createRoute({
+      getParentRoute: () => portal,
+      path: "ask",
+      component: Ask,
+      validateSearch: (search) => search,
+    });
     return createRouter({
       routeTree: root.addChildren([
-        portal.addChildren([server.addChildren([ask])]),
+        portal.addChildren([accountAsk, server.addChildren([ask])]),
       ]),
       history: createMemoryHistory({
-        initialEntries: ["/portal/server/example/ask"],
+        initialEntries: [
+          allMeetings ? "/portal/ask" : "/portal/server/example/ask",
+        ],
       }),
     });
   });

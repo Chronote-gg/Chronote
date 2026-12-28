@@ -1,7 +1,14 @@
-import { beforeEach, describe, expect, it } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { getFeedbackRepository } from "../../src/repositories/feedbackRepository";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { submitAskFeedback } from "../../src/services/askFeedbackService";
+
+import { captureEvent } from "../../src/services/analyticsService";
+import { ALL_MEETINGS } from "../../src/types/ask";
+
+jest.mock("../../src/services/analyticsService", () => ({
+  captureEvent: jest.fn(),
+}));
 
 describe("submitAskFeedback", () => {
   beforeEach(() => {
@@ -45,6 +52,20 @@ describe("submitAskFeedback", () => {
 
     expect(result.record.targetId).toBe("channel-1#msg-2");
     expect(result.record.channelId).toBe("channel-1");
+  });
+
+  it("does not attribute a private account answer to a server", async () => {
+    await submitAskFeedback({
+      guildId: ALL_MEETINGS,
+      conversationId: "account-chat",
+      messageId: "answer",
+      userId: "user",
+      rating: "up",
+    });
+    expect(captureEvent).toHaveBeenCalledWith(
+      "feedback_submitted",
+      expect.objectContaining({ userId: "user", guildId: undefined }),
+    );
   });
 
   it("trims long comments", async () => {

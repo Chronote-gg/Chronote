@@ -1,6 +1,7 @@
 import {
   DeleteItemCommand,
   GetItemCommand,
+  paginateQuery,
   PutItemCommand,
   QueryCommand,
 } from "@aws-sdk/client-dynamodb";
@@ -33,14 +34,12 @@ export async function listAskConversations(
       ":prefix": "CONV#",
     }),
   };
-  const command = new QueryCommand(params);
-  const result = await dynamoDbClient.send(command);
-  if (result.Items) {
-    return result.Items.map(
-      (item) => unmarshall(item) as AskConversationRecord,
-    );
+  const conversations: AskConversationRecord[] = [];
+  for await (const page of paginateQuery({ client: dynamoDbClient }, params)) {
+    for (const item of page.Items ?? [])
+      conversations.push(unmarshall(item) as AskConversationRecord);
   }
-  return [];
+  return conversations;
 }
 
 function askRecordPut(

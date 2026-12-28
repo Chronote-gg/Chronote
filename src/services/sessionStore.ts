@@ -3,6 +3,8 @@ import {
   GetItemCommand,
   PutItemCommand,
   DeleteItemCommand,
+  UpdateItemCommand,
+  ConditionalCheckFailedException,
 } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import session, { SessionData } from "express-session";
@@ -21,7 +23,7 @@ export class DynamoSessionStore extends session.Store {
 
   constructor() {
     super();
-    this.ttlSeconds = config.server.sessionTtlSeconds; // default 7 days
+    this.ttlSeconds = config.server.sessionTtlSeconds;
 
     this.client = new DynamoDBClient(
       config.database.useLocalDynamoDB
@@ -45,6 +47,7 @@ export class DynamoSessionStore extends session.Store {
       const res = await this.client.send(
         new GetItemCommand({
           TableName: this.tableName,
+          ConsistentRead: true,
           Key: marshall({ sid }),
         }),
       );
@@ -53,7 +56,15 @@ export class DynamoSessionStore extends session.Store {
         return;
       }
       const item = unmarshall(res.Item) as DynamoSession;
-      const json = JSON.parse(item.data);
+      if (
+        !Number.isFinite(item.expiresAt) ||
+        item.expiresAt <= Math.floor(Date.now() / 1000)
+      ) {
+        cb(null, null);
+        return;
+      }
+      const json: SessionData = JSON.parse(item.data);
+      json.cookie.originalMaxAge = this.ttlSeconds * 1000;
       cb(null, json);
     } catch (err) {
       cb(err as Error);
@@ -99,10 +110,28 @@ export class DynamoSessionStore extends session.Store {
 
   async touch(
     sid: string,
-    sessionData: SessionData,
+    _sessionData: SessionData,
     cb: (err?: Error | null) => void = () => {},
   ) {
-    // Refresh expiry by re-setting
-    await this.set(sid, sessionData, cb);
+    // An older request must not restore a signed-out session or overwrite refreshed tokens.
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      await this.client.send(
+        new UpdateItemCommand({
+          TableName: this.tableName,
+          Key: marshall({ sid }),
+          UpdateExpression: "SET expiresAt = :next",
+          ConditionExpression: "expiresAt > :now AND expiresAt <= :next",
+          ExpressionAttributeValues: marshall({
+            ":now": now,
+            ":next": now + this.ttlSeconds,
+          }),
+        }),
+      );
+      cb();
+    } catch (err) {
+      if (err instanceof ConditionalCheckFailedException) cb();
+      else cb(err as Error);
+    }
   }
 }
