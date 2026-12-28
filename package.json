@@ -157,7 +157,7 @@
     "@trpc/server": "11.32.2",
     "@types/lusca": "^1.7.5",
     "async-cache-dedupe": "^3.4.0",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "bottleneck": "^2.19.5",
     "cockatiel": "^4.0.0",
     "cookie-parser": "^1.4.7",
@@ -214,7 +214,7 @@
   "resolutions": {
     "@grpc/grpc-js": "^1.14.7",
     "@protobufjs/utf8": "^1.1.2",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "**/get-uri/basic-ftp": "6.2.4",
     "rollup": "^4.68.9",
     "@docusaurus/plugin-content-docs": "3.10.2",
