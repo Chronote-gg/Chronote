@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { assertPageCanScroll } from "./scrollAssertions";
+import { visualContext } from "./visualUtils";
 
 async function mockAsk(
   page: Page,
@@ -201,21 +202,25 @@ async function mockAsk(
   };
 }
 
-test("combined chat history drawer @visual", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  (await mockAsk(page)).showMixedHistory();
-  await page.goto("/portal/ask");
-  await page.getByRole("button", { name: "Chats", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Chats" });
-  const chats = drawer.getByTestId("ask-conversation-item");
-  await expect(chats).toHaveCount(4);
-  await expect(chats.nth(1)).toContainText("All meetings");
-  await expect(chats.nth(2)).toContainText("Lantern Club");
-  await expect(chats.last()).toBeInViewport({ ratio: 1 });
-  if (process.env.PW_VISUAL === "true")
-    await expect(page).toHaveScreenshot("ask-chat-history-390-800.png", {
-      animations: "disabled",
-    });
+test.describe(() => {
+  test.use(visualContext({ width: 390, height: 800 }));
+
+  test("combined chat history drawer @visual", async ({ page }) => {
+    (await mockAsk(page)).showMixedHistory();
+    await page.goto("/portal/ask");
+    await page.getByRole("button", { name: "Chats", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Chats" });
+    const chats = drawer.getByTestId("ask-conversation-item");
+    await expect(chats).toHaveCount(4);
+    await expect(chats.first()).toContainText("Nov 17");
+    await expect(chats.nth(1)).toContainText("All meetings");
+    await expect(chats.nth(2)).toContainText("Lantern Club");
+    await expect(chats.last()).toBeInViewport({ ratio: 1 });
+    if (process.env.PW_VISUAL === "true")
+      await expect(page).toHaveScreenshot("ask-chat-history-390-800.png", {
+        animations: "disabled",
+      });
+  });
 });
 
 test("a long server and chat name leave room to read and reply on a small phone", async ({
