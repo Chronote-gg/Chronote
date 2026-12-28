@@ -56,7 +56,6 @@ jest.mock("../services/meetingClose", () => ({
   closeMeeting: jest.fn(async () => undefined),
 }));
 import { notifyRecordingLimit } from "../services/recordingLimitService";
-import { FOUR_HOUR_MEETING_DURATION_MS } from "../constants";
 import { startMeetingSession } from "../services/meetingStart";
 import { closeMeeting } from "../services/meetingClose";
 jest.mock("@discordjs/voice", () => ({
@@ -169,6 +168,7 @@ import {
   Routes,
 } from "discord.js";
 import { resolveMeetingRuntimeConfig } from "../services/meetingConfigService";
+import { getLimitsForTier } from "../services/subscriptionService";
 import { startRecordingContentCheckpoint } from "../services/recordingContentService";
 import { completionSnapshot } from "../services/meetingCompletionPolicyService";
 import { generationContextSchema } from "../types/recordingContent";
@@ -597,12 +597,14 @@ describe("initializeMeeting", () => {
   });
 
   it.each([
-    { durationMs: 90 * 60_000, pretty: "90 minutes" },
-    { durationMs: FOUR_HOUR_MEETING_DURATION_MS, pretty: "4 hours" },
-  ])(
-    "ends at $pretty before awaiting upgrade eligibility",
-    async ({ durationMs, pretty }) => {
+    ["free", 90, "90 minutes"],
+    ["basic", 240, "4 hours"],
+    ["pro", 240, "4 hours"],
+  ] as const)(
+    "%s ends at %i minutes before awaiting upgrade eligibility",
+    async (tier, minutes, pretty) => {
       jest.useFakeTimers();
+      const limits = getLimitsForTier(tier);
       jest.mocked(notifyRecordingLimit).mockReturnValue(new Promise(() => {}));
       const options = buildMeetingOptions();
       const onTimeout = jest.fn(() => {
@@ -612,11 +614,11 @@ describe("initializeMeeting", () => {
         ...options,
         transcribeMeeting: false,
         generateNotes: false,
-        maxMeetingDurationMs: durationMs,
-        maxMeetingDurationPretty: pretty,
+        maxMeetingDurationMs: limits.maxMeetingDurationMs,
+        maxMeetingDurationPretty: limits.maxMeetingDurationPretty,
         onTimeout,
       });
-      jest.advanceTimersByTime(durationMs - 1);
+      jest.advanceTimersByTime(minutes * 60_000 - 1);
       expect(onTimeout).not.toHaveBeenCalled();
       jest.advanceTimersByTime(1);
       expect(onTimeout).toHaveBeenCalledWith(meeting);
@@ -626,7 +628,8 @@ describe("initializeMeeting", () => {
           limitType: "meeting_duration",
           limitSurface: "duration_stop",
           outcome: "ended_session",
-          limitMinutes: durationMs / 60_000,
+          limitMinutes: minutes,
+          message: expect.stringContaining(`recording limit of ${pretty}`),
           userId: "creator-1",
         }),
         options.textChannel,

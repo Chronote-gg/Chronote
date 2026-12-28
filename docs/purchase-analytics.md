@@ -288,8 +288,9 @@ a server journey. Never join through a third identifier or infer a native
 Discord link click from an arrival.
 
 Expansion requires the paid tier's allowance for the entry's limit category to
-exceed the captured `limit_minutes`. Changing only the billing period, renewing,
-or upgrading Basic to Pro for a two-hour duration ceiling does not qualify.
+exceed the captured `limit_minutes`. Changing only the billing period or renewing
+does not qualify. Moving from Basic to Pro increases the weekly allowance but
+keeps the same four-hour meeting limit.
 Classify unavailable allowance comparisons as unknown, not expansion.
 
 Saved-query acceptance must use these synthetic sequences before publishing

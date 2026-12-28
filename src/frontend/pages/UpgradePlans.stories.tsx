@@ -242,6 +242,15 @@ export const BillingCanceledOfferUnavailable: Story = {
 
 export const BillingPaid: Story = {
   args: { path: "/portal/server/example/billing", tier: "basic" },
+  play: async ({ canvasElement }) => {
+    const current = await within(canvasElement).findByTestId(
+      "billing-current-plan",
+    );
+    await expect(current).toHaveTextContent("Max meeting length: 4 hours");
+    await expect(current).toHaveTextContent(
+      "Recording time per rolling week: 20 hours",
+    );
+  },
 };
 
 export const WeeklyLimit: Story = {
@@ -264,7 +273,9 @@ export const DurationLimitSignedOut: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByText(/No plan allows a meeting longer than two hours/),
+      await canvas.findByText(
+        "Free allows 90 minutes per meeting. Basic and Pro allow up to 4 hours.",
+      ),
     ).toBeVisible();
     const href = canvas
       .getByRole("link", { name: "Connect Discord" })

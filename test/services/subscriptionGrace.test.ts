@@ -134,12 +134,18 @@ test.each(["grace", "canceling", "canceled"] as const)(
       tier: "pro",
       stripeTier: "pro",
     });
+    expect((await getGuildLimits(guildId)).limits.maxMeetingDurationMs).toBe(
+      240 * 60_000,
+    );
     jest.setSystemTime(deadline * 1000);
     expect(await resolveGuildSubscription(guildId)).toMatchObject({
       tier: "free",
       stripeTier: null,
     });
-    expect((await getGuildLimits(guildId)).limits.liveVoiceEnabled).toBe(false);
+    expect((await getGuildLimits(guildId)).limits).toMatchObject({
+      liveVoiceEnabled: false,
+      maxMeetingDurationMs: 90 * 60_000,
+    });
   },
 );
 test("accepted grace still expires after enforcement is disabled", async () => {
@@ -161,6 +167,9 @@ test("independent entitlement grants survive the grace deadline", async () => {
     tier: "basic",
     billingSource: "manual_comp",
   });
+  expect((await getGuildLimits(guildId)).limits.maxMeetingDurationMs).toBe(
+    240 * 60_000,
+  );
 });
 test("a stale active watch cannot invent a paid renewal during provider outage", async () => {
   const guildId = seed("watching");

@@ -210,7 +210,7 @@ describe("upgrade pages", () => {
     ]);
   });
 
-  test("duration context describes the two-hour ceiling without claiming Free includes it", () => {
+  test("duration context distinguishes Free from both four-hour plans", () => {
     authState.state = "unauthenticated";
     setRouteSearch({
       source: "discord_limit",
@@ -219,9 +219,12 @@ describe("upgrade pages", () => {
     });
     renderWithMantine(<Upgrade />);
     expect(
-      screen.getByText(/No plan allows a meeting longer than two hours/),
+      screen.getByText(
+        "Free allows 90 minutes per meeting. Basic and Pro allow up to 4 hours.",
+      ),
     ).toBeVisible();
-    expect(screen.queryByText(/All plans have a two-hour maximum/)).toBeNull();
+    expect(screen.getByText("Up to 90 minutes per meeting")).toBeVisible();
+    expect(screen.getAllByText("Up to 4 hours per meeting")).toHaveLength(2);
   });
 
   test("invalid limit context never reaches structured analytics or sign-in", () => {

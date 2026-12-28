@@ -25,6 +25,7 @@ import {
   billingLabelForInterval,
   formatPlanPrice,
   introOfferPrice,
+  meetingLengthFeature,
   type resolvePaidPlan,
 } from "../utils/pricing";
 import { uiBorders, uiColors } from "../uiTokens";
@@ -214,7 +215,7 @@ function BillingPlanCards({
         description="Lightweight coverage for smaller servers."
         features={[
           "4 recording hours per rolling week",
-          "Up to 90 minutes per meeting",
+          meetingLengthFeature("free"),
           "Ask across accessible meeting history",
           "Notes, tags, and summaries",
         ]}
@@ -234,7 +235,7 @@ function BillingPlanCards({
         description="Record longer meetings."
         features={[
           "20 recording hours per rolling week",
-          "Up to 2 hours per meeting",
+          meetingLengthFeature("basic"),
           "Ask across accessible meeting history",
           "Live voice mode",
         ]}
@@ -259,7 +260,7 @@ function BillingPlanCards({
         features={[
           "No weekly recording limit",
           "Ask across accessible meeting history",
-          "Up to 2 hours per meeting",
+          meetingLengthFeature("pro"),
           "Priority features + support",
         ]}
         cta={proCta}

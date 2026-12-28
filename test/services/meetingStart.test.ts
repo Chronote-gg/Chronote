@@ -412,7 +412,7 @@ test("startup cancellation releases the lease if suppression reaches its deadlin
   await expect(suppression).resolves.toBeUndefined();
 });
 
-test("renewal uses the pilot duration before protection is requested and voice is joined", async () => {
+test("renewal uses the four-hour limit before protection is requested and voice is joined", async () => {
   const world = setup();
 
   await world.start({ maxMeetingDurationMs: FOUR_HOUR_MEETING_DURATION_MS });

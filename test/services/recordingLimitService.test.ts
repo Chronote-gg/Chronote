@@ -133,30 +133,43 @@ test("Basic weekly pressure uses Pro billing management", async () => {
   expect(notice.action.kind).toBe("manage_billing");
   expect(notice.payload.content).toContain("Pro has no weekly recording cap");
 });
-test("two-hour cap never sells a longer session", async () => {
-  tier("basic");
-  const notice = await encounterRecordingLimit({
-    ...input,
+function durationStop(limitMinutes: number) {
+  return encounterRecordingLimit({
+    guildId: input.guildId,
+    userId: input.userId,
     limitType: "meeting_duration",
     limitSurface: "duration_stop",
     outcome: "ended_session",
-    limitMinutes: 120,
+    limitMinutes,
+    message: `Recording stopped after ${limitMinutes} minutes.`,
   });
+}
+test("the Free duration stop offers Basic's four-hour meeting limit", async () => {
+  const notice = await durationStop(90);
   expect(notice.action).toMatchObject({
-    kind: "open_meetings",
-    purchasePath: "no_purchase",
+    kind: "upgrade",
+    targetTier: "basic",
   });
-  expect(notice.payload.content).not.toContain("Upgrade");
+  expect(notice.payload.content).toContain(
+    "Basic allows meetings up to 4 hours.",
+  );
 });
+test.each(["basic", "pro"] as const)(
+  "%s never sells a longer session at the four-hour limit",
+  async (currentTier) => {
+    tier(currentTier);
+    const notice = await durationStop(240);
+    expect(notice.action).toMatchObject({
+      kind: "open_meetings",
+      purchasePath: "no_purchase",
+      eligibility: "no_higher_limit",
+    });
+    expect(notice.payload.content).not.toContain("Upgrade");
+  },
+);
 test("an upgrade during recording is available for future sessions, not sold again", async () => {
   tier("basic");
-  const notice = await encounterRecordingLimit({
-    ...input,
-    limitType: "meeting_duration",
-    limitSurface: "duration_stop",
-    outcome: "ended_session",
-    limitMinutes: 90,
-  });
+  const notice = await durationStop(90);
   expect(notice.action.kind).toBe("open_meetings");
   expect(notice.payload.content).toContain("current plan");
 });

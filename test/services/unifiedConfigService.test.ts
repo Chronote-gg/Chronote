@@ -100,7 +100,8 @@ describe("unifiedConfigService", () => {
     });
   });
 
-  test("keeps demo and pilot server IDs out of meeting and server snapshots", async () => {
+  test("keeps demo and retired pilot server IDs out of configuration snapshots", async () => {
+    const retiredKey = "features.fourHourMeetingGuilds";
     const demo = {
       guildId: "200000000000000010",
       voiceChannelId: "200000000000000011",
@@ -110,15 +111,14 @@ describe("unifiedConfigService", () => {
       .spyOn(appConfigService, "getGlobalConfigValues")
       .mockResolvedValue({
         [CONFIG_KEYS.demo.channels]: JSON.stringify(demo),
-        [CONFIG_KEYS.features.fourHourMeetingGuilds]: "200000000000000099",
+        [retiredKey]: "200000000000000099",
       });
     try {
       await expect(getChronoteDemo()).resolves.toEqual(demo);
       const snapshot = await resolveConfigSnapshot({ guildId: "guild-1" });
       expect(snapshot.values[CONFIG_KEYS.demo.channels]).toBeUndefined();
-      expect(
-        snapshot.values[CONFIG_KEYS.features.fourHourMeetingGuilds],
-      ).toBeUndefined();
+      expect(snapshot.values[retiredKey]).toBeUndefined();
+      expect(getConfigEntry(retiredKey)).toBeUndefined();
     } finally {
       readConfig.mockRestore();
     }

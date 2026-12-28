@@ -7,6 +7,10 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ## 2026
 
+### Four-hour Discord meetings (December 28)
+
+- Basic and Pro servers can now record up to 4 hours per Discord meeting. Basic still includes 20 hours per rolling week. Pro has no weekly limit. See [server plans](/features/#server-plans).
+
 ### Delete a meeting permanently (December 18)
 
 - Meeting owners and server members with **Manage Server** can now use **Delete permanently** in the web portal to remove a meeting's audio, transcript, notes and its posts in Discord. A content-free record of the meeting's time and length is kept so usage limits stay accurate. See [Archiving and deleting meetings](/features/#archiving-and-deleting-meetings) and the updated [Privacy Policy](/legal/privacy/#how-long-we-keep-things).
@@ -130,7 +134,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ### Recording limits and plan links (October 12)
 
-- Recording-limit messages explain when recording can resume and link to the plan options for that server. Servers with existing billing get **Manage plan**. No plan removes the two-hour maximum per meeting.
+- Recording-limit messages explain when recording can resume and link to the plan options for that server. Servers with existing billing get **Manage plan**.
 - Auto-record refusals share a 15-minute notice cooldown. Explicit recording requests still receive a reply. When a recording reaches both limits, Chronote combines the duration and weekly explanation into one notice.
 - We are adding content-free recording-limit encounters, allowance and used minutes, notice delivery outcomes and billing-page entries to product analytics. Fixed limit categories can follow a purchase through sign-in and checkout. We compare later purchases for the same server, including when the organizer and purchaser differ. This measures association, not proof that a notice caused a purchase.
 - Browser Do Not Track continues to suppress browser and synchronous checkout analytics. It also suppresses later billing outcomes for new subscriptions started with it. It cannot reach the bot. See the updated [Privacy Policy](/legal/privacy/).

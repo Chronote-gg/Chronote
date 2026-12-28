@@ -9,6 +9,7 @@ import {
   ThemeIcon,
 } from "@mantine/core";
 import { IconCheck, IconCreditCard } from "@tabler/icons-react";
+import { DISCORD_MEETING_LENGTHS } from "../../constants";
 import type { useBillingRenewal } from "../hooks/useBillingRenewal";
 import {
   type BillingData,
@@ -50,11 +51,7 @@ const BENEFITS: Benefit[] = [
   },
   {
     label: "Max meeting length",
-    values: {
-      free: "90 minutes",
-      basic: "2 hours",
-      pro: "2 hours",
-    },
+    values: DISCORD_MEETING_LENGTHS,
   },
   {
     label: "Ask history",
