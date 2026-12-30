@@ -1,8 +1,15 @@
 import { useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
+import { expect, userEvent, within } from "storybook/test";
 import { AskStartingState, type AskContextMeeting } from "./AskStartingState";
 import { AskComposer } from "./AskComposer";
 import { Pill, Stack } from "@mantine/core";
+
+const meetings = [
+  { id: "1", title: "Product planning", timestamp: "2026-11-16T14:00:00Z" },
+  { id: "2", title: "Weekly team catch-up", timestamp: "2026-11-15T14:00:00Z" },
+  { id: "3", title: "Launch review", timestamp: "2026-11-14T14:00:00Z" },
+];
 
 const meta: Meta<typeof AskStartingState> = {
   title: "Ask/Starting state",
@@ -10,15 +17,7 @@ const meta: Meta<typeof AskStartingState> = {
   component: AskStartingState,
   args: {
     count: 8,
-    meetings: [
-      { id: "1", title: "Product planning", timestamp: "2026-11-16T14:00:00Z" },
-      {
-        id: "2",
-        title: "Weekly team catch-up",
-        timestamp: "2026-11-15T14:00:00Z",
-      },
-      { id: "3", title: "Launch review", timestamp: "2026-11-14T14:00:00Z" },
-    ],
+    meetings,
     loading: false,
     failed: false,
     selectedIds: [],
@@ -86,6 +85,30 @@ export const Failed: Story = {
 };
 export const NotesPending: Story = { args: { count: 2, meetings: [] } };
 export const Mobile: Story = {};
+
+export const AtLimit: Story = {
+  args: {
+    meetings: [
+      ...meetings,
+      { id: "4", title: "Design review", timestamp: "2026-11-13T14:00:00Z" },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rows = canvas.getAllByRole("button", { name: /, Add to context$/ });
+    for (const row of rows.slice(0, 3)) await userEvent.click(row);
+    await userEvent.tab();
+    await expect(rows[3]).toHaveFocus();
+    await expect(rows[3]).toHaveAccessibleName(
+      "Design review, Remove a meeting to add another",
+    );
+    await expect(rows[3]).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Enter} ");
+    await expect(
+      canvas.getAllByRole("button", { name: /, Added$/ }),
+    ).toHaveLength(3);
+  },
+};
 
 export const SearchPending: Story = {
   args: {

@@ -208,7 +208,10 @@ test("full meeting search adds older context while keeping the question and page
   );
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Add to context", exact: true })
+    .getByRole("button", {
+      name: "Earlier planning, Add to context",
+      exact: true,
+    })
     .click();
   await page.keyboard.press("Escape");
   await expect(

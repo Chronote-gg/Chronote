@@ -375,7 +375,7 @@ Open a chat to continue with its original meeting access and sharing settings. F
 
 To narrow both the history and new questions, open **All meetings** and choose a server. Switching the filter keeps your draft and clears attached meetings. Choose a server to see chats others have shared there. In Discord, `/ask` stays in the current server.
 
-Select a recent meeting to include it with your next question. Remove its chip above the input to leave it out. Select **+ Meeting** in **Ask** to search titles, summaries and notes. Ask reads
+You can attach up to three meetings to a question. Choose from recent meetings or select **+ Meeting** in **Ask** to search titles, summaries and notes. To swap one out, remove it above the input and choose another. Ask reads
 complete current notes and can investigate transcripts within selected meetings,
 subject to your current access and server transcript settings.
 

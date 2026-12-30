@@ -25,11 +25,13 @@ export const AllMeetings: Story = {
     const scope = () => canvas.findByRole("combobox", { name: "Ask scope" });
     await expect(await scope()).toHaveValue("all");
     await userEvent.click(
-      (await canvas.findAllByRole("button", { name: "Add to context" }))[0],
+      await canvas.findByRole("button", {
+        name: "Product planning, Add to context",
+      }),
     );
     await expect(
-      await canvas.findByRole("button", { name: "Added" }),
-    ).toBeDisabled();
+      await canvas.findByRole("button", { name: "Product planning, Added" }),
+    ).toHaveAttribute("aria-disabled", "true");
     await userEvent.type(
       canvas.getByTestId("ask-input"),
       "What did we decide?",
@@ -40,7 +42,7 @@ export const AllMeetings: Story = {
     await expect(canvas.getByTestId("ask-input")).toHaveValue(
       "What did we decide?",
     );
-    await expect(canvas.queryByRole("button", { name: "Added" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /, Added$/ })).toBeNull();
   },
 };
 
@@ -77,7 +79,7 @@ export const SelectedContext: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const add = await canvas.findAllByRole("button", {
-      name: "Add to context",
+      name: /, Add to context$/,
     });
     await userEvent.click(add[0]);
     await expect(
@@ -129,6 +131,25 @@ export const RecentHistoryShort: Story = {
 export const RecentHistoryMobile: Story = {
   args: { agentEnabled: false, searchEnabled: false },
   play: RecentHistoryShort.play,
+};
+
+export const HomeCheckingAccess: Story = {
+  args: { home: true, scenario: "loading" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const picker = await canvas.findByRole("combobox", { name: "Ask scope" });
+    await userEvent.selectOptions(picker, "example");
+    await expect(
+      await canvas.findByRole("option", { name: "Loading server…" }),
+    ).toBeDisabled();
+    await expect(
+      await canvas.findByRole("status", { name: "Loading Ask" }),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/limited to server managers/)).toBeNull();
+    await expect(
+      canvas.getByRole("combobox", { name: "Ask scope" }),
+    ).toBeEnabled();
+  },
 };
 
 export const QuickChat: Story = {

@@ -77,10 +77,11 @@ export function PortalQuestion({ server }: { server?: Guild }) {
   const [draft, setDraft] = useAskDraft();
   useAuthNavigationBlocker(Boolean(draft.trim()));
   const selected = guilds.find((guild) => guild.id === scope);
-  const { settingsQuery, verifiedServerId, agentEnabled } = useAskAccess({
-    guilds,
-    selectedGuildId: scope,
-  });
+  const { settingsQuery, accessLoading, verifiedServerId, agentEnabled } =
+    useAskAccess({
+      guilds,
+      selectedGuildId: scope,
+    });
   const canAsk = verifiedServerId === scope;
   function unavailable() {
     if (settingsQuery.error)
@@ -96,7 +97,7 @@ export function PortalQuestion({ server }: { server?: Guild }) {
   }
   return (
     <section aria-label="Ask Chronote" className={styles.ask}>
-      {!settingsQuery.isFetchedAfterMount && !settingsQuery.error ? (
+      {accessLoading ? (
         <div className={styles.pendingComposer}>
           <PortalLoading region="composer" />
           <AskScopePicker value={scope} onChange={setScope} />

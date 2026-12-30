@@ -126,24 +126,31 @@ function ContextCards({
         const key = contextKey(meeting);
         const source = contextSourceLabel(meeting.serverId, sources);
         const added = selectedIds.includes(key);
-        const label = added ? "Added" : "Add to context";
+        const atLimit = selectedIds.length >= 3;
+        const label = added
+          ? "Added"
+          : atLimit
+            ? "Remove a meeting to add another"
+            : "Add to context";
+        const disabled = added || atLimit;
         const description = listId + "-" + index;
         return (
           <UnstyledButton
             key={key}
             className={styles.row}
-            aria-label={label}
+            aria-label={`${meeting.title}, ${label}`}
             aria-describedby={description}
             title={label}
-            disabled={added || selectedIds.length >= 3}
-            onClick={() => onSelect(meeting)}
+            aria-disabled={disabled}
+            onClick={disabled ? undefined : () => onSelect(meeting)}
           >
-            <span className={styles.info} id={description}>
+            <span className={styles.info}>
               <Text component="span" size="sm" fw={550} lineClamp={2}>
                 {meeting.title}
               </Text>
               <Text
                 component="span"
+                id={description}
                 size="xs"
                 c="dimmed"
                 className={styles.detail}

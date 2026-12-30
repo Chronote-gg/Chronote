@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { httpBatchLink } from "@trpc/client";
+import { getQueryKey } from "@trpc/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -78,6 +79,24 @@ export function AskPreview({
   searchEnabled?: boolean;
 }) {
   const [queryClient] = useState(createPreviewQueryClient);
+  const refreshingServers = useRef(false);
+  async function previewAccess(paths: string[], settingsScope?: string) {
+    if (home && scenario === "loading" && settingsScope === "example") {
+      // Resolve the selected server's settings while discovery is still pending.
+      refreshingServers.current = true;
+      void queryClient.resetQueries({
+        queryKey: getQueryKey(trpc.servers.listEligible),
+      });
+    }
+    const waitingOnServers =
+      refreshingServers.current && paths.includes("servers.listEligible");
+    if (waitingOnServers || paths.includes("ask.startingContext")) {
+      if (scenario === "loading") await new Promise(() => {});
+      if (scenario === "error")
+        throw new Error("Preview: meeting list unavailable");
+    }
+  }
+
   const [client] = useState(() =>
     trpc.createClient({
       links: [
@@ -90,11 +109,9 @@ export function AskPreview({
               request.searchParams.get("input") ?? "{}",
             );
             const paths = request.pathname.split("/").at(-1)!.split(",");
-            if (paths.includes("ask.startingContext")) {
-              if (scenario === "loading") await new Promise(() => {});
-              if (scenario === "error")
-                throw new Error("Preview: meeting list unavailable");
-            }
+            const scope = (path: string) =>
+              inputs[paths.indexOf(path)]?.serverId;
+            await previewAccess(paths, scope("ask.settings"));
             if (submissionFails && paths.includes("ask.startRun"))
               throw new Error("Preview: question could not be sent");
             const conversation: AskConversation = {
@@ -119,8 +136,6 @@ export function AskPreview({
                 createdAt: conversation.createdAt,
               },
             ];
-            const scope = (path: string) =>
-              inputs[paths.indexOf(path)]?.serverId;
             const { conversations, selected } = previewChats(
               scenario,
               conversation,
