@@ -285,6 +285,17 @@ const meeting = {
   tags: [],
 };
 
+function renderHomeBrowse() {
+  const { client, wrapper } = createBrowseHarness();
+  const search = meetingBrowseSearchSchema.parse({ range: "7" });
+  const available = new Set(["guild"]);
+  const { result } = renderHook(
+    () => useMeetingBrowse(search, true, available, 5),
+    { wrapper },
+  );
+  return { client, result };
+}
+
 test.each([0, 4, 5])(
   "Home fills a filtered first page once, with %i visible rows",
   async (visible) => {
@@ -304,17 +315,7 @@ test.each([0, 4, 5])(
         nextCursor: "third",
         hasMore: true,
       });
-    const { client, wrapper } = createBrowseHarness();
-    const { result } = renderHook(
-      () =>
-        useMeetingBrowse(
-          meetingBrowseSearchSchema.parse({ range: "7" }),
-          true,
-          new Set(["guild"]),
-          5,
-        ),
-      { wrapper },
-    );
+    const { client, result } = renderHomeBrowse();
     const ids = first.slice(0, visible).map((row) => row.id);
     if (visible < 5) ids.push(meeting.id);
     await waitFor(() =>
@@ -327,6 +328,72 @@ test.each([0, 4, 5])(
     client.clear();
   },
 );
+
+const partialPage = {
+  meetings: [meeting, { ...meeting, id: "hidden", serverId: "removed" }],
+  nextCursor: "more",
+  hasMore: true,
+};
+
+test.each([
+  { code: "TOO_MANY_REQUESTS", visible: true, cursor: "more" },
+  { code: "BAD_REQUEST", visible: true, cursor: undefined },
+  { code: "FORBIDDEN", visible: false, cursor: undefined },
+  { code: "UNAUTHORIZED", visible: false, cursor: undefined },
+])(
+  "Home handles a failed refill ($code) until a manual retry",
+  async ({ code, visible, cursor }) => {
+    const error = { data: { code } };
+    mockFetch
+      .mockResolvedValueOnce(partialPage)
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue({
+        ...emptyBrowsePage(),
+        meetings: [{ ...meeting, id: "earlier" }],
+      });
+    const { client, result } = renderHomeBrowse();
+    const ids = () => result.current.items.map((item) => item.id);
+    await waitFor(() => expect(result.current.error).toBe(error));
+    expect(ids()).toEqual(visible ? ["record"] : []);
+    expect(result.current.isLoading).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.discoveryComplete).toBe(true));
+    expect(mockFetch.mock.calls.map(([input]) => input.cursor)).toEqual([
+      undefined,
+      "more",
+      cursor,
+    ]);
+    expect(ids()).toEqual(cursor ? ["record", "earlier"] : ["earlier"]);
+    client.clear();
+  },
+);
+
+test("Home stops loading when a refill fails with no visible meetings", async () => {
+  mockFetch
+    .mockResolvedValueOnce({ ...partialPage, meetings: [] })
+    .mockRejectedValue(new Error("Offline"));
+  const { client, result } = renderHomeBrowse();
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  expect(result.current.isLoading).toBe(false);
+  expect(result.current.items).toEqual([]);
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+test("a failed Home refresh hides previously loaded meetings", async () => {
+  mockFetch
+    .mockResolvedValueOnce({ ...emptyBrowsePage(), meetings: [meeting] })
+    .mockRejectedValue(new Error("Offline"));
+  const { client, result } = renderHomeBrowse();
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.items).toEqual([]));
+  expect(result.current.error).toBeTruthy();
+  client.clear();
+});
 
 test.each(["left", "settings only"])(
   "membership removal hides old rows after reauthorization for %s",

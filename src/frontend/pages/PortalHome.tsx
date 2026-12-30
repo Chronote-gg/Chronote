@@ -122,7 +122,7 @@ function Recents() {
   const { items, isLoading, error, refresh, hasMore, loadMore, isFetching } =
     useMeetingBrowseContext();
   if (isLoading) return <PortalLoading region="meetings" />;
-  if (error)
+  if (error && !items.length)
     return (
       <div role="alert" className={styles.state}>
         Couldn’t load meetings.
@@ -155,6 +155,11 @@ function Recents() {
           meeting={meeting}
         />
       ))}
+      {error && (
+        <Button variant="link" disabled={isFetching} onClick={loadMore}>
+          Retry loading more meetings
+        </Button>
+      )}
     </div>
   );
 }

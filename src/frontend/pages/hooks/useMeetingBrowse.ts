@@ -156,6 +156,18 @@ function needsPreviewRefill(
   );
 }
 
+// Only a failed continuation can leave an authorized first page intact.
+// A rejected cursor requires a fresh first page before we can continue.
+function previewRecovery(
+  limit: number | undefined,
+  nextPageFailed: boolean,
+  code?: string,
+) {
+  if (limit === undefined || !nextPageFailed) return;
+  if (code === "UNAUTHORIZED" || code === "FORBIDDEN") return;
+  return code === "BAD_REQUEST" ? "refresh" : "retry";
+}
+
 export function useMeetingBrowse(
   search: MeetingBrowseSearch,
   enabled = true,
@@ -183,7 +195,15 @@ export function useMeetingBrowse(
       refetchOnWindowFocus: "always",
     },
   );
-  const showResults = canBrowse && !query.error && query.isFetchedAfterMount;
+  const recovery = previewRecovery(
+    limit,
+    query.isFetchNextPageError,
+    query.error?.data?.code,
+  );
+  const showResults =
+    canBrowse &&
+    query.isFetchedAfterMount &&
+    (!query.error || recovery !== undefined);
   // Each filter input has its own query key. Never accumulate pages outside that key.
   const pages = showResults ? query.data?.pages : undefined;
   const visible = visibleMeetings(pages, available, search.q);
@@ -192,7 +212,7 @@ export function useMeetingBrowse(
     limit,
     pages?.length,
     visible.items.length,
-    hasNextPage,
+    hasNextPage && !query.error,
   );
   useEffect(() => {
     if (refill && !isFetching) void fetchNextPage({ cancelRefetch: false });
@@ -207,7 +227,7 @@ export function useMeetingBrowse(
     error: query.error,
     loadMore: () => {
       if (!canBrowse || isFetching) return;
-      if (query.error) {
+      if (query.error && recovery !== "retry") {
         void query.refetch();
         return;
       }

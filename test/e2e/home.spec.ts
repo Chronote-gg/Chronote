@@ -230,6 +230,49 @@ test("Home refills rows hidden by membership and keeps the five-meeting limit", 
   expect(pages).toEqual(["first", "second"]);
 });
 
+test("Home keeps the first page after rate limiting and retries only the missing meetings", async ({
+  page,
+}) => {
+  await mockUnifiedMeetings(page);
+  let limited = true;
+  const requests: string[] = [];
+  await page.route("**/trpc/meetings.myList*", (route) => {
+    const { cursor } = unifiedInput(
+      new URL(route.request().url()),
+      "meetings.myList",
+    );
+    requests.push(cursor ?? "first");
+    if (!cursor || !limited) return route.fallback();
+    return route.fulfill({
+      status: 429,
+      json: [
+        {
+          error: {
+            message: "Rate limited",
+            code: -32029,
+            data: { code: "TOO_MANY_REQUESTS", httpStatus: 429 },
+          },
+        },
+      ],
+    });
+  });
+  await page.goto("/portal");
+  const list = page.getByRole("region", { name: "Recent meetings" });
+  const retry = list.getByRole("button", {
+    name: "Retry loading more meetings",
+  });
+  await expect(retry).toBeEnabled({ timeout: 16000 });
+  await expect(list.getByText("Engineering planning")).toBeVisible();
+  await expect(list.getByText("Shared interview")).toHaveCount(0);
+  const attempts = requests.length;
+  limited = false;
+  await retry.click();
+  await expect(list.getByText("Shared interview")).toBeVisible();
+  await expect(list.getByText("Engineering planning")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(requests.slice(attempts)).toEqual(["page-two"]);
+});
+
 test("Ask starts across meetings even with a remembered server and keeps the draft when narrowed", async ({
   page,
 }) => {
