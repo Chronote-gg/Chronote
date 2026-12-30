@@ -117,9 +117,16 @@ function visibleMeetings(
   available?: ReadonlySet<string>,
   query = "",
 ) {
+  // A row can move between pages that were read at different times.
+  const seen = new Set<string>();
   const rows = pages
     .flatMap((page) => page.meetings)
-    .filter((row) => canListSource(row.serverId, available));
+    .filter((row) => {
+      const key = `${row.serverId}:${row.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return canListSource(row.serverId, available);
+    });
   const candidates: MeetingListItem[] = rows.map((row) => {
     const meeting = { ...row, notes: "" };
     const channelLabel = formatChannelLabel(row.channelName, row.channelId);
@@ -202,10 +209,33 @@ function currentPreviewPage(page?: BrowsePage, head?: BrowsePage) {
       };
 }
 
+// Each refresh gives the refill a new cursor and so a new query. Keep the last
+// page on screen until that query settles. An error always drops it, so a denied
+// page cannot come back on a later refresh.
+function useRefillPage(
+  input: ReturnType<typeof meetingBrowseQueryInput>,
+  cursor: string | undefined,
+  head?: BrowsePage,
+) {
+  const refill = usePreviewPage(input, cursor, "refill");
+  const key = hashKey([input]);
+  const [saved, setSaved] = useState<{ key: string; page: BrowsePage }>();
+  if (saved && (!cursor || refill.error || saved.key !== key))
+    setSaved(undefined);
+  else if (refill.data && saved?.page !== refill.data)
+    setSaved({ key, page: refill.data });
+  if (!refill.isLoading || saved?.key !== key) return refill;
+  return {
+    ...refill,
+    data: currentPreviewPage(saved.page, head),
+    isLoading: false,
+  };
+}
+
 function usePreviewPagination(
   input: ReturnType<typeof meetingBrowseQueryInput>,
   filterKey: string | undefined,
-  refill: ReturnType<typeof usePreviewPage>,
+  refill: ReturnType<typeof useRefillPage>,
   head?: BrowsePage,
 ) {
   const [saved, setSaved] = useState<{ filterKey: string; cursor: string }>();
@@ -242,7 +272,7 @@ function useVisibleMeetings(
     limit !== undefined && base.items.length < limit
       ? (pages[0]?.nextCursor ?? undefined)
       : undefined;
-  const refill = usePreviewPage(input, cursor, "refill");
+  const refill = useRefillPage(input, cursor, pages[0]);
   const preview = refill.data
     ? visibleMeetings([...pages, refill.data], available, search)
     : base;
@@ -322,7 +352,10 @@ export function useMeetingBrowse(
     refresh,
     loadMore: () => {
       if (!canBrowse || isFetching) return;
-      if (error) void refresh();
+      // Retry within the current window. A refresh would move a rolling range
+      // forward and discard the loaded pages.
+      if (query.error) void query.refetch();
+      else if (error) void refresh();
       else if (limit !== undefined) preview.advance();
       else if (query.hasNextPage) void query.fetchNextPage();
     },

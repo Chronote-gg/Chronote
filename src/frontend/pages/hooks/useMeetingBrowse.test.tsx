@@ -396,6 +396,95 @@ test("a failed refill on focus keeps only the newly authorized first page", asyn
   client.clear();
 });
 
+function deferPage() {
+  let finish: (page: unknown) => void = () => {};
+  mockFetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  return (page: unknown) => act(async () => finish(page));
+}
+
+test.each([
+  { name: "a visible first page", first: ["fresh"], shown: ["fresh"] },
+  { name: "an empty first page", first: [], shown: [] },
+  { name: "a row that moved up", first: ["earlier"], shown: [] },
+])(
+  "a refresh keeps the previous refill on screen while the next loads, with $name",
+  async ({ first, shown }) => {
+    const { client, result } = await homeWithTwoPages();
+    const ids = () => result.current.items.map((item) => item.id);
+    mockFetch.mockResolvedValueOnce({
+      ...partialPage,
+      meetings: first.map((id) => ({ ...meeting, id })),
+      nextCursor: "fresh-cursor",
+    });
+    const finish = deferPage();
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() =>
+      expect(mockFetch.mock.lastCall[0].cursor).toBe("fresh-cursor"),
+    );
+    expect(result.current.isFetching).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(ids()).toEqual([...shown, "earlier"]);
+    await finish({
+      ...emptyBrowsePage(),
+      meetings: [{ ...meeting, id: "latest" }],
+    });
+    await waitFor(() => expect(ids()).toEqual([...first, "latest"]));
+    client.clear();
+  },
+);
+
+test("a denied refill is not shown again while the next refresh loads", async () => {
+  const { client, result } = await homeWithTwoPages();
+  const denied = { data: { code: "FORBIDDEN" } };
+  mockFetch
+    .mockResolvedValueOnce({ ...partialPage, nextCursor: "denied-cursor" })
+    .mockRejectedValueOnce(denied);
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.error).toBe(denied));
+  mockFetch.mockResolvedValueOnce({
+    ...partialPage,
+    nextCursor: "next-cursor",
+  });
+  deferPage();
+  act(() => {
+    void result.current.refresh();
+  });
+  await waitFor(() =>
+    expect(mockFetch.mock.lastCall[0].cursor).toBe("next-cursor"),
+  );
+  expect(result.current.items.map((item) => item.id)).toEqual(["record"]);
+  client.clear();
+});
+
+test("retrying a failed page in a rolling range keeps the loaded pages", async () => {
+  mockFetch
+    .mockResolvedValueOnce({ ...earlierPage, nextCursor: "second" })
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue(earlierPage);
+  const { client, wrapper } = createBrowseHarness();
+  const { result } = renderHook(
+    () => useMeetingBrowse(meetingBrowseSearchSchema.parse({ range: "30" })),
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  const [initial] = mockFetch.mock.calls[0];
+  expect(mockFetch.mock.lastCall[0].endDate).toBe(initial.endDate);
+  client.clear();
+});
+
 test("a refresh with five visible meetings skips the previous refill", async () => {
   const { client, result } = await homeWithTwoPages();
   mockFetch.mockResolvedValue({

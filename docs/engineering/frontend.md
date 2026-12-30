@@ -14,7 +14,7 @@ Portal Home requests five recent meetings. If fewer than five remain visible and
 
 Once a minute and when the tab regains focus, Home refreshes the preview and rechecks the current manual page in parallel. The server reauthorizes that page directly from its cursor. Each refresh reads at most three pages regardless of how far the user has browsed. New results in the preview take priority. Changing the date range clears the selected page.
 
-Home displays the first five visible rows. If an extra request fails, Home keeps only the newly authorized rows and offers a retry. An expired cursor restarts the list on retry. Access denials and failed first-page refreshes hide previous results.
+Home displays the first five visible rows. While a refresh reloads the extra page, Home keeps showing the previous one. If an extra request fails, Home keeps only the newly authorized rows and offers a retry. An expired cursor restarts the list on retry. Access denials and failed first-page refreshes hide previous results.
 
 My Meetings requests 25 per page and loads more on demand. Both views use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
 
