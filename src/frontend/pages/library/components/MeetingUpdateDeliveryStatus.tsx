@@ -41,12 +41,31 @@ export function meetingUpdateSaveCopy(
       return "Saved.";
   }
 }
+
+function deliveryMessage(
+  delivery: MeetingUpdatePublicDelivery,
+  showSaveConfirmation: boolean,
+) {
+  const explanation = delivery.reason && explanations[delivery.reason];
+  if (!showSaveConfirmation || delivery.desiredRevision === 0) {
+    return (
+      explanation ??
+      (delivery.status === "pending" ? "Updating Discord." : null)
+    );
+  }
+  const confirmation = meetingUpdateSaveCopy(delivery);
+  return explanation ? `${confirmation} ${explanation}` : confirmation;
+}
+
 export function MeetingUpdateDeliveryStatus({
   delivery,
+  showSaveConfirmation = false,
 }: {
   delivery: MeetingUpdatePublicDelivery;
+  showSaveConfirmation?: boolean;
 }) {
-  const explanation = delivery.reason && explanations[delivery.reason];
+  const message = deliveryMessage(delivery, showSaveConfirmation);
+  if (!message) return null;
   return (
     <Text
       role="status"
@@ -59,14 +78,7 @@ export function MeetingUpdateDeliveryStatus({
           : "dimmed"
       }
     >
-      {delivery.desiredRevision === 0 && explanation ? (
-        explanation
-      ) : (
-        <>
-          <span>{meetingUpdateSaveCopy(delivery)}</span>
-          {explanation && <> {explanation}</>}
-        </>
-      )}
+      {message}
     </Text>
   );
 }

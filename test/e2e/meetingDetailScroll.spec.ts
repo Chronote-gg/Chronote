@@ -170,8 +170,8 @@ for (const visual of ["0", "1"]) {
     );
     await libraryPage.waitForLoaded();
     await libraryPage.openFirstMeeting();
-    await expect(page.getByTestId("meeting-update-delivery")).toContainText(
-      "Saved in Chronote only.",
+    await expect(page.getByTestId("meeting-update-delivery")).toHaveText(
+      "Chronote couldn’t confirm the first Discord post.",
     );
     await expect
       .poll(() => page.locator("html").getAttribute("data-visual-mode"))

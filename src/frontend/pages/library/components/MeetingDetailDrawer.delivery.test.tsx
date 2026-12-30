@@ -46,32 +46,60 @@ describe("MeetingDetailDrawer delivery", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
   beforeEach(() => resetDrawerFixtures(writeTextMock));
   it.each([
+    [{ status: "pending", reason: null, pollable: true }, "Updating Discord."],
     [
-      { status: "pending", reason: null, pollable: true },
-      "Saved. Updating Discord.",
+      { status: "pending", reason: "rate_limited", pollable: true },
+      "Discord asked Chronote to wait. It will try again.",
     ],
-
     [
       { status: "blocked", reason: "retry_exhausted", pollable: false },
-      "Saved. Discord update needs attention.",
+      "Chronote couldn’t update Discord after several attempts.",
     ],
     [
       { status: "held", reason: "explicit_hold", pollable: false },
-      "Saved in Chronote only.",
+      "Discord updates are paused.",
     ],
-  ] as const)("renders actual safe delivery state %s", (state, copy) => {
+    [
+      {
+        status: "uncertain",
+        reason: "provider_outcome_unknown",
+        pollable: false,
+      },
+      "Check the Discord post before sending another update.",
+    ],
+  ] as const)(
+    "shows %s without confirming another editor’s save",
+    (state, copy) => {
+      mockDelivery({
+        ...state,
+        desiredRevision: 3,
+        syncedRevision: null,
+        lastSuccess: { at: 1767225600, contentRevision: 2 },
+      });
+      renderDrawer();
+      const notice = screen.getByTestId("meeting-update-delivery");
+      expect(notice).toBeVisible();
+      expect(notice.textContent).toBe(copy);
+    },
+  );
+
+  it("drops the save confirmation when reopening an update still in progress", async () => {
+    const view = renderDrawer();
+    await applyCorrection();
+    expect(await screen.findByText("Saved. Updating Discord.")).toBeVisible();
+    view.rerender(drawerForSelection(null));
     mockDelivery({
-      ...state,
-      desiredRevision: 3,
+      status: "pending",
+      reason: null,
+      pollable: true,
+      desiredRevision: 2,
       syncedRevision: null,
-      lastSuccess: { at: 1767225600, contentRevision: 2 },
+      lastSuccess: null,
     });
-    renderDrawer();
-    expect(screen.getByText(copy)).toBeVisible();
-    expect(screen.queryByText(/Revision 3/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Saved. Discord is up to date."),
-    ).not.toBeInTheDocument();
+    view.rerender(drawerForSelection("m1"));
+    expect(screen.getByTestId("meeting-update-delivery").textContent).toBe(
+      "Updating Discord.",
+    );
   });
 
   it.each(["synced", "unpublished"] as const)(

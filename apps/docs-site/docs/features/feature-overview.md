@@ -280,9 +280,9 @@ Corrections can also assign work to a member or a role. Asking for something lik
 
 ## Saved notes and Discord updates
 
-If the original Discord post is missing or Chronote can’t confirm it was posted, the meeting shows a notice. Check the channel before posting a second copy.
+If you open a meeting and see **Updating Discord**, Chronote is sending a previous edit. If the original post is missing or Chronote can’t confirm it was posted, check the channel before posting a second copy.
 
-Chronote saves your changes first when you edit a title, change notes, import notes or approve a correction. If the meeting has a Discord post, you can check its status without leaving the notes.
+You’ll see **Saved** only after you edit a title, change notes, import notes or approve a correction. Chronote saves your changes before updating the Discord post.
 
 - **Saved. Updating Discord.** Chronote is sending the update. You can leave the meeting or keep reading.
 - **Saved. Discord is up to date.** The Discord post matches the latest saved version, including any edits made while the update was in progress.

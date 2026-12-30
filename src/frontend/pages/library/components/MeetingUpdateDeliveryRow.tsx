@@ -42,10 +42,10 @@ export function MeetingUpdateDeliveryRow({
     !hasInitialPostIssue(delivery, meeting?.status)
   )
     return null;
-  if (
-    !feedback.acknowledgedDelivery &&
-    (delivery.status === "synced" || delivery.status === "unpublished")
-  )
-    return null;
-  return <MeetingUpdateDeliveryStatus delivery={delivery} />;
+  return (
+    <MeetingUpdateDeliveryStatus
+      delivery={delivery}
+      showSaveConfirmation={Boolean(feedback.acknowledgedDelivery)}
+    />
+  );
 }
