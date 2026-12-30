@@ -1,4 +1,5 @@
-import { Button, Modal, Pill, Stack, Text } from "@mantine/core";
+import { IconPlus } from "@tabler/icons-react";
+import { Button, Modal, Pill, Text } from "@mantine/core";
 import styles from "./AskStartingState.module.css";
 import {
   AskStartingState,
@@ -21,8 +22,7 @@ export function AskModeNotice({
   if (!ready || agentEnabled) return null;
   return (
     <Text size="xs" c="dimmed" role="note">
-      Recent history mode: answers use up to 25 recent accessible meetings. Full
-      history search is not enabled yet.
+      Answers use up to 25 recent meetings you can access.
     </Text>
   );
 }
@@ -73,11 +73,15 @@ export function AskContextAction({
   return (
     <Button
       variant="subtle"
+      type="button"
+      aria-label="Add meeting context"
+      title="Add meeting context"
+      leftSection={<IconPlus size={15} />}
       size="compact-xs"
       disabled={pending}
       onClick={onOpen}
     >
-      Add meeting context
+      Meeting
     </Button>
   );
 }
@@ -98,44 +102,39 @@ export function AskContextChips({
 }) {
   if (!meetings.length || listMode !== "mine" || isArchived) return null;
   return (
-    <Stack gap={4}>
-      <Text size="xs" c="dimmed">
-        Included with your next question as meeting context
-      </Text>
-      <Pill.Group>
-        {meetings.map((meeting) => {
-          const source = contextSourceLabel(meeting.serverId, sources);
-          const description = source
-            ? `${meeting.title} · ${source}`
-            : meeting.title;
-          return (
-            <Pill
-              key={contextKey(meeting)}
-              title={description}
-              withRemoveButton
-              removeButtonProps={{
-                "aria-hidden": false,
-                tabIndex: 0,
-                disabled: pending,
-                "aria-label": `Remove ${description} from context`,
-              }}
-              onRemove={() => onRemove(contextKey(meeting))}
-              disabled={pending}
-            >
-              <span className={styles.chip}>
-                <span>{meeting.title}</span>
-                {source && (
-                  <>
-                    {" "}
-                    · <span>{source}</span>
-                  </>
-                )}
-              </span>
-            </Pill>
-          );
-        })}
-      </Pill.Group>
-    </Stack>
+    <Pill.Group role="group" aria-label="Meeting context">
+      {meetings.map((meeting) => {
+        const source = contextSourceLabel(meeting.serverId, sources);
+        const description = source
+          ? `${meeting.title} · ${source}`
+          : meeting.title;
+        return (
+          <Pill
+            key={contextKey(meeting)}
+            title={description}
+            withRemoveButton
+            removeButtonProps={{
+              "aria-hidden": false,
+              tabIndex: 0,
+              disabled: pending,
+              "aria-label": `Remove ${description} from context`,
+            }}
+            onRemove={() => onRemove(contextKey(meeting))}
+            disabled={pending}
+          >
+            <span className={styles.chip}>
+              <span>{meeting.title}</span>
+              {source && (
+                <>
+                  {" "}
+                  · <span>{source}</span>
+                </>
+              )}
+            </span>
+          </Pill>
+        );
+      })}
+    </Pill.Group>
   );
 }
 export function AskContextModal({

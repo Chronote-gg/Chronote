@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { httpBatchLink } from "@trpc/client";
+import { getQueryKey } from "@trpc/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -11,6 +12,7 @@ import {
 import { ALL_MEETINGS, askMeetingKey } from "../../types/ask";
 import type { AskConversation } from "../../types/ask";
 import Ask from "../pages/Ask";
+import PortalHome from "../pages/PortalHome";
 import PortalLayout from "../layouts/PortalLayout";
 import { useGuildContext } from "../contexts/GuildContext";
 import { trpc } from "../services/trpc";
@@ -32,7 +34,13 @@ function previewChats(
   scenario: string,
   base: AskConversation,
   scope: (path: string) => string | undefined,
+  home: boolean,
 ) {
+  if (home)
+    return {
+      conversations: [{ ...base, serverId: ALL_MEETINGS }],
+      selected: base,
+    };
   if (scenario !== "history") return { conversations: [], selected: base };
   const server = {
     ...base,
@@ -56,12 +64,14 @@ function previewChats(
 }
 
 export function AskPreview({
+  home = false,
   allMeetings = false,
   scenario = "ready",
   submissionFails = false,
   agentEnabled = true,
   searchEnabled = true,
 }: {
+  home?: boolean;
   allMeetings?: boolean;
   scenario?: "ready" | "empty" | "loading" | "error" | "no-notes" | "history";
   submissionFails?: boolean;
@@ -69,22 +79,46 @@ export function AskPreview({
   searchEnabled?: boolean;
 }) {
   const [queryClient] = useState(createPreviewQueryClient);
+  const refreshingServers = useRef(false);
+  const failNextCheck = useRef(false);
+  async function previewAccess(paths: string[], settingsScope?: string) {
+    if (settingsScope && failNextCheck.current) {
+      failNextCheck.current = false;
+      throw new Error("Preview: access check unavailable");
+    }
+    if (home && scenario === "loading" && settingsScope === "example") {
+      // Resolve the selected server's settings while discovery is still pending.
+      refreshingServers.current = true;
+      void queryClient.resetQueries({
+        queryKey: getQueryKey(trpc.servers.listEligible),
+      });
+    }
+    const waitingOnServers =
+      refreshingServers.current && paths.includes("servers.listEligible");
+    if (waitingOnServers || paths.includes("ask.startingContext")) {
+      if (scenario === "loading") await new Promise(() => {});
+      if (scenario === "error")
+        throw new Error("Preview: meeting list unavailable");
+    }
+  }
+
   const [client] = useState(() =>
     trpc.createClient({
       links: [
         httpBatchLink({
           url: "/trpc",
+          maxItems: 1,
           fetch: async (url) => {
             const request = new URL(String(url), window.location.origin);
             const inputs: Record<string, { serverId?: string }> = JSON.parse(
               request.searchParams.get("input") ?? "{}",
             );
             const paths = request.pathname.split("/").at(-1)!.split(",");
-            if (paths.includes("ask.startingContext")) {
-              if (scenario === "loading") await new Promise(() => {});
-              if (scenario === "error")
-                throw new Error("Preview: meeting list unavailable");
-            }
+            const scope = (path: string) =>
+              inputs[paths.indexOf(path)]?.serverId;
+            await previewAccess(paths, scope("ask.settings"));
+            if (home && scenario === "error" && paths.includes("ask.startRun"))
+              failNextCheck.current = true;
             if (submissionFails && paths.includes("ask.startRun"))
               throw new Error("Preview: question could not be sent");
             const conversation: AskConversation = {
@@ -109,12 +143,11 @@ export function AskPreview({
                 createdAt: conversation.createdAt,
               },
             ];
-            const scope = (path: string) =>
-              inputs[paths.indexOf(path)]?.serverId;
             const { conversations, selected } = previewChats(
               scenario,
               conversation,
               scope,
+              home,
             );
             messages[0].text = selected.title;
             messages[1].text = selected.summary;
@@ -139,6 +172,11 @@ export function AskPreview({
                 askMembersEnabled: true,
                 askSharingPolicy:
                   scope("ask.settings") === ALL_MEETINGS ? "off" : "server",
+              },
+              "meetings.myList": {
+                meetings: [],
+                hasMore: false,
+                discoveryComplete: true,
               },
               "ask.references": { channels: [], people: [] },
               "ask.listConversations": { conversations },
@@ -243,6 +281,11 @@ export function AskPreview({
       path: "portal",
       component: PortalLayout,
     });
+    const dashboard = createRoute({
+      getParentRoute: () => portal,
+      path: "/",
+      component: PortalHome,
+    });
     const server = createRoute({
       getParentRoute: () => portal,
       path: "server/$serverId",
@@ -262,11 +305,15 @@ export function AskPreview({
     });
     return createRouter({
       routeTree: root.addChildren([
-        portal.addChildren([accountAsk, server.addChildren([ask])]),
+        portal.addChildren([dashboard, accountAsk, server.addChildren([ask])]),
       ]),
       history: createMemoryHistory({
         initialEntries: [
-          allMeetings ? "/portal/ask" : "/portal/server/example/ask",
+          home
+            ? "/portal"
+            : allMeetings
+              ? "/portal/ask"
+              : "/portal/server/example/ask",
         ],
       }),
     });

@@ -11,6 +11,7 @@ import {
   resolveAskSettings,
 } from "../../services/askAccessService";
 import { privateAskProcedure, serverAskProcedure } from "../askProcedure";
+import { portalCandidates } from "../../services/portalGuildDiscovery";
 import { readAskReferences } from "./accessibleGuildMeetings";
 import { getMeetingHistoryRepository } from "../../repositories/meetingHistoryRepository";
 import { ensureUserCanAccessMeeting } from "../../services/meetingAccessService";
@@ -446,6 +447,8 @@ export const askRouter = router({
     .mutation(async ({ ctx, input }) => {
       await resolveAskRouteAccess(ctx, input.serverId);
       validateContext(input.serverId, input.contextMeetingIds);
+      // Surface an expired Discord grant to the browser before the run detaches.
+      if (input.serverId === ALL_MEETINGS) await portalCandidates(ctx.user.id);
       return startAskApplicationRun({
         ...input,
         userId: ctx.user.id,
@@ -502,7 +505,10 @@ export const askRouter = router({
           if (access && !(await access.allowed()))
             throw new TRPCError({ code: "FORBIDDEN" });
           await resolveAskRouteAccess(ctx, input.serverId);
-          const snapshot = await getAskApplicationRun(address);
+          // The subscription is consumed after the procedure returns its iterator.
+          const snapshot = await ctx.withPortalDiscovery(() =>
+            getAskApplicationRun(address),
+          );
           if (access && !access.current())
             throw new TRPCError({ code: "FORBIDDEN" });
           const next = JSON.stringify(snapshot);

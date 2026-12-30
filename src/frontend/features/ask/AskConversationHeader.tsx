@@ -5,13 +5,12 @@ import {
   Group,
   Text,
   TextInput,
-  ThemeIcon,
+  ActionIcon,
 } from "@mantine/core";
 import {
   IconArchive,
   IconArchiveOff,
   IconCheck,
-  IconMessage,
   IconPencil,
   IconShare2,
   IconX,
@@ -95,7 +94,7 @@ const AskConversationTitle = ({
       fw={600}
       data-testid="ask-title"
       title={displayTitle}
-      lineClamp={2}
+      lineClamp={1}
       className={classes.title}
     >
       {displayTitle}
@@ -164,29 +163,31 @@ const AskConversationPrimaryActions = ({
 >) => (
   <>
     {selectedGuildId !== ALL_MEETINGS && (
-      <Button
-        size="xs"
+      <ActionIcon
+        size="lg"
         variant="subtle"
-        leftSection={<IconShare2 size={14} />}
+        color="gray"
+        title="Share"
+        aria-label="Share"
         onClick={onShareOpen}
         disabled={shareActionDisabled}
         data-testid="ask-share"
       >
-        Share
-      </Button>
+        <IconShare2 size={17} />
+      </ActionIcon>
     )}
-    <Button
-      size="xs"
+    <ActionIcon
+      size="lg"
       variant="subtle"
-      leftSection={
-        isArchived ? <IconArchiveOff size={14} /> : <IconArchive size={14} />
-      }
+      color="gray"
+      title={isArchived ? "Unarchive" : "Archive"}
+      aria-label={isArchived ? "Unarchive" : "Archive"}
       onClick={onArchiveOpen}
       loading={archiveLoading}
       data-testid={isArchived ? "ask-unarchive" : "ask-archive"}
     >
-      {isArchived ? "Unarchive" : "Archive"}
-    </Button>
+      {isArchived ? <IconArchiveOff size={17} /> : <IconArchive size={17} />}
+    </ActionIcon>
     <AskExportMenu disabled={!canExport} onExport={onExport} />
   </>
 );
@@ -232,15 +233,17 @@ const AskConversationRenameAction = ({
     );
   }
   return (
-    <Button
-      size="xs"
+    <ActionIcon
+      size="lg"
       variant="subtle"
-      leftSection={<IconPencil size={14} />}
+      color="gray"
+      title="Rename"
+      aria-label="Rename"
       onClick={onRenameStart}
       data-testid="ask-rename"
     >
-      Rename
-    </Button>
+      <IconPencil size={17} />
+    </ActionIcon>
   );
 };
 
@@ -265,8 +268,8 @@ const AskConversationActions = ({
   const canEditConversation =
     listMode !== "shared" && Boolean(activeConversation);
   return (
-    <Group gap="xs" align="center" wrap="wrap" className={classes.actions}>
-      {canEditConversation ? (
+    <Group gap={2} align="center" wrap="nowrap" className={classes.actions}>
+      {canEditConversation && !renaming ? (
         <AskConversationPrimaryActions
           selectedGuildId={selectedGuildId}
           shareActionDisabled={shareActionDisabled}
@@ -317,13 +320,11 @@ export const AskConversationHeader = ({
   <Group
     justify="space-between"
     align="center"
-    wrap="wrap"
+    wrap={renaming ? "wrap" : "nowrap"}
+    gap={4}
     className={classes.header}
   >
     <Group gap="sm" align="center" wrap="nowrap" miw={0} maw="100%">
-      <ThemeIcon variant="light" color="brand">
-        <IconMessage size={16} />
-      </ThemeIcon>
       {renaming && showRename ? (
         <AskConversationRenameInput
           renameDraft={renameDraft}

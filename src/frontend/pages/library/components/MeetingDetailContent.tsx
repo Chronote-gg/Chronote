@@ -6,8 +6,8 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
-import { Button, Stack, Switch, Text } from "@mantine/core";
-import { IconFilter } from "@tabler/icons-react";
+import { Button, Stack, Switch } from "@mantine/core";
+import { IconFileText } from "@tabler/icons-react";
 import MeetingTimeline from "../../../components/MeetingTimeline";
 import { LiveMeetingDescription } from "../../../components/LiveMeetingDescription";
 import Surface from "../../../components/Surface";
@@ -47,22 +47,14 @@ const timelineViewportProps: ViewportTestIdProps = {
 
 function FullScreenCallout({ onOpen }: { onOpen: () => void }) {
   return (
-    <Surface p="md" tone="soft">
-      <Stack gap="xs">
-        <Text fw={600}>Full transcript</Text>
-        <Text size="sm" c="dimmed">
-          View the speaker timeline and transcript events in fullscreen.
-        </Text>
-        <Button
-          size="xs"
-          variant="light"
-          leftSection={<IconFilter size={14} />}
-          onClick={onOpen}
-        >
-          Open fullscreen
-        </Button>
-      </Stack>
-    </Surface>
+    <Button
+      variant="default"
+      leftSection={<IconFileText size={16} />}
+      onClick={onOpen}
+      style={{ flexShrink: 0 }}
+    >
+      View transcript
+    </Button>
   );
 }
 
@@ -175,8 +167,8 @@ export function MeetingDetailContent({
         left={
           <MeetingFullScreenNotes>
             {livePreviewSection}
-            {audioSection}
             {summarySection}
+            {audioSection}
             {attendeesSection}
           </MeetingFullScreenNotes>
         }
@@ -187,7 +179,7 @@ export function MeetingDetailContent({
 
   return (
     <Stack
-      gap="md"
+      gap="xs"
       style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
       data-testid="meeting-detail-compact-scroll"
     >
@@ -195,15 +187,15 @@ export function MeetingDetailContent({
       {liveStreamEnabled ? (
         <Surface p="md">{renderTranscript(420)}</Surface>
       ) : null}
-      {audioSection}
       {summarySection}
-      {attendeesSection}
+      {audioSection}
       {!liveStreamEnabled &&
         (transcriptAccessEnabled ? (
           <FullScreenCallout onOpen={onOpenFullScreen} />
         ) : (
           transcriptUnavailableSection
         ))}
+      {attendeesSection}
     </Stack>
   );
 }

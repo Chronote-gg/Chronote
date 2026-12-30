@@ -24,7 +24,7 @@ export function MobileMeetingSections({
   ];
 
   return (
-    <Stack gap="md">
+    <Stack gap="xs">
       <Group gap="xs" aria-label="Jump to meeting section" role="navigation">
         {panels.map(({ label, ref }) => (
           <Button

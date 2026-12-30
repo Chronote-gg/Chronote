@@ -66,7 +66,10 @@ describe("Ask initial focus", () => {
   beforeEach(() => {
     jest
       .spyOn(window, "matchMedia")
-      .mockReturnValue({ matches: true } as MediaQueryList);
+      .mockImplementation(
+        (query) =>
+          ({ matches: !query.includes("reduced-motion") }) as MediaQueryList,
+      );
     jest
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback) => {

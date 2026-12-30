@@ -22,24 +22,26 @@ export function MeetingBrowseProvider({
   search: MeetingBrowseSearch;
   enabled: boolean;
 }) {
-  const guilds = useGuildContext().guilds.filter(
-    (guild) => guild.canBrowse !== false,
-  );
-  const membershipKey = JSON.stringify(
-    [...new Set(guilds.map((guild) => guild.id))].sort(),
-  );
+  const { guilds: memberships, loading } = useGuildContext();
+  const guilds = memberships.filter((guild) => guild.canBrowse !== false);
+  const membershipKey = loading
+    ? null
+    : JSON.stringify([...new Set(guilds.map((guild) => guild.id))].sort());
   const [membership, setMembership] = useState({
     key: membershipKey,
     ready: true,
   });
+  // The first list can load concurrently with membership discovery. Later
+  // membership changes still invalidate every page before displaying it.
   if (membership.key !== membershipKey)
-    setMembership({ key: membershipKey, ready: false });
+    setMembership({ key: membershipKey, ready: membership.key === null });
   const membershipReady = membership.key === membershipKey && membership.ready;
   const utils = trpc.useUtils();
   const browse = useMeetingBrowse(
     search,
     enabled && membershipReady,
-    new Set(guilds.map((g) => g.id)),
+    // The fresh list has already passed server-side access checks.
+    loading ? undefined : new Set(guilds.map((g) => g.id)),
   );
   useEffect(() => {
     if (membershipReady) return;

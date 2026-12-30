@@ -99,10 +99,10 @@ function UpgradeServerPicker({
   } = server;
   const { loginUrl, handleAuthStarted } = auth;
   if (guildError) {
-    const guildErrorText =
-      guildError === "auth"
-        ? "Reconnect Discord to load servers you manage."
-        : guildError;
+    const needsLogin = guildError === "auth";
+    const guildErrorText = needsLogin
+      ? "Reconnect Discord to load servers you manage."
+      : guildError;
     return (
       <Alert color="red" title="Servers unavailable">
         <Stack gap="sm">
@@ -111,14 +111,16 @@ function UpgradeServerPicker({
             <Button size="sm" variant="light" onClick={refreshServers}>
               Retry servers
             </Button>
-            <Button
-              size="sm"
-              component="a"
-              href={loginUrl}
-              onClick={handleAuthStarted}
-            >
-              Reconnect Discord
-            </Button>
+            {needsLogin && (
+              <Button
+                size="sm"
+                component="a"
+                href={loginUrl}
+                onClick={handleAuthStarted}
+              >
+                Reconnect Discord
+              </Button>
+            )}
           </Group>
         </Stack>
       </Alert>

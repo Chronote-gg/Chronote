@@ -18,7 +18,7 @@ export function MeetingTranscriptSurface({
 }) {
   return (
     <Surface
-      p="md"
+      p="sm"
       style={
         contained
           ? {
@@ -51,7 +51,7 @@ export function MeetingFullScreenNotes({ children }: { children: ReactNode }) {
         },
       }}
     >
-      <Stack gap="md">{children}</Stack>
+      <Stack gap="xs">{children}</Stack>
     </ScrollArea>
   );
 }
@@ -61,8 +61,7 @@ export function MeetingFullScreenLayout({
   right,
 }: MeetingFullScreenLayoutProps) {
   const theme = useMantineTheme();
-  // Mantine breakpoints are CSS length strings (typically `em`).
-  const isLgUp = useMediaQuery(`(min-width: ${theme.breakpoints.lg})`);
+  const sideBySide = useMediaQuery("(min-width: 57em)");
 
   return (
     <Box
@@ -70,11 +69,13 @@ export function MeetingFullScreenLayout({
         flex: 1,
         minHeight: 0,
         display: "grid",
-        gap: theme.spacing.lg,
-        gridTemplateColumns: isLgUp ? "5fr 7fr" : "1fr",
-        gridTemplateRows: isLgUp
+        gap: theme.spacing.sm,
+        gridTemplateColumns: sideBySide
+          ? "minmax(0, 7fr) minmax(0, 5fr)"
+          : "minmax(0, 1fr)",
+        gridTemplateRows: sideBySide
           ? "minmax(0, 1fr)"
-          : "minmax(0, 0.9fr) minmax(0, 1.1fr)",
+          : "minmax(0, 3fr) minmax(0, 2fr)",
       }}
     >
       <Box

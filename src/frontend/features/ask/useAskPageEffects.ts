@@ -1,3 +1,4 @@
+import { useChatScroll } from "./useChatScroll";
 import { useEffect, useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type {
@@ -45,31 +46,6 @@ type AskPageEffectsOptions = {
   setArchiveError: Dispatch<SetStateAction<string | null>>;
   optimisticMessages: AskMessage[];
   activeMessages: AskMessage[];
-};
-
-const resetOnGuildChange = ({
-  selectedGuildId,
-  askAccessAllowed,
-  setOptimisticMessages,
-  setOptimisticConversation,
-  setIsCreatingNew,
-}: Pick<
-  AskPageEffectsOptions,
-  | "selectedGuildId"
-  | "askAccessAllowed"
-  | "setOptimisticMessages"
-  | "setOptimisticConversation"
-  | "setIsCreatingNew"
->) => {
-  if (!selectedGuildId) {
-    setOptimisticMessages([]);
-    setOptimisticConversation(null);
-    setIsCreatingNew(false);
-    return;
-  }
-  if (!askAccessAllowed) {
-    setIsCreatingNew(false);
-  }
 };
 
 const applyListModeGuards = ({
@@ -315,16 +291,12 @@ export const useAskPageEffects = ({
   ]);
 
   useEffect(() => {
-    resetOnGuildChange({
-      selectedGuildId,
-      askAccessAllowed,
-      setOptimisticMessages,
-      setOptimisticConversation,
-      setIsCreatingNew,
-    });
+    if (selectedGuildId) return;
+    setOptimisticMessages([]);
+    setOptimisticConversation(null);
+    setIsCreatingNew(false);
   }, [
     selectedGuildId,
-    askAccessAllowed,
     setOptimisticMessages,
     setOptimisticConversation,
     setIsCreatingNew,
@@ -480,38 +452,13 @@ export const useAskPageEffects = ({
     setOptimisticConversation,
   ]);
 
-  const followingBottom = useRef(true);
-  const previousMessageCount = useRef(displayMessagesLength);
-  useEffect(() => {
-    const viewport = chatViewportRef.current;
-    if (!viewport) return;
-    followingBottom.current = true;
-    let previousTop = viewport.scrollTop;
-    const trackPosition = () => {
-      if (viewport.scrollTop < previousTop) followingBottom.current = false;
-      if (
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <=
-        32
-      )
-        followingBottom.current = true;
-      previousTop = viewport.scrollTop;
-    };
-    viewport.addEventListener("scroll", trackPosition, { passive: true });
-    return () => viewport.removeEventListener("scroll", trackPosition);
-  }, [chatViewportRef, selectedGuildId, activeId]);
-
-  useEffect(() => {
-    const viewport = chatViewportRef.current;
-    if (!viewport) return;
-    if (previousMessageCount.current !== displayMessagesLength)
-      followingBottom.current = true;
-    previousMessageCount.current = displayMessagesLength;
-    if (!followingBottom.current) return;
-    viewport.scrollTo({
-      top: viewport.scrollHeight,
-      behavior: askPending ? "smooth" : "auto",
-    });
-  }, [displayMessagesLength, streamContentLength, askPending, chatViewportRef]);
+  const scroll = useChatScroll(
+    chatViewportRef,
+    JSON.stringify([selectedGuildId, activeId]),
+    displayMessagesLength,
+    streamContentLength,
+    askPending,
+  );
 
   useEffect(() => {
     if (!highlightedMessageId) return;
@@ -521,4 +468,5 @@ export const useAskPageEffects = ({
     if (!target) return;
     target.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [displayMessagesLength, highlightedMessageId]);
+  return scroll;
 };

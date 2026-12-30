@@ -127,7 +127,7 @@ Manages context that is injected into transcription and notes prompts. Requires 
 | `clear-channel` | `channel`                  | Remove context for a channel             |
 | `list`          | (none)                     | List all context settings                |
 
-Context helps the AI understand your domain. For example, setting server context to "Backend engineering team at Acme Corp working on the Rocket API" tells the model what kind of conversations to expect.
+Use server context to describe your team and its work. For example, "We maintain the Rocket API for the backend engineering team."
 
 Context stacks: server context applies to all meetings, channel context applies to meetings in that channel, and meeting context (from `/startmeeting`) applies to that specific meeting.
 
@@ -280,20 +280,18 @@ Corrections can also assign work to a member or a role. Asking for something lik
 
 ## Saved notes and Discord updates
 
-Saving an edit, importing notes, approving a correction, or renaming a published meeting saves the current meeting record first. Chronote then updates its recorded Discord posts automatically. Keep your saved notes open while the status refreshes:
+If you open a meeting and see **Updating Discord**, Chronote is sending a previous edit. If the original post is missing or Chronote can’t confirm it was posted, check the channel before posting a second copy.
 
-- **Saved. Updating Discord.** Your changes are saved and Discord delivery is pending.
-- **Saved. Discord is up to date.** Discord has acknowledged and verified the current update.
-- **Saved. Discord update needs attention.** Your changes remain saved, but delivery needs review.
-- **Saved. Publication is on hold.** Your changes remain saved behind an existing publication hold.
+You’ll see **Saved** only after you edit a title, change notes, import notes or approve a correction. Chronote saves your changes before updating the Discord post.
 
-A personal meeting without a Discord destination shows **Saved.** It does not claim a Discord update.
+- **Saved. Updating Discord.** Chronote is sending the update. You can leave the meeting or keep reading.
+- **Saved. Discord is up to date.** The Discord post matches the latest saved version, including any edits made while the update was in progress.
+- **Saved in Chronote only.** Discord updates are paused. For example, Chronote may be unable to verify the original post.
+- **Saved. Discord update needs attention.** Check the post and ask a server manager to confirm that Chronote can still update it. Chronote won’t recreate a missing post automatically.
 
-Use the existing meeting editing permissions. A conflict means another edit won; refresh the meeting and review the current notes before saving again. An acknowledged correction does not need to be generated or approved again while Discord is pending.
+A personal meeting without a Discord destination shows **Saved.** Notion exports have their own status.
 
-Chronote waits when Discord requests a delay and retries known failures within a bounded limit. An uncertain delivery or a missing recorded post needs review; Chronote does not automatically recreate missing posts. Ask a server manager to check destination access when needed. Editing a held meeting does not release its publication hold.
-
-The revision shown is the saved meeting revision. A last verified captured update can describe older work while newer changes are pending. Notion export and its controls have their own status.
+If another edit reached Chronote first, refresh and review the current notes before saving again. You only need to approve a correction once.
 
 ## Play a passage from the transcript
 
@@ -367,13 +365,23 @@ Deleting keeps a record that a meeting took place, with its time and length, so 
 
 On **Home** or in **Ask**, type a question to search **All meetings**. This includes personal recordings you can access and meetings from servers where you have permission to use Ask. These chats are private.
 
+On **Home**, the answer appears under your question. Ask a follow-up there or select **Open full conversation** (the arrow in a square) to continue in **Ask** with your draft. Starting a **New chat** on Home keeps any draft you were writing in a different Ask conversation.
+
+Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line.
+
+Select **Stop** or press Escape in the question box to stop an answer, even while it’s starting. Your question stays in the box so you can edit and resend it.
+
+If **Home** can’t check your access to Ask, select **Try again**. Once access is confirmed, the same chat reopens with your draft.
+
+If you reload **Home** during a follow-up, Chronote checks for the answer. If it was interrupted, review the question and send it again to continue in the same chat.
+
 **My chats** shows your conversations across servers, most recent first. On a phone, tap **Chats** to see the list. Search by server name, title or summary. Older chats you archived appear under **Archived**.
 
 Open a chat to continue with its original meeting access and sharing settings. For example, if the chat started in one server, follow-up questions search only that server. Choose **New chat** to ask across all meetings again.
 
 To narrow both the history and new questions, open **All meetings** and choose a server. Switching the filter keeps your draft and clears attached meetings. Choose a server to see chats others have shared there. In Discord, `/ask` stays in the current server.
 
-Choose **Add to context** beside a meeting to include it with your next question. Remove its chip above the input to leave it out. Choose **Add meeting context** to search titles, summaries and notes. Ask reads
+You can attach up to three meetings to a question. Choose from recent meetings or select **+ Meeting** in **Ask** to search titles, summaries and notes. To swap one out, remove it above the input and choose another. Ask reads
 complete current notes and can investigate transcripts within selected meetings,
 subject to your current access and server transcript settings.
 

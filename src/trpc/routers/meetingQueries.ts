@@ -43,6 +43,7 @@ import {
   resolveMeetingOwnerUserId,
 } from "../../utils/meetingOwnership";
 import { authedProcedure, guildMemberProcedure } from "../trpc";
+import { portalDiscoveryProcedure } from "../portalDiscoveryProcedure";
 import {
   readAccessibleGuildMeetings,
   resolveMeetingListChannelId,
@@ -158,7 +159,7 @@ export const list = guildMemberProcedure
     };
   });
 
-export const myList = authedProcedure
+export const myList = portalDiscoveryProcedure
   .input(
     z
       .object({

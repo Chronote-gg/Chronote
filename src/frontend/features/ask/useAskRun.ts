@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { isAskRunActive } from "../../../types/askRun";
 import { trpc } from "../../services/trpc";
 import type {
   AskConversation,
@@ -25,19 +26,27 @@ type Scope = {
   userId: string | null;
   serverId: string | null;
   conversationId: string | null;
+  surface?: "home" | "ask";
 };
 type Address = { serverId: string; conversationId: string; runId: string };
+type RequestAddress = {
+  serverId: string;
+  conversationId: string;
+  requestId: string;
+};
+type RestoredChat = { conversationId: string; followUp: boolean };
 const storagePrefix = "chronote-ask-run:";
 
-export function useAskRun(scope: Scope) {
+export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
   const utils = trpc.useUtils();
   const scopeKey = JSON.stringify([
     scope.userId,
     scope.serverId,
     scope.conversationId,
+    scope.surface,
   ]);
   const [displayScope, setDisplayScope] = useState(scopeKey);
-  const [isPending, setPending] = useState(false);
+  const [pending, setPending] = useState<"restoring" | "asking" | null>(null);
   const [text, setText] = useState("");
   const [question, setQuestion] = useState("");
   const [activity, setActivity] = useState<string>();
@@ -45,26 +54,31 @@ export function useAskRun(scope: Scope) {
     null,
   );
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [restoredChat, setRestoredChat] = useState<RestoredChat | null>(null);
   const generation = useRef(0);
   const identity = useRef<{
     conversationId: string;
     requestId: string;
   } | null>(null);
-  const active = useRef<Address | null>(null);
+  const stopRun = useRef<(() => void | Promise<void>) | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   const previousUser = useRef(scope.userId);
   const userPrefix = `${storagePrefix}${scope.userId ?? ""}:`;
   const serverPrefix = `${userPrefix}${scope.serverId ?? ""}:`;
-  const newPointer = `${serverPrefix}new`;
-  const save = (snapshot: {
-    conversationId: string;
-    requestId: string;
-    runId?: string;
-  }) => {
+  // Each composer resumes its own unfinished question. A known thread still uses its ID.
+  const newPointer = serverPrefix + (scope.surface === "home" ? "home" : "new");
+  const save = (
+    snapshot: { conversationId: string; requestId: string; runId?: string },
+    followUp: boolean,
+  ) => {
     if (!scope.userId) return;
     sessionStorage.setItem(
       `${serverPrefix}${snapshot.conversationId}`,
-      JSON.stringify({ runId: snapshot.runId, requestId: snapshot.requestId }),
+      JSON.stringify({
+        runId: snapshot.runId,
+        requestId: snapshot.requestId,
+        followUp,
+      }),
     );
     if (!scope.conversationId)
       sessionStorage.setItem(newPointer, snapshot.conversationId);
@@ -74,23 +88,70 @@ export function useAskRun(scope: Scope) {
     if (sessionStorage.getItem(newPointer) === conversationId)
       sessionStorage.removeItem(newPointer);
   };
+  // The server can accept the question even if the start response is lost.
+  const stopAfterStart = async (
+    start: Promise<Snapshot>,
+    request: RequestAddress,
+  ) => {
+    const run = await start.catch(() =>
+      utils.client.ask.getRunByRequest.query(request),
+    );
+    if (!run) throw new Error("Couldn’t verify the request.");
+    if (!isAskRunActive(run.status)) return;
+    await utils.client.ask.stopRun.mutate({
+      serverId: request.serverId,
+      conversationId: run.conversationId,
+      runId: run.runId,
+    });
+  };
+  const waitForStart = (
+    start: Promise<Snapshot>,
+    request: RequestAddress,
+    sendGeneration: number,
+  ) =>
+    new Promise<Snapshot>((resolve, reject) => {
+      stopRun.current = () => {
+        stopRun.current = null;
+        identity.current = null;
+        forget(request.conversationId);
+        setActivity(undefined);
+        reject(new Error("Answer stopped."));
+        void stopAfterStart(start, request).catch(() => {
+          if (generation.current === sendGeneration) onStopUnconfirmed?.();
+        });
+      };
+      start.then(resolve, reject);
+    });
   const follow = (
     accepted: Snapshot,
     sendGeneration: number,
   ): Promise<CompletedAsk> => {
-    const address = {
+    const address: Address = {
       serverId: scope.serverId ?? "",
       conversationId: accepted.conversationId,
       runId: accepted.runId,
     };
-    active.current = address;
     setQuestion(accepted.question);
     setText(accepted.text);
-    if (accepted.status === "completed" && accepted.result) {
+    const settled = (snapshot: Snapshot): Promise<CompletedAsk> => {
       identity.current = null;
-      forget(accepted.conversationId);
-      return Promise.resolve(accepted.result);
-    }
+      forget(snapshot.conversationId);
+      if (snapshot.status === "completed" && snapshot.result)
+        return Promise.resolve(snapshot.result);
+      const reason =
+        snapshot.status === "stopped"
+          ? "Answer stopped."
+          : snapshot.status === "interrupted"
+            ? "Answer interrupted. Send again to retry."
+            : "Couldn’t finish the answer. Try again.";
+      return Promise.reject(new Error(reason));
+    };
+    if (!isAskRunActive(accepted.status)) return settled(accepted);
+    setPending("asking");
+    stopRun.current = async () => {
+      setActivity("Stopping");
+      await utils.client.ask.stopRun.mutate(address);
+    };
     return new Promise<CompletedAsk>((resolve, reject) => {
       let ended = false;
       let reconnecting = false;
@@ -107,37 +168,17 @@ export function useAskRun(scope: Scope) {
         setText(snapshot.text);
         setActivity(
           snapshot.activity ??
-            (snapshot.status === "queued"
-              ? "Waiting to start..."
-              : "Working..."),
+            (snapshot.status === "queued" ? "Queued" : "Thinking"),
         );
-        if (snapshot.status === "queued" || snapshot.status === "running")
-          return;
+        if (isAskRunActive(snapshot.status)) return;
         finish();
-        identity.current = null;
-        forget(snapshot.conversationId);
-        if (snapshot.status === "completed" && snapshot.result)
-          resolve(snapshot.result);
-        else
-          reject(
-            new Error(
-              snapshot.status === "stopped"
-                ? "Stopped. You can send another question."
-                : snapshot.status === "interrupted"
-                  ? "This answer was interrupted. Send again to start a new run."
-                  : "Unable to finish this answer. Try again.",
-            ),
-          );
+        resolve(settled(snapshot));
       };
       const poll = async () => {
         if (ended) return;
         if (Date.now() - reconnectStarted > 120_000) {
           finish();
-          reject(
-            new Error(
-              "The connection could not be restored. Reload to check the saved run.",
-            ),
-          );
+          reject(new Error("Connection lost. Reload to check the answer."));
           return;
         }
         try {
@@ -170,18 +211,22 @@ export function useAskRun(scope: Scope) {
       receive(accepted);
     });
   };
-  useEffect(() => {
-    generation.current += 1;
-    setDisplayScope(scopeKey);
-    const currentGeneration = generation.current;
+  const clearRun = () => {
     identity.current = null;
-    active.current = null;
-    setPending(false);
+    stopRun.current = null;
+    setPending(null);
     setText("");
     setQuestion("");
     setActivity(undefined);
     setRecoveredResult(null);
     setRecoveryError(null);
+    setRestoredChat(null);
+  };
+  useEffect(() => {
+    generation.current += 1;
+    setDisplayScope(scopeKey);
+    const currentGeneration = generation.current;
+    clearRun();
     if (previousUser.current && previousUser.current !== scope.userId) {
       const prefix = `${storagePrefix}${previousUser.current}:`;
       for (const key of Object.keys(sessionStorage))
@@ -196,16 +241,18 @@ export function useAskRun(scope: Scope) {
         : null;
     if (saved && conversationId) {
       const restore = async () => {
-        setPending(true);
-        setActivity("Reconnecting to saved answer...");
+        setPending("restoring");
+        setActivity("Reconnecting…");
         try {
           const parsed = z
             .object({
               runId: z.string().min(1).max(128).optional(),
               requestId: z.string().min(1).max(128),
+              followUp: z.boolean().default(false),
             })
             .parse(JSON.parse(saved));
           identity.current = { conversationId, requestId: parsed.requestId };
+          setRestoredChat({ conversationId, followUp: parsed.followUp });
           const snapshot = parsed.runId
             ? await utils.client.ask.getRun.query({
                 serverId: scope.serverId ?? "",
@@ -224,7 +271,7 @@ export function useAskRun(scope: Scope) {
             );
             return;
           }
-          save(snapshot);
+          save(snapshot, parsed.followUp);
           const result = await follow(snapshot, currentGeneration);
           if (generation.current === currentGeneration)
             setRecoveredResult(result);
@@ -240,8 +287,8 @@ export function useAskRun(scope: Scope) {
             );
         } finally {
           if (generation.current === currentGeneration) {
-            setPending(false);
-            active.current = null;
+            setPending(null);
+            stopRun.current = null;
           }
         }
       };
@@ -251,67 +298,67 @@ export function useAskRun(scope: Scope) {
       generation.current += 1;
       cancel.current?.();
     };
-  }, [scope.userId, scope.serverId, scope.conversationId]);
+  }, [scope.userId, scope.serverId, scope.conversationId, scope.surface]);
 
   const mutateAsync = async (input: Send): Promise<CompletedAsk> => {
-    const sendGeneration = generation.current;
+    const sendGeneration = ++generation.current;
     if (!identity.current)
       identity.current = {
-        conversationId: input.conversationId ?? crypto.randomUUID(),
+        conversationId:
+          input.conversationId ??
+          restoredChat?.conversationId ??
+          crypto.randomUUID(),
         requestId: crypto.randomUUID(),
       };
     const sendIdentity = identity.current;
-    setPending(true);
+    const followUp = Boolean(input.conversationId || restoredChat?.followUp);
+    setPending("asking");
     setText("");
+    setRecoveredResult(null);
     setQuestion(input.question);
-    setActivity("Starting...");
+    setActivity("Starting");
     setRecoveryError(null);
     try {
-      save(sendIdentity);
-      const accepted = await utils.client.ask.startRun.mutate({
+      save(sendIdentity, followUp);
+      const request = { serverId: input.serverId, ...sendIdentity };
+      const start = utils.client.ask.startRun.mutate({
         ...input,
-        conversationId: sendIdentity.conversationId,
-        requestId: sendIdentity.requestId,
+        ...request,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
+      const accepted = await waitForStart(start, request, sendGeneration);
       if (sendGeneration !== generation.current)
         throw new DOMException("Scope changed", "AbortError");
-      save(accepted);
+      save(accepted, followUp);
       return await follow(accepted, sendGeneration);
     } finally {
       if (sendGeneration === generation.current) {
-        active.current = null;
-        setPending(false);
+        stopRun.current = null;
+        setPending(null);
       }
     }
-  };
-  const stop = async () => {
-    if (!active.current) return;
-    setActivity("Stopping...");
-    await utils.client.ask.stopRun.mutate(active.current);
   };
   const reset = () => {
     generation.current += 1;
     cancel.current?.();
     sessionStorage.removeItem(newPointer);
-    identity.current = null;
-    active.current = null;
-    setPending(false);
-    setText("");
-    setQuestion("");
-    setActivity(undefined);
-    setRecoveredResult(null);
-    setRecoveryError(null);
+    clearRun();
   };
   const currentScope = displayScope === scopeKey;
   return {
     mutateAsync,
     reset,
-    isPending: currentScope && isPending,
+    isPending: currentScope && pending !== null,
     text: currentScope ? text : "",
     question: currentScope ? question : "",
     activity: currentScope ? activity : undefined,
-    stop,
+    canStop: currentScope && pending === "asking",
+    stop: async () => stopRun.current?.(),
+    // A first question has an ID for retries but no saved history until it succeeds.
+    recoveredConversationId:
+      currentScope && restoredChat?.followUp
+        ? restoredChat.conversationId
+        : null,
     recoveredResult: currentScope ? recoveredResult : null,
     recoveryError: currentScope ? recoveryError : null,
   };

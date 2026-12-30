@@ -229,15 +229,15 @@ export const ConstrainedDrawerWithDeliveryStatus: Story = {
         }}
       />
       <Stack
-        gap="md"
+        gap="xs"
         style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
         data-testid="constrained-drawer-scroll"
       >
+        <MeetingSummaryPanel {...args} />
         <Surface p="md">
           <Text fw={600}>Audio recording</Text>
           <div style={{ height: 80 }} />
         </Surface>
-        <MeetingSummaryPanel {...args} />
         <Surface p="md">
           <Text fw={600}>Attendees</Text>
           <Text>Speaker A, Speaker B</Text>

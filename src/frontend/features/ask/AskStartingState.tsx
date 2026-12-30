@@ -1,4 +1,13 @@
-import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
+import { useId } from "react";
+import {
+  Button,
+  Group,
+  Stack,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from "@mantine/core";
+import { PortalLoading } from "../../components/PortalLoading";
 import { askMeetingKey, type AskMeetingSelection } from "../../../types/ask";
 import { IconCheck, IconPlus } from "@tabler/icons-react";
 import styles from "./AskStartingState.module.css";
@@ -48,7 +57,7 @@ function scopeText({
   searchQuery = "",
   coverage,
 }: AskStartingStateProps) {
-  if (loading) return "Checking meeting history...";
+  if (loading) return null;
   if (failed) return "Meeting history could not be loaded.";
   if (count === 0) return "No matching meetings are available to Ask.";
   if (count !== undefined)
@@ -88,13 +97,16 @@ function ContextCards({
   meetings,
   sources,
   hideScope,
+  onSearchChange,
   loading,
   failed,
   count,
   selectedIds,
   onSelect,
 }: AskStartingStateProps) {
-  if (loading || failed) return null;
+  const listId = useId();
+  if (loading) return <PortalLoading region="meetings" />;
+  if (failed) return null;
   if (!meetings.length) {
     if (!count) return null;
     return (
@@ -106,22 +118,43 @@ function ContextCards({
   return (
     <>
       {!hideScope ? (
-        <Text size="xs" fw={600}>
-          Meetings
+        <Text size="sm" fw={600} mt={8}>
+          {onSearchChange ? "Meetings" : "Recent meetings"}
         </Text>
       ) : null}
-      {meetings.map((meeting) => {
+      {meetings.map((meeting, index) => {
         const key = contextKey(meeting);
         const source = contextSourceLabel(meeting.serverId, sources);
         const added = selectedIds.includes(key);
-        const label = added ? "Added" : "Add to context";
+        const atLimit = selectedIds.length >= 3;
+        const label = added
+          ? "Added"
+          : atLimit
+            ? "Remove a meeting to add another"
+            : "Add to context";
+        const disabled = added || atLimit;
+        const description = listId + "-" + index;
         return (
-          <div key={key} className={styles.row}>
-            <div className={styles.info}>
-              <Text size="sm" fw={550} lineClamp={2}>
+          <UnstyledButton
+            key={key}
+            className={styles.row}
+            aria-label={`${meeting.title}, ${label}`}
+            aria-describedby={description}
+            title={label}
+            aria-disabled={disabled}
+            onClick={disabled ? undefined : () => onSelect(meeting)}
+          >
+            <span className={styles.info}>
+              <Text component="span" size="sm" fw={550} lineClamp={2}>
                 {meeting.title}
               </Text>
-              <Text size="xs" c="dimmed" className={styles.detail}>
+              <Text
+                component="span"
+                id={description}
+                size="xs"
+                c="dimmed"
+                className={styles.detail}
+              >
                 {source && (
                   <>
                     <span title={source}>{source}</span> ·{" "}
@@ -131,24 +164,13 @@ function ContextCards({
                   {new Date(meeting.timestamp).toLocaleDateString()}
                 </time>
               </Text>
-            </div>
-            <Button
-              size="xs"
-              variant="light"
-              aria-label={label}
-              title={label}
-              className={styles.add}
-              disabled={added || selectedIds.length >= 3}
-              onClick={() => onSelect(meeting)}
-            >
-              {added ? (
-                <IconCheck size={15} aria-hidden />
-              ) : (
-                <IconPlus size={15} aria-hidden />
-              )}
-              <span>{label}</span>
-            </Button>
-          </div>
+            </span>
+            {added ? (
+              <IconCheck size={18} aria-hidden />
+            ) : (
+              <IconPlus size={18} aria-hidden />
+            )}
+          </UnstyledButton>
         );
       })}
     </>
@@ -168,7 +190,7 @@ export function AskStartingState(props: AskStartingStateProps) {
   const scope = scopeText(props);
   return (
     <Stack gap={4} w="100%" maw={640} mx="auto">
-      {scope && (!hideScope || loading || failed) ? (
+      {scope && (!hideScope || failed) ? (
         <Text size="sm" role="status">
           {scope}
         </Text>
@@ -200,7 +222,8 @@ export function AskStartingState(props: AskStartingStateProps) {
         ].map(({ label, question }) => (
           <Button
             key={question}
-            variant="light"
+            variant="default"
+            radius="xl"
             size="xs"
             styles={{ label: { whiteSpace: "normal", textAlign: "left" } }}
             onClick={() => onExample(question)}

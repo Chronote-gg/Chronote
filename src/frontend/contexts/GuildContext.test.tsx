@@ -10,11 +10,16 @@ jest.mock("../services/trpc", () => ({
 }));
 
 function DirectServerSelection() {
-  const { selectedGuildId, setSelectedGuildId } = useGuildContext();
+  const { selectedGuildId, setSelectedGuildId, error } = useGuildContext();
   useEffect(() => {
     setSelectedGuildId("direct");
   }, [setSelectedGuildId]);
-  return <output>{selectedGuildId ?? "none"}</output>;
+  return (
+    <>
+      <output>{selectedGuildId ?? "none"}</output>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -47,6 +52,9 @@ it("allows a direct route selection when guild discovery fails", () => {
       </GuildProvider>,
     );
     expect(screen.getByRole("status")).toHaveTextContent("direct");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn’t load your Discord servers. Try again.",
+    );
     expect(localStorage.getItem("mn-selected-guild")).toBe("direct");
   } finally {
     log.mockRestore();

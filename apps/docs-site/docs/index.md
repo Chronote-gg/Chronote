@@ -3,7 +3,7 @@ title: Chronote Docs
 slug: /
 ---
 
-Chronote is a Discord bot that records voice meetings, transcribes the conversation with AI, and posts structured meeting notes back to your channel. Every meeting is searchable, shareable, and correctable.
+Chronote records Discord voice calls, transcribes them, and posts meeting notes in your channel. You can search past meetings, share notes, and suggest corrections.
 
 ## Quick links
 
@@ -20,7 +20,7 @@ Chronote is a Discord bot that records voice meetings, transcribes the conversat
 
 1. **Record**: Start a meeting with `/startmeeting` or let auto-record handle it when someone joins a voice channel.
 2. **Transcribe**: Chronote captures each speaker's audio, transcribes it in real time, and applies noise filtering and quality checks.
-3. **Generate notes**: An AI model reads the full transcript along with your server context and dictionary terms, then produces structured meeting notes.
+3. **Generate notes**: Chronote uses the transcript, server context, and dictionary terms to write structured notes.
 4. **Share**: Notes are posted as Discord embeds. They are also saved to your meeting history and accessible through the Chronote web portal.
 
 ## Key capabilities

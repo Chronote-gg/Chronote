@@ -237,7 +237,7 @@
   gap: 11px;
   min-height: 62px;
   font-size: 15px;
-  color: var(--sub);
+  color: var(--sub, var(--mantine-color-dimmed));
   font-weight: 500;
 }
 .meter {
@@ -251,7 +251,7 @@
   border-radius: 2px;
   width: 3px;
   height: 21px;
-  background: var(--accent);
+  background: var(--accent, var(--mantine-color-anchor));
   transform: scaleY(0.4);
 }
 .meter i:nth-child(even) {
@@ -347,24 +347,70 @@
 }
 
 .thread {
-  padding: 10px 12px;
-  border-radius: 11px;
-  --send: 0px;
+  border-radius: 16px;
   z-index: 2;
 }
+.thread .form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "editor editor" "tools send";
+  --send: 34px;
+  gap: 4px 10px;
+  padding: 10px 12px;
+}
+.thread .top {
+  grid-area: tools;
+}
+.thread .tools {
+  margin-inline-start: 0;
+  max-width: 100%;
+}
+.thread .tools button {
+  width: auto;
+  min-width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+.thread .tools button:first-child:nth-last-child(3) {
+  padding: 0 7px;
+}
+.thread .editor {
+  grid-area: editor;
+}
+.thread .send {
+  grid-area: send;
+  margin: 0;
+  border-radius: 50%;
+}
 .thread .input {
-  min-height: 68px;
-  max-height: 96px;
+  min-height: 48px;
+  max-height: min(128px, 22dvh);
 }
 .thread .options {
   width: min(270px, 100%);
 }
+.thread .input,
+.thread .mirror {
+  font-size: 15px;
+}
 @media (max-height: 670px) {
-  .thread {
-    padding-block: 6px;
+  .thread .form {
+    padding: 7px 10px;
   }
   .thread .input {
-    min-height: 48px;
+    min-height: 32px;
     max-height: 72px;
+  }
+}
+@media (pointer: coarse) {
+  .thread .form {
+    --send: 40px;
+  }
+  .thread .input,
+  .thread .mirror {
+    font-size: 16px;
+  }
+  .thread .tools button {
+    min-width: 40px;
+    height: 40px;
   }
 }

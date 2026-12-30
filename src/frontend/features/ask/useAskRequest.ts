@@ -1,3 +1,4 @@
+import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { useAuth } from "../../contexts/AuthContext";
 import { trpc } from "../../services/trpc";
 import { useAskRun } from "./useAskRun";
@@ -15,30 +16,39 @@ function describeHistory(agentEnabled: boolean, server?: string) {
     return agentEnabled
       ? `Searches ${server} only.`
       : `Uses recent meetings in ${server} only.`;
-  return agentEnabled ? undefined : "Uses recent accessible meeting history.";
+  return undefined;
 }
 
 export function useAskRequest({
   agentEnabled,
+  surface,
   replyServer,
   serverId,
   conversationId,
   errorMessage,
   setErrorMessage,
+  setDraft,
 }: {
   agentEnabled: boolean;
+  surface?: "home" | "ask";
   replyServer?: string;
   serverId: string | null;
   conversationId: string | null;
   errorMessage: string | null;
   setErrorMessage: (message: string) => void;
+  setDraft: Dispatch<SetStateAction<string>>;
 }) {
   const { user } = useAuth();
-  const runMutation = useAskRun({
-    userId: user?.id ?? null,
-    serverId: agentEnabled ? serverId : null,
-    conversationId: agentEnabled ? conversationId : null,
-  });
+  const runMutation = useAskRun(
+    {
+      userId: user?.id ?? null,
+      surface,
+      serverId: agentEnabled ? serverId : null,
+      conversationId: agentEnabled ? conversationId : null,
+    },
+    () =>
+      setErrorMessage("Couldn’t confirm the stop. Check your chat history."),
+  );
   const legacyAskMutation = trpc.ask.ask.useMutation();
   const askMutation = agentEnabled
     ? runMutation
@@ -52,19 +62,24 @@ export function useAskRequest({
         recoveredResult: null,
         recoveryError: null,
       };
+  const { question, recoveryError } = askMutation;
+  useEffect(() => {
+    if (recoveryError && question) setDraft((draft) => draft || question);
+  }, [question, recoveryError, setDraft]);
   const paneProps = {
     historyDescription: describeHistory(agentEnabled, replyServer),
     errorMessage: errorMessage ?? askMutation.recoveryError,
     activity: askMutation.isPending ? askMutation.activity : undefined,
-    onStop: agentEnabled
-      ? () => {
-          void askMutation
-            .stop()
-            .catch(() =>
-              setErrorMessage("Stop could not be confirmed. Try Stop again."),
-            );
-        }
-      : undefined,
+    onStop:
+      agentEnabled && askMutation.canStop
+        ? () => {
+            void askMutation
+              .stop()
+              .catch(() =>
+                setErrorMessage("Stop could not be confirmed. Try Stop again."),
+              );
+          }
+        : undefined,
   };
   return { ...askMutation, paneProps };
 }

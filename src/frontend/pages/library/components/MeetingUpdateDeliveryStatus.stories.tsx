@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { expect, within } from "storybook/test";
 import { MeetingUpdateDeliveryStatus } from "./MeetingUpdateDeliveryStatus";
 
 type Props = ComponentProps<typeof MeetingUpdateDeliveryStatus>;
@@ -20,10 +21,25 @@ export default {
 export const Pending = {
   args: {
     delivery: { ...base, status: "pending", reason: null, pollable: true },
+    showSaveConfirmation: true,
   } satisfies Props,
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      /^Saved\. Updating Discord\.$/,
+    );
+  },
+};
+export const PendingOnOpen = {
+  args: { delivery: Pending.args.delivery } satisfies Props,
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    await expect(within(canvasElement).getByRole("status")).toHaveTextContent(
+      /^Updating Discord\.$/,
+    );
+  },
 };
 export const Synced = {
   args: {
+    showSaveConfirmation: true,
     delivery: {
       ...base,
       status: "synced",
@@ -36,6 +52,7 @@ export const Synced = {
 };
 export const Attention = {
   args: {
+    showSaveConfirmation: true,
     delivery: {
       ...base,
       status: "blocked",
@@ -44,8 +61,27 @@ export const Attention = {
     },
   } satisfies Props,
 };
+export const MissingOriginalPost = {
+  args: {
+    delivery: {
+      status: "blocked",
+      reason: "missing_target",
+      pollable: false,
+      desiredRevision: 0,
+      syncedRevision: null,
+      lastSuccess: null,
+    },
+  } satisfies Props,
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const notice = within(canvasElement).getByRole("status");
+    await expect(notice).toHaveTextContent(
+      /^The original Discord post is missing\.$/,
+    );
+  },
+};
 export const Held = {
   args: {
+    showSaveConfirmation: true,
     delivery: {
       ...base,
       status: "held",
@@ -68,6 +104,7 @@ export const PendingMobile = { args: Pending.args };
 export const HeldTablet = { args: Held.args };
 export const Unpublished = {
   args: {
+    showSaveConfirmation: true,
     delivery: {
       ...base,
       status: "unpublished",

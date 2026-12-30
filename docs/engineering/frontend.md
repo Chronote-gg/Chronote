@@ -8,7 +8,15 @@ At `/`, the router waits for the initial identity check and sends authenticated 
 
 The homepage shows recording limits without fetching prices. Both pricing links open `/upgrade` with purchase source `homepage_pricing`. Signed-out visitors see public monthly and annual prices and introductory terms. Once signed in, a server's billing response determines its offer. A public quote cannot authorize checkout.
 
-Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+After authentication, the account workspace can show Home and Ask while the server list loads. Home displays fresh, permission-checked meetings as soon as the list arrives. Once server discovery finishes, the portal also filters by current membership and invalidates the list on later membership changes. Server routes still wait for discovery. The session boundary keeps protected requests off until identity is confirmed.
+
+Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. The full short description wraps beside the title on wide screens and below it on narrow screens. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+
+Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The signed-in workspace keeps separate drafts for Home and Ask. They share a draft only when the scope and conversation ID match. Home retains its selection across access failures and reloads history before enabling a reply. Changing scope or starting a new chat clears the selection.
+
+Home and Ask track unfinished sends separately in session storage. On reload, Home restores history for follow-ups. An unconfirmed send keeps its request ID. After a confirmed interruption, the user can resend in the same conversation with a fresh request ID.
+
+Stopping a question during startup clears its recovery entry immediately. If the server accepts it later, the client uses the response only to stop that run. Navigating away leaves the request available for recovery.
 
 The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.
 

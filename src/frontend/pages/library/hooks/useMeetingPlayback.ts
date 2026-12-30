@@ -6,6 +6,7 @@ import type {
   MeetingEventType,
 } from "../../../../types/meetingTimeline";
 import type { ChapterPlayback } from "../../../components/ChapterPlaybackButton";
+import { meetingAudioKey } from "../../../services/meetingAudioSource";
 
 function activePlaybackRows(voice: MeetingEvent[], position: number): string[] {
   const verified = voice
@@ -60,6 +61,7 @@ export function useMeetingPlayback(
     | undefined,
 ) {
   const audioUrl = meeting?.audioAccessEnabled ? meeting.audioUrl : undefined;
+  const recordingKey = audioUrl && meetingAudioKey(audioUrl);
   const recordingStart = meeting?.audioStartOffsetSeconds ?? 0;
   const [duration, setDuration] = useState(0);
   const availableChapters = audioUrl ? meeting?.chapters : undefined;
@@ -85,7 +87,7 @@ export function useMeetingPlayback(
     setPlaybackEventIds([]);
     setPlayingChapter(undefined);
     setDuration(0);
-  }, [view.compact, view.mobile, selectedMeetingId, audioUrl]);
+  }, [view.compact, view.mobile, selectedMeetingId, recordingKey]);
 
   const updatePlaybackEvent = (seconds: number | null) => {
     setPlayingChapter(

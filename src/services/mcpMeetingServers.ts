@@ -1,5 +1,6 @@
 import type { MeetingAccessContext } from "./guildReaderService";
 import { resolvePortalMemberships } from "./portalAudienceService";
+import { portalCandidates } from "./portalGuildDiscovery";
 import type { McpTokenRestriction } from "../types/mcpOAuth";
 import { buildCacheKey, cache, withCache } from "./cacheService";
 import { config } from "./configService";
@@ -76,6 +77,8 @@ async function serverCandidates({ userId, restriction }: McpActor) {
     return (await listBotGuildsCached()).filter(
       (guild) => guild.id === restriction.guildId,
     );
+  const portal = portalCandidates(userId);
+  if (portal) return portal;
   return withCache(
     "listMcpServersForUser",
     () => cachedMcpServersForUser({ userId }),

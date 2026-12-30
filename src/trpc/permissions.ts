@@ -6,6 +6,7 @@ import {
 
 export const PERMISSION_REASONS = {
   manageGuildRequired: "MANAGE_GUILD_REQUIRED",
+  discordGrantRequired: "DISCORD_GRANT_REQUIRED",
   discordRateLimited: "DISCORD_RATE_LIMIT",
   guildIdRequired: "GUILD_ID_REQUIRED",
   guildMemberRequired: "GUILD_MEMBER_REQUIRED",

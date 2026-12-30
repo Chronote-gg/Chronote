@@ -31,9 +31,9 @@ Chronote's primary interface. All meeting controls, notes, and interactions happ
 
 ### Remote MCP
 
-Connect an AI assistant to find meetings and read notes you can access in Chronote. Sign in with Discord and review what the assistant requests. Reading transcripts and starting or stopping recordings require additional permission.
+Connect an agent to find meetings and read notes you can access in Chronote. Sign in with Discord and review the permissions the agent requests. Reading transcripts and starting or stopping recordings require additional permission.
 
-Use **Workspace → Connect an AI assistant** in the portal or open the [Remote MCP setup guide](./remote-mcp.md).
+Use **Workspace → Connect an agent** in the portal or open the [Remote MCP setup guide](./remote-mcp.md).
 
 ## Integration principles
 

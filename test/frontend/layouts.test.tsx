@@ -30,7 +30,7 @@ describe("portal layouts", () => {
     expect(screen.queryByTestId("navigate")).toBeNull();
     expect(screen.queryByTestId("router-outlet")).toBeNull();
     expect(
-      screen.getByText("Returning through Discord..."),
+      screen.getByRole("status", { name: "Returning through Discord" }),
     ).toBeInTheDocument();
   });
 
@@ -40,7 +40,10 @@ describe("portal layouts", () => {
     guildState.loading = false;
     setRouterPathname("/portal/server/g1/ask");
     renderWithMantine(<PortalLayout />);
-    expect(screen.getByText("Checking your sign-in...")).toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: "Loading workspace" }),
+    ).toHaveTextContent(/^$/);
+    expect(screen.queryByTestId("router-outlet")).toBeNull();
   });
 
   test("PortalLayout renders navbar and outlet after checking private entry", async () => {

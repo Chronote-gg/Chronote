@@ -12,7 +12,7 @@ async function sessionFixture(
   let signedIn = true;
   let authUnavailable = false;
   let forbidden = false;
-  let detailDenied = false;
+  let deniedPath: string | undefined;
   let identityReads = 0;
   const navigations: URL[] = [];
   await page.route("**/trpc/**", async (route) => {
@@ -46,8 +46,7 @@ async function sessionFixture(
                   : null,
               },
             };
-      } else if (!signedIn) results[index] = reject("UNAUTHORIZED", 401);
-      else if (detailDenied && name === "meetings.detail")
+      } else if (!signedIn || name === deniedPath)
         results[index] = reject("UNAUTHORIZED", 401);
       else if (options.pollDetail && name === "meetings.detail")
         results[index].result.data.meeting.updateDelivery = {
@@ -70,6 +69,7 @@ async function sessionFixture(
     const login = new URL(route.request().url());
     navigations.push(login);
     signedIn = options.callbackSession !== false;
+    deniedPath = undefined;
     const destination = new URL(login.searchParams.get("redirect")!);
     destination.searchParams.set(
       "authRecovery",
@@ -93,8 +93,8 @@ async function sessionFixture(
     unavailable: () => {
       authUnavailable = true;
     },
-    denyDetail: () => {
-      detailDenied = true;
+    rejectAuthorization: (path: "meetings.detail" | "servers.listEligible") => {
+      deniedPath = path;
     },
     deny: () => {
       forbidden = true;
@@ -117,6 +117,24 @@ test("landing-to-portal navigation recovers an expired session without a manual 
   await page.getByRole("link", { name: "View all meetings" }).click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page.getByTestId("library-meeting-row").first()).toBeVisible();
+  expect(session.navigations).toHaveLength(1);
+});
+
+test("Home offers sign-in when Discord rejects discovery despite a valid session", async ({
+  page,
+}) => {
+  const session = await sessionFixture(page);
+  session.rejectAuthorization("servers.listEligible");
+  await page.goto("/portal");
+  const signIn = page.getByRole("button", {
+    name: "Sign in again",
+    exact: true,
+  });
+  await expect(signIn).toBeVisible();
+  expect(session.navigations).toHaveLength(0);
+  await signIn.click();
+  await expect(page.getByTestId("portal-home")).toBeVisible();
+  await expect(page.getByTestId("ask-input")).toBeEditable();
   expect(session.navigations).toHaveLength(1);
 });
 
@@ -236,7 +254,7 @@ test("a notes import draft survives a terminal detail rejection after a valid id
     .getByRole("dialog", { name: "Import notes", exact: true })
     .getByRole("textbox", { name: "Notes", exact: true });
   await notes.fill("Fixture unfinished import");
-  session.denyDetail();
+  session.rejectAuthorization("meetings.detail");
   await expect(
     page.getByRole("button", { name: "Continue to sign in" }),
   ).toBeVisible({ timeout: 20000 });

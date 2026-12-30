@@ -1,12 +1,12 @@
 ---
-title: Connect Chronote to an AI assistant
+title: Connect an agent to Chronote
 sidebar_label: Remote MCP
 slug: /integrations/remote-mcp
 ---
 
-Use MCP, short for Model Context Protocol, to find meetings and read Chronote notes without leaving your AI assistant. Start with read access. Reading transcripts and controlling recordings require additional permissions.
+Use MCP, short for Model Context Protocol, to find meetings and read Chronote notes from your agent. Start with read access. Reading transcripts and controlling recordings require additional permissions.
 
-In the Chronote web portal, you can return to this guide through **Workspace → Connect an AI assistant**.
+In the Chronote web portal, you can return to this guide through **Workspace → Connect an agent**.
 
 ## Connect with OpenCode
 
@@ -38,11 +38,11 @@ Self-hosted deployments use their own public API origin plus `/mcp` and need Dis
 
 ## Try a read-only request
 
-Ask your assistant:
+Send this request to your agent.
 
 > List up to three Chronote meetings I attended in the past seven days. Don't fetch transcripts or change anything.
 
-The assistant should use `list_my_meetings` with `mode: "attended"`, `range: "past_7_days"`, and `limit: 3`. An empty list is fine if you haven't attended any accessible meetings in that period. This request needs only `meetings:read`.
+The agent should use `list_my_meetings` with `mode: "attended"`, `range: "past_7_days"`, and `limit: 3`. An empty list is fine if you haven't attended any accessible meetings in that period. This request needs only `meetings:read`.
 
 ## Permissions and privacy
 

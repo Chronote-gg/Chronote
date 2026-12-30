@@ -36,16 +36,38 @@ describe("Ask starting state", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "4 accessible meetings in this view (2 with notes)",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Add to context" }));
+    const add = screen.getByRole("button", {
+      name: "Team planning, Add to context",
+    });
+    expect(add).toHaveAccessibleDescription(
+      new Date(meeting.timestamp).toLocaleDateString(),
+    );
+    fireEvent.click(screen.getByText(meeting.title));
     expect(props.onSelect).toHaveBeenCalledWith(meeting);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
   test("examples fill a question and selected cards cannot duplicate context", () => {
-    show({ selectedIds: ["1"] });
-    expect(screen.getByRole("button", { name: "Added" })).toBeDisabled();
+    const onSelect = jest.fn();
+    show({ selectedIds: ["1"], onSelect });
+    const added = screen.getByRole("button", { name: "Team planning, Added" });
+    expect(added).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(added);
+    expect(onSelect).not.toHaveBeenCalled();
     const example = "What decisions were made in our meetings?";
     fireEvent.click(screen.getByRole("button", { name: "Decisions" }));
     expect(props.onExample).toHaveBeenCalledWith(example);
+  });
+  test("at the three-meeting limit other meetings remain readable but cannot be added", () => {
+    const onSelect = jest.fn();
+    show({ selectedIds: ["2", "3", "4"], onSelect });
+    const row = screen.getByRole("button", {
+      name: "Team planning, Remove a meeting to add another",
+    });
+    row.focus();
+    expect(row).toHaveFocus();
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(row);
+    expect(onSelect).not.toHaveBeenCalled();
   });
   test("searches the library and reports partial coverage without claiming completeness", () => {
     const onSearchChange = jest.fn();
@@ -59,15 +81,20 @@ describe("Ask starting state", () => {
       "Some accessible meetings may be missing",
     );
   });
+  test("shows a loading placeholder while looking up meetings", () => {
+    show({ loading: true });
+    expect(
+      screen.getByRole("status", { name: "Loading meetings" }),
+    ).toBeVisible();
+  });
   test.each([
-    [{ count: undefined, loading: true }, "Checking meeting history..."],
     [
       { count: undefined, failed: true },
       "Meeting history could not be loaded.",
     ],
     [{ count: 0, meetings: [] }, "No matching meetings are available to Ask."],
     [{ count: undefined }, "Meeting coverage is not yet confirmed."],
-  ])("keeps loading, failure, zero and unknown distinct", (overrides, text) => {
+  ])("keeps failure, zero and unknown distinct", (overrides, text) => {
     show(overrides);
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(screen.getByRole("status")).not.toHaveTextContent("undefined");
@@ -79,6 +106,6 @@ test.each([{ loading: true }, { failed: true }])(
   (state) => {
     show(state);
     expect(screen.queryByText(meeting.title)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add to context" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Team planning/ })).toBeNull();
   },
 );

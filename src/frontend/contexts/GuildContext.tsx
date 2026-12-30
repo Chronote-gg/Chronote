@@ -49,7 +49,7 @@ const resolveGuildError = (error: unknown) => {
   if (isGuildErrorWithData(error) && error.data?.code === "UNAUTHORIZED") {
     return "auth";
   }
-  return "Unable to load your servers. Please re-login with the guilds scope.";
+  return "Couldn’t load your Discord servers. Try again.";
 };
 
 const syncSelectedGuild = (options: {
@@ -211,7 +211,10 @@ export function GuildProvider({
         setSelectedGuildId(id);
         storeGuild(id);
       },
-      loading: navigationBlocked && actorMatches ? false : loading,
+      loading:
+        navigationBlocked && actorMatches && !protectedQueriesReady
+          ? false
+          : loading,
       error,
       refresh: async () => {
         await guildQuery.refetch();

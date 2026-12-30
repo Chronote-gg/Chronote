@@ -1,4 +1,4 @@
-import { Button, Menu } from "@mantine/core";
+import { ActionIcon, Menu } from "@mantine/core";
 import { IconDownload } from "@tabler/icons-react";
 
 type AskExportMenuProps = {
@@ -10,15 +10,17 @@ export function AskExportMenu({ disabled, onExport }: AskExportMenuProps) {
   return (
     <Menu withinPortal={false}>
       <Menu.Target>
-        <Button
-          size="xs"
+        <ActionIcon
+          color="gray"
+          title="Export"
+          aria-label="Export"
+          size="lg"
           variant="subtle"
-          leftSection={<IconDownload size={14} />}
           disabled={disabled}
           data-testid="ask-export"
         >
-          Export
-        </Button>
+          <IconDownload size={17} />
+        </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Item onClick={() => onExport("json")}>Export JSON</Menu.Item>

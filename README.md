@@ -33,7 +33,7 @@ of meeting completion; see [meeting lifecycle](apps/docs-site/docs/core-concepts
 - Owners and Administrators can add or limit readers for one meeting. A signed-in direct link can open that meeting for a selected person or role outside the portal audience.
 - Server managers can independently disable transcripts and audio while keeping summaries available. Discord posts have their own audience.
 - Later summaries and live voice replies can repeat details from earlier meetings to a different audience. Limiting a meeting to selected readers excludes it from future automatic context.
-- [Connect an AI assistant with Remote MCP](https://docs.chronote.gg/integrations/remote-mcp) using Discord sign-in and scoped consent. Restricted integrations also need the channel permission rule enabled.
+- [Connect an agent with Remote MCP](https://docs.chronote.gg/integrations/remote-mcp) using Discord sign-in and scoped consent. Restricted integrations also need the channel permission rule enabled.
 - See the [meeting access reference](docs/meeting-access.md) for permissions and exceptions.
 
 ## Run locally
@@ -193,7 +193,7 @@ Portal sign-in reconnects expired sessions and returns to the requested page. It
 - Public product docs use Docusaurus under `apps/docs-site`, builds to `build/docs-site/`.
 - Routing/data/state: TanStack Router + TanStack Query + tRPC + Zustand.
 - The public homepage at `/` opens the portal for signed-in visitors. Anyone can try the examples at `/#home`, compare recording limits at `/#plans` and see prices at `/upgrade` before signing in.
-  - `/portal` opens Home with recent meetings and a question box
+  - `/portal` opens Home with recent meetings and a quick chat. Follow up there or open the full conversation in Ask
   - `/portal/ask` opens your chat history across servers and a new private chat. Choose a server to narrow both history and meeting search
   - `/portal/meetings` opens My Meetings with All time results and a Load more control
   - `/portal/meetings/:serverId/:meetingId`

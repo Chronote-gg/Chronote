@@ -1,4 +1,5 @@
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
+import { mockRecentMeetings } from "./unifiedMeetingsMocks";
 import type { Page } from "@playwright/test";
 import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -203,13 +204,10 @@ test.describe("visual regression", () => {
     });
     test(`portal dashboard ${viewport.name} @visual`, async ({ page }) => {
       await page.setViewportSize(viewport);
+      const description = await mockRecentMeetings(page);
       await page.goto(withVisualMode("/portal", "viewport"));
       await expect(page.getByTestId("ask-input")).toBeVisible();
-      await expect(
-        page
-          .getByTestId("portal-home")
-          .getByRole("link", { name: /Meeting in Tabletop/ }),
-      ).toBeVisible();
+      await expect(page.getByText(description, { exact: true })).toBeVisible();
       await expectVisualScreenshot(
         page,
         "portal-home-" + viewport.name,

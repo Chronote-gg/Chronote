@@ -1,3 +1,4 @@
+import { useParams, useSearch } from "@tanstack/react-router";
 import { ServerAccessPanel } from "../features/meetingAccess/ServerAccessPanel";
 import { useMemo } from "react";
 import { Center, Loader, Stack, Text } from "@mantine/core";
@@ -264,6 +265,16 @@ function ServiceAccountSettings({
       onCreate={handleCreateServiceAccount}
       onRevoke={handleRevokeServiceAccount}
     />
+  );
+}
+
+export function PortalSettings() {
+  const { serverId } = useParams({ from: "/portal/server/$serverId" });
+  const { channelId } = useSearch({
+    from: "/portal/server/$serverId/settings",
+  });
+  return (
+    <Settings key={serverId} serverId={serverId} ruleChannelId={channelId} />
   );
 }
 

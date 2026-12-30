@@ -1,13 +1,44 @@
 import type { Locator, Page } from "@playwright/test";
 import { unifiedBrowse } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
-import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
+import {
+  mockRecentMeetings,
+  mockUnifiedMeetings,
+} from "./unifiedMeetingsMocks";
 import { expect, test } from "./fixtures";
 
-test("home page renders", async ({ homePage }) => {
+test("home page renders", async ({ homePage, page }) => {
   await homePage.goto();
   await expect(homePage.hero()).toBeVisible();
   await expect(homePage.ctaDiscord()).toBeVisible();
+  const title = "Chronote - Meeting notes for Discord";
+  await expect(page).toHaveTitle(title);
+  for (const tag of ['meta[property="og:title"]', 'meta[name="twitter:title"]'])
+    await expect(page.locator(tag)).toHaveAttribute("content", title);
+});
+
+test("recent meetings show the entire description at desktop and phone widths", async ({
+  page,
+}) => {
+  const description = await mockRecentMeetings(page);
+  await page.goto("/portal");
+  const home = page.getByTestId("portal-home");
+  const summary = home.getByText(description, { exact: true });
+  for (const width of [1280, 900, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(summary).toBeVisible();
+    const bounds = await summary.evaluate((element) => ({
+      wraps:
+        element.clientHeight > parseFloat(getComputedStyle(element).lineHeight),
+      clipped:
+        element.scrollWidth > element.clientWidth ||
+        element.scrollHeight > element.clientHeight,
+    }));
+    expect(bounds).toEqual({ wraps: true, clipped: false });
+    expect(await home.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  }
 });
 
 test("a guest can move through suggestions, open a quote and inspect the transcript locally", async ({
@@ -118,6 +149,9 @@ test("returning users can change the date window, read notes and reach the compl
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   await page.goto("/");
   const dashboard = page.getByTestId("portal-home");
   await expect(dashboard).toBeVisible();
@@ -130,6 +164,9 @@ test("returning users can change the date window, read notes and reach the compl
   ).toBeVisible();
   await dashboard.getByRole("link", { name: "30 days" }).click();
   await expect(recent).toBeVisible();
+  const question = dashboard.getByTestId("ask-input");
+  const draft = "Which decision was postponed?";
+  await question.fill(draft);
   await recent.click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page.getByRole("dialog").first()).toBeVisible();
@@ -142,6 +179,7 @@ test("returning users can change the date window, read notes and reach the compl
   await expect(page).toHaveURL(/range=all/);
   await page.getByTestId("nav-home").click();
   await expect(dashboard).toBeVisible();
+  await expect(question).toHaveValue(draft);
   expect(errors).toEqual([]);
 });
 

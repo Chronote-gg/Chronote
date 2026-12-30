@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import { createMemoryAskRunRepository } from "../../src/repositories/askRunRepository";
-import { createAskRunService } from "../../src/services/askRunService";
+import {
+  createAskRunService,
+  type AskRunExecutionContext,
+} from "../../src/services/askRunService";
 
 const input = {
   userId: "user",
@@ -224,4 +227,99 @@ it("preserves completed state and stops heartbeats before projection failure", a
     service.dispose();
     log.mockRestore();
   }
+});
+
+describe("Ask heartbeat recovery", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each(["read", "write", "acknowledgement"])(
+    "keeps one answer after a missed %s without duplicating text",
+    async (failure) => {
+      const repository = createMemoryAskRunRepository();
+      const execute = jest.fn(
+        async ({ onTextDelta, signal }: AskRunExecutionContext) => {
+          onTextDelta("First");
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          signal.throwIfAborted();
+          onTextDelta(" part");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return { result: { answer: "First part" } };
+        },
+      );
+      const service = createAskRunService({
+        repository,
+        execute,
+        pollMs: 10,
+        leaseMs: 50,
+      });
+      try {
+        const { runId } = await service.start(input);
+        await flush();
+        const error = new Error("Temporary storage error");
+        if (failure === "read") {
+          jest.spyOn(repository, "get").mockRejectedValueOnce(error);
+        } else {
+          const write = repository.replace;
+          jest
+            .spyOn(repository, "replace")
+            .mockImplementationOnce(async (...args) => {
+              if (failure === "acknowledgement") await write(...args);
+              throw error;
+            });
+        }
+        await jest.advanceTimersByTimeAsync(25);
+        expect(await service.get({ ...input, runId })).toMatchObject({
+          status: "running",
+          text: "First part",
+        });
+        await jest.advanceTimersByTimeAsync(15);
+        expect(await service.get({ ...input, runId })).toMatchObject({
+          status: "completed",
+          text: "First part",
+        });
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        service.dispose();
+      }
+    },
+  );
+
+  it("stops a disconnected worker at the last confirmed lease deadline", async () => {
+    const repository = createMemoryAskRunRepository();
+    const interrupted = jest.fn();
+    const service = createAskRunService({
+      repository,
+      pollMs: 10,
+      leaseMs: 30,
+      execute: ({ signal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => {
+            interrupted();
+            reject(signal.reason);
+          });
+        }),
+    });
+    try {
+      const { runId } = await service.start(input);
+      await flush();
+      const read = jest
+        .spyOn(repository, "get")
+        .mockRejectedValue(new Error("offline"));
+      await jest.advanceTimersByTimeAsync(29);
+      expect(interrupted).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(interrupted).toHaveBeenCalledTimes(1);
+      read.mockRestore();
+      expect((await service.get({ ...input, runId })).status).toBe(
+        "interrupted",
+      );
+    } finally {
+      service.dispose();
+    }
+  });
 });

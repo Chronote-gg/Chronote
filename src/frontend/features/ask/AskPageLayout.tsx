@@ -1,11 +1,13 @@
-import { Box, Button, Drawer, Grid, Group, Stack, Title } from "@mantine/core";
+import { Button, Drawer, VisuallyHidden } from "@mantine/core";
+import { IconHistory } from "@tabler/icons-react";
+import classes from "./AskConversationPane.module.css";
 import type { ReactNode } from "react";
 import { type useDisclosure, useMediaQuery } from "@mantine/hooks";
 import shell from "../../layouts/PortalShell.module.css";
-import { ConversationListPanel } from "./ConversationListPanel";
-import type { AskSharedConversation } from "../../../types/ask";
-import type { AskHistoryRow } from "./askPageState";
-import type { ListMode } from "../../utils/askLinks";
+import {
+  ConversationListPanel,
+  type ConversationListPanelProps,
+} from "./ConversationListPanel";
 import { AskArchiveModal, type AskArchiveModalProps } from "./AskArchiveModal";
 import {
   AskConversationPane,
@@ -13,29 +15,15 @@ import {
 } from "./AskConversationPane";
 import { AskShareModal, type AskShareModalProps } from "./AskShareModal";
 
-type AskPageLayoutProps = {
+type AskPageLayoutProps = Omit<
+  ConversationListPanelProps,
+  "drawer" | "activeServerId" | "navigateToConversation"
+> & {
   drawer: ReturnType<typeof useDisclosure>;
   scopePicker: ReactNode;
   shareModalProps: AskShareModalProps;
   archiveModalProps: AskArchiveModalProps;
-  listMode: ListMode;
-  query: string;
-  onQueryChange: (value: string) => void;
-  mineConversations: AskHistoryRow[];
-  archivedConversations: AskHistoryRow[];
-  sharedConversations: AskSharedConversation[];
-  listBusy: boolean;
-  listError: unknown;
-  activeId: string | null;
-  onNewConversation: () => void;
-  onNavigateConversation: (
-    conversationId: string | null,
-    mode: ListMode,
-    serverId?: string,
-  ) => void;
-  onListModeChange: (mode: ListMode) => void;
-  sharingEnabled: boolean;
-  askAccessAllowed: boolean;
+  onNavigateConversation: ConversationListPanelProps["navigateToConversation"];
   conversationPaneProps: AskConversationPaneProps;
 };
 
@@ -44,36 +32,16 @@ export function AskPageLayout({
   scopePicker,
   shareModalProps,
   archiveModalProps,
-  listMode,
-  query,
-  onQueryChange,
-  mineConversations,
-  archivedConversations,
-  sharedConversations,
-  listBusy,
-  listError,
-  activeId,
   onNewConversation,
   onNavigateConversation,
-  onListModeChange,
-  sharingEnabled,
-  askAccessAllowed,
   conversationPaneProps,
+  ...listProps
 }: AskPageLayoutProps) {
   const desktop = useMediaQuery("(min-width: 62em)");
   const conversationList = (
     <ConversationListPanel
       drawer={!desktop}
-      listMode={listMode}
-      onListModeChange={onListModeChange}
-      query={query}
-      onQueryChange={onQueryChange}
-      mineConversations={mineConversations}
-      archivedConversations={archivedConversations}
-      sharedConversations={sharedConversations}
-      listBusy={listBusy}
-      listError={listError}
-      activeId={activeId}
+      {...listProps}
       activeServerId={conversationPaneProps.selectedGuildId}
       onNewConversation={() => {
         chats.close();
@@ -83,30 +51,11 @@ export function AskPageLayout({
         chats.close();
         onNavigateConversation(id, mode, serverId);
       }}
-      sharingEnabled={sharingEnabled}
-      askAccessAllowed={askAccessAllowed}
     />
   );
   return (
-    <Stack
-      gap="md"
-      style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
-      data-testid="ask-page"
-    >
-      <Group gap="sm" wrap="nowrap">
-        <Title order={1} size="h2">
-          Ask
-        </Title>
-        <Box flex={1} miw={0}>
-          {scopePicker}
-        </Box>
-        {!desktop && (
-          <Button variant="light" size="xs" onClick={chats.open}>
-            Chats
-          </Button>
-        )}
-      </Group>
-
+    <div className={classes.page} data-testid="ask-page">
+      <VisuallyHidden component="h1">Ask</VisuallyHidden>
       <AskShareModal {...shareModalProps} />
       <AskArchiveModal {...archiveModalProps} />
       {!desktop && (
@@ -122,40 +71,24 @@ export function AskPageLayout({
         </Drawer.Root>
       )}
 
-      <div
-        style={{
-          position: "relative",
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        <Grid
-          gap="lg"
-          style={{ flex: 1, minHeight: 0, height: "100%" }}
-          align="stretch"
-          styles={{ inner: { height: "100%" } }}
-        >
-          {desktop ? (
-            <Grid.Col span={4} style={{ height: "100%" }}>
-              {conversationList}
-            </Grid.Col>
-          ) : null}
-          <Grid.Col
-            span={{ base: 12, md: 8 }}
-            style={{
-              display: "flex",
-              minHeight: 0,
-              height: "100%",
-              maxHeight: "100%",
-            }}
-          >
-            <AskConversationPane {...conversationPaneProps} />
-          </Grid.Col>
-        </Grid>
-      </div>
-    </Stack>
+      {desktop && conversationList}
+      <AskConversationPane
+        {...conversationPaneProps}
+        scopePicker={scopePicker}
+        historyButton={
+          !desktop && (
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              leftSection={<IconHistory size={16} />}
+              onClick={chats.open}
+            >
+              Chats
+            </Button>
+          )
+        }
+      />
+    </div>
   );
 }
 

@@ -1,4 +1,5 @@
 import { GuildProvider } from "./contexts/GuildContext";
+import { PortalLoading } from "./components/PortalLoading";
 import { meetingBrowseSearchSchema } from "./utils/meetingBrowseSearch";
 import {
   defaultParseSearch,
@@ -9,8 +10,6 @@ import {
   Route,
   Router,
   useRouterState,
-  useParams,
-  useSearch,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -54,7 +53,10 @@ const Ask = lazyRouteComponent(() => import("./pages/Ask"));
 const PublicAsk = lazyRouteComponent(() => import("./pages/PublicAsk"));
 const PublicMeeting = lazyRouteComponent(() => import("./pages/PublicMeeting"));
 const Billing = lazyRouteComponent(() => import("./pages/Billing"));
-const Settings = lazyRouteComponent(() => import("./pages/Settings"));
+const PortalSettings = lazyRouteComponent(
+  () => import("./pages/Settings"),
+  "PortalSettings",
+);
 const LiveMeeting = lazyRouteComponent(() => import("./pages/LiveMeeting"));
 const AdminHome = lazyRouteComponent(() => import("./pages/AdminHome"));
 const AdminConfig = lazyRouteComponent(() => import("./pages/AdminConfig"));
@@ -125,11 +127,11 @@ function HomeEntry() {
   const { state } = useAuth();
   const { pathname, hash } = useRouterState({ select: (s) => s.location });
   if (pathname === "/" && hash !== "home" && hash !== "plans") {
-    if (state === "unknown") return null;
+    if (state === "unknown") return <PortalLoading />;
     if (state === "authenticated") return <Navigate to="/portal" replace />;
   }
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PortalLoading />}>
       <Home />
     </Suspense>
   );
@@ -371,16 +373,6 @@ const portalBillingRoute = new Route({
     ...recordingLimitSearch,
   }).parse,
 });
-
-function PortalSettings() {
-  const { serverId } = useParams({ from: "/portal/server/$serverId" });
-  const { channelId } = useSearch({
-    from: "/portal/server/$serverId/settings",
-  });
-  return (
-    <Settings key={serverId} serverId={serverId} ruleChannelId={channelId} />
-  );
-}
 
 const portalSettingsRoute = new Route({
   getParentRoute: () => portalServerRoute,

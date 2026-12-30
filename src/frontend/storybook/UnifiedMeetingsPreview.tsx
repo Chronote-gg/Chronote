@@ -47,6 +47,7 @@ export function UnifiedMeetingsPreview({
       links: [
         httpBatchLink({
           url: "/trpc",
+          maxItems: 1,
           fetch: async (rawUrl) => {
             const url = new URL(String(rawUrl), window.location.origin);
             const paths = decodeURIComponent(

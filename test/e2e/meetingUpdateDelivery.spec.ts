@@ -79,12 +79,7 @@ for (const width of [1280, 390]) {
                 }
               : saves
                 ? pending
-                : {
-                    ...pending,
-                    status: "unpublished",
-                    reason: null,
-                    pollable: false,
-                  },
+                : { ...pending, desiredRevision: 1 },
           },
         };
       },
@@ -92,6 +87,8 @@ for (const width of [1280, 390]) {
     await page.goto(`/portal/server/${mockGuilds.ddm.id}/library`);
     await libraryPage.waitForLoaded();
     await libraryPage.openFirstMeeting();
+    const status = page.getByTestId("meeting-update-delivery");
+    await expect(status).toHaveText("Updating Discord.");
     await page.getByRole("button", { name: "Notes actions" }).click();
     await page.getByRole("menuitem", { name: "Import notes" }).click();
     const importer = page.getByRole("dialog", { name: "Import notes" });
@@ -102,8 +99,7 @@ for (const width of [1280, 390]) {
       .getByRole("button", { name: "Import notes", exact: true })
       .click();
     await expect(importer).toBeHidden();
-    const status = page.getByTestId("meeting-update-delivery");
-    await expect(status).toContainText("Saved. Updating Discord.");
+    await expect(status).toHaveText("Saved. Updating Discord.");
     await expect(
       page.getByRole("heading", {
         name: "Saved canonical update",

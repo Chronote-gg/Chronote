@@ -45,7 +45,7 @@ If the active-meeting message persists after a few minutes, use **Support** in t
 **Causes and fixes**:
 
 1. **Missing dictionary terms.** In Server Settings, use **Teach Chronote** to describe frequently used names, acronyms, and jargon, then review the proposed spellings. You can also add one exact term with `/dictionary add`. Dictionary terms guide speech recognition and the notes, so this is the most effective way to improve how names and jargon are spelled.
-2. **No context set.** Run `/context set-server` and `/context set-channel` to give the AI background on your team and meeting purpose.
+2. **No context set.** Run `/context set-server` and `/context set-channel` to describe your team and the purpose of the meeting.
 3. **Poor audio quality.** Ask participants to use headsets, reduce background noise, and speak clearly. Very quiet audio may be filtered by Chronote's noise gate before it reaches transcription.
 4. **Low speaking volume.** The noise gate suppresses audio below a threshold. Participants who are very quiet may have their speech skipped.
 5. **Overlapping speakers.** The transcription model handles overlapping speech with limited accuracy. Encouraging turn-taking improves results.
@@ -113,6 +113,12 @@ Keep the saved files if you want to preserve the draft. You can start a separate
 1. **Still processing.** Long meetings (over 30 minutes) can take several minutes to process. Wait for the processing indicator to clear.
 2. **Missing text channel permissions.** The bot needs View Channel, Send Messages, Read Message History, and Embed Links in the text channel. If permissions were changed during the meeting, the bot may not be able to update the status message or post results.
 3. **Meeting was cancelled.** For auto-recorded meetings with too little content, the meeting is cancelled instead of generating notes. Look for an "Auto-Recording Cancelled" embed.
+
+## The web portal cannot load my servers
+
+If Chronote offers **Sign in again** or **Reconnect Discord**, use the Discord account that belongs to your server. If you see **Try again** or **Retry servers** instead, wait a moment and retry. You can stay signed in.
+
+If a server takes a while to load in **Ask** on Home, switch back to **All meetings** to keep writing your question.
 
 ## Web portal shows no meetings
 

@@ -11,10 +11,11 @@ type Props = {
 };
 
 export function AskScopePicker({ value, onChange, disabled }: Props) {
-  const { guilds } = useGuildContext();
+  const { guilds, loading } = useGuildContext();
   const choices = guilds.filter((guild) => guild.canBrowse !== false);
   const selected = choices.find((guild) => guild.id === value);
   const all = value === ALL_MEETINGS;
+  const missingLabel = loading ? "Loading server…" : "Unavailable server";
   return (
     <label className={styles.picker}>
       {selected ? (
@@ -23,7 +24,7 @@ export function AskScopePicker({ value, onChange, disabled }: Props) {
         <IconCalendarEvent size={17} aria-hidden />
       )}
       <span className={styles.name}>
-        {all ? "All meetings" : (selected?.name ?? "Unavailable server")}
+        {all ? "All meetings" : (selected?.name ?? missingLabel)}
       </span>
       {(choices.length > 0 || !all) && (
         <>
@@ -37,7 +38,7 @@ export function AskScopePicker({ value, onChange, disabled }: Props) {
             <option value={ALL_MEETINGS}>All meetings</option>
             {!all && !selected && (
               <option value={value} disabled>
-                Unavailable server
+                {missingLabel}
               </option>
             )}
             {choices.map((guild) => (

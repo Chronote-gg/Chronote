@@ -680,7 +680,15 @@ it("shows discovery and pricing recovery without enabling purchases", () => {
   mockPricingQuery.mockReturnValue({ isError: true, refetch: jest.fn() });
   renderSelector();
   expect(screen.getByRole("button", { name: "Retry servers" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Reconnect Discord" })).toBeNull();
   expect(screen.getByRole("button", { name: "Retry pricing" })).toBeVisible();
   expect(button("Basic")).toBeDisabled();
   expect(button("Pro")).toBeDisabled();
+});
+
+it("offers to reconnect Discord when the server lookup needs sign-in", () => {
+  mockGuild.mockReturnValue({ ...guildState, error: "auth" });
+  renderSelector();
+  expect(screen.getByRole("link", { name: "Reconnect Discord" })).toBeVisible();
+  expect(button("Basic")).toBeDisabled();
 });

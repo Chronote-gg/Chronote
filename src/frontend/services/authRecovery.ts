@@ -4,7 +4,11 @@ import { z } from "zod";
 import type { AppRouter } from "../../trpc/router";
 
 export type AuthTransportEvent = {
-  kind: "unauthorized" | "authorized-operation" | "check";
+  kind:
+    | "unauthorized"
+    | "discord-grant-required"
+    | "authorized-operation"
+    | "check";
   generation: number;
   path: string;
 };
@@ -85,7 +89,10 @@ export const authRecoveryLink: TRPCLink<AppRouter> =
         error(error) {
           if (protectedOperation && error.data?.code === "UNAUTHORIZED")
             publish({
-              kind: "unauthorized",
+              kind:
+                error.data.reason === "DISCORD_GRANT_REQUIRED"
+                  ? "discord-grant-required"
+                  : "unauthorized",
               generation: current,
               path: op.path,
             });

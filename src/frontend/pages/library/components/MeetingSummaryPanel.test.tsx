@@ -49,6 +49,24 @@ describe("MeetingSummaryPanel Notion actions", () => {
 });
 
 describe("MeetingSummaryPanel processing notices", () => {
+  it("keeps a partial recording warning without a routine recovery confirmation", () => {
+    renderPanel({
+      recovery: {
+        disposition: "done",
+        stage: "delivery",
+        outcome: "completed",
+      },
+      recoveryNotice: "Saved recording recovery finished.",
+      captureNotice: "The recording is incomplete.",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The recording is incomplete.",
+    );
+    expect(
+      screen.queryByText("Saved recording recovery finished."),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the empty explanation and disables generated-note actions", async () => {
     renderPanel({
       summary: "",
@@ -76,7 +94,7 @@ describe("MeetingSummaryPanel processing notices", () => {
     ).toBeEnabled();
     expect(
       screen.getByRole("menuitem", {
-        name: "Suggest correction (AI)",
+        name: "Suggest correction",
         hidden: true,
       }),
     ).toBeDisabled();

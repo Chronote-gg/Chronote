@@ -1,12 +1,14 @@
 import { meetingBrowseSearchSchema } from "../../utils/meetingBrowseSearch";
-import { Center, ScrollArea, Stack, Text } from "@mantine/core";
+import { Button, Center, ScrollArea, Stack, Text } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent, RefObject, ReactNode } from "react";
 import { useMemo } from "react";
 import type { AskMessage } from "../../../types/ask";
 import { ALL_MEETINGS } from "../../../types/ask";
 import { type ListMode } from "../../utils/askLinks";
-import { uiSpacing } from "../../uiTokens";
+import { PortalLoading } from "../../components/PortalLoading";
+import type { useAskConversationQueries } from "./useAskConversationQueries";
+import classes from "./AskConversationPane.module.css";
 import { AskMessageBubble } from "./AskMessageBubble";
 import type { MarkdownLinkHandler } from "../../components/MarkdownBody";
 import {
@@ -17,6 +19,8 @@ import {
 type AskMessageListProps = {
   serverId: string | null;
   emptyContent?: ReactNode;
+  threadState?: ReturnType<typeof useAskConversationQueries>["threadState"];
+  activity?: string;
   askAccessAllowed: boolean;
   listMode: ListMode;
   sharingEnabled: boolean;
@@ -131,9 +135,24 @@ function renderEmptyContent(emptyContent: ReactNode, listMode: ListMode) {
   );
 }
 
-export function AskMessageList({
+export function useAskLinks(serverId: string | null) {
+  const navigate = useNavigate();
+  return useMemo<MarkdownLinkHandler | undefined>(() => {
+    if (!serverId || typeof window === "undefined") return undefined;
+    return buildPortalLinkHandler({
+      serverId,
+      origin: window.location.origin,
+      location: window.location,
+      navigate,
+    });
+  }, [navigate, serverId]);
+}
+
+function MessageContent({
   serverId,
   emptyContent,
+  threadState,
+  activity,
   askAccessAllowed,
   listMode,
   sharingEnabled,
@@ -147,75 +166,101 @@ export function AskMessageList({
   feedbackPending = false,
   onFeedbackUp,
   onFeedbackDown,
-  viewportRef,
-}: AskMessageListProps) {
-  const navigate = useNavigate();
+}: Omit<AskMessageListProps, "viewportRef">) {
+  const linkHandler = useAskLinks(serverId);
 
-  const linkHandler = useMemo<MarkdownLinkHandler | undefined>(() => {
-    if (!serverId || typeof window === "undefined") return undefined;
-    return buildPortalLinkHandler({
-      serverId,
-      origin: window.location.origin,
-      location: window.location,
-      navigate,
-    });
-  }, [navigate, serverId]);
+  if (threadState?.loading)
+    return (
+      <div data-testid="ask-loading-pane">
+        <PortalLoading region="conversation" />
+      </div>
+    );
+  if (threadState?.retryAccess)
+    return (
+      <Stack align="center" py="lg" gap={6} role="alert">
+        <Text size="sm">Couldn’t check Ask access.</Text>
+        <Button
+          size="compact-sm"
+          variant="subtle"
+          onClick={threadState.retryAccess}
+        >
+          Try again
+        </Button>
+      </Stack>
+    );
+  if (!askAccessAllowed)
+    return (
+      <Center py="lg">
+        <Text size="sm" c="dimmed">
+          {serverId === ALL_MEETINGS
+            ? "Ask is unavailable."
+            : "Ask is limited to server managers."}
+        </Text>
+      </Center>
+    );
+  if (listMode === "shared" && !sharingEnabled)
+    return (
+      <Center py="lg">
+        <Text size="sm" c="dimmed">
+          Sharing is disabled for this server.
+        </Text>
+      </Center>
+    );
+  if (conversationError)
+    return (
+      <Stack align="center" py="lg" gap={6} role="alert">
+        <Text size="sm" c="dimmed">
+          Conversation unavailable.
+        </Text>
+        {threadState && (
+          <Button
+            size="compact-sm"
+            variant="subtle"
+            onClick={threadState.retryThread}
+          >
+            Retry conversation
+          </Button>
+        )}
+      </Stack>
+    );
+  if (!displayMessages.length)
+    return renderEmptyContent(emptyContent, listMode);
+  return displayMessages.map((message) => (
+    <AskMessageBubble
+      key={message.id}
+      message={
+        message.id === "thinking" && activity
+          ? { ...message, text: activity }
+          : message
+      }
+      roleLabels={{ user: "You", chronote: "Chronote" }}
+      highlighted={highlightedMessageId === message.id}
+      showActions
+      showFeedback={showFeedback}
+      feedbackState={feedbackState ? feedbackState(message.id) : null}
+      feedbackPending={feedbackPending}
+      onFeedbackUp={onFeedbackUp}
+      onFeedbackDown={onFeedbackDown}
+      linkHandler={linkHandler}
+      onCopyLink={onCopyLink}
+      onCopyResponse={onCopyResponse}
+    />
+  ));
+}
 
+export function AskMessageList({ viewportRef, ...props }: AskMessageListProps) {
   return (
     <ScrollArea
-      style={{ flex: 1, minHeight: 96 }}
+      style={{ flex: 1, minHeight: 0 }}
       viewportRef={viewportRef}
-      type="always"
-      offsetScrollbars
+      type="hover"
       scrollbarSize={10}
       data-visual-scroll
       data-testid="ask-messages"
-      styles={{
-        viewport: {
-          paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
-        },
-      }}
+      viewportProps={{ role: "log", "aria-label": "Messages" }}
     >
-      <Stack gap="sm">
-        {!askAccessAllowed ? (
-          <Center py="lg">
-            <Text size="sm" c="dimmed">
-              Ask access is disabled for members in this server.
-            </Text>
-          </Center>
-        ) : listMode === "shared" && !sharingEnabled ? (
-          <Center py="lg">
-            <Text size="sm" c="dimmed">
-              Sharing is disabled for this server.
-            </Text>
-          </Center>
-        ) : conversationError ? (
-          <Center py="lg">
-            <Text size="sm" c="dimmed">
-              Conversation unavailable.
-            </Text>
-          </Center>
-        ) : displayMessages.length === 0 ? (
-          renderEmptyContent(emptyContent, listMode)
-        ) : (
-          displayMessages.map((message) => (
-            <AskMessageBubble
-              key={message.id}
-              message={message}
-              roleLabels={{ user: "You", chronote: "Chronote" }}
-              highlighted={highlightedMessageId === message.id}
-              showActions
-              showFeedback={showFeedback}
-              feedbackState={feedbackState ? feedbackState(message.id) : null}
-              feedbackPending={feedbackPending}
-              onFeedbackUp={onFeedbackUp}
-              onFeedbackDown={onFeedbackDown}
-              linkHandler={linkHandler}
-              onCopyLink={onCopyLink}
-              onCopyResponse={onCopyResponse}
-            />
-          ))
-        )}
+      <Stack className={classes.messages} gap="md">
+        <MessageContent {...props} />
       </Stack>
     </ScrollArea>
   );

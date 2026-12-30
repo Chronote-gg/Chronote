@@ -1,0 +1,68 @@
+.message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mantine-color-text);
+  font: 440 15px/1.55 var(--font-sans, Inter, system-ui, sans-serif);
+}
+.message[data-highlighted] {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+.user {
+  width: fit-content;
+  max-width: min(88%, 42rem);
+  align-self: flex-end;
+  margin-inline-start: auto;
+}
+.message .bubble {
+  white-space: pre-wrap;
+  font: inherit;
+  letter-spacing: -0.01em;
+  padding: 9px 14px;
+  background: #ececfe;
+  border-radius: 17px 17px 5px 17px;
+}
+:global([data-mantine-color-scheme="dark"]) .bubble {
+  background: #262b4a;
+}
+.answer {
+  width: 100%;
+  line-height: 1.55;
+}
+.answer :is(pre, table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.answer :is(p, li) {
+  line-height: 1.55;
+}
+.answer :is(h1, h2, h3) {
+  margin-block: 1em 0.3em;
+  line-height: 1.3;
+}
+.answer a {
+  color: var(--mantine-color-anchor);
+  text-underline-offset: 3px;
+}
+.meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--mantine-color-dimmed);
+  font-size: 12px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.meta button {
+  color: var(--mantine-color-dimmed);
+}
+.user .meta {
+  justify-content: flex-end;
+}
+@media (pointer: coarse) {
+  .meta button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}

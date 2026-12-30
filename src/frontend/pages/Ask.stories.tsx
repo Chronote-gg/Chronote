@@ -25,11 +25,13 @@ export const AllMeetings: Story = {
     const scope = () => canvas.findByRole("combobox", { name: "Ask scope" });
     await expect(await scope()).toHaveValue("all");
     await userEvent.click(
-      (await canvas.findAllByRole("button", { name: "Add to context" }))[0],
+      await canvas.findByRole("button", {
+        name: "Product planning, Add to context",
+      }),
     );
     await expect(
-      await canvas.findByRole("button", { name: "Added" }),
-    ).toBeDisabled();
+      await canvas.findByRole("button", { name: "Product planning, Added" }),
+    ).toHaveAttribute("aria-disabled", "true");
     await userEvent.type(
       canvas.getByTestId("ask-input"),
       "What did we decide?",
@@ -40,7 +42,7 @@ export const AllMeetings: Story = {
     await expect(canvas.getByTestId("ask-input")).toHaveValue(
       "What did we decide?",
     );
-    await expect(canvas.queryByRole("button", { name: "Added" })).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /, Added$/ })).toBeNull();
   },
 };
 
@@ -77,13 +79,11 @@ export const SelectedContext: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const add = await canvas.findAllByRole("button", {
-      name: "Add to context",
+      name: /, Add to context$/,
     });
     await userEvent.click(add[0]);
     await expect(
-      await canvas.findByText(
-        "Included with your next question as meeting context",
-      ),
+      await canvas.findByRole("group", { name: "Meeting context" }),
     ).toBeVisible();
     const input = canvas.getByTestId("ask-input");
     await expect(input).toHaveValue("");
@@ -121,7 +121,7 @@ export const RecentHistoryShort: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("note")).toHaveTextContent(
-      "Recent history mode: answers use up to 25 recent accessible meetings. Full history search is not enabled yet.",
+      "Answers use up to 25 recent meetings you can access.",
     );
     await expect(
       canvas.queryByRole("button", { name: "Add meeting context" }),
@@ -131,4 +131,63 @@ export const RecentHistoryShort: Story = {
 export const RecentHistoryMobile: Story = {
   args: { agentEnabled: false, searchEnabled: false },
   play: RecentHistoryShort.play,
+};
+
+export const HomeCheckingAccess: Story = {
+  args: { home: true, scenario: "loading" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const picker = await canvas.findByRole("combobox", { name: "Ask scope" });
+    await userEvent.selectOptions(picker, "example");
+    await expect(
+      await canvas.findByRole("option", { name: "Loading server…" }),
+    ).toBeDisabled();
+    await expect(
+      await canvas.findByRole("status", { name: "Loading Ask" }),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/limited to server managers/)).toBeNull();
+    await expect(
+      canvas.getByRole("combobox", { name: "Ask scope" }),
+    ).toBeEnabled();
+  },
+};
+
+async function draftFollowUp(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const input = await canvas.findByTestId("ask-input");
+  await userEvent.type(input, "Any updates?{Enter}");
+  const quick = await canvas.findByRole("log", { name: "Quick chat" });
+  await expect(await within(quick).findByText("Preview answer")).toBeVisible();
+  await userEvent.type(canvas.getByTestId("ask-input"), "What changed?");
+  return canvas;
+}
+
+export const HomeAccessRetry: Story = {
+  args: { home: true, scenario: "error" },
+  play: async ({ canvasElement }) => {
+    const canvas = await draftFollowUp(canvasElement);
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    const retry = await canvas.findByRole("button", { name: "Try again" });
+    await expect(canvas.queryByRole("log")).toBeNull();
+    await userEvent.click(retry);
+    await expect(await canvas.findByText("Preview answer")).toBeVisible();
+    await expect(canvas.getByTestId("ask-input")).toHaveValue("What changed?");
+  },
+};
+
+export const QuickChat: Story = {
+  args: { home: true },
+  play: async ({ canvasElement }) => {
+    const canvas = await draftFollowUp(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("link", { name: "Open full conversation" }),
+    );
+    await expect(await canvas.findByTestId("ask-messages")).toHaveTextContent(
+      "Preview answer",
+    );
+    await expect(canvas.getByTestId("ask-input")).toHaveValue("What changed?");
+    await expect(
+      await canvas.findByTestId("ask-conversation-item"),
+    ).toHaveTextContent("Preview question");
+  },
 };

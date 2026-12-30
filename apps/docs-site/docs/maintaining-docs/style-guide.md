@@ -85,7 +85,7 @@ The [What's New](/whats-new/) page tracks notable product changes.
 
 ## Terminology
 
-Use consistent terms across all docs:
+Describe what Chronote does. Use **Ask** for meeting questions and **agent** for clients that connect through MCP. Name providers when readers need to know who processes their data.
 
 | Use this    | Not this                            |
 | ----------- | ----------------------------------- |
@@ -93,6 +93,6 @@ Use consistent terms across all docs:
 | notes       | summary, minutes (unless specific)  |
 | auto-record | auto-recording, automatic recording |
 | dictionary  | glossary, word list                 |
-| context     | prompt context, AI context          |
+| context     | prompt context                      |
 | web portal  | dashboard, web app, portal          |
 | correction  | edit, revision (in notes context)   |

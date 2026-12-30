@@ -1,22 +1,23 @@
-import { ActionIcon, Group, Loader, Stack, Text } from "@mantine/core";
+import { ActionIcon, Group, Text } from "@mantine/core";
 import {
   IconCopy,
   IconLink,
   IconThumbDown,
   IconThumbUp,
 } from "@tabler/icons-react";
-import Surface from "../../components/Surface";
+import { Working } from "./QuestionComposer";
+import styles from "./AskMessageBubble.module.css";
 import MarkdownBody, {
   type MarkdownLinkHandler,
 } from "../../components/MarkdownBody";
 import type { AskMessage } from "../../../types/ask";
 import { formatTime } from "../../utils/askLinks";
-import { uiColors, uiEffects, uiRadii } from "../../uiTokens";
 
 type AskMessageBubbleProps = {
   message: AskMessage;
   roleLabels: { user: string; chronote: string };
   highlighted: boolean;
+  compact?: boolean;
   showActions?: boolean;
   showFeedback?: boolean;
   feedbackState?: "up" | "down" | null;
@@ -50,9 +51,9 @@ function AskMessageActions({
   onCopyResponse,
 }: AskMessageActionsProps) {
   return (
-    <Group gap="xs">
+    <Group gap={2} wrap="nowrap">
       <ActionIcon
-        size="sm"
+        size="md"
         variant="subtle"
         color="gray"
         onClick={() => onCopyLink?.(message.id)}
@@ -62,7 +63,7 @@ function AskMessageActions({
       </ActionIcon>
       {message.role === "chronote" ? (
         <ActionIcon
-          size="sm"
+          size="md"
           variant="subtle"
           color="gray"
           onClick={() => onCopyResponse?.(message.text)}
@@ -74,7 +75,7 @@ function AskMessageActions({
       {feedbackEnabled ? (
         <Group gap="xs" className="ask-feedback-actions">
           <ActionIcon
-            size="sm"
+            size="md"
             variant={feedbackState === "up" ? "light" : "subtle"}
             color={feedbackState === "up" ? "teal" : "gray"}
             onClick={() => onFeedbackUp?.(message.id)}
@@ -84,7 +85,7 @@ function AskMessageActions({
             <IconThumbUp size={14} />
           </ActionIcon>
           <ActionIcon
-            size="sm"
+            size="md"
             variant={feedbackState === "down" ? "light" : "subtle"}
             color={feedbackState === "down" ? "red" : "gray"}
             onClick={() => onFeedbackDown?.(message.id)}
@@ -103,70 +104,51 @@ export function AskMessageBubble({
   message,
   roleLabels,
   highlighted,
+  compact = false,
   showActions = false,
   showFeedback = false,
   linkHandler,
   ...actions
 }: AskMessageBubbleProps) {
-  const feedbackEnabled =
-    showFeedback && message.role === "chronote" && message.id !== "thinking";
-
+  if (message.id === "thinking") return <Working>{message.text}</Working>;
+  const user = message.role === "user";
+  const saved =
+    message.id !== "active-run" && !message.id.startsWith("optimistic-");
+  const feedbackEnabled = showFeedback && !user && saved;
+  const author = user ? roleLabels.user : roleLabels.chronote;
   return (
-    <Surface
-      p="sm"
-      tone={message.role === "chronote" ? "soft" : "default"}
-      radius={uiRadii.bubble}
+    <article
+      aria-label={author}
       data-testid="ask-message"
       data-role={message.role}
       data-message-id={message.id}
-      className="ask-message-bubble"
-      tabIndex={feedbackEnabled ? 0 : undefined}
-      style={{
-        alignSelf: message.role === "user" ? "flex-end" : "flex-start",
-        maxWidth: "88%",
-        overflowWrap: "anywhere",
-        border: highlighted
-          ? `1px solid ${uiColors.highlightBorderSoft}`
-          : undefined,
-        boxShadow: highlighted ? uiEffects.activeInset : undefined,
-      }}
+      data-highlighted={highlighted || undefined}
+      className={`ask-message-bubble ${styles.message} ${user ? styles.user : styles.answer}`}
     >
-      <Stack gap={6}>
-        <Group gap="xs" justify="space-between">
-          <Group gap="xs">
-            <Text size="xs" c="dimmed" fw={600}>
-              {message.role === "user" ? roleLabels.user : roleLabels.chronote}
-            </Text>
-            <Text size="xs" c="dimmed">
-              {formatTime(message.createdAt)}
-            </Text>
-          </Group>
-          {showActions ? (
+      {user ? (
+        <Text className={styles.bubble}>{message.text}</Text>
+      ) : (
+        <MarkdownBody
+          content={message.text}
+          compact
+          linkHandler={linkHandler}
+        />
+      )}
+      {saved && !compact && (
+        <div className={styles.meta}>
+          <time dateTime={message.createdAt} title={author}>
+            {formatTime(message.createdAt)}
+          </time>
+          {showActions && (
             <AskMessageActions
               {...actions}
               message={message}
               feedbackEnabled={feedbackEnabled}
             />
-          ) : null}
-        </Group>
-        {message.id === "thinking" ? (
-          <Group gap="xs">
-            <Loader size="xs" />
-            <Text size="sm" c="dimmed">
-              {message.text}
-            </Text>
-          </Group>
-        ) : message.role === "chronote" ? (
-          <MarkdownBody
-            content={message.text}
-            compact
-            linkHandler={linkHandler}
-          />
-        ) : (
-          <Text size="sm">{message.text}</Text>
-        )}
-      </Stack>
-    </Surface>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 

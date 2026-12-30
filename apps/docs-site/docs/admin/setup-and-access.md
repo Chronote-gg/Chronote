@@ -11,7 +11,7 @@ After adding Chronote to your server ([Getting Started](/getting-started/)), con
 
 ### 1. Set server context
 
-Server context is a description of your team, project, or organization that is included in every transcription and notes prompt. It helps the AI understand domain-specific conversations.
+Server context is a description of your team, project, or organization that is included in every transcription and notes prompt. Include project names and terms that might be unfamiliar outside your team.
 
 ```text
 /context set-server context: Backend engineering team at Acme Corp.
@@ -46,9 +46,9 @@ You can also manage one exact term at a time from Discord:
 /dictionary add term: Priya Patel definition: VP of Engineering
 ```
 
-Terms are sent to speech recognition as keyword hints to help improve spelling accuracy. Definitions are included in the notes prompt to give the AI more context.
+Chronote sends terms to speech recognition as spelling hints and uses the definitions when writing notes.
 
-Only members with **Manage Server** can use the portal teaching flow. `/dictionary` retains its **Manage Channels** permission for existing Discord workflows. Both paths update the same server dictionary; the portal flow adds AI proposals and a separate human approval step.
+Only members with **Manage Server** can use the portal teaching flow. `/dictionary` retains its **Manage Channels** permission for existing Discord workflows. Both paths update the same server dictionary. In the portal, you review and approve proposed entries before Chronote saves them.
 
 ### 4. Choose where controls and notes appear
 
@@ -96,9 +96,9 @@ Chronote's automated notes generation and correction workflows can still use the
 
 These controls do not apply to personal meetings and uploads, which remain controlled by the account owner. To request removal of stored audio or transcript data instead of limiting access, follow the meeting deletion process in the [privacy policy](/legal/privacy#how-long-we-keep-things).
 
-## AI model settings
+## Model settings
 
-Chronote manages which AI models run transcription, notes, and other tasks.
+Chronote selects the models for transcription, notes, and other tasks.
 Server settings still control options such as transcription language.
 
 ## Permissions model
@@ -203,7 +203,7 @@ Review and update context when:
 
 - Your team's focus or projects change.
 - New team members join (add their names to the dictionary).
-- You notice the AI consistently misunderstanding a topic.
+- The notes repeatedly misinterpret a topic.
 
 ### Tag strategy
 

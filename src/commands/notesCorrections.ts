@@ -227,7 +227,6 @@ async function generateCorrectedNotes({
   }
 
   signal?.throwIfAborted();
-  // Fallback: return original notes unchanged if AI call failed
   return currentNotes;
 }
 

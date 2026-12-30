@@ -184,37 +184,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     await refetch({ cancelRefetch: false });
   }, [refetch]);
-  const reconcile = useCallback((): Promise<void> => {
-    if (check.current) return check.current;
-    if (episodeChecked.current) {
-      setRecovery("required");
-      return Promise.resolve();
-    }
-    episodeChecked.current = true;
-    requestGeneration.current = advanceAuthRequestGeneration();
-    setAuthRequestsAllowed(false);
-    setRecovery("checking");
-    const pending = (async () => {
-      await cancelMeetingSessionQueries();
-      const result = await refetch();
-      if (result.error) {
-        setRecovery("unavailable");
-        return;
+  const reconcile = useCallback(
+    (requiresDiscordGrant = false): Promise<void> => {
+      if (check.current) return check.current;
+      if (episodeChecked.current) {
+        setRecovery("required");
+        return Promise.resolve();
       }
-      check.current = null;
-      setRecovery("idle");
-      if (result.data) {
-        setAuthRequestsAllowed(true);
-        await resumeMeetingSessionQueries();
-      }
-    })()
-      .catch(() => setRecovery("unavailable"))
-      .finally(() => {
+      episodeChecked.current = true;
+      requestGeneration.current = advanceAuthRequestGeneration();
+      setAuthRequestsAllowed(false);
+      setRecovery("checking");
+      const pending = (async () => {
+        await cancelMeetingSessionQueries();
+        const result = await refetch();
+        if (result.error) {
+          setRecovery("unavailable");
+          return;
+        }
+        // A valid Chronote session cannot restore a grant Discord has rejected.
+        if (result.data && requiresDiscordGrant) {
+          setRecovery("required");
+          return;
+        }
         check.current = null;
-      });
-    check.current = pending;
-    return pending;
-  }, [refetch]);
+        setRecovery("idle");
+        if (result.data) {
+          setAuthRequestsAllowed(true);
+          await resumeMeetingSessionQueries();
+        }
+      })()
+        .catch(() => setRecovery("unavailable"))
+        .finally(() => {
+          check.current = null;
+        });
+      check.current = pending;
+      return pending;
+    },
+    [refetch],
+  );
 
   useEffect(
     () =>
@@ -235,7 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         } else {
           episodePath.current ??= event.path;
-          void reconcile();
+          void reconcile(event.kind === "discord-grant-required");
         }
       }),
     [reconcile, refresh],

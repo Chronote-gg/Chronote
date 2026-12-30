@@ -82,7 +82,7 @@ export function SiteFooter({ variant = "default" }: SiteFooterProps) {
       className={isCompact ? styles.compact : undefined}
       size={isCompact ? undefined : "xl"}
       fluid={isCompact}
-      py="md"
+      py={isCompact ? "xs" : "md"}
     >
       {isCompact ? (
         <Group justify="center" className={styles.links} gap="lg" wrap="wrap">
