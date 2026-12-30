@@ -2,6 +2,7 @@ import { httpBatchLink, httpSubscriptionLink, splitLink } from "@trpc/client";
 import { buildApiUrl, withCsrfToken } from "./apiClient";
 import { trpc } from "./trpc";
 import { authRecoveryLink } from "./authRecovery";
+import { responseTimingLink } from "./responseTiming";
 
 const trpcUrl = buildApiUrl("/trpc");
 const authenticatedFetch: typeof fetch = async (url, options) => {
@@ -12,6 +13,7 @@ const authenticatedFetch: typeof fetch = async (url, options) => {
 export const trpcClient = trpc.createClient({
   links: [
     authRecoveryLink,
+    responseTimingLink,
     splitLink({
       condition: (op) => op.type === "subscription",
       true: httpSubscriptionLink({

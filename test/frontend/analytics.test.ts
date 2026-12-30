@@ -86,6 +86,59 @@ describe("analytics", () => {
     ).toBe("https://chronote.gg/share/ask/:serverId/:shareId");
   });
 
+  test("timing events cannot inherit URL, referrer or profile data from the SDK", () => {
+    setKey("phc_test_key");
+    initAnalytics();
+    const beforeSend = jest.mocked(posthog.init).mock.calls[0][1]?.before_send;
+    if (!beforeSend || Array.isArray(beforeSend))
+      throw new Error("Missing capture filter");
+    const safe = {
+      distinct_id: "actor",
+      token: "test",
+      duration_ms: 1350,
+      event_version: 1,
+      layer: "client",
+      operation: "meetings.myList",
+      view: "home",
+      outcome: "success",
+      environment: "local",
+      surface: "web",
+    };
+    const event = {
+      uuid: "test-event",
+      event: "response_time_measured",
+      properties: {
+        ...safe,
+        $current_url: "/portal/ask?conversationId=private",
+        $referrer: "/share/meeting/private/token",
+        $pathname: "/live/private/recording",
+        arbitrary: { title: "private" },
+      },
+      $set_once: { $initial_current_url: "private" },
+      $set: { name: "private" },
+    };
+    expect(beforeSend(event)).toEqual({
+      uuid: event.uuid,
+      event: event.event,
+      properties: safe,
+    });
+    const page = { ...event, event: "$pageview" };
+    expect(beforeSend(page)).toBe(page);
+    try {
+      Object.defineProperty(navigator, "doNotTrack", {
+        value: "1",
+        configurable: true,
+      });
+      track(event.event, safe);
+      expect(posthog.capture).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, "doNotTrack", {
+        value: null,
+        configurable: true,
+      });
+    }
+  });
+
   test("redacts share ids nested inside replay payloads", () => {
     const payload = {
       $snapshot_data: [

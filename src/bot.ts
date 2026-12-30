@@ -104,6 +104,10 @@ import {
 } from "./commands/onboard";
 import { removeGuildInstaller } from "./services/guildInstallerService";
 import { captureEvent } from "./services/analyticsService";
+import {
+  RESPONSE_TIME_EVENT,
+  startResponseTimer,
+} from "./utils/responseTiming";
 import { setDiscordClient } from "./services/discordClientAccessor";
 import {
   DISMISS_AUTORECORD_COMMAND_NAME,
@@ -612,10 +616,40 @@ async function readLeaseForControl(
   }
 }
 
+// Control IDs can contain meeting and user identifiers. Only registered
+// slash commands have a finer timing label than the interaction category.
+function interactionOperation(interaction: RepliableInteraction) {
+  if (interaction.isChatInputCommand()) {
+    const name = interaction.commandName;
+    return Object.hasOwn(commandHandlers, name) ||
+      ["leave", "startmeeting", "onboard"].includes(name)
+      ? `command.${name}`
+      : "command.other";
+  }
+  if (interaction.isButton()) return "interaction.button";
+  if (interaction.isModalSubmit()) return "interaction.modal";
+  if (interaction.isUserContextMenuCommand()) return "interaction.userMenu";
+  if (interaction.isChannelSelectMenu()) return "interaction.channelMenu";
+  return "interaction.other";
+}
+
 async function executeInteractionWork(
   interaction: RepliableInteraction,
   handle: (signal: AbortSignal) => Promise<void>,
 ) {
+  const finish = startResponseTimer(
+    {
+      layer: "server",
+      operation: interactionOperation(interaction),
+      view: "bot",
+    },
+    (properties) =>
+      captureEvent(RESPONSE_TIME_EVENT, {
+        userId: interaction.user.id,
+        guildId: interaction.guildId ?? undefined,
+        properties: { ...properties, surface: "discord" },
+      }),
+  );
   const claim = await tryClaimInteraction(interaction);
   if (claim === "duplicate")
     console.log("Skipping duplicate interaction", {
@@ -628,7 +662,9 @@ async function executeInteractionWork(
   try {
     unregister = registerNotionMutationTracker(signal, (run) => run());
     await handle(signal);
+    finish(signal.aborted ? "cancelled" : "success");
   } catch (e) {
+    finish(signal.aborted ? "cancelled" : "error");
     console.error("Unknown error processing command: ", e);
     if (signal.aborted) {
       await sendInteractionNotice(interaction, {

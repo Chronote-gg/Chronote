@@ -12,6 +12,8 @@ After authentication, the account workspace can show Home and Ask while the serv
 
 Portal Home requests five recent meetings. My Meetings requests 25 per page. Both use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
 
+A server filter narrows Discord candidates before membership checks and skips unrelated user-index keys before reading meeting records. All meetings and Personal recordings still check shared-server grants. Ask's starting picker requests three records at a time and reuses membership lookups only during discovery. Reading and delivering the results use separate authorization passes. See [response time benchmarks](product-analytics.md#response-time-benchmarks) for the request and journey measurements.
+
 Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
 
 Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The signed-in workspace keeps separate drafts for Home and Ask. They share a draft only when the scope and conversation ID match. Home retains its selection across access failures and reloads history before enabling a reply. Changing scope or starting a new chat clears the selection.

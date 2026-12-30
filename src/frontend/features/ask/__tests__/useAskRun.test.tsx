@@ -1,5 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { useAskRun } from "../useAskRun";
+import { track } from "../../../services/analytics";
+
+jest.mock("../../../services/analytics", () => ({ track: jest.fn() }));
 
 const completed = {
   conversationId: "conversation",
@@ -104,6 +107,40 @@ async function stopDuringStart(result: Run, pending: Promise<unknown>) {
   expect(stop).not.toHaveBeenCalled();
 }
 
+test("Home measures submit to first text and completion separately, ignoring thinking and repeated chunks", async () => {
+  const { result } = renderHook(() =>
+    useAskRun({
+      userId: "user",
+      serverId: "server",
+      conversationId: null,
+      surface: "home",
+    }),
+  );
+  const { pending } = await beginQuestion(result);
+  act(() => receive(snapshot));
+  expect(track).not.toHaveBeenCalled();
+  act(() => receive({ ...snapshot, text: "A" }));
+  act(() => receive({ ...snapshot, text: "An answer" }));
+  expect(track).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    receive({ ...snapshot, status: "completed" });
+    await pending;
+  });
+  expect(jest.mocked(track).mock.calls).toEqual(
+    ["ask.firstText", "ask.answer"].map((operation) => [
+      "response_time_measured",
+      {
+        operation,
+        layer: "journey",
+        event_version: 1,
+        view: "home",
+        outcome: "success",
+        duration_ms: expect.any(Number),
+      },
+    ]),
+  );
+});
+
 test("streams answer text and stops the same run independently", async () => {
   const { result } = renderHook(() =>
     useAskRun({ userId: "user", serverId: "server", conversationId: null }),
@@ -136,6 +173,9 @@ test("stopping during start frees the composer and stops only the late run", asy
   const saved = `chronote-ask-run:user:server:${sent.conversationId}`;
   expect(sessionStorage.getItem(saved)).toContain(sent.requestId);
   await stopDuringStart(result, pending);
+  expect(
+    jest.mocked(track).mock.calls.map(([, properties]) => properties?.outcome),
+  ).toEqual(["cancelled", "cancelled"]);
   expect(sessionStorage.getItem(saved)).toBeNull();
   expect(sessionStorage.getItem("chronote-ask-run:user:server:new")).toBeNull();
 

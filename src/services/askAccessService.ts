@@ -16,7 +16,7 @@ import { ensureMcpMeetingAccess } from "./mcpMeetingAccess";
 import { McpMeetingAccessError } from "./mcpMeetingErrors";
 import { listMcpServersForUser } from "./mcpMeetingServers";
 import { listMcpMyMeetings } from "./mcpMeetingService";
-import { runInBatches } from "../utils/runInBatches";
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import {
   getSnapshotBoolean,
   getSnapshotEnum,
@@ -75,12 +75,12 @@ export async function canAskInServer(
 export async function resolveAskPrincipal(
   userId: string,
   scope: string,
+  context: MeetingAccessContext = new Map(),
 ): Promise<MeetingSearchPrincipal> {
   if (scope !== ALL_MEETINGS)
     return { userId, serverIds: [scope], forAsk: true };
-  const context: MeetingAccessContext = new Map();
   const servers = await listMcpServersForUser(userId, context);
-  const allowed = await runInBatches(servers, 4, ({ id }) =>
+  const allowed = await mapWithConcurrency(servers, 4, ({ id }) =>
     canAskInServer(userId, id, context),
   );
   const serverIds = servers
@@ -90,13 +90,19 @@ export async function resolveAskPrincipal(
 }
 
 export async function recentAccountMeetings(userId: string, limit: number) {
-  const { serverIds } = await resolveAskPrincipal(userId, ALL_MEETINGS);
+  const discovery: MeetingAccessContext = new Map();
+  const { serverIds } = await resolveAskPrincipal(
+    userId,
+    ALL_MEETINGS,
+    discovery,
+  );
   const page = await listMcpMyMeetings({
     userId,
     mode: "accessible",
     range: "all",
     browse: { scope: { kind: "all" }, attendedOnly: false },
     eligibleGuildIds: serverIds,
+    discoveryAccess: discovery,
     limit,
   });
   return page.meetings;

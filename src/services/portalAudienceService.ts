@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import {
   resolveGuildReader,
   type MeetingAccessContext,
@@ -25,28 +26,16 @@ export async function resolvePortalMemberships(
   userId: string,
   context: MeetingAccessContext = new Map(),
 ): Promise<PortalGuild[]> {
-  const eligible: PortalGuild[] = [];
-  const batchSize = 4;
-  for (let start = 0; start < guilds.length; start += batchSize) {
-    const batch = guilds.slice(start, start + batchSize);
-    const results = await Promise.all(
-      batch.map(async (guild) => {
-        const reader = await resolveGuildReader(guild.id, userId, context);
-        if (!reader) return;
-        const {
-          canBrowse,
-          member: { canManage },
-        } = reader;
-        return {
-          id: guild.id,
-          name: guild.name,
-          icon: guild.icon,
-          canManage,
-          canBrowse,
-        };
-      }),
-    );
-    for (const guild of results) if (guild) eligible.push(guild);
-  }
-  return eligible;
+  const memberships = await mapWithConcurrency(guilds, 4, async (guild) => {
+    const reader = await resolveGuildReader(guild.id, userId, context);
+    if (!reader) return;
+    return {
+      id: guild.id,
+      name: guild.name,
+      icon: guild.icon,
+      canManage: reader.member.canManage,
+      canBrowse: reader.canBrowse,
+    };
+  });
+  return memberships.filter((membership) => membership !== undefined);
 }

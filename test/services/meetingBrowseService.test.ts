@@ -2,6 +2,7 @@
 import type { MeetingHistory } from "../../src/types/db";
 import type { MeetingBrowseFilters } from "../../src/types/meetingBrowse";
 import { ensureMcpMeetingAccess } from "../../src/services/mcpMeetingAccess";
+import { createPortalDiscovery } from "../../src/services/portalGuildDiscovery";
 import {
   listMcpServersForToken,
   listMcpMyMeetings,
@@ -105,6 +106,34 @@ beforeEach(() => {
   jest.mocked(ensureUserCanConnectChannel).mockResolvedValue(true);
   jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
   jest.mocked(readServerAccessPolicy).mockResolvedValue(channelPolicy);
+});
+
+test("selecting a server skips unrelated memberships and user-index records", async () => {
+  const withPortal = createPortalDiscovery("123", async () => [
+    { id: "guild", name: "One" },
+    { id: "other", name: "Two" },
+  ]);
+  const participants = [{ id: "123", username: "actor" }];
+  save(
+    row("selected", { participants }),
+    row("unrelated", { participants, guildId: "other" }),
+    row("owned", { guildId: "personal:123", ownerUserId: "123" }),
+  );
+  const read = jest.spyOn(getMeetingHistoryRepository(), "get");
+  const scoped = {
+    ...browse,
+    scope: { kind: "guild" as const, serverId: "guild" },
+  };
+  const result = await withPortal(() => list({ browse: scoped }));
+  expect(result.meetings.map((item) => item.meetingId)).toEqual(["selected"]);
+  expect(read.mock.calls.map(([guild]) => guild)).toEqual(["guild"]);
+  expect(
+    jest.mocked(readGuildPrincipal).mock.calls.map(([input]) => input.guildId),
+  ).toEqual(["guild"]);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  expect((await withPortal(() => list({ browse: scoped }))).meetings).toEqual(
+    [],
+  );
 });
 
 test("a five-meeting preview reads each current meeting once across overlapping indexes", async () => {

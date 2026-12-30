@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { CONFIG_KEYS } from "../../src/config/keys";
+import { getMeetingHistoryRepository } from "../../src/repositories/meetingHistoryRepository";
 import { getMockStore, resetMockStore } from "../../src/repositories/mockStore";
 import { resolveAskPrincipal } from "../../src/services/askAccessService";
 import { config } from "../../src/services/configService";
@@ -74,6 +75,59 @@ async function setupSources() {
     refs: [a, b, personal].map((row) => ({ serverId: row.guildId, id })),
   };
 }
+
+test("the starting picker discovers only its three rows and preserves recency order", async () => {
+  const { a } = await setupSources();
+  const { meetingHistoryByGuild } = getMockStore();
+  meetingHistoryByGuild.clear();
+  const rows = Array.from({ length: 10 }, (_, i) => {
+    const timestamp = new Date(Date.now() - i * 60_000).toISOString();
+    return {
+      ...a,
+      timestamp,
+      channelId_timestamp: `${a.channelId}#${timestamp}`,
+      meetingName: `Meeting ${i}`,
+    };
+  });
+  meetingHistoryByGuild.set(a.guildId, rows);
+  const read = jest.spyOn(getMeetingHistoryRepository(), "get");
+  const verify = jest.spyOn(getMeetingHistoryRepository(), "getStrong");
+  try {
+    const page = await buildCaller().ask.startingContext({});
+    expect(page.meetings.map((row) => row.id)).toEqual(
+      rows.slice(0, 3).map((row) => row.channelId_timestamp),
+    );
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(verify).toHaveBeenCalledTimes(6);
+  } finally {
+    verify.mockRestore();
+    read.mockRestore();
+  }
+});
+
+test("the picker and references recheck permission after discovery and before delivery", async () => {
+  const { a } = await setupSources();
+  const { ask } = buildCaller();
+  let checks = 0;
+  jest
+    .mocked(readGuildPrincipal)
+    .mockImplementation(async ({ guildId }) =>
+      guildId === a.guildId && ++checks === 3 ? false : currentMember(),
+    );
+  const page = await ask.startingContext({});
+  expect(page.meetings.some((row) => row.serverId === a.guildId)).toBe(false);
+  expect(checks).toBe(3);
+  checks = 0;
+  jest
+    .mocked(readGuildPrincipal)
+    .mockImplementation(async ({ guildId }) =>
+      guildId === a.guildId && ++checks === 2 ? false : currentMember(),
+    );
+  const { people } = await ask.references({});
+  expect(people).not.toContain("Example A");
+  expect(people).toContain("Example B");
+  expect(checks).toBe(2);
+});
 
 test("an unscoped Ask only discovers servers the current reader can use and personal meetings", async () => {
   const { user, a, b, personal, refs } = await setupSources();

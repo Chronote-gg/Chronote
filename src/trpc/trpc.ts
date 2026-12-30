@@ -10,6 +10,12 @@ import {
 } from "./permissions";
 import type { MeetingAccessContext } from "../services/guildReaderService";
 import { isSuperAdmin } from "../services/adminAccessService";
+import { captureEvent } from "../services/analyticsService";
+import {
+  RESPONSE_TIME_EVENT,
+  startResponseTimer,
+  timedProcedures,
+} from "../utils/responseTiming";
 
 const t = initTRPC.context<TrpcContext>().create({
   errorFormatter({ shape, error }) {
@@ -106,9 +112,27 @@ const isSuperAdminAccess = t.middleware(({ ctx, next }) => {
   return next();
 });
 
+const timeProcedure = t.middleware(async ({ ctx, path, signal, next }) => {
+  const userId = ctx.user?.id;
+  if (
+    !userId ||
+    !ctx.req?.method ||
+    ctx.req.headers.dnt === "1" ||
+    !timedProcedures.has(path)
+  )
+    return next();
+  const finish = startResponseTimer(
+    { layer: "server", operation: path, view: "api" },
+    (properties) => captureEvent(RESPONSE_TIME_EVENT, { userId, properties }),
+  );
+  const result = await next();
+  finish(signal?.aborted ? "cancelled" : result.ok ? "success" : "error");
+  return result;
+});
+
 export const router = t.router;
-export const publicProcedure = t.procedure;
-export const authedProcedure = t.procedure.use(isAuthed);
+export const publicProcedure = t.procedure.use(timeProcedure);
+export const authedProcedure = publicProcedure.use(isAuthed);
 export const correctionProcedure = authedProcedure.use(({ next, path }) =>
   runRuntimeApiOperation(`api:${path}:${randomUUID()}`, (operation) =>
     next({ ctx: { operation } }),

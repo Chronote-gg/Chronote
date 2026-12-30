@@ -18,6 +18,28 @@ import {
 useRoutingWorkers();
 
 describe("interaction routing", () => {
+  test("only the claiming worker times a command and button IDs stay private", async () => {
+    const dispatch = listener(workerA, "interactionCreate");
+    await dispatch(interaction(workerA, "say"));
+    await listener(workerB, "interactionCreate")(interaction(workerB, "say"));
+    await dispatch(interaction(workerA, "end"));
+    expect(mockWorld.timings).toEqual(
+      ["command.say", "interaction.button"].map((operation) => ({
+        userId: USER,
+        guildId: GUILD,
+        properties: {
+          event_version: 1,
+          layer: "server",
+          surface: "discord",
+          view: "bot",
+          operation,
+          duration_ms: expect.any(Number),
+          outcome: "success",
+        },
+      })),
+    );
+  });
+
   test.each([true, false])(
     "owner control is handled by the recording worker, eligible or not (eligible: %s)",
     async (eligible) => {

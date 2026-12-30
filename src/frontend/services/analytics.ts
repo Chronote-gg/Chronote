@@ -1,5 +1,6 @@
 import posthog from "posthog-js";
 import { resolveAnalyticsEnvironment } from "../../utils/purchaseAnalytics";
+import { RESPONSE_TIME_EVENT } from "../../utils/responseTiming";
 
 type AnalyticsGlobal = {
   __POSTHOG_KEY__?: string;
@@ -110,13 +111,33 @@ function sanitizeProperties(properties: Record<string, unknown>) {
   return redactDeep(properties) as Record<string, unknown>;
 }
 
+// Keep the SDK's transport and identity fields. Drop automatic URL, campaign,
+// referrer and person properties from timing events, even on private routes.
+const timingProperties = new Set([
+  "token",
+  "distinct_id",
+  "$device_id",
+  "$is_identified",
+  "$lib",
+  "$lib_version",
+  "$process_person_profile",
+  "environment",
+  "surface",
+  "event_version",
+  "layer",
+  "operation",
+  "view",
+  "outcome",
+  "duration_ms",
+]);
+
 /**
  * No-ops when no key is configured, which keeps local dev, Jest, Playwright
  * mock runs, and CI builds free of analytics traffic.
  */
 export function initAnalytics() {
   const key = resolveKey();
-  if (!key || isDoNotTrackEnabled()) return;
+  if (!key || isDoNotTrackEnabled()) return false;
   posthog.init(key, {
     api_host:
       resolveInjectedValue(readGlobals().__POSTHOG_HOST__) ||
@@ -131,7 +152,22 @@ export function initAnalytics() {
     // records nothing. Share ids are still redacted below, because those are
     // bearer credentials rather than analytics data.
     sanitize_properties: sanitizeProperties,
+    before_send(event) {
+      if (event.event !== RESPONSE_TIME_EVENT) return event;
+      const { uuid, timestamp, properties } = event;
+      return {
+        uuid,
+        timestamp,
+        event: RESPONSE_TIME_EVENT,
+        properties: Object.fromEntries(
+          Object.entries(properties).filter(([key]) =>
+            timingProperties.has(key),
+          ),
+        ),
+      };
+    },
   });
+  return true;
 }
 
 /**

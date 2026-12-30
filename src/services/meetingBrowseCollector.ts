@@ -3,7 +3,7 @@ import type {
   MeetingBrowsePage,
   MeetingBrowsePageOptions,
 } from "../types/meetingBrowse";
-import { runInBatches } from "../utils/runInBatches";
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import {
   meetingBrowseSourceSchema,
   type MeetingBrowseCursorPayload,
@@ -64,7 +64,7 @@ class MeetingBrowseCollector {
   }
   private async restorePending() {
     this.examined += this.state.pending.length;
-    const records = await runInBatches(
+    const records = await mapWithConcurrency(
       this.state.pending,
       STORAGE_READ_CONCURRENCY,
       this.input.authorize,
@@ -112,19 +112,15 @@ class MeetingBrowseCollector {
     return true;
   }
   private async fronts() {
-    for (
-      let index = 0;
-      index < this.state.sources.length;
-      index += STORAGE_READ_CONCURRENCY
-    ) {
-      const ready = await Promise.all(
-        this.state.sources
-          .slice(index, index + STORAGE_READ_CONCURRENCY)
-          .map((_, offset) => this.loadFront(index + offset)),
-      );
-      if (ready.includes(false)) return false;
-    }
-    return true;
+    const missing = this.state.sources.flatMap((source, index) =>
+      source.exhausted || this.pages.get(index)?.items.length ? [] : [index],
+    );
+    const ready = await mapWithConcurrency(
+      missing,
+      STORAGE_READ_CONCURRENCY,
+      (index) => this.loadFront(index),
+    );
+    return !ready.includes(false);
   }
   private emit(selected: MeetingHistory[]) {
     this.output.push(...selected);

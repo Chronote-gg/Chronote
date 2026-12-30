@@ -1,5 +1,26 @@
 # Product analytics reference
 
+## Response time benchmarks
+
+Run [response-times.sql](../../scripts/analytics/response-times.sql) in the Chronote PostHog project using SQL or `execute-sql`. It compares the last seven complete UTC days with the preceding seven, production only. Check the project timezone before running. Verify ingestion directly in `events`. Empty results mean there are no matching observations.
+
+Start with user journeys, then look at client and server timings for the same operation. The report ranks rows within a layer by seconds spent beyond two seconds on successful attempts. This cutoff is a triage aid. Prioritize waits that recur often, check p50 for typical experience and p95 for the slow tail, and include sample counts. Sparse p95 values can reflect a single observation. Compare error and cancellation counts with attempts before calling a drop in latency an improvement.
+
+| Layer     | Measured interval                                                                                                                                                                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser` | Document time to first byte (TTFB), first contentful paint (FCP), largest contentful paint (LCP) and interaction to next paint (INP) from Web Vitals. The view is the entry route, including for interactions later in the same document.                                                                                       |
+| `client`  | One tRPC query or mutation from dispatch to the first result or failure, including batch wait, CSRF and network time. Includes retries as separate attempts, background refreshes, and the two live HTTP controls.                                                                                                              |
+| `server`  | A signed-in HTTP procedure through the tRPC middleware, including access checks. Discord measures receipt claim through handler completion on the claiming worker only. A handler can defer a reply or queue more work.                                                                                                         |
+| `journey` | `meetings.ready` runs from enabling Home or the meeting list to the first usable result, empty state or error. `ask.firstText` and `ask.answer` run from a fresh send to first answer text and final result respectively. A complete result can be the first text. Thinking updates and restored runs do not start new samples. |
+
+Each row represents a separate population. Browser timings depend on browser support and analytics consent. One HTTP batch can contain several procedures, polling contributes extra requests and an interaction can span many calls. Avoid adding durations, subtracting percentiles or inferring a per-request network delay from these aggregates.
+
+`response_time_measured` version 1 carries `environment`, `surface`, `layer`, `view`, `operation`, `outcome` and rounded `duration_ms`. Only successes contribute percentiles. Missing and invalid samples never become zero. Add finite tRPC names to `timedProcedures` when the router changes. Exclude subscriptions, raw paths, request and response content, error text, browser entries and correlation IDs. Use the existing analytics identity rules below.
+
+For notes, run [notes-delivery-times.sql](../../scripts/analytics/notes-delivery-times.sql) over the same windows. It separates the first and final Discord acknowledgements, live and recovery paths, and missing timing coverage. Follow the [delivery coverage rules](../meeting-latency-analytics.md) and report partial and unknown outcomes.
+
+Use `recording_length = 'all'` for totals. Each completion also appears in one length group based on `meeting_completed.duration_ms`. Compare the same group across weeks to account for changes in meeting length. The share waiting over a minute for the first message is `first_over_60s / first_n` when `first_n` is positive.
+
 ## Product analytics (PostHog)
 
 - Server-side capture goes through `captureEvent` in `src/services/analyticsService.ts`. It no-ops without `POSTHOG_KEY`, never throws into a caller, and flushes on SIGTERM. Instrument at the **shared service** both the Discord command and the tRPC router already call, so one call site covers both surfaces.

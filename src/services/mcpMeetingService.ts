@@ -1,4 +1,4 @@
-import { runInBatches } from "../utils/runInBatches";
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import { auditMeetingAccess } from "./meetingAccessAudit";
 import { getMeetingHistoryRepository } from "../repositories/meetingHistoryRepository";
 import { getMeetingUserIndexRepository } from "../repositories/meetingUserIndexRepository";
@@ -412,7 +412,7 @@ const summarizeUserMeetings = async (
       .filter((meeting) => meeting.summarySentence?.includes("<@&"))
       .map((meeting) => meeting.guildId),
   );
-  const guildEntries = await runInBatches(
+  const guildEntries = await mapWithConcurrency(
     guildIds,
     MCP_CHANNEL_MAP_BATCH_SIZE,
     async (guildId) => {
@@ -541,6 +541,8 @@ function createBrowseAuthorizer({
     sharedGuildIds,
   };
   return async (key: MeetingBrowseLookup) => {
+    if (browse.scope.kind === "guild" && key.guildId !== browse.scope.serverId)
+      return;
     const meeting = await getMeetingHistoryRepository().get(
       key.guildId,
       key.channelId_timestamp,

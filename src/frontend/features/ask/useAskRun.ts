@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { isAskRunActive } from "../../../types/askRun";
 import { trpc } from "../../services/trpc";
+import { startWebTiming } from "../../services/responseTiming";
 import type {
   AskConversation,
   AskMessage,
@@ -36,6 +37,33 @@ type RequestAddress = {
 };
 type RestoredChat = { conversationId: string; followUp: boolean };
 const storagePrefix = "chronote-ask-run:";
+
+class AnswerStopped extends Error {
+  constructor() {
+    super("Answer stopped.");
+  }
+}
+
+function timeQuestion(view: "home" | "ask") {
+  const firstText = startWebTiming({
+    layer: "journey",
+    operation: "ask.firstText",
+    view,
+  });
+  const answer = startWebTiming({
+    layer: "journey",
+    operation: "ask.answer",
+    view,
+  });
+  return {
+    onText: () => firstText("success"),
+    finish(outcome: "success" | "error" | "cancelled") {
+      // A completed result may arrive without a separate streaming update.
+      firstText(outcome);
+      answer(outcome);
+    },
+  };
+}
 
 export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
   const utils = trpc.useUtils();
@@ -115,7 +143,7 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
         identity.current = null;
         forget(request.conversationId);
         setActivity(undefined);
-        reject(new Error("Answer stopped."));
+        reject(new AnswerStopped());
         void stopAfterStart(start, request).catch(() => {
           if (generation.current === sendGeneration) onStopUnconfirmed?.();
         });
@@ -125,6 +153,7 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
   const follow = (
     accepted: Snapshot,
     sendGeneration: number,
+    onText?: () => void,
   ): Promise<CompletedAsk> => {
     const address: Address = {
       serverId: scope.serverId ?? "",
@@ -138,12 +167,12 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
       forget(snapshot.conversationId);
       if (snapshot.status === "completed" && snapshot.result)
         return Promise.resolve(snapshot.result);
+      if (snapshot.status === "stopped")
+        return Promise.reject(new AnswerStopped());
       const reason =
-        snapshot.status === "stopped"
-          ? "Answer stopped."
-          : snapshot.status === "interrupted"
-            ? "Answer interrupted. Send again to retry."
-            : "Couldn’t finish the answer. Try again.";
+        snapshot.status === "interrupted"
+          ? "Answer interrupted. Send again to retry."
+          : "Couldn’t finish the answer. Try again.";
       return Promise.reject(new Error(reason));
     };
     if (!isAskRunActive(accepted.status)) return settled(accepted);
@@ -166,6 +195,7 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
       const receive = (snapshot: Snapshot) => {
         if (ended || generation.current !== sendGeneration) return;
         setText(snapshot.text);
+        if (snapshot.text) onText?.();
         setActivity(
           snapshot.activity ??
             (snapshot.status === "queued" ? "Queued" : "Thinking"),
@@ -301,6 +331,7 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
   }, [scope.userId, scope.serverId, scope.conversationId, scope.surface]);
 
   const mutateAsync = async (input: Send): Promise<CompletedAsk> => {
+    const timing = timeQuestion(scope.surface ?? "ask");
     const sendGeneration = ++generation.current;
     if (!identity.current)
       identity.current = {
@@ -330,7 +361,16 @@ export function useAskRun(scope: Scope, onStopUnconfirmed?: () => void) {
       if (sendGeneration !== generation.current)
         throw new DOMException("Scope changed", "AbortError");
       save(accepted, followUp);
-      return await follow(accepted, sendGeneration);
+      const result = await follow(accepted, sendGeneration, timing.onText);
+      timing.finish("success");
+      return result;
+    } catch (error) {
+      timing.finish(
+        error instanceof AnswerStopped || sendGeneration !== generation.current
+          ? "cancelled"
+          : "error",
+      );
+      throw error;
     } finally {
       if (sendGeneration === generation.current) {
         stopRun.current = null;

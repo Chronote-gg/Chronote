@@ -88,11 +88,15 @@ async function serverCandidates({ userId, restriction }: McpActor) {
 }
 
 export async function resolveMcpServerAccess(
-  input: McpActor,
+  input: McpActor & { selectedGuildId?: string },
   context?: MeetingAccessContext,
 ) {
+  const candidates = await serverCandidates(input);
+  // Narrow only the intersection supplied by Discord. A filter never grants access.
   const memberships = await resolvePortalMemberships(
-    await serverCandidates(input),
+    input.selectedGuildId
+      ? candidates.filter((guild) => guild.id === input.selectedGuildId)
+      : candidates,
     input.userId,
     context,
   );
