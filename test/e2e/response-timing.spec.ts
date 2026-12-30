@@ -1,7 +1,8 @@
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { expect, test } from "./fixtures";
-import { mockRecentMeetings } from "./unifiedMeetingsMocks";
+import { mockAsk } from "./askPreview";
+import { unifiedRows } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 
 const timing = z.looseObject({
   event: z.literal("response_time_measured"),
@@ -32,7 +33,19 @@ function readTimings(payload: Buffer) {
 test("the browser emits private, separate request and first-list timings", async ({
   page,
 }) => {
-  const description = await mockRecentMeetings(page);
+  const fixture = await mockAsk(page);
+  const description = "Meeting description for the privacy check.";
+  fixture.setData("meetings.myList", {
+    meetings: [
+      {
+        ...unifiedRows()[0],
+        serverId: "example",
+        summarySentence: description,
+      },
+    ],
+    hasMore: false,
+    discoveryComplete: true,
+  });
   const events: z.infer<typeof timing>[] = [];
   // PostHog ignores automated browsers. Enable its test option only on the
   // copy of the Vite module served to this synthetic page.
@@ -73,11 +86,21 @@ test("the browser emits private, separate request and first-list timings", async
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.goto("/portal?probe=private-value");
   await expect(page.getByText(description, { exact: true })).toBeVisible();
+  // Queries are sampled. Exercise the unsampled mutation through the same link.
+  const question = page.getByTestId("ask-input");
+  await question.fill("Private question for this test");
+  await question.press("Enter");
   const received = () => events.map(({ properties }) => properties.operation);
   await expect
     .poll(received, { timeout: 14000 })
     .toEqual(
-      expect.arrayContaining(["meetings.myList", "meetings.ready", "FCP"]),
+      expect.arrayContaining([
+        "ask.startRun",
+        "ask.firstText",
+        "ask.answer",
+        "meetings.ready",
+        "FCP",
+      ]),
     );
   const ready = events.filter(
     ({ properties }) => properties.operation === "meetings.ready",
@@ -93,6 +116,7 @@ test("the browser emits private, separate request and first-list timings", async
   });
   const wireData = JSON.stringify(events);
   expect(wireData).not.toContain(description);
+  expect(wireData).not.toContain("Private question for this test");
   expect(wireData).not.toMatch(
     /private-value|\$current_url|\$pathname|\$referrer|\$set/,
   );

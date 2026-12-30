@@ -1,5 +1,7 @@
 import { resolveNowMs } from "../../utils/now";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../trpc/router";
 import type { MeetingBrowseScope } from "../../../types/meetingBrowse";
 import { useAuth } from "../../contexts/AuthContext";
 import { trpc } from "../../services/trpc";
@@ -103,6 +105,57 @@ function browseLoading(
   return query.isLoading || (!query.isFetchedAfterMount && query.isFetching);
 }
 
+type BrowsePage = inferRouterOutputs<AppRouter>["meetings"]["myList"];
+
+function visibleMeetings(
+  pages: readonly BrowsePage[] = [],
+  available?: ReadonlySet<string>,
+  query = "",
+) {
+  const rows = pages
+    .flatMap((page) => page.meetings)
+    .filter((row) => canListSource(row.serverId, available));
+  const candidates: MeetingListItem[] = rows.map((row) => {
+    const meeting = { ...row, notes: "" };
+    const channelLabel = formatChannelLabel(row.channelName, row.channelId);
+    return {
+      ...meeting,
+      channelLabel,
+      title: resolveMeetingTitle({ ...row, channelLabel }),
+      summary: deriveMeetingSummary(meeting),
+      dateLabel: formatDateLabel(row.timestamp),
+      durationLabel: formatMeetingDurationLabel(meeting),
+      recencyLabel: formatRelativeRecencyLabel(row.timestamp, resolveNowMs()),
+    };
+  });
+  const items = filterMeetingItems(candidates, {
+    query,
+    selectedTags: [],
+    selectedChannel: null,
+    selectedRange: "all",
+  });
+  const latest = pages.at(-1);
+  return {
+    rows,
+    items,
+    hasMore: latest?.hasMore === true,
+    discoveryComplete: latest?.discoveryComplete === true,
+  };
+}
+
+// A membership refresh can remove rows after the server filled Home's page.
+// Allow one continuation for that preview. The full library pages on demand.
+function needsPreviewRefill(
+  limit: number | undefined,
+  pageCount: number | undefined,
+  visible: number,
+  hasNextPage: boolean,
+) {
+  return (
+    limit !== undefined && pageCount === 1 && visible < limit && hasNextPage
+  );
+}
+
 export function useMeetingBrowse(
   search: MeetingBrowseSearch,
   enabled = true,
@@ -132,48 +185,33 @@ export function useMeetingBrowse(
   );
   const showResults = canBrowse && !query.error && query.isFetchedAfterMount;
   // Each filter input has its own query key. Never accumulate pages outside that key.
-  const rows = showResults
-    ? (query.data?.pages.flatMap((page) => page.meetings) ?? []).filter((row) =>
-        canListSource(row.serverId, available),
-      )
-    : [];
-  const items: MeetingListItem[] = rows.map((row) => {
-    const meeting = { ...row, notes: "" };
-    const channelLabel = formatChannelLabel(row.channelName, row.channelId);
-    return {
-      ...meeting,
-      channelLabel,
-      title: resolveMeetingTitle({ ...row, channelLabel }),
-      summary: deriveMeetingSummary(meeting),
-      dateLabel: formatDateLabel(row.timestamp),
-      durationLabel: formatMeetingDurationLabel(meeting),
-      recencyLabel: formatRelativeRecencyLabel(row.timestamp, resolveNowMs()),
-    };
-  });
-  const latest = showResults
-    ? query.data?.pages[query.data.pages.length - 1]
-    : undefined;
+  const pages = showResults ? query.data?.pages : undefined;
+  const visible = visibleMeetings(pages, available, search.q);
+  const { fetchNextPage, isFetching, hasNextPage } = query;
+  const refill = needsPreviewRefill(
+    limit,
+    pages?.length,
+    visible.items.length,
+    hasNextPage,
+  );
+  useEffect(() => {
+    if (refill && !isFetching) void fetchNextPage({ cancelRefetch: false });
+  }, [fetchNextPage, isFetching, refill]);
   return {
     scope,
-    rows,
-    items: filterMeetingItems(items, {
-      query: search.q ?? "",
-      selectedTags: [],
-      selectedChannel: null,
-      selectedRange: "all",
-    }),
-    isLoading: browseLoading(protectedQueriesReady, rangeReady, query),
-    isFetching: query.isFetching,
+    ...visible,
+    isLoading:
+      browseLoading(protectedQueriesReady, rangeReady, query) ||
+      (refill && visible.items.length === 0),
+    isFetching,
     error: query.error,
-    hasMore: latest?.hasMore === true,
-    discoveryComplete: showResults && latest?.discoveryComplete === true,
     loadMore: () => {
-      if (!canBrowse || query.isFetching) return;
+      if (!canBrowse || isFetching) return;
       if (query.error) {
         void query.refetch();
         return;
       }
-      if (query.hasNextPage) void query.fetchNextPage();
+      if (hasNextPage) void fetchNextPage();
     },
     refresh: () => {
       if (!canBrowse) return Promise.resolve(undefined);

@@ -129,6 +129,7 @@ const timingProperties = new Set([
   "view",
   "outcome",
   "duration_ms",
+  "sample_rate",
 ]);
 
 /**

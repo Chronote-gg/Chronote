@@ -18,7 +18,11 @@ function httpCaller(dnt?: string, user = getMockUser()) {
   });
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Math, "random").mockReturnValue(0);
+});
+afterEach(() => jest.restoreAllMocks());
 
 test("all finite procedures have a timing label and subscriptions have none", () => {
   const paths = Object.entries(appRouter._def.procedures)
@@ -39,6 +43,7 @@ test("the server records one result per procedure without request or response da
       userId: user?.id,
       properties: {
         event_version: 1,
+        sample_rate: 0.25,
         layer: "server",
         view: "api",
         operation,
@@ -51,6 +56,35 @@ test("the server records one result per procedure without request or response da
     expected("auth.me", "success"),
     expected("ask.startingContext", "error"),
   ]);
+});
+
+test("the server samples reads before the outcome and keeps mutation errors", async () => {
+  jest.mocked(Math.random).mockReturnValue(0.25);
+  const caller = httpCaller();
+  await expect(caller.auth.me()).resolves.toMatchObject({
+    id: getMockUser().id,
+  });
+  await expect(
+    caller.ask.startingContext({ serverId: "" }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(captureEvent).not.toHaveBeenCalled();
+  await expect(
+    caller.ask.setArchived({
+      serverId: "",
+      conversationId: "",
+      archived: true,
+    }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(captureEvent).toHaveBeenCalledTimes(1);
+  expect(captureEvent).toHaveBeenCalledWith(
+    "response_time_measured",
+    expect.objectContaining({
+      properties: expect.objectContaining({
+        operation: "ask.setArchived",
+        outcome: "error",
+      }),
+    }),
+  );
 });
 
 test("DNT, signed-out requests and in-process calls do not create server timings", async () => {

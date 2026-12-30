@@ -284,6 +284,50 @@ const meeting = {
   timestamp: "2026-10-01T12:00:00Z",
   tags: [],
 };
+
+test.each([0, 4, 5])(
+  "Home fills a filtered first page once, with %i visible rows",
+  async (visible) => {
+    const first = Array.from({ length: 5 }, (_, i) => ({
+      ...meeting,
+      id: String(i),
+      serverId: i < visible ? "guild" : "removed",
+    }));
+    mockFetch
+      .mockResolvedValueOnce({
+        meetings: first,
+        nextCursor: "second",
+        hasMore: true,
+      })
+      .mockResolvedValue({
+        meetings: [meeting],
+        nextCursor: "third",
+        hasMore: true,
+      });
+    const { client, wrapper } = createBrowseHarness();
+    const { result } = renderHook(
+      () =>
+        useMeetingBrowse(
+          meetingBrowseSearchSchema.parse({ range: "7" }),
+          true,
+          new Set(["guild"]),
+          5,
+        ),
+      { wrapper },
+    );
+    const ids = first.slice(0, visible).map((row) => row.id);
+    if (visible < 5) ids.push(meeting.id);
+    await waitFor(() =>
+      expect(result.current.items.map((row) => row.id)).toEqual(ids),
+    );
+    expect(mockFetch.mock.calls.map(([input]) => input.cursor)).toEqual(
+      visible < 5 ? [undefined, "second"] : [undefined],
+    );
+    expect(result.current.hasMore).toBe(true);
+    client.clear();
+  },
+);
+
 test.each(["left", "settings only"])(
   "membership removal hides old rows after reauthorization for %s",
   async (reason) => {

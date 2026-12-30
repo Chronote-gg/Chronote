@@ -10,7 +10,7 @@ The homepage shows recording limits without fetching prices. Both pricing links 
 
 After authentication, the account workspace can show Home and Ask while the server list loads. Home displays fresh, permission-checked meetings as soon as the list arrives. Once server discovery finishes, the portal also filters by current membership and invalidates the list on later membership changes. Server routes still wait for discovery. The session boundary keeps protected requests off until identity is confirmed.
 
-Portal Home requests five recent meetings. My Meetings requests 25 per page. Both use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
+Portal Home requests five recent meetings. If fewer than five remain visible and the server returned a cursor, Home fetches one more page. It displays the first five visible rows. My Meetings requests 25 per page and loads more on demand. Both use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
 
 A server filter narrows Discord candidates before membership checks and skips unrelated user-index keys before reading meeting records. All meetings and Personal recordings still check shared-server grants. Ask's starting picker requests three records at a time and reuses membership lookups only during discovery. Reading and delivering the results use separate authorization passes. See [response time benchmarks](product-analytics.md#response-time-benchmarks) for the request and journey measurements.
 

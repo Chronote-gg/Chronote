@@ -22,11 +22,15 @@ SELECT
     count() AS completions,
     countIf(timing IN ('measured', 'partial') AND first_ms >= 0) AS first_n,
     countIf(timing IN ('measured', 'partial') AND first_ms > 60000) AS first_over_60s,
-    round(quantileIf(0.50)(first_ms, timing IN ('measured', 'partial') AND first_ms >= 0)) AS first_p50_ms,
-    round(quantileIf(0.95)(first_ms, timing IN ('measured', 'partial') AND first_ms >= 0)) AS first_p95_ms,
+    if(first_n > 0,
+        round(quantileIf(0.50)(first_ms, timing IN ('measured', 'partial') AND first_ms >= 0)), NULL) AS first_p50_ms,
+    if(first_n > 0,
+        round(quantileIf(0.95)(first_ms, timing IN ('measured', 'partial') AND first_ms >= 0)), NULL) AS first_p95_ms,
     countIf(timing = 'measured' AND complete_ms >= first_ms AND first_ms >= 0) AS complete_n,
-    round(quantileIf(0.50)(complete_ms, timing = 'measured' AND complete_ms >= first_ms AND first_ms >= 0)) AS complete_p50_ms,
-    round(quantileIf(0.95)(complete_ms, timing = 'measured' AND complete_ms >= first_ms AND first_ms >= 0)) AS complete_p95_ms
+    if(complete_n > 0,
+        round(quantileIf(0.50)(complete_ms, timing = 'measured' AND complete_ms >= first_ms AND first_ms >= 0)), NULL) AS complete_p50_ms,
+    if(complete_n > 0,
+        round(quantileIf(0.95)(complete_ms, timing = 'measured' AND complete_ms >= first_ms AND first_ms >= 0)), NULL) AS complete_p95_ms
 FROM deliveries
 GROUP BY period, path, delivery, timing, recording_length
 ORDER BY period, path, delivery, timing, recording_length = 'all' DESC, recording_length

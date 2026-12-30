@@ -1,7 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   unifiedBrowse,
+  unifiedGuilds,
   unifiedInput,
+  unifiedRows,
 } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import {
@@ -194,6 +196,38 @@ test("returning users can change the date window, read notes and reach the compl
   await expect(dashboard).toBeVisible();
   await expect(question).toHaveValue(draft);
   expect(errors).toEqual([]);
+});
+
+test("Home refills rows hidden by membership and keeps the five-meeting limit", async ({
+  page,
+}) => {
+  const pages: string[] = [];
+  const next = [1, 2, 3].map((n) => ({
+    ...unifiedRows()[0],
+    id: `next-${n}`,
+    meetingId: `meeting-${n}`,
+    meetingName: `Earlier planning ${n}`,
+  }));
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: [unifiedGuilds[0]] }),
+    "meetings.myList": (url) => {
+      const { cursor } = unifiedInput(url, "meetings.myList");
+      pages.push(cursor ?? "first");
+      return {
+        meetings: cursor ? next : unifiedRows(),
+        hasMore: true,
+        nextCursor: cursor ? "third" : "second",
+        discoveryComplete: false,
+      };
+    },
+  });
+  await page.goto("/portal");
+  const home = page.getByTestId("portal-home");
+  await expect(home.getByText("Earlier planning 2")).toBeVisible();
+  await expect(home.getByText("Earlier planning 3")).toHaveCount(0);
+  await expect(home.getByText("Community workshop")).toHaveCount(0);
+  await expect(home.getByText("Personal interview")).toBeVisible();
+  expect(pages).toEqual(["first", "second"]);
 });
 
 test("Ask starts across meetings even with a remembered server and keeps the draft when narrowed", async ({

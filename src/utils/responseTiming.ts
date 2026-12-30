@@ -1,4 +1,5 @@
 export const RESPONSE_TIME_EVENT = "response_time_measured";
+export const QUERY_TIMING_SAMPLE_RATE = 0.25;
 
 // Only registered, finite RPCs are eligible. Never log paths built from a URL,
 // a query, or a subscription with a lifetime controlled by the user.
@@ -149,6 +150,7 @@ type TimingProperties = TimingTarget & {
   event_version: number;
   outcome: TimingOutcome;
   duration_ms: number;
+  sample_rate?: number;
 };
 
 export function responseTimeProperties(
@@ -168,7 +170,11 @@ export function responseTimeProperties(
 export function startResponseTimer(
   target: TimingTarget,
   capture: (properties: TimingProperties) => void,
+  sampleRate = 1,
 ) {
+  // Decide before the request runs so slow responses and errors have the
+  // same chance of being measured as fast successes.
+  if (sampleRate < 1 && Math.random() >= sampleRate) return () => undefined;
   const started = performance.now();
   let done = false;
   return (outcome: TimingOutcome) => {
@@ -179,6 +185,8 @@ export function startResponseTimer(
       outcome,
       performance.now() - started,
     );
-    if (properties) capture(properties);
+    if (!properties) return;
+    if (sampleRate < 1) properties.sample_rate = sampleRate;
+    capture(properties);
   };
 }

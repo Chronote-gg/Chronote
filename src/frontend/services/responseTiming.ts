@@ -2,6 +2,7 @@ import type { TRPCLink } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import type { AppRouter } from "../../trpc/router";
 import {
+  QUERY_TIMING_SAMPLE_RATE,
   RESPONSE_TIME_EVENT,
   startResponseTimer,
   timedProcedures,
@@ -30,12 +31,16 @@ export function currentView(): WebView {
   return views.find(([pattern]) => pattern.test(pathname))?.[1] ?? "other";
 }
 
-export function startWebTiming(target: WebTimingTarget) {
+export function startWebTiming(target: WebTimingTarget, sampleRate = 1) {
   const generation = getAuthRequestGeneration();
-  return startResponseTimer(target, (properties) => {
-    if (generation === getAuthRequestGeneration())
-      track(RESPONSE_TIME_EVENT, properties);
-  });
+  return startResponseTimer(
+    target,
+    (properties) => {
+      if (generation === getAuthRequestGeneration())
+        track(RESPONSE_TIME_EVENT, properties);
+    },
+    sampleRate,
+  );
 }
 
 export const responseTimingLink: TRPCLink<AppRouter> =
@@ -44,11 +49,14 @@ export const responseTimingLink: TRPCLink<AppRouter> =
     if (op.type === "subscription" || !timedProcedures.has(op.path))
       return next(op);
     return observable((observer) => {
-      const finish = startWebTiming({
-        layer: "client",
-        operation: op.path,
-        view: currentView(),
-      });
+      const finish = startWebTiming(
+        {
+          layer: "client",
+          operation: op.path,
+          view: currentView(),
+        },
+        op.type === "query" ? QUERY_TIMING_SAMPLE_RATE : 1,
+      );
       const subscription = next(op).subscribe({
         next(value) {
           finish("success");
@@ -77,7 +85,11 @@ export async function timeLiveRequest<T>(
     finish("success");
     return result;
   } catch (error) {
-    finish("error");
+    finish(
+      error instanceof DOMException && error.name === "AbortError"
+        ? "cancelled"
+        : "error",
+    );
     throw error;
   }
 }

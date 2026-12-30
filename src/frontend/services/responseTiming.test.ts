@@ -12,6 +12,10 @@ import {
 
 jest.mock("./analytics", () => ({ track: jest.fn() }));
 
+beforeEach(() => {
+  jest.spyOn(Math, "random").mockReturnValue(0);
+});
+
 afterEach(() => {
   window.history.replaceState(null, "", "/");
   jest.restoreAllMocks();
@@ -57,12 +61,40 @@ test("captures the dispatch view once, omitting question, URL, input and respons
         layer: "client",
         operation: "ask.searchMeetings",
         view: "ask",
+        sample_rate: 0.25,
         event_version: 1,
         outcome: "success",
         duration_ms: 124,
       },
     ],
   ]);
+});
+
+test("a skipped query still runs and does not suppress mutation timings", async () => {
+  jest.mocked(Math.random).mockReturnValue(0.25);
+  const transport: TRPCLink<AppRouter> = () => () =>
+    observable((observer) => {
+      observer.next({ result: { data: "ok" } });
+      observer.complete();
+    });
+  const client = createTRPCClient<AppRouter>({
+    links: [responseTimingLink, transport],
+  });
+  await expect(client.auth.me.query()).resolves.toBe("ok");
+  expect(track).not.toHaveBeenCalled();
+  await client.ask.setArchived.mutate({
+    serverId: "guild",
+    conversationId: "chat",
+    archived: true,
+  });
+  expect(track).toHaveBeenCalledTimes(1);
+  expect(track).toHaveBeenCalledWith(
+    "response_time_measured",
+    expect.objectContaining({
+      operation: "ask.setArchived",
+      outcome: "success",
+    }),
+  );
 });
 
 test.each([false, true])(
@@ -136,4 +168,16 @@ test("live controls preserve the response and propagate failures", async () => {
     ["live.status", "success"],
     ["live.end", "error"],
   ]);
+});
+
+test("an aborted live request is cancelled and preserves the original rejection", async () => {
+  const abort = new DOMException("Stopped", "AbortError");
+  await expect(
+    timeLiveRequest("live.status", () => Promise.reject(abort)),
+  ).rejects.toBe(abort);
+  expect(track).toHaveBeenCalledTimes(1);
+  expect(track).toHaveBeenCalledWith(
+    "response_time_measured",
+    expect.objectContaining({ operation: "live.status", outcome: "cancelled" }),
+  );
 });

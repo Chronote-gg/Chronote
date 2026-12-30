@@ -96,6 +96,7 @@ describe("analytics", () => {
       distinct_id: "actor",
       token: "test",
       duration_ms: 1350,
+      sample_rate: 0.25,
       event_version: 1,
       layer: "client",
       operation: "meetings.myList",
