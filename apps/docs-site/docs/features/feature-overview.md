@@ -350,7 +350,9 @@ The Chronote web portal provides a browser-based interface for:
 - Managing server settings (context, dictionary, auto-record, Notion automation).
 - Archiving or permanently deleting meetings.
 
-Open the portal to see recent meetings on **Home**. Choose **Meetings** to browse the full list, or use **Open in Chronote** on a Discord summary to go straight to a meeting. Select a server to manage its settings or billing. **Support** in the sidebar opens an email to Chronote support.
+**Home** shows up to five recent meetings from the last seven days. Choose **Today** or **30 days** to change the date range. Select **View all meetings** to search the full list, or use **Open in Chronote** on a Discord summary to go straight to a meeting.
+
+Select a server to manage its settings or billing. **Support** in the sidebar opens an email to Chronote support.
 
 ### Archiving and deleting meetings
 

@@ -47,12 +47,12 @@ test("principal page preserves an empty page continuation with one bounded query
   expect(send.mock.calls[0][0].input).toMatchObject({ Limit: 2 });
   expect(send.mock.calls[0][1]).toEqual({ abortSignal: signal });
 });
-test("history page checkpoints retain equal timestamp identity and cancelled candidates", async () => {
+test("history pages request only pointers and keep equal timestamp checkpoints", async () => {
   const record = {
     guildId: "g",
     timestamp: "2026",
     channelId_timestamp: "c1",
-    status: "cancelled",
+    meetingId: "m1",
   };
   const checkpoint = marshall({
     guildId: "g",
@@ -69,6 +69,10 @@ test("history page checkpoints retain equal timestamp identity and cancelled can
     limit: 1,
   });
   expect(page.items).toEqual([{ record, cursorAfter: checkpoint }]);
+  expect(send.mock.calls[0][0].input).toMatchObject({
+    ProjectionExpression: "guildId, channelId_timestamp, #timestamp, meetingId",
+    FilterExpression: "attribute_not_exists(deletedAt)",
+  });
   send.mockResolvedValueOnce({
     Items: [marshall({ ...record, channelId_timestamp: "c2" })],
   } as never);

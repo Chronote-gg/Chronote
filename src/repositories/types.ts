@@ -5,6 +5,8 @@ export type DiscordGuild = {
   permissions?: string;
   owner?: boolean;
   owner_id?: string;
+  // Get Guild includes roles. Partial guilds from the account lists omit them.
+  roles?: DiscordRole[];
 };
 
 export type DiscordPermissionOverwrite = {

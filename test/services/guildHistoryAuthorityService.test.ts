@@ -42,6 +42,22 @@ test("allows an Administrator role", async () => {
     via: "guild_administrator",
   });
 });
+test("uses the roles in each fresh guild response and fails closed on incomplete roles", async () => {
+  const guild = { id: "guild-1", name: "Test", owner_id: "other" };
+  const everyone = { id: guild.id, permissions: "0" };
+  for (const permissions of ["8", "0"]) {
+    jest.mocked(getGuild).mockResolvedValueOnce({
+      ...guild,
+      roles: [everyone, { id: "role-1", permissions }],
+    });
+    await expect(check()).resolves.toMatchObject({
+      allowed: permissions === "8",
+    });
+  }
+  jest.mocked(getGuild).mockResolvedValueOnce({ ...guild, roles: [everyone] });
+  await expect(check()).resolves.toEqual({ allowed: null });
+  expect(listGuildRoles).not.toHaveBeenCalled();
+});
 test("includes the default role", async () => {
   jest
     .mocked(getGuildMember)

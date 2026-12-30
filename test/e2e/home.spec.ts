@@ -1,5 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
-import { unifiedBrowse } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
+import {
+  unifiedBrowse,
+  unifiedInput,
+} from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import {
   mockRecentMeetings,
@@ -147,6 +150,14 @@ test("phone notes shortcut keeps the menu open and both notes entry points work"
 test("returning users can change the date window, read notes and reach the complete archive", async ({
   page,
 }) => {
+  const limits: number[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/trpc/meetings.myList")) {
+      const { limit } = unifiedInput(url, "meetings.myList");
+      if (limit !== undefined) limits.push(limit);
+    }
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -164,6 +175,7 @@ test("returning users can change the date window, read notes and reach the compl
   ).toBeVisible();
   await dashboard.getByRole("link", { name: "30 days" }).click();
   await expect(recent).toBeVisible();
+  expect(limits).toEqual([5, 5, 5]);
   const question = dashboard.getByTestId("ask-input");
   const draft = "Which decision was postponed?";
   await question.fill(draft);
@@ -177,6 +189,7 @@ test("returning users can change the date window, read notes and reach the compl
   await dashboard.getByRole("link", { name: "View all meetings" }).click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page).toHaveURL(/range=all/);
+  await expect.poll(() => limits.at(-1)).toBe(25);
   await page.getByTestId("nav-home").click();
   await expect(dashboard).toBeVisible();
   await expect(question).toHaveValue(draft);

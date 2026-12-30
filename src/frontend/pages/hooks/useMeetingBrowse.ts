@@ -54,10 +54,11 @@ function meetingBrowseQueryInput(
   search: MeetingBrowseSearch,
   scope: MeetingBrowseScope,
   rangeInput: ReturnType<typeof meetingBrowseRangeInput>,
+  limit = 25,
 ) {
   return {
     mode: "accessible" as const,
-    limit: 25,
+    limit,
     ...rangeInput,
     browse: {
       scope,
@@ -106,6 +107,7 @@ export function useMeetingBrowse(
   search: MeetingBrowseSearch,
   enabled = true,
   available?: ReadonlySet<string>,
+  limit?: number,
 ) {
   const { protectedQueriesReady } = useAuth();
   const scope = meetingBrowseScope(search);
@@ -117,7 +119,7 @@ export function useMeetingBrowse(
     [search.range, search.startDate, search.endDate, refreshVersion],
   );
   const query = trpc.meetings.myList.useInfiniteQuery(
-    meetingBrowseQueryInput(search, scope, rangeInput),
+    meetingBrowseQueryInput(search, scope, rangeInput, limit),
     {
       enabled: canBrowse,
       placeholderData: undefined,

@@ -5,7 +5,10 @@ import { ProtectedSessionBoundary } from "../components/ProtectedSessionBoundary
 import { PortalLoading } from "../components/PortalLoading";
 import { useAuth } from "../contexts/AuthContext";
 import { useGuildContext } from "../contexts/GuildContext";
-import { MeetingBrowseProvider } from "../contexts/MeetingBrowseContext";
+import {
+  MeetingBrowseProvider,
+  RECENT_MEETING_LIMIT,
+} from "../contexts/MeetingBrowseContext";
 import { useVisualMode } from "../hooks/useVisualMode";
 import { meetingBrowseSearchSchema } from "../utils/meetingBrowseSearch";
 import PortalShell from "./PortalShell";
@@ -37,6 +40,7 @@ function usePortalBrowse(pathname: string) {
   const active = home || meetings;
   return {
     active,
+    limit: home ? RECENT_MEETING_LIMIT : undefined,
     search: meetingBrowseSearchSchema.parse(active ? filters : {}),
   };
 }
@@ -90,6 +94,7 @@ function PortalWorkspace({ pathname }: { pathname: string }) {
     <MeetingBrowseProvider
       search={browse.search}
       enabled={ready && browse.active}
+      limit={browse.limit}
     >
       {shell}
     </MeetingBrowseProvider>

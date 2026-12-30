@@ -38,6 +38,7 @@ export function unifiedRows(): MeetingSummaryRow[] {
   }));
 }
 const inputSchema = z.object({
+  limit: z.number().optional(),
   cursor: z.string().nullish(),
   meetingId: z.string().optional(),
   browse: z

@@ -407,24 +407,29 @@ const summarizeUserMeetings = async (
         .map((meeting) => meeting.guildId),
     ),
   );
-  // Batched per guild, not per meeting, so a user with meetings across many
-  // servers does not fan out one Discord request per row.
+  const roleMentions = new Set(
+    meetings
+      .filter((meeting) => meeting.summarySentence?.includes("<@&"))
+      .map((meeting) => meeting.guildId),
+  );
   const guildEntries = await runInBatches(
     guildIds,
     MCP_CHANNEL_MAP_BATCH_SIZE,
-    async (guildId) => ({
-      guildId,
-      channelMap: await resolveChannelMap(guildId),
-      roleNames: await resolveGuildRoleNames(guildId),
-      artifactAccess: await resolveServerMeetingArtifactAccess(guildId),
-    }),
+    async (guildId) => {
+      const [channelMap, roleNames, artifactAccess] = await Promise.all([
+        resolveChannelMap(guildId),
+        roleMentions.has(guildId) ? resolveGuildRoleNames(guildId) : undefined,
+        resolveServerMeetingArtifactAccess(guildId),
+      ]);
+      return { guildId, channelMap, roleNames, artifactAccess };
+    },
   );
   const channelMaps = new Map<string, Map<string, string>>();
   const roleNamesByGuildId = new Map<string, Map<string, string>>();
   const artifactAccessByGuildId = new Map<string, MeetingArtifactAccess>();
   guildEntries.forEach((entry) => {
     channelMaps.set(entry.guildId, entry.channelMap);
-    roleNamesByGuildId.set(entry.guildId, entry.roleNames);
+    if (entry.roleNames) roleNamesByGuildId.set(entry.guildId, entry.roleNames);
     artifactAccessByGuildId.set(entry.guildId, entry.artifactAccess);
   });
 

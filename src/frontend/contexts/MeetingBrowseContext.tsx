@@ -10,6 +10,9 @@ import type { MeetingBrowseSearch } from "../utils/meetingBrowseSearch";
 import { useMeetingBrowse } from "../pages/hooks/useMeetingBrowse";
 import { useGuildContext } from "./GuildContext";
 import type { MeetingSource } from "../components/MeetingSources";
+
+export const RECENT_MEETING_LIMIT = 5;
+
 const MeetingBrowseContext = createContext<
   (ReturnType<typeof useMeetingBrowse> & { sources: MeetingSource[] }) | null
 >(null);
@@ -17,10 +20,12 @@ export function MeetingBrowseProvider({
   children,
   search,
   enabled,
+  limit,
 }: {
   children: ReactNode;
   search: MeetingBrowseSearch;
   enabled: boolean;
+  limit?: number;
 }) {
   const { guilds: memberships, loading } = useGuildContext();
   const guilds = memberships.filter((guild) => guild.canBrowse !== false);
@@ -42,6 +47,7 @@ export function MeetingBrowseProvider({
     enabled && membershipReady,
     // The fresh list has already passed server-side access checks.
     loading ? undefined : new Set(guilds.map((g) => g.id)),
+    limit,
   );
   useEffect(() => {
     if (membershipReady) return;
