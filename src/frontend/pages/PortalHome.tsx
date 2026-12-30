@@ -12,7 +12,10 @@ import { isPersonalMeeting } from "../../utils/meetingOwnership";
 import { MeetingSourceIcon } from "../components/MeetingSources";
 import { PortalLoading } from "../components/PortalLoading";
 import { useGuildContext } from "../contexts/GuildContext";
-import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
+import {
+  RECENT_MEETING_LIMIT,
+  useMeetingBrowseContext,
+} from "../contexts/MeetingBrowseContext";
 import { PortalQuestion } from "../features/home/PortalQuestion";
 import { meetingBrowseSearchSchema } from "../utils/meetingBrowseSearch";
 import { formatDateTimeLabel } from "../utils/meetingLibrary";
@@ -119,7 +122,7 @@ function Recents() {
   const { items, isLoading, error, refresh, hasMore, loadMore, isFetching } =
     useMeetingBrowseContext();
   if (isLoading) return <PortalLoading region="meetings" />;
-  if (error)
+  if (error && !items.length)
     return (
       <div role="alert" className={styles.state}>
         Couldn’t load meetings.
@@ -146,12 +149,17 @@ function Recents() {
     );
   return (
     <div className={styles.list}>
-      {items.slice(0, 5).map((meeting) => (
+      {items.slice(0, RECENT_MEETING_LIMIT).map((meeting) => (
         <RecentMeeting
           key={meeting.serverId + ":" + meeting.id}
           meeting={meeting}
         />
       ))}
+      {error && (
+        <Button variant="link" disabled={isFetching} onClick={loadMore}>
+          Retry loading more meetings
+        </Button>
+      )}
     </div>
   );
 }

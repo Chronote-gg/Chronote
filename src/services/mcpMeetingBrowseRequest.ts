@@ -21,6 +21,8 @@ export type McpMyMeetingsRange = "all" | "today" | "past_7_days" | "custom";
 
 export type ListMcpMyMeetingsInput = {
   browse?: MeetingBrowseFilters;
+  // Request-local readers used to select Ask sources, never serialized into a cursor.
+  discoveryAccess?: MeetingAccessContext;
   // Optional service-side restriction on guild records. Personal grants are independent.
   eligibleGuildIds?: string[];
   userId: string;
@@ -352,11 +354,14 @@ export async function prepareMcpMeetingBrowse(
   input = prepared.input;
   const { browse, legacyRange, filters, requestFingerprint } = prepared;
   let state = prepared.state;
-  const accessContext: MeetingAccessContext = new Map();
+  const accessContext: MeetingAccessContext =
+    (!input.cursor && input.discoveryAccess) || new Map();
   const { servers: allServers, sharedGuildIds } = await resolveMcpServerAccess(
     {
       userId: input.userId,
       restriction: input.restriction,
+      selectedGuildId:
+        browse.scope.kind === "guild" ? browse.scope.serverId : undefined,
     },
     accessContext,
   );

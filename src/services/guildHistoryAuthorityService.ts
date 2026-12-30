@@ -78,7 +78,7 @@ export async function readGuildPrincipal({
         bot,
       };
     }
-    const roles = await listGuildRoles(guildId);
+    const roles = guild.roles ?? (await listGuildRoles(guildId));
     const permissions = verifiedPermissions(guildId, roles, member.roles);
     if (permissions === null) return null;
     return {

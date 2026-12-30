@@ -529,10 +529,17 @@ export const askRouter = router({
   }),
   startingContext: privateAskProcedure.query(async ({ ctx, input }) => {
     await resolveAskRouteAccess(ctx, input.serverId);
-    const page = await listMeetingsForUser(
-      await resolveAskPrincipal(ctx.user.id, input.serverId),
-      { pageSize: 3 },
+    const principal = await resolveAskPrincipal(
+      ctx.user.id,
+      input.serverId,
+      ctx.meetingAccessContext,
     );
+    if (input.serverId !== ALL_MEETINGS)
+      principal.scope = { kind: "guild", serverId: input.serverId };
+    const page = await listMeetingsForUser(principal, {
+      pageSize: 3,
+      previewAccess: ctx.meetingAccessContext,
+    });
     return {
       // A browse page is not a total-library count.
       coverage: page.coverage,

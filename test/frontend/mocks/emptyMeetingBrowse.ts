@@ -1,8 +1,9 @@
 import { jest } from "@jest/globals";
+import { buildQueryState } from "./trpcState";
 
-export function emptyMeetingBrowse() {
-  return {
-    data: {
+export const emptyMeetingBrowse = {
+  useInfiniteQuery: () => ({
+    ...buildQueryState({
       pages: [
         {
           meetings: [],
@@ -11,12 +12,14 @@ export function emptyMeetingBrowse() {
           nextCursor: null,
         },
       ],
-    },
-    isLoading: false,
-    isFetching: false,
-    error: null,
+    }),
+    isSuccess: true,
     hasNextPage: false,
-    refetch: jest.fn(),
     fetchNextPage: jest.fn(),
-  };
-}
+  }),
+  useQuery: () => ({
+    ...buildQueryState(undefined),
+    isSuccess: false,
+    isFetchedAfterMount: false,
+  }),
+};

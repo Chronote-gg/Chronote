@@ -1,5 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
-import { unifiedBrowse } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
+import {
+  unifiedBrowse,
+  unifiedGuilds,
+  unifiedInput,
+  unifiedRows,
+} from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import {
   mockRecentMeetings,
@@ -147,6 +152,14 @@ test("phone notes shortcut keeps the menu open and both notes entry points work"
 test("returning users can change the date window, read notes and reach the complete archive", async ({
   page,
 }) => {
+  const limits: number[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/trpc/meetings.myList")) {
+      const { limit } = unifiedInput(url, "meetings.myList");
+      if (limit !== undefined) limits.push(limit);
+    }
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -164,6 +177,7 @@ test("returning users can change the date window, read notes and reach the compl
   ).toBeVisible();
   await dashboard.getByRole("link", { name: "30 days" }).click();
   await expect(recent).toBeVisible();
+  expect(limits).toEqual([5, 5, 5]);
   const question = dashboard.getByTestId("ask-input");
   const draft = "Which decision was postponed?";
   await question.fill(draft);
@@ -177,10 +191,171 @@ test("returning users can change the date window, read notes and reach the compl
   await dashboard.getByRole("link", { name: "View all meetings" }).click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page).toHaveURL(/range=all/);
+  await expect.poll(() => limits.at(-1)).toBe(25);
   await page.getByTestId("nav-home").click();
   await expect(dashboard).toBeVisible();
   await expect(question).toHaveValue(draft);
   expect(errors).toEqual([]);
+});
+
+test("Home refills rows hidden by membership and keeps the five-meeting limit", async ({
+  page,
+}) => {
+  const pages: string[] = [];
+  const next = [1, 2, 3].map((n) => ({
+    ...unifiedRows()[0],
+    id: `next-${n}`,
+    meetingId: `meeting-${n}`,
+    meetingName: `Earlier planning ${n}`,
+  }));
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: [unifiedGuilds[0]] }),
+    "meetings.myList": (url) => {
+      const { cursor } = unifiedInput(url, "meetings.myList");
+      pages.push(cursor ?? "first");
+      return {
+        meetings: cursor ? next : unifiedRows(),
+        hasMore: true,
+        nextCursor: cursor ? "third" : "second",
+        discoveryComplete: false,
+      };
+    },
+  });
+  await page.goto("/portal");
+  const home = page.getByTestId("portal-home");
+  await expect(home.getByText("Earlier planning 2")).toBeVisible();
+  await expect(home.getByText("Earlier planning 3")).toHaveCount(0);
+  await expect(home.getByText("Community workshop")).toHaveCount(0);
+  await expect(home.getByText("Personal interview")).toBeVisible();
+  expect(pages).toEqual(["first", "second"]);
+});
+
+test("Home keeps a manually discovered meeting in reach after tab focus", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  let generation = 0;
+  let revision = 0;
+  const refill = Promise.withResolvers<void>();
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: unifiedGuilds }),
+    "meetings.myList": async (url) => {
+      const { cursor } = unifiedInput(url, "meetings.myList");
+      if (!cursor) generation++;
+      requests.push(cursor ?? "first");
+      if (cursor === "second-2") await refill.promise;
+      const found = cursor === "fourth-1" || cursor === "second-2";
+      const next = !cursor
+        ? "second"
+        : cursor.startsWith("second")
+          ? "third"
+          : "fourth";
+      return {
+        meetings: found
+          ? [
+              {
+                ...unifiedRows()[0],
+                meetingName:
+                  cursor === "second-2"
+                    ? "New meeting"
+                    : `Planning revision ${++revision}`,
+              },
+            ]
+          : [],
+        hasMore: !found,
+        nextCursor: found ? null : `${next}-${generation}`,
+        discoveryComplete: found,
+      };
+    },
+  });
+  await page.goto("/portal");
+  const list = page.getByRole("region", { name: "Recent meetings" });
+  const more = list.getByRole("button", { name: "Check more meetings" });
+  await more.click();
+  await expect.poll(() => requests.at(-1)).toBe("third-1");
+  await more.click();
+  await expect(list.getByText("Planning revision 1")).toBeVisible();
+  try {
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect.poll(() => requests.includes("second-2")).toBe(true);
+    await expect(list.getByText("Planning revision 2")).toBeVisible();
+  } finally {
+    refill.resolve();
+  }
+  await expect(list.getByText("New meeting", { exact: true })).toBeVisible();
+  await expect(list.getByText("Planning revision 2")).toHaveCount(0);
+  await expect(list.getByText("Planning revision 1")).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  expect(requests.slice(0, 4)).toEqual([
+    "first",
+    "second-1",
+    "third-1",
+    "fourth-1",
+  ]);
+  expect(requests.slice(4).sort()).toEqual(["first", "fourth-1", "second-2"]);
+});
+
+test("Home keeps the refreshed first page after rate limiting and retries only the missing meetings", async ({
+  page,
+}) => {
+  let refreshed = false;
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: unifiedGuilds }),
+    "meetings.myList": (url) => {
+      const data = unifiedBrowse(url);
+      if (!refreshed || !data.hasMore) return data;
+      return {
+        ...data,
+        meetings: [{ ...unifiedRows()[0], meetingName: "Updated planning" }],
+        nextCursor: "fresh-page",
+      };
+    },
+  });
+  let limited = true;
+  const requests: string[] = [];
+  await page.route("**/trpc/meetings.myList*", (route) => {
+    const { cursor } = unifiedInput(
+      new URL(route.request().url()),
+      "meetings.myList",
+    );
+    requests.push(cursor ?? "first");
+    if (cursor !== "fresh-page" || !limited) return route.fallback();
+    return route.fulfill({
+      status: 429,
+      json: [
+        {
+          error: {
+            message: "Rate limited",
+            code: -32029,
+            data: { code: "TOO_MANY_REQUESTS", httpStatus: 429 },
+          },
+        },
+      ],
+    });
+  });
+  await page.goto("/portal");
+  const list = page.getByRole("region", { name: "Recent meetings" });
+  await expect(list.getByText("Shared interview")).toBeVisible();
+  refreshed = true;
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  const retry = list.getByRole("button", {
+    name: "Retry loading more meetings",
+  });
+  await expect(retry).toBeEnabled({ timeout: 16000 });
+  await expect(list.getByText("Updated planning")).toBeVisible();
+  await expect(list.getByText("Engineering planning")).toHaveCount(0);
+  await expect(list.getByText("Shared interview")).toHaveCount(0);
+  const attempts = requests.length;
+  limited = false;
+  await retry.click();
+  await expect(list.getByText("Shared interview")).toBeVisible();
+  await expect(list.getByText("Updated planning")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(requests.slice(attempts)).toEqual(["fresh-page"]);
 });
 
 test("Ask starts across meetings even with a remembered server and keeps the draft when narrowed", async ({

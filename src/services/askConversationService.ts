@@ -1,7 +1,7 @@
 import { v4 as uuid } from "uuid";
 import { ALL_MEETINGS, type AskMeetingSelection } from "../types/ask";
 import { readAccountAskMeeting, resolveAskPrincipal } from "./askAccessService";
-import { runInBatches } from "../utils/runInBatches";
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import { answerQuestionService } from "./askService";
 import { getAskConversationRepository } from "../repositories/askConversationRepository";
 import type {
@@ -171,7 +171,7 @@ async function filterConversationList<T>(
   list: T[],
   canRead: (entry: T) => Promise<boolean>,
 ): Promise<T[]> {
-  const decisions = await runInBatches(list, 8, canRead);
+  const decisions = await mapWithConcurrency(list, 8, canRead);
   return list.filter((_, index) => decisions[index]);
 }
 
@@ -226,7 +226,7 @@ export async function listAskConversations(
   const { serverIds } = await resolveAskPrincipal(userId, guildId);
   const scopes =
     guildId === ALL_MEETINGS ? [ALL_MEETINGS, ...serverIds] : serverIds;
-  const lists = await runInBatches(scopes, 4, async (serverId) => {
+  const lists = await mapWithConcurrency(scopes, 4, async (serverId) => {
     const conversations = await repo.listConversations(userId, serverId);
     return conversations.map((conversation) => ({ ...conversation, serverId }));
   });

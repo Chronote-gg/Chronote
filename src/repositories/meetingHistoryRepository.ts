@@ -1,9 +1,5 @@
 import { PublicationArchiveConflict } from "../types/meetingPublication";
 import { marshall } from "@aws-sdk/util-dynamodb";
-import type {
-  MeetingBrowsePageOptions,
-  MeetingBrowsePage,
-} from "../types/meetingBrowse";
 import {
   inventoryGuildShareIndexMetadataPage,
   getGuildShareIndexMetadataStrong,
@@ -44,10 +40,7 @@ export type MeetingHistoryRepository = Pick<
 > & {
   inventoryGuildShareMetadataPage: typeof inventoryGuildShareIndexMetadataPage;
   getGuildShareMetadataStrong: typeof getGuildShareIndexMetadataStrong;
-  listByGuildTimestampPage: (
-    guildId: string,
-    options: MeetingBrowsePageOptions,
-  ) => Promise<MeetingBrowsePage<MeetingHistory>>;
+  listByGuildTimestampPage: typeof getMeetingHistoryTimestampPage;
   /** Create-only; fails if the row already exists. */
   write: (history: MeetingHistory) => Promise<void>;
   get: (
@@ -292,7 +285,12 @@ const mockRepository: MeetingHistoryRepository = {
           )
         : records;
     const items = remaining.slice(0, options.limit).map((record) => ({
-      record,
+      record: {
+        guildId: record.guildId,
+        channelId_timestamp: record.channelId_timestamp,
+        timestamp: record.timestamp,
+        meetingId: record.meetingId,
+      },
       cursorAfter: marshall({
         guildId: record.guildId,
         timestamp: record.timestamp,

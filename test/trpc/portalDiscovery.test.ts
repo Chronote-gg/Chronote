@@ -12,6 +12,7 @@ import { DiscordApiError } from "../../src/services/discordService";
 import { startAskApplicationRun } from "../../src/services/askApplicationService";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { listMcpServersForUser } from "../../src/services/mcpMeetingServers";
+import { resolvePortalMemberships } from "../../src/services/portalAudienceService";
 import {
   portalCandidates,
   createPortalDiscovery,
@@ -81,6 +82,40 @@ it.each(Object.entries(routes))(
     );
   },
 );
+
+it("fills free discovery slots behind a slow lookup and preserves server order", async () => {
+  const guilds = Array.from({ length: 8 }, (_, i) => ({
+    id: String(i),
+    name: "Server",
+  }));
+  const slow = Promise.withResolvers<void>();
+  let active = 0;
+  let peak = 0;
+  jest.mocked(readGuildPrincipal).mockImplementation(async ({ guildId }) => {
+    peak = Math.max(peak, ++active);
+    if (guildId === "0") await slow.promise;
+    else await Promise.resolve();
+    active--;
+    if (guildId === "1") return false;
+    if (guildId === "6") return null;
+    return currentMember();
+  });
+  const pending = resolvePortalMemberships(guilds, "user");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const started = jest.mocked(readGuildPrincipal).mock.calls.length;
+  slow.resolve();
+  const memberships = await pending;
+  expect(started).toBe(guilds.length);
+  expect(peak).toBe(4);
+  expect(memberships.map(({ id }) => id)).toEqual([
+    "0",
+    "2",
+    "3",
+    "4",
+    "5",
+    "7",
+  ]);
+});
 
 it("never grants access based on a cached list or retries a failure by probing every server", async () => {
   jest.mocked(readGuildPrincipal).mockResolvedValue(false);

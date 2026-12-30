@@ -276,20 +276,45 @@ export async function readMeetingNotesForUser(
     signal,
     readers?.read,
   );
-  const revision = meetingSearchSourceRevision(meeting);
-  const display = await createMeetingMentionReplacer(meeting);
-  const artifactAccess = await resolveMeetingArtifactAccess(meeting);
-  const title = await meetingTitle(meeting, principal.forAsk);
-  await authorizeMeetingSearchSource(
+  const { summary, display, revision } = await verifiedSummary(
     principal,
     input.meeting,
+    meeting,
+    signal,
+    readers,
+  );
+  return {
+    ...summary,
+    notes: display.toText(meeting.notes ?? ""),
+    notesRevision: revision,
+  };
+}
+
+// Use the same authorized row for filtering and rendering. Recheck the
+// revision and access after resolving display data, just before delivery.
+async function verifiedSummary(
+  principal: MeetingSearchPrincipal,
+  ref: MeetingRef,
+  meeting: MeetingHistory,
+  signal?: AbortSignal,
+  readers?: PageReaders,
+) {
+  const revision = meetingSearchSourceRevision(meeting);
+  const [display, artifactAccess, title] = await Promise.all([
+    createMeetingMentionReplacer(meeting),
+    resolveMeetingArtifactAccess(meeting),
+    meetingTitle(meeting, principal.forAsk),
+  ]);
+  await authorizeMeetingSearchSource(
+    principal,
+    ref,
     revision,
     "notes",
     signal,
     readers?.delivery,
   );
-  return {
-    meeting: input.meeting,
+  const summary = {
+    meeting: ref,
     title: display.toText(title),
     startedAt: meeting.timestamp,
     tags: meeting.tags ?? [],
@@ -297,12 +322,11 @@ export async function readMeetingNotesForUser(
     summary: meeting.summarySentence
       ? display.toText(meeting.summarySentence)
       : undefined,
-    notes: display.toText(meeting.notes ?? ""),
-    notesRevision: revision,
     transcriptAvailable:
       artifactAccess.transcriptAccessEnabled &&
       Boolean(meeting.transcriptS3Key || meeting.transcript),
   };
+  return { summary, display, revision };
 }
 const passageSchema = z.object({
   expiresAt: z.number(),
@@ -520,11 +544,16 @@ function nextSearchCursor(state: Cursor) {
     ? signConsentToken(state, secret())
     : null;
 }
+type PreviewDiscovery = {
+  limit: number;
+  access: McpMeetingAccessContext["accessContext"];
+};
 async function discover(
   principal: MeetingSearchPrincipal,
   state: Cursor,
   filters: MeetingSearchFilters,
   signal?: AbortSignal,
+  preview?: PreviewDiscovery,
 ) {
   signal?.throwIfAborted();
   if (state.pending.length || state.done) return;
@@ -532,7 +561,8 @@ async function discover(
     userId: principal.userId,
     mode: "accessible",
     range: "all",
-    limit: 25,
+    limit: preview?.limit ?? 25,
+    discoveryAccess: preview?.access,
     cursor: state.browse,
     eligibleGuildIds:
       principal.forAsk && principal.scope?.kind === "all"
@@ -562,21 +592,14 @@ async function readListedMeeting(
   try {
     const current = await canonical(principal, ref, signal, readers.read);
     if (!matches(current, filters)) return;
-    const hit = await readMeetingNotesForUser(
+    const { summary } = await verifiedSummary(
       principal,
-      { meeting: ref },
+      ref,
+      current,
       signal,
       readers,
     );
-    return {
-      meeting: hit.meeting,
-      title: hit.title,
-      startedAt: hit.startedAt,
-      tags: hit.tags,
-      archived: hit.archived,
-      summary: hit.summary,
-      transcriptAvailable: hit.transcriptAvailable,
-    };
+    return summary;
   } catch (error) {
     if (error instanceof MeetingSearchError && error.code === "not_available")
       return;
@@ -585,30 +608,32 @@ async function readListedMeeting(
 }
 export async function listMeetingsForUser(
   principal: MeetingSearchPrincipal,
-  input: { filters?: MeetingSearchFilters; pageSize?: number; cursor?: string },
+  input: {
+    filters?: MeetingSearchFilters;
+    pageSize?: number;
+    cursor?: string;
+    previewAccess?: McpMeetingAccessContext["accessContext"];
+  },
   signal?: AbortSignal,
 ) {
   const filters = parseFilters(input.filters);
   const limit = pageLimit(input.pageSize);
+  const preview = input.previewAccess && { limit, access: input.previewAccess };
   const state = restoreCursor(principal, input, ["list", filters, limit]);
   const meetings: Omit<MeetingSearchHit, "notes" | "notesRevision">[] = [];
   const readers = pageReaders(principal);
   const deadline = Date.now() + 10000;
   while (meetings.length < limit && Date.now() < deadline) {
-    await discover(principal, state, filters, signal);
-    const ref = state.pending.shift();
-    if (!ref) {
-      if (state.done) break;
-      continue;
-    }
-    const meeting = await readListedMeeting(
-      principal,
-      ref,
-      filters,
-      readers,
-      signal,
+    await discover(principal, state, filters, signal, preview);
+    const count = Math.min(preview ? 4 : 1, limit - meetings.length);
+    const refs = state.pending.splice(0, count);
+    if (!refs.length && state.done) break;
+    const results = await Promise.all(
+      refs.map((ref) =>
+        readListedMeeting(principal, ref, filters, readers, signal),
+      ),
     );
-    if (meeting) meetings.push(meeting);
+    for (const meeting of results) if (meeting) meetings.push(meeting);
   }
   return {
     meetings,

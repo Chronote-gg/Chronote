@@ -8,6 +8,11 @@ import type {
 import { dynamoDbClient, tableName } from "./dynamoClient";
 import { MEETING_NOT_DELETED_CONDITION } from "../utils/meetingDeletion";
 
+type HistoryPointer = Pick<
+  MeetingHistory,
+  "guildId" | "channelId_timestamp" | "timestamp" | "meetingId"
+>;
+
 async function readTimestampPage(
   query: QueryCommandInput,
   options: MeetingBrowsePageOptions,
@@ -30,10 +35,12 @@ async function readTimestampPage(
 export async function getMeetingHistoryTimestampPage(
   guildId: string,
   options: MeetingBrowsePageOptions,
-): Promise<MeetingBrowsePage<MeetingHistory>> {
+): Promise<MeetingBrowsePage<HistoryPointer>> {
   const query: QueryCommandInput = {
     TableName: tableName("MeetingHistoryTable"),
     IndexName: "GuildTimestampIndex",
+    // Only the strongly consistent lookup can supply meeting content or grants.
+    ProjectionExpression: "guildId, channelId_timestamp, #timestamp, meetingId",
     KeyConditionExpression:
       "guildId = :guildId AND #timestamp BETWEEN :start AND :end",
     // DynamoDB applies Limit before this filter, so keep reading until the
@@ -47,7 +54,7 @@ export async function getMeetingHistoryTimestampPage(
       ":end": options.endTimestamp,
     }),
   };
-  const items: MeetingBrowsePage<MeetingHistory>["items"] = [];
+  const items: MeetingBrowsePage<HistoryPointer>["items"] = [];
   let cursor = options.cursor;
   do {
     const result = await readTimestampPage(query, {
@@ -57,7 +64,7 @@ export async function getMeetingHistoryTimestampPage(
     });
     items.push(
       ...(result.Items ?? []).map((item) => ({
-        record: unmarshall(item) as MeetingHistory,
+        record: unmarshall(item) as HistoryPointer,
         cursorAfter: {
           guildId: item.guildId,
           timestamp: item.timestamp,

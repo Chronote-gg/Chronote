@@ -2,6 +2,7 @@
 import type { MeetingHistory } from "../../src/types/db";
 import type { MeetingBrowseFilters } from "../../src/types/meetingBrowse";
 import { ensureMcpMeetingAccess } from "../../src/services/mcpMeetingAccess";
+import { createPortalDiscovery } from "../../src/services/portalGuildDiscovery";
 import {
   listMcpServersForToken,
   listMcpMyMeetings,
@@ -12,6 +13,7 @@ import { getMeetingUserIndexRepository } from "../../src/repositories/meetingUse
 import {
   getGuildMemberCached,
   listBotGuildsCached,
+  listGuildRolesCached,
 } from "../../src/services/discordCacheService";
 import { ensureUserCanConnectChannel } from "../../src/services/discordPermissionsService";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
@@ -106,6 +108,135 @@ beforeEach(() => {
   jest.mocked(readServerAccessPolicy).mockResolvedValue(channelPolicy);
 });
 
+test("selecting a server skips unrelated memberships and user-index records", async () => {
+  const withPortal = createPortalDiscovery("123", async () => [
+    { id: "guild", name: "One" },
+    { id: "other", name: "Two" },
+  ]);
+  const participants = [{ id: "123", username: "actor" }];
+  save(
+    row("selected", { participants }),
+    row("unrelated", { participants, guildId: "other" }),
+    row("owned", { guildId: "personal:123", ownerUserId: "123" }),
+  );
+  const read = jest.spyOn(getMeetingHistoryRepository(), "get");
+  const scoped = {
+    ...browse,
+    scope: { kind: "guild" as const, serverId: "guild" },
+  };
+  const result = await withPortal(() => list({ browse: scoped }));
+  expect(result.meetings.map((item) => item.meetingId)).toEqual(["selected"]);
+  expect(read.mock.calls.map(([guild]) => guild)).toEqual(["guild"]);
+  expect(
+    jest.mocked(readGuildPrincipal).mock.calls.map(([input]) => input.guildId),
+  ).toEqual(["guild"]);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  expect((await withPortal(() => list({ browse: scoped }))).meetings).toEqual(
+    [],
+  );
+});
+
+test("a five-meeting preview reads each current meeting once across overlapping indexes", async () => {
+  const history = getMeetingHistoryRepository();
+  const read = jest.spyOn(history, "listByGuildTimestampPage");
+  const index = jest.spyOn(
+    getMeetingUserIndexRepository(),
+    "listByPrincipalTimestampPage",
+  );
+  const get = jest.spyOn(history, "get");
+  save(
+    ...Array.from({ length: 9 }, (_, i) =>
+      row(String(i), {
+        timestamp: new Date(Date.UTC(2026, 0, 1, i)).toISOString(),
+        participants: [{ id: "123", username: "actor" }],
+      }),
+    ),
+  );
+  const first = await list({ limit: 5 });
+  expect(first.meetings.map((item) => item.meetingId)).toEqual([
+    "8",
+    "7",
+    "6",
+    "5",
+    "4",
+  ]);
+  expect(get).toHaveBeenCalledTimes(5);
+  expect(read.mock.calls.map(([, options]) => options.limit)).toEqual([6]);
+  expect(index.mock.calls.map(([, options]) => options.limit)).toEqual([6, 6]);
+  expect(listGuildRolesCached).not.toHaveBeenCalled();
+  const second = await list({ limit: 5, cursor: first.nextCursor! });
+  expect(second.meetings.map((item) => item.meetingId)).toEqual([
+    "3",
+    "2",
+    "1",
+    "0",
+  ]);
+  expect(get).toHaveBeenCalledTimes(9);
+  expect(second.discoveryComplete).toBe(true);
+});
+
+test("checks a bounded batch in parallel without skipping denied rows or reading past the page", async () => {
+  const history = getMeetingHistoryRepository();
+  const load = history.get.bind(history);
+  let active = 0;
+  let peak = 0;
+  const get = jest
+    .spyOn(history, "get")
+    .mockImplementation(async (guild, key) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) =>
+        setTimeout(resolve, key.startsWith("9#") ? 10 : 0),
+      );
+      active--;
+      return load(guild, key);
+    });
+  save(
+    ...Array.from({ length: 10 }, (_, i) =>
+      row(String(i), {
+        timestamp: new Date(Date.UTC(2026, 0, 1, i)).toISOString(),
+      }),
+    ),
+  );
+  jest
+    .mocked(ensureUserCanConnectChannel)
+    .mockImplementation(
+      async ({ channelId }) => !["8", "6", "5"].includes(channelId),
+    );
+  const first = await list({ limit: 5 });
+  expect(first.meetings.map((meeting) => meeting.meetingId)).toEqual([
+    "9",
+    "7",
+    "4",
+    "3",
+    "2",
+  ]);
+  expect(peak).toBe(4);
+  expect(get).toHaveBeenCalledTimes(8);
+  const second = await list({ limit: 5, cursor: first.nextCursor! });
+  expect(second.meetings.map((meeting) => meeting.meetingId)).toEqual([
+    "1",
+    "0",
+  ]);
+});
+
+test("still resolves role mentions once per server in short descriptions", async () => {
+  jest
+    .mocked(listGuildRolesCached)
+    .mockResolvedValueOnce([
+      { id: "789", name: "Reviewers", permissions: "0" },
+    ]);
+  save(
+    row("one", { summarySentence: "Ask <@&789>." }),
+    row("two", { summarySentence: "<@&789> agreed." }),
+  );
+  const page = await list({ limit: 5 });
+  expect(page.meetings.map((item) => item.summarySentence)).toEqual([
+    "@Reviewers agreed.",
+    "Ask @Reviewers.",
+  ]);
+  expect(listGuildRolesCached).toHaveBeenCalledTimes(1);
+});
+
 test("continues beyond 1,001 denied candidates without false exhaustion", async () => {
   const read = jest.spyOn(
     getMeetingHistoryRepository(),
@@ -129,9 +260,10 @@ test("continues beyond 1,001 denied candidates without false exhaustion", async 
   expect(first.discoveryComplete).toBe(false);
   expect(get).toHaveBeenCalledTimes(1000);
   expect(read.mock.calls.length).toBeLessThanOrEqual(11);
-  expect(read.mock.calls.every(([, options]) => options.limit === 100)).toBe(
-    true,
-  );
+  expect(read.mock.calls[0][1].limit).toBe(26);
+  expect(
+    read.mock.calls.slice(1).every(([, options]) => options.limit === 100),
+  ).toBe(true);
   const second = await list({ cursor: first.nextCursor! });
   expect(second.meetings.map((item) => item.meetingId)).toEqual([
     "allowed-older",

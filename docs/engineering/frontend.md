@@ -10,7 +10,17 @@ The homepage shows recording limits without fetching prices. Both pricing links 
 
 After authentication, the account workspace can show Home and Ask while the server list loads. Home displays fresh, permission-checked meetings as soon as the list arrives. Once server discovery finishes, the portal also filters by current membership and invalidates the list on later membership changes. Server routes still wait for discovery. The session boundary keeps protected requests off until identity is confirmed.
 
-Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. The full short description wraps beside the title on wide screens and below it on narrow screens. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+Portal Home requests five recent meetings. If fewer than five remain visible and the server returned a cursor, Home fetches one extra page in a separate query. If both pages are empty, **Check more meetings** advances one page per click.
+
+Once a minute and when the tab regains focus, Home refreshes the preview and rechecks the current manual page in parallel. The server reauthorizes that page directly from its cursor. Each refresh reads at most three pages regardless of how far the user has browsed. New results in the preview take priority. Changing the date range clears the selected page.
+
+Home displays the first five visible rows. While a refresh reloads the extra page, Home keeps showing the previous one. If an extra request fails, Home keeps only the newly authorized rows and offers a retry. An expired cursor restarts the list on retry. Access denials and failed first-page refreshes hide previous results.
+
+My Meetings requests 25 per page and loads more on demand. Both views use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
+
+A server filter narrows Discord candidates before membership checks and skips unrelated user-index keys before reading meeting records. All meetings and Personal recordings still check shared-server grants. Ask's starting picker requests three records at a time and reuses membership lookups only during discovery. Reading and delivering the results use separate authorization passes. See [response time benchmarks](product-analytics.md#response-time-benchmarks) for the request and journey measurements.
+
+Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
 
 Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The signed-in workspace keeps separate drafts for Home and Ask. They share a draft only when the scope and conversation ID match. Home retains its selection across access failures and reloads history before enabling a reply. Changing scope or starting a new chat clears the selection.
 

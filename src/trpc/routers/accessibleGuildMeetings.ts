@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { ALL_MEETINGS } from "../../types/ask";
+import { mapWithConcurrency } from "../../utils/mapWithConcurrency";
 import {
   recentAccountMeetings,
   readAccountAskMeeting,
@@ -113,21 +114,21 @@ async function referenceSources(
   serverId: string,
 ): Promise<ReferenceSource[]> {
   if (serverId === ALL_MEETINGS) {
-    const sources: ReferenceSource[] = [];
-    for (const item of await recentAccountMeetings(ctx.user.id, 25)) {
+    const recent = await recentAccountMeetings(ctx.user.id, 25);
+    const sources = await mapWithConcurrency(recent, 4, async (item) => {
       const meeting = await readAccountAskMeeting(
         ctx.user.id,
         item,
         ctx.meetingAccessContext,
       );
-      if (!meeting) continue;
+      if (!meeting) return;
       const channel =
         item.ownershipScope === "guild" && item.channelName !== item.channelId
           ? item.channelName
           : undefined;
-      sources.push({ meeting, channel });
-    }
-    return sources;
+      return { meeting, channel };
+    });
+    return sources.filter((source) => source !== undefined);
   }
   const { allowedMeetings, channelMap } = await readAccessibleGuildMeetings(
     ctx,

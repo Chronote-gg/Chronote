@@ -3,6 +3,7 @@ import type {
   MeetingBrowsePage,
   MeetingBrowsePageOptions,
 } from "../types/meetingBrowse";
+import { mapWithConcurrency } from "../utils/mapWithConcurrency";
 import {
   meetingBrowseSourceSchema,
   type MeetingBrowseCursorPayload,
@@ -53,6 +54,8 @@ class MeetingBrowseCollector {
   private examined = 0;
   private reads = 0;
   private best: MeetingHistory[] = [];
+  private readonly checked = new Set<string>();
+  private readonly batch: MeetingBrowseLookup[] = [];
   private readonly state: MeetingBrowseCursorPayload;
   private readonly limit: number;
   constructor(private readonly input: CollectorInput) {
@@ -60,11 +63,13 @@ class MeetingBrowseCollector {
     this.limit = input.limit;
   }
   private async restorePending() {
-    for (const key of this.state.pending) {
-      this.examined++;
-      const record = await this.input.authorize(key);
-      if (record) this.best.push(record);
-    }
+    this.examined += this.state.pending.length;
+    const records = await mapWithConcurrency(
+      this.state.pending,
+      STORAGE_READ_CONCURRENCY,
+      this.input.authorize,
+    );
+    this.best = records.filter((record) => record !== undefined);
     this.state.pending = [];
     // Revocation can remove the best keys saved in a truncated tie. The unseen
     // runners-up may outrank the remaining scan tail, so rebuild before emitting.
@@ -87,7 +92,12 @@ class MeetingBrowseCollector {
       const page = await this.input.read(source, {
         startTimestamp: this.state.startTimestamp,
         endTimestamp: this.state.endTimestamp,
-        limit: STORAGE_PAGE_LIMIT,
+        // One extra timestamp lets us close the final tie without another
+        // read. Keep large follow-up reads for sparse or heavily filtered pages.
+        limit:
+          source.checkpoint || this.state.legacy
+            ? STORAGE_PAGE_LIMIT
+            : Math.min(this.limit + 1, STORAGE_PAGE_LIMIT),
         cursor: source.checkpoint,
       });
       this.pages.set(index, page);
@@ -102,24 +112,17 @@ class MeetingBrowseCollector {
     return true;
   }
   private async fronts() {
-    for (
-      let index = 0;
-      index < this.state.sources.length;
-      index += STORAGE_READ_CONCURRENCY
-    ) {
-      const ready = await Promise.all(
-        this.state.sources
-          .slice(index, index + STORAGE_READ_CONCURRENCY)
-          .map((_, offset) => this.loadFront(index + offset)),
-      );
-      if (ready.includes(false)) return false;
-    }
-    return true;
+    const missing = this.state.sources.flatMap((source, index) =>
+      source.exhausted || this.pages.get(index)?.items.length ? [] : [index],
+    );
+    const ready = await mapWithConcurrency(
+      missing,
+      STORAGE_READ_CONCURRENCY,
+      (index) => this.loadFront(index),
+    );
+    return !ready.includes(false);
   }
-  private emitTie(tie: BrowseTie) {
-    this.best.sort(compare);
-    const remaining = this.limit - this.output.length;
-    const selected = this.best.slice(0, remaining);
+  private emit(selected: MeetingHistory[]) {
     this.output.push(...selected);
     const last = selected.at(-1);
     if (last)
@@ -127,12 +130,21 @@ class MeetingBrowseCollector {
         timestamp: last.timestamp,
         identity: identity(last),
       };
+  }
+  private async emitTie(tie: BrowseTie) {
+    // Small groups can share a batch while they all fit on the page. Once a
+    // group has verified rows, finish ranking it before advancing to older rows.
+    if (this.best.length || tie.overflow) await this.flushBatch();
+    this.best.sort(compare);
+    const remaining = this.limit - this.output.length;
+    this.emit(this.best.slice(0, remaining));
     if (tie.overflow || this.best.length > remaining) {
       this.state.sources = tie.starts;
       this.pages.clear();
     }
     this.state.tie = undefined;
     this.best = [];
+    this.checked.clear();
     return this.output.length >= this.limit || this.examined >= WORK_BUDGET;
   }
   private advance(next: FrontierHead) {
@@ -146,14 +158,35 @@ class MeetingBrowseCollector {
     page.items.shift();
     if (!page.items.length && !page.nextCursor) source.exhausted = true;
   }
-  private async accept(key: MeetingBrowseLookup, tie: BrowseTie) {
-    const record = await this.input.authorize(key);
+  private async accept(key: MeetingBrowseLookup) {
+    // A user index and a guild index can point at the same meeting. Only
+    // deduplicate within this timestamp and this request, never across pages.
+    const id = identity(key);
+    if (this.checked.has(id)) return;
+    this.checked.add(id);
+    this.batch.push(key);
     if (
-      !record ||
-      !this.pastWatermark(record) ||
-      this.best.some((item) => identity(item) === identity(record))
+      this.batch.length >= STORAGE_READ_CONCURRENCY ||
+      this.output.length + this.batch.length >= this.limit
     )
-      return;
+      await this.flushBatch();
+  }
+  private async flushBatch() {
+    if (!this.batch.length) return;
+    const records = await Promise.all(
+      this.batch.splice(0).map(this.input.authorize),
+    );
+    const closed: MeetingHistory[] = [];
+    const tie = this.state.tie;
+    for (const record of records) {
+      if (!record || !this.pastWatermark(record)) continue;
+      if (tie && record.timestamp === tie.timestamp) this.retain(record, tie);
+      else closed.push(record);
+    }
+    this.emit(closed.sort(compare));
+  }
+  private retain(record: MeetingHistory, tie: BrowseTie) {
+    if (this.best.some((item) => identity(item) === identity(record))) return;
     this.best.push(record);
     this.best.sort(compare);
     if (this.best.length > this.limit + 1) {
@@ -189,7 +222,7 @@ class MeetingBrowseCollector {
         ({ item }) => item.record.timestamp === tie.timestamp,
       );
       if (!next) {
-        if (this.emitTie(tie)) break;
+        if (await this.emitTie(tie)) break;
         continue;
       }
       if (this.examined >= WORK_BUDGET) break;
@@ -197,8 +230,9 @@ class MeetingBrowseCollector {
       this.examined++;
       const key = next.item.record;
       if (!this.pastWatermark(key)) continue;
-      await this.accept(key, tie);
+      await this.accept(key);
     }
+    await this.flushBatch();
     this.state.pending = this.best.map(lookup);
     const discoveryComplete =
       !this.state.tie && this.state.sources.every((source) => source.exhausted);
