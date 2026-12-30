@@ -114,6 +114,9 @@ export const ChaptersMobile: Story = {
     );
     const drawer = within(dialog);
     const audio = await drawer.findByRole("region", { name: "Meeting audio" });
+    const chapters = within(audio).getByText("Chapters (2)");
+    await expect(chapters.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(chapters);
     const chapter = await drawer.findByRole("heading", {
       name: "Review handoff",
     });

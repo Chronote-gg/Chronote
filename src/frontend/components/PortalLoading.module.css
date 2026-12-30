@@ -1,0 +1,77 @@
+.page,
+.meetings,
+.conversation,
+.composer {
+  width: 100%;
+  min-width: 0;
+}
+.page {
+  max-width: 960px;
+  margin: 12px auto;
+  align-self: flex-start;
+}
+.blocks {
+  color: var(--mantine-color-dimmed);
+  opacity: 0.17;
+}
+.blocks span {
+  display: block;
+  height: 12px;
+  border-radius: 5px;
+  background: currentColor;
+}
+.blocks .heading {
+  width: min(50%, 212px);
+  height: 25px;
+  margin-bottom: 23px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 62px;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 62px;
+  padding: 8px;
+  border-top: 1px solid currentColor;
+}
+.row span:first-child {
+  height: 30px;
+  border-radius: 50%;
+}
+.row span:nth-child(2) {
+  width: min(86%, 230px);
+}
+.row:nth-child(even) span:nth-child(2) {
+  width: min(65%, 165px);
+}
+.blocks .input {
+  height: 158px;
+  border: 1px solid currentColor;
+  background: transparent;
+  border-radius: 20px;
+}
+.page .input {
+  margin-top: 20px;
+}
+.conversation span {
+  margin: 12px 0;
+}
+.blocks .question {
+  margin: 4px 0 28px auto;
+  width: 45%;
+  height: 40px;
+  border-radius: 16px;
+}
+.blocks .short {
+  width: 65%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .blocks {
+    animation: pulse 1.35s ease-in-out infinite alternate;
+  }
+}
+@keyframes pulse {
+  to {
+    opacity: 0.28;
+  }
+}

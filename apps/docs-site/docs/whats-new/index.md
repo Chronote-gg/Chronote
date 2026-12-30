@@ -7,6 +7,11 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ## 2026
 
+### Quick chat and meeting summaries (December 29)
+
+- Ask a question on **Home** and keep the conversation there. Choose **Open full conversation** to continue in **Ask** with your draft intact.
+- Saved meetings open with the summary first. Expand **Chapters** under **Audio** to find a specific part of the recording.
+
 ### Finding a meeting and comparing plans (December 28)
 
 - If you're signed in, [Chronote](https://chronote.gg/) opens your recent meetings. Ask a question across meetings you can access, or choose a server to narrow your search and chat history.

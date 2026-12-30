@@ -47,6 +47,10 @@ for (const width of [390, 1280]) {
         : libraryPage.drawerContent();
     const player = drawer.locator("audio");
     await expect(player).toHaveJSProperty("paused", true);
+    const chapters = drawer.locator("details").filter({ hasText: "Chapters" });
+    await expect(chapters).not.toHaveAttribute("open", "");
+    await expect(drawer.getByTestId("meeting-summary")).toBeInViewport();
+    await chapters.locator("summary").click();
     const longMessage = drawer.locator('[data-event-id="chapter-chat-0"]');
     await expect(longMessage).toContainText("https://example.com/plan/");
     for (const container of [longMessage, libraryPage.drawerContent()]) {
@@ -129,6 +133,7 @@ test("switching from fullscreen to mobile clears playback for the replaced playe
   await libraryPage.openFirstMeeting();
   const drawer = libraryPage.drawer();
   const audio = drawer.locator("audio");
+  await drawer.locator("summary").filter({ hasText: "Chapters" }).click();
   const seek = drawer.getByRole("button", { name: /^Review handoff/ });
   await expect(seek).toHaveAccessibleDescription("Seek to chapter in audio");
   await seek.click();
@@ -145,6 +150,7 @@ test("switching from fullscreen to mobile clears playback for the replaced playe
     .click();
   await expect(audio).toHaveJSProperty("paused", true);
   await libraryPage.drawerFullscreenToggle().click();
+  await drawer.locator("summary").filter({ hasText: "Chapters" }).click();
   await audio.evaluate((element: HTMLAudioElement) => {
     element.playbackRate = 0.25;
   });
@@ -418,14 +424,16 @@ test("open portal navigation keeps long sources readable on phones and desktop",
     [320, 200, 320],
     [390, 100, 390],
     [390, 200, 390],
-    [1280, 100, 300],
-    [1280, 200, 512],
+    [1280, 100, 256],
+    [1280, 200, 461],
   ]) {
     await page.setViewportSize({ width, height: 844 });
     await page.evaluate((size) => {
       document.documentElement.style.fontSize = `${size}%`;
     }, text);
-    await expect(nav).toHaveCSS("width", `${navWidth}px`);
+    await expect
+      .poll(async () => Math.round((await nav.boundingBox())?.width ?? 0))
+      .toBe(navWidth);
     await label.scrollIntoViewIfNeeded();
     await expect(label).toBeInViewport({ ratio: 0.99 });
     expect(

@@ -30,9 +30,15 @@ export const trpcClient = trpc.createClient({
           methodOverride: "POST",
           fetch: authenticatedFetch,
         }),
-        // History checks every saved source. Keep it out of the batch that opens a chat.
+        // A batch waits for its slowest operation. Discovery must not hold up Ask.
         false: splitLink({
-          condition: (op) => op.path === "ask.listConversations",
+          condition: (op) =>
+            [
+              "ask.listConversations",
+              "ask.settings",
+              "meetings.myList",
+              "servers.listEligible",
+            ].includes(op.path),
           true: httpBatchLink({
             url: trpcUrl,
             fetch: authenticatedFetch,

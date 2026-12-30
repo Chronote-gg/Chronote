@@ -11,13 +11,13 @@ import {
   setConfigOverrideForScope,
 } from "../../services/configOverridesService";
 import { normalizeTags, parseTags } from "../../utils/tags";
-import { ensureBotPresence } from "./ensureBotPresence";
+import { requireBotInGuild } from "./ensureBotPresence";
 import { manageGuildProcedure, router } from "../trpc";
 
 const get = manageGuildProcedure
   .input(z.object({ serverId: z.string() }))
-  .query(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+  .query(async ({ input }) => {
+    await requireBotInGuild(input.serverId);
     const snapshot = await resolveConfigSnapshot({ guildId: input.serverId });
     const contextValue =
       getSnapshotString(snapshot, SERVER_CONTEXT_KEYS.context, {
@@ -99,7 +99,7 @@ const set = manageGuildProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+    await requireBotInGuild(input.serverId);
     const scope = { scope: "server", guildId: input.serverId } as const;
     const tasks: Promise<void>[] = [];
     const queueOverride = (
@@ -151,8 +151,8 @@ const set = manageGuildProcedure
 
 const clear = manageGuildProcedure
   .input(z.object({ serverId: z.string() }))
-  .mutation(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+  .mutation(async ({ input }) => {
+    await requireBotInGuild(input.serverId);
     const scope = { scope: "server", guildId: input.serverId } as const;
     await Promise.all(
       Object.values(SERVER_CONTEXT_KEYS).map((key) =>

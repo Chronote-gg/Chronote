@@ -1,6 +1,8 @@
 import { useDisclosure } from "@mantine/hooks";
+import { Suspense } from "react";
 import { Outlet, useRouterState, useSearch } from "@tanstack/react-router";
 import { ProtectedSessionBoundary } from "../components/ProtectedSessionBoundary";
+import { PortalLoading } from "../components/PortalLoading";
 import { useAuth } from "../contexts/AuthContext";
 import { useGuildContext } from "../contexts/GuildContext";
 import { MeetingBrowseProvider } from "../contexts/MeetingBrowseContext";
@@ -13,14 +15,18 @@ export default function PortalLayout() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (pathname.startsWith("/portal/meetings/")) {
-    return (
-      <ProtectedSessionBoundary>
-        <Outlet />
-      </ProtectedSessionBoundary>
-    );
-  }
-  return <PortalWorkspace pathname={pathname} />;
+  const { actorKey } = useAuth();
+  return (
+    <AskDraftProvider key={actorKey}>
+      {pathname.startsWith("/portal/meetings/") ? (
+        <ProtectedSessionBoundary>
+          <Outlet />
+        </ProtectedSessionBoundary>
+      ) : (
+        <PortalWorkspace pathname={pathname} />
+      )}
+    </AskDraftProvider>
+  );
 }
 
 function usePortalBrowse(pathname: string) {
@@ -42,7 +48,6 @@ function PortalWorkspace({ pathname }: { pathname: string }) {
     state: authState,
     loading: authLoading,
     protectedQueriesReady,
-    actorKey,
   } = useAuth();
   const { loading: guildLoading } = useGuildContext();
   const visualMode = useVisualMode();
@@ -50,6 +55,7 @@ function PortalWorkspace({ pathname }: { pathname: string }) {
     authState !== "unauthenticated" &&
     !pathname.startsWith("/portal/select-server");
   const isServerWorkspace = pathname.startsWith("/portal/server/");
+  const accountChat = /^\/portal(?:\/ask)?\/?$/.test(pathname);
   const ask = /^\/portal\/(?:server\/[^/]+\/)?ask\/?$/.test(pathname);
   const useInnerScroll = !visualMode && ask;
   const headerContext = !showNavbar
@@ -59,10 +65,7 @@ function PortalWorkspace({ pathname }: { pathname: string }) {
       : "portal-personal";
 
   const ready =
-    authState === "authenticated" &&
-    !authLoading &&
-    protectedQueriesReady &&
-    !guildLoading;
+    authState === "authenticated" && !authLoading && protectedQueriesReady;
   const shell = (
     <PortalShell
       pathname={pathname}
@@ -76,14 +79,10 @@ function PortalWorkspace({ pathname }: { pathname: string }) {
       onNavbarClose={navbarHandlers.close}
       headerContext={headerContext}
     >
-      <ProtectedSessionBoundary loading={guildLoading}>
-        {ask ? (
-          <AskDraftProvider key={actorKey}>
-            <Outlet />
-          </AskDraftProvider>
-        ) : (
+      <ProtectedSessionBoundary loading={guildLoading && !accountChat}>
+        <Suspense fallback={<PortalLoading />}>
           <Outlet />
-        )}
+        </Suspense>
       </ProtectedSessionBoundary>
     </PortalShell>
   );

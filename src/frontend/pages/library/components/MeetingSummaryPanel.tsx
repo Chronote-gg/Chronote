@@ -6,21 +6,18 @@ import {
 } from "../../../../utils/meetingCaptureNotice";
 import {
   ActionIcon,
-  Box,
   Divider,
   Group,
   Menu,
   ScrollArea,
   Stack,
   Text,
-  ThemeIcon,
   Tooltip,
 } from "@mantine/core";
 import {
   IconCopy,
   IconFileImport,
   IconExternalLink,
-  IconNote,
   IconPencil,
   IconSparkles,
   IconUpload,
@@ -83,6 +80,23 @@ const ProcessingNotice = ({ processing, notes }: ProcessingNoticeProps) => {
     </Text>
   );
 };
+
+function SummaryNotices(props: MeetingCapturePresentation & { notes: string }) {
+  const { recovery, recoveryNotice, processing, notes } = props;
+  const recovered =
+    recovery?.disposition === "done" && recovery.outcome === "completed";
+  const notice = props.captureNotice ?? formatMeetingCaptureNotice(props);
+  return (
+    <>
+      <MeetingCaptureNotice
+        {...props}
+        captureNotice={notice}
+        recoveryNotice={recovered ? undefined : recoveryNotice}
+      />
+      {!notice && <ProcessingNotice processing={processing} notes={notes} />}
+    </>
+  );
+}
 
 type ActionStateProps = Pick<
   MeetingSummaryPanelProps,
@@ -148,13 +162,13 @@ export function MeetingSummaryPanel({
     ? {
         display: "flex",
         flexDirection: "column",
-        flex: 1,
-        minHeight: "12rem",
+        flex: "0 0 auto",
+        maxHeight: "max(16rem, 62dvh)",
       }
     : {};
   const summaryBody = (
     <>
-      <MeetingCaptureNotice
+      <SummaryNotices
         capture={capture}
         captureCoverage={captureCoverage}
         captureNotice={captureNotice}
@@ -163,23 +177,27 @@ export function MeetingSummaryPanel({
         processing={processing}
         notes={notes}
       />
-      {!(
-        captureNotice ?? formatMeetingCaptureNotice({ capture, processing })
-      ) ? (
-        <ProcessingNotice processing={processing} notes={notes} />
-      ) : null}
-      <MarkdownBody content={summary} compact dimmed />
-      <Box style={{ position: "relative" }}>
-        <Divider my="sm" />
-        <Group
-          justify="flex-end"
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "50%",
-            transform: "translateY(-50%)",
-          }}
-        >
+      {summary && <MarkdownBody content={summary} compact />}
+      {summary && notes && <Divider />}
+      {notes && <MarkdownBody content={notes} />}
+    </>
+  );
+  const summaryContent = <Stack gap="xs">{summaryBody}</Stack>;
+
+  return (
+    <Surface
+      p="sm"
+      data-testid="meeting-summary"
+      style={{
+        ...panelStyle,
+        ...style,
+      }}
+    >
+      <Group gap="xs" mb={6} justify="space-between" align="center" wrap="wrap">
+        <Text component="h2" m={0} fw={650} size="lg">
+          Summary
+        </Text>
+        <Group gap={4} align="center" wrap="nowrap">
           <Tooltip label="Copy summary">
             <ActionIcon
               variant="subtle"
@@ -187,43 +205,10 @@ export function MeetingSummaryPanel({
               onClick={onCopySummary}
               disabled={disabled.copy}
               aria-label="Copy summary as Markdown"
-              size="sm"
             >
               <IconCopy size={14} />
             </ActionIcon>
           </Tooltip>
-        </Group>
-      </Box>
-      <MarkdownBody content={notes} />
-    </>
-  );
-  const summaryContent = <Stack gap="sm">{summaryBody}</Stack>;
-
-  return (
-    <Surface
-      p="md"
-      style={{
-        ...panelStyle,
-        ...style,
-      }}
-    >
-      <Group
-        gap="sm"
-        mb="xs"
-        justify="space-between"
-        align="center"
-        wrap="wrap"
-      >
-        <Group gap="xs">
-          <ThemeIcon variant="light" color="brand">
-            <IconNote size={16} />
-          </ThemeIcon>
-          <Text fw={600}>Summary</Text>
-        </Group>
-        <Group gap="xs" align="center" wrap="wrap">
-          <Text size="xs" c="dimmed">
-            Was this summary helpful?
-          </Text>
           <ActionIcon
             variant={summaryFeedback === "up" ? "light" : "subtle"}
             color={summaryFeedback === "up" ? "teal" : "gray"}
@@ -299,9 +284,9 @@ export function MeetingSummaryPanel({
       </Group>
       {scrollable ? (
         <ScrollArea
-          style={{ flex: 1, minHeight: 0 }}
+          style={{ flex: "0 1 auto", minHeight: 0 }}
           offsetScrollbars
-          type="always"
+          type="auto"
           scrollbarSize={10}
           data-testid="meeting-summary-scroll"
           viewportProps={summaryViewportProps}

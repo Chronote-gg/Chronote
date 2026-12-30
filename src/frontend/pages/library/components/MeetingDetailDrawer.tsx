@@ -1,4 +1,5 @@
 import { MeetingUpdateDeliveryRow } from "./MeetingUpdateDeliveryRow";
+import shell from "../../../layouts/PortalShell.module.css";
 import { useEffect, useRef, useState } from "react";
 import { withMeetingCaptureNotice } from "../../../../utils/meetingCaptureNotice";
 import { useSearch } from "@tanstack/react-router";
@@ -10,7 +11,6 @@ import {
   Loader,
   Stack,
   Text,
-  ThemeIcon,
   useComputedColorScheme,
   useMantineTheme,
 } from "@mantine/core";
@@ -94,15 +94,15 @@ function summaryText(
   detail: MeetingDetailInput | null,
   displayStatus: ReturnType<typeof useMeetingDetail>["displayStatus"],
 ) {
-  if (displayStatus !== "unavailable") {
-    return { summary: meeting.summary, notes: meeting.notes };
+  const notes = detail?.notes ?? "";
+  const summary = detail?.summarySentence?.trim() ?? "";
+  if (!notes.trim() && !summary && displayStatus !== "unavailable") {
+    return { summary: "", notes: meeting.notes };
   }
+  // The list preview can be an excerpt from the notes themselves.
   return {
-    summary:
-      !detail?.notes?.trim() && !detail?.summarySentence?.trim()
-        ? ""
-        : meeting.summary,
-    notes: detail?.notes ?? "",
+    summary: notes.trimStart().startsWith(summary) ? "" : summary,
+    notes,
   };
 }
 
@@ -140,7 +140,7 @@ function useDrawerLayout(fullScreen: boolean) {
     mobile,
     compact,
     size: compact ? "xl" : "100%",
-    offset: mobile ? 0 : theme.spacing.sm,
+    offset: mobile ? 0 : 8,
     stackStyle: mobile ? undefined : { flex: 1, minHeight: 0 },
   };
 }
@@ -578,11 +578,9 @@ export default function MeetingDetailDrawer({
     );
 
     const attendeesSection = (
-      <Surface p="md">
-        <Group gap="xs" mb="xs">
-          <ThemeIcon variant="light" color="cyan">
-            <IconUsers size={16} />
-          </ThemeIcon>
+      <Surface p="sm">
+        <Group gap={6} mb={4}>
+          <IconUsers size={16} />
           <Text fw={600}>Attendees</Text>
         </Group>
         <Text size="sm" c="dimmed">
@@ -595,9 +593,9 @@ export default function MeetingDetailDrawer({
       <>
         <MeetingUpdateDeliveryRow
           meeting={meeting}
-          resolveDelivery={deliveryFeedback.resolveDelivery}
+          feedback={deliveryFeedback}
         />
-        <Stack gap="md" style={layout.stackStyle}>
+        <Stack gap="xs" style={layout.stackStyle}>
           {liveStreamEnabled ? (
             <MeetingDetailStreamNotice
               status={liveStream.status}
@@ -678,15 +676,19 @@ export default function MeetingDetailDrawer({
         />
       }
       data-testid="meeting-drawer"
+      classNames={{ content: shell.workspace }}
+      padding="sm"
       styles={{
         content: {
-          backgroundColor: isDark ? theme.colors.dark[7] : theme.white,
+          backgroundColor: isDark ? "#0c1020" : theme.white,
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
         },
         header: {
-          backgroundColor: isDark ? theme.colors.dark[7] : theme.white,
+          backgroundColor: isDark ? "#0c1020" : theme.white,
+          minHeight: 46,
+          paddingBlock: 8,
         },
         body: {
           flex: 1,

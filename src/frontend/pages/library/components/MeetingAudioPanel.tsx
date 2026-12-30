@@ -1,9 +1,8 @@
 import { meetingAudioSource } from "../../../services/meetingAudioSource";
 import { useRef, useState, type RefObject } from "react";
-import { Button, Divider, Group, Stack, Text, ThemeIcon } from "@mantine/core";
+import { Button, Group, Stack, Text } from "@mantine/core";
 import type { MeetingChapter } from "../../../../types/meetingChapters";
 import { formatElapsedSeconds } from "../../../../utils/time";
-import { IconMicrophone } from "@tabler/icons-react";
 import Surface from "../../../components/Surface";
 import {
   ChapterPlaybackButton,
@@ -44,25 +43,17 @@ export function MeetingAudioPanel({
     ({ seconds }) => seconds <= position,
   );
   return (
-    <Surface p="md" tone="soft">
-      <Group gap="sm" align="center" wrap="wrap">
-        <ThemeIcon variant="light" color="cyan">
-          <IconMicrophone size={16} />
-        </ThemeIcon>
-        <Stack gap={0}>
-          <Text fw={600}>Audio</Text>
-          <Text size="sm" c="dimmed">
-            Playback for the full recording.
-          </Text>
-        </Stack>
-      </Group>
-      <Divider my="sm" />
+    <Surface p="sm" tone="soft" data-testid="meeting-audio">
+      <Text fw={600} size="sm" mb={4}>
+        Audio
+      </Text>
       {!accessEnabled ? (
         <Text size="sm" c="dimmed">
           Audio recording access is disabled for this server.
         </Text>
       ) : audioUrl ? (
         <audio
+          aria-label="Meeting recording"
           ref={playerRef}
           onDurationChange={(event) => {
             const length = event.currentTarget.duration;
@@ -92,7 +83,7 @@ export function MeetingAudioPanel({
             onPlaybackTimeChange?.(null);
           }}
           onError={() => onPlaybackTimeChange?.(null)}
-          style={{ width: "100%" }}
+          style={{ width: "100%", height: 38, display: "block" }}
           {...meetingAudioSource(audioUrl)}
         />
       ) : (
@@ -101,14 +92,20 @@ export function MeetingAudioPanel({
         </Text>
       )}
       {accessEnabled && audioUrl && chapters.length > 0 ? (
-        <Stack gap="xs" mt="md">
-          <Text component="h3" size="sm" fw={600}>
-            Chapters
+        <details key={audioUrl}>
+          <Text
+            component="summary"
+            size="sm"
+            fw={600}
+            pt="xs"
+            style={{ cursor: "pointer" }}
+          >
+            Chapters ({chapters.length})
           </Text>
           <Stack
             component="ul"
             aria-label="Chapters"
-            gap={4}
+            gap={0}
             m={0}
             p={0}
             style={{ listStyle: "none" }}
@@ -129,7 +126,7 @@ export function MeetingAudioPanel({
                   }
                   rightSection={formatElapsedSeconds(chapter.seconds)}
                   styles={{
-                    root: { minHeight: 36, height: "auto", paddingBlock: 6 },
+                    root: { minHeight: 32, height: "auto", padding: "4px 8px" },
                     inner: { height: "auto" },
                     label: {
                       display: "block",
@@ -165,7 +162,7 @@ export function MeetingAudioPanel({
               </Group>
             ))}
           </Stack>
-        </Stack>
+        </details>
       ) : null}
     </Surface>
   );

@@ -2,7 +2,7 @@
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: var(--mantine-radius-md);
   text-align: left;
 }
@@ -11,7 +11,7 @@
 }
 .row[aria-current] {
   background: var(--mantine-primary-color-light);
-  box-shadow: inset 3px 0 var(--mantine-primary-color-filled);
+  color: var(--mantine-color-anchor);
 }
 .meta {
   display: flex;
@@ -35,4 +35,15 @@
 }
 .meta :global(.mantine-Badge-root) {
   flex-shrink: 0;
+}
+.tabs {
+  background: var(--surface-soft);
+}
+.tabs :global(.mantine-SegmentedControl-indicator) {
+  background: var(--surface-panel);
+  box-shadow: none;
+}
+.tabs :global(.mantine-SegmentedControl-label) {
+  padding-inline: 5px;
+  font-weight: 550;
 }

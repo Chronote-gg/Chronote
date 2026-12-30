@@ -8,7 +8,11 @@ At `/`, the router waits for the initial identity check and sends authenticated 
 
 The homepage shows recording limits without fetching prices. Both pricing links open `/upgrade` with purchase source `homepage_pricing`. Signed-out visitors see public monthly and annual prices and introductory terms. Once signed in, a server's billing response determines its offer. A public quote cannot authorize checkout.
 
+After authentication, the account workspace can show Home and Ask while the server list loads. Separate requests let Ask settings, history and recent meetings finish independently. Server routes still wait for server discovery. The session boundary keeps protected requests off until identity is confirmed.
+
 Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+
+Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The in-memory draft belongs to the signed-in actor. A lost connection can resume a saved answer. A confirmed interruption requires the user to resend.
 
 The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.
 

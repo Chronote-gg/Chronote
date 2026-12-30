@@ -101,7 +101,9 @@ export function createAskRunService({
   function launch(initial: AskRunRecord) {
     const controller = new AbortController();
     let record = initial;
-    let pendingText = "";
+    // Each snapshot replaces the full stream, even if the previous write
+    // succeeded but its acknowledgement was lost.
+    let streamedText = initial.snapshot.text;
     let streamSources: Map<string, MeetingRef> | undefined;
     let activity: string | undefined;
     let queue: Promise<unknown> = Promise.resolve();
@@ -129,7 +131,6 @@ export function createAskRunService({
       output?: AskRunExecutionResult,
     ) {
       await assertOwnership();
-      const textToSave = pendingText;
       const next: AskRunRecord = {
         ...record,
         version: record.version + 1,
@@ -138,9 +139,7 @@ export function createAskRunService({
         snapshot: {
           ...record.snapshot,
           status,
-          text: output
-            ? output.result.answer
-            : record.snapshot.text + textToSave,
+          text: output ? output.result.answer : streamedText,
           streamSources: streamSources && [...streamSources.values()],
           activity: isAskRunActive(status) ? activity : undefined,
           result: output?.result,
@@ -152,14 +151,22 @@ export function createAskRunService({
         throw new Error("Ask run ownership lost");
       }
       record = next;
-      pendingText = pendingText.slice(textToSave.length);
     }
     let polling = false;
     const timer = setInterval(() => {
+      if (controller.signal.aborted || record.leaseExpiresAt <= now()) {
+        clearInterval(timer);
+        controller.abort();
+        return;
+      }
       if (polling) return;
       polling = true;
       void serialize(() => save("running"))
-        .catch(() => controller.abort())
+        .catch(() => {
+          // A missed heartbeat can be retried on the next tick. Ownership
+          // checks and conditional writes still fence a stopped or expired run.
+          if (record.leaseExpiresAt <= now()) controller.abort();
+        })
         .finally(() => {
           polling = false;
         });
@@ -176,7 +183,7 @@ export function createAskRunService({
           privateState,
           signal: controller.signal,
           onTextDelta(text) {
-            if (!controller.signal.aborted) pendingText += text;
+            if (!controller.signal.aborted) streamedText += text;
           },
           onStreamSources(sources) {
             const accumulated = (streamSources ??= new Map());

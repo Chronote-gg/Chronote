@@ -1,0 +1,84 @@
+.active {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  background: var(--surface-panel);
+  padding: 0 12px 12px;
+  border-radius: 18px;
+  scroll-margin-block: 68px 8px;
+}
+.header {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.header label {
+  margin-inline: 4px auto;
+}
+.header :is(a, button),
+.jump {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: var(--detail);
+  border-radius: 9px;
+}
+.header :is(a, button):hover {
+  background: var(--raised);
+  color: var(--home-ink);
+}
+.header button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.body {
+  position: relative;
+}
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 8rem;
+  max-height: clamp(8rem, 40dvh, 26rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 16px 8px;
+}
+.messages > * {
+  flex-shrink: 0;
+}
+.messages:focus-visible {
+  outline: 2px solid var(--interactive);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.jump {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface-panel);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 50%;
+}
+.error {
+  margin: 8px 6px 0;
+  font-size: 14px;
+  color: var(--mantine-color-error);
+}
+@container (max-width: 510px) {
+  .active {
+    padding-inline: 8px;
+  }
+  .messages {
+    padding: 12px 6px;
+    max-height: min(44dvh, 22rem);
+  }
+}

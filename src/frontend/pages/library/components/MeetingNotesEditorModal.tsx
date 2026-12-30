@@ -87,9 +87,8 @@ export default function MeetingNotesEditorModal({
     >
       <Stack gap="md">
         <Text size="sm" c="dimmed">
-          Save rich text here. Discord publication updates separately when a
-          destination is available. Check the meeting delivery status after
-          saving.
+          Edits save in Chronote first. Updating the Discord post can take a
+          moment.
         </Text>
 
         <ReactQuill

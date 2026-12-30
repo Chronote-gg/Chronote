@@ -322,6 +322,7 @@ describe("MeetingDetailDrawer summary copy", () => {
     const audio = document.querySelector("audio")!;
     jest.spyOn(audio, "duration", "get").mockReturnValue(20);
     fireEvent.durationChange(audio);
+    fireEvent.click(screen.getByText("Chapters (1)"));
     expect(
       screen.getAllByRole("button", { name: "Play chapter, Agenda" }),
     ).toHaveLength(2);

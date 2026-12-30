@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { isAskRunActive } from "../../../types/askRun";
 import { trpc } from "../../services/trpc";
 import type {
   AskConversation,
@@ -50,7 +51,7 @@ export function useAskRun(scope: Scope) {
     conversationId: string;
     requestId: string;
   } | null>(null);
-  const active = useRef<Address | null>(null);
+  const [active, setActive] = useState<Address | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   const previousUser = useRef(scope.userId);
   const userPrefix = `${storagePrefix}${scope.userId ?? ""}:`;
@@ -83,14 +84,23 @@ export function useAskRun(scope: Scope) {
       conversationId: accepted.conversationId,
       runId: accepted.runId,
     };
-    active.current = address;
     setQuestion(accepted.question);
     setText(accepted.text);
-    if (accepted.status === "completed" && accepted.result) {
+    const settled = (snapshot: Snapshot): Promise<CompletedAsk> => {
       identity.current = null;
-      forget(accepted.conversationId);
-      return Promise.resolve(accepted.result);
-    }
+      forget(snapshot.conversationId);
+      if (snapshot.status === "completed" && snapshot.result)
+        return Promise.resolve(snapshot.result);
+      const reason =
+        snapshot.status === "stopped"
+          ? "Answer stopped."
+          : snapshot.status === "interrupted"
+            ? "Answer interrupted. Send again to retry."
+            : "Couldn’t finish the answer. Try again.";
+      return Promise.reject(new Error(reason));
+    };
+    if (!isAskRunActive(accepted.status)) return settled(accepted);
+    setActive(address);
     return new Promise<CompletedAsk>((resolve, reject) => {
       let ended = false;
       let reconnecting = false;
@@ -107,37 +117,17 @@ export function useAskRun(scope: Scope) {
         setText(snapshot.text);
         setActivity(
           snapshot.activity ??
-            (snapshot.status === "queued"
-              ? "Waiting to start..."
-              : "Working..."),
+            (snapshot.status === "queued" ? "Queued" : "Thinking"),
         );
-        if (snapshot.status === "queued" || snapshot.status === "running")
-          return;
+        if (isAskRunActive(snapshot.status)) return;
         finish();
-        identity.current = null;
-        forget(snapshot.conversationId);
-        if (snapshot.status === "completed" && snapshot.result)
-          resolve(snapshot.result);
-        else
-          reject(
-            new Error(
-              snapshot.status === "stopped"
-                ? "Stopped. You can send another question."
-                : snapshot.status === "interrupted"
-                  ? "This answer was interrupted. Send again to start a new run."
-                  : "Unable to finish this answer. Try again.",
-            ),
-          );
+        resolve(settled(snapshot));
       };
       const poll = async () => {
         if (ended) return;
         if (Date.now() - reconnectStarted > 120_000) {
           finish();
-          reject(
-            new Error(
-              "The connection could not be restored. Reload to check the saved run.",
-            ),
-          );
+          reject(new Error("Connection lost. Reload to check the answer."));
           return;
         }
         try {
@@ -175,7 +165,7 @@ export function useAskRun(scope: Scope) {
     setDisplayScope(scopeKey);
     const currentGeneration = generation.current;
     identity.current = null;
-    active.current = null;
+    setActive(null);
     setPending(false);
     setText("");
     setQuestion("");
@@ -197,7 +187,7 @@ export function useAskRun(scope: Scope) {
     if (saved && conversationId) {
       const restore = async () => {
         setPending(true);
-        setActivity("Reconnecting to saved answer...");
+        setActivity("Reconnecting…");
         try {
           const parsed = z
             .object({
@@ -241,7 +231,7 @@ export function useAskRun(scope: Scope) {
         } finally {
           if (generation.current === currentGeneration) {
             setPending(false);
-            active.current = null;
+            setActive(null);
           }
         }
       };
@@ -263,8 +253,9 @@ export function useAskRun(scope: Scope) {
     const sendIdentity = identity.current;
     setPending(true);
     setText("");
+    setRecoveredResult(null);
     setQuestion(input.question);
-    setActivity("Starting...");
+    setActivity("Starting");
     setRecoveryError(null);
     try {
       save(sendIdentity);
@@ -280,22 +271,22 @@ export function useAskRun(scope: Scope) {
       return await follow(accepted, sendGeneration);
     } finally {
       if (sendGeneration === generation.current) {
-        active.current = null;
+        setActive(null);
         setPending(false);
       }
     }
   };
   const stop = async () => {
-    if (!active.current) return;
-    setActivity("Stopping...");
-    await utils.client.ask.stopRun.mutate(active.current);
+    if (!active) return;
+    setActivity("Stopping");
+    await utils.client.ask.stopRun.mutate(active);
   };
   const reset = () => {
     generation.current += 1;
     cancel.current?.();
     sessionStorage.removeItem(newPointer);
     identity.current = null;
-    active.current = null;
+    setActive(null);
     setPending(false);
     setText("");
     setQuestion("");
@@ -311,6 +302,7 @@ export function useAskRun(scope: Scope) {
     text: currentScope ? text : "",
     question: currentScope ? question : "",
     activity: currentScope ? activity : undefined,
+    canStop: currentScope && Boolean(active),
     stop,
     recoveredResult: currentScope ? recoveredResult : null,
     recoveryError: currentScope ? recoveryError : null,

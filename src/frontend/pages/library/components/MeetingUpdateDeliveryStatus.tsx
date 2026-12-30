@@ -1,33 +1,28 @@
-import { Stack, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
 import type {
   MeetingUpdatePublicDelivery,
   MeetingUpdatePublicReason,
 } from "../../../../services/meetingUpdateStatus";
 
 const explanations: Record<MeetingUpdatePublicReason, string> = {
-  access_changed:
-    "These edits stay in Chronote because meeting access changed.",
-  explicit_hold: "New edits stay saved while publication is on hold.",
+  access_changed: "Meeting permissions changed.",
+  explicit_hold: "Discord updates are paused.",
   inaccessible_destination:
-    "The Discord destination is unavailable. An authorized person needs to check access.",
+    "Check that Chronote can still post in the Discord channel.",
   initial_publication_unsettled:
-    "Initial publication still needs to be confirmed.",
+    "Chronote couldn’t confirm the first Discord post.",
   legacy_publication_unknown:
-    "Earlier publication needs to be verified before updates can continue.",
-  missing_target:
-    "A recorded Discord post is missing. Chronote will not recreate it automatically.",
+    "Chronote couldn’t verify the original Discord post.",
+  missing_target: "The original Discord post is missing.",
   not_submitted: "Discord has not accepted this update yet.",
   provider_outcome_unknown:
-    "The previous Discord result cannot be confirmed. New edits remain saved while it is checked.",
+    "Check the Discord post before sending another update.",
   provider_rejected: "Discord rejected the update.",
-  rate_limited:
-    "Discord asked Chronote to wait. The update will be checked again.",
-  repair_publication_unsettled: "A publication repair still needs to finish.",
-  retry_exhausted:
-    "Automatic retries have stopped after repeated known failures. Your edits remain saved.",
-  stored_only: "This meeting was saved without permission to publish updates.",
-  unsupported_layout:
-    "The recorded Discord layout needs review before it can be updated.",
+  rate_limited: "Discord asked Chronote to wait. It will try again.",
+  repair_publication_unsettled: "Chronote is checking the Discord post.",
+  retry_exhausted: "Chronote couldn’t update Discord after several attempts.",
+  stored_only: "Posting updates to Discord wasn’t allowed for this meeting.",
+  unsupported_layout: "Chronote can’t update this type of Discord post.",
 };
 export function meetingUpdateSaveCopy(
   delivery: MeetingUpdatePublicDelivery,
@@ -38,7 +33,7 @@ export function meetingUpdateSaveCopy(
     case "synced":
       return "Saved. Discord is up to date.";
     case "held":
-      return "Saved. Publication is on hold.";
+      return "Saved in Chronote only.";
     case "blocked":
     case "uncertain":
       return "Saved. Discord update needs attention.";
@@ -52,51 +47,19 @@ export function MeetingUpdateDeliveryStatus({
   delivery: MeetingUpdatePublicDelivery;
 }) {
   return (
-    <Stack
-      gap={2}
+    <Text
       role="status"
-      aria-live="polite"
+      size="sm"
+      mb={6}
       data-testid="meeting-update-delivery"
-      py="xs"
+      c={
+        delivery.status === "blocked" || delivery.status === "uncertain"
+          ? "yellow"
+          : "dimmed"
+      }
     >
-      <Text
-        size="sm"
-        fw={600}
-        c={
-          delivery.status === "blocked" || delivery.status === "uncertain"
-            ? "yellow"
-            : undefined
-        }
-      >
-        {meetingUpdateSaveCopy(delivery)}
-      </Text>
-      {delivery.reason ? (
-        <Text size="xs" c="dimmed">
-          {explanations[delivery.reason]}
-        </Text>
-      ) : null}
-      {delivery.status === "unpublished" ? (
-        <Text size="xs" c="dimmed">
-          No Discord publication is configured for this meeting.
-        </Text>
-      ) : null}
-
-      <details>
-        <summary style={{ cursor: "pointer" }}>
-          <Text component="span" size="xs" c="dimmed">
-            Revision {delivery.desiredRevision}
-            {delivery.syncedRevision !== null
-              ? ` · Discord revision ${delivery.syncedRevision}`
-              : ""}{" "}
-            · Delivery details
-          </Text>
-        </summary>
-        <Text size="xs" c="dimmed">
-          {delivery.lastSuccess
-            ? `Last verified captured update: revision ${delivery.lastSuccess.contentRevision}, ${new Date(delivery.lastSuccess.at * 1000).toLocaleString()}`
-            : "No verified captured Discord update is recorded."}
-        </Text>
-      </details>
-    </Stack>
+      <span>{meetingUpdateSaveCopy(delivery)}</span>
+      {delivery.reason && <> {explanations[delivery.reason]}</>}
+    </Text>
   );
 }

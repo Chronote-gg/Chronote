@@ -6,7 +6,7 @@
   --tint: #ededfa;
   --raised: white;
   max-width: 960px;
-  margin: clamp(4px, 4vh - 22px, 32px) auto 0;
+  margin: clamp(4px, 2vh - 10px, 12px) auto 0;
   color: var(--home-ink);
   font: 450 15px/1.45 var(--font-sans);
   letter-spacing: -0.015em;
@@ -20,7 +20,7 @@
   --tint: #191e33;
   --raised: #303550;
 }
-.home a {
+.home :where(a) {
   text-decoration: none;
   color: inherit;
 }
@@ -35,7 +35,6 @@
 .when,
 .serverLinks,
 .serverLinks a,
-.progress,
 .state,
 .start,
 .start a,
@@ -45,7 +44,7 @@
 }
 .heading {
   gap: 24px;
-  margin-bottom: 15px;
+  margin-bottom: 10px;
 }
 .heading h1 {
   font-size: clamp(24px, 3.3cqi, 30px);
@@ -100,8 +99,8 @@
   grid-template-columns: 32px minmax(190px, 1fr) minmax(0, 1.2fr) 98px 18px;
   align-items: center;
   gap: 16px;
-  min-height: 74px;
-  padding: 11px 8px;
+  min-height: 62px;
+  padding: 8px;
   border-top: 1px solid var(--edge);
 }
 .meeting:hover {
@@ -113,8 +112,6 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 9px;
-  background: var(--raised);
 }
 .title {
   display: grid;
@@ -173,7 +170,7 @@
 }
 .ask,
 .start {
-  margin-top: 28px;
+  margin-top: 20px;
 }
 .managementName {
   max-width: min(28%, 210px);
@@ -197,15 +194,6 @@
 }
 .serverLinks a:first-child:has(~ a) {
   margin-inline-end: auto;
-}
-.progress,
-.error {
-  margin-inline: 18px;
-  border-top: 1px solid var(--edge);
-}
-.error {
-  padding: 14px 0;
-  color: var(--mantine-color-error);
 }
 @container (max-width:740px) {
   .meeting {

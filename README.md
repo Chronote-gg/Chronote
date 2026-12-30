@@ -193,7 +193,7 @@ Portal sign-in reconnects expired sessions and returns to the requested page. It
 - Public product docs use Docusaurus under `apps/docs-site`, builds to `build/docs-site/`.
 - Routing/data/state: TanStack Router + TanStack Query + tRPC + Zustand.
 - The public homepage at `/` opens the portal for signed-in visitors. Anyone can try the examples at `/#home`, compare recording limits at `/#plans` and see prices at `/upgrade` before signing in.
-  - `/portal` opens Home with recent meetings and a question box
+  - `/portal` opens Home with recent meetings and a quick chat. Follow up there or open the full conversation in Ask
   - `/portal/ask` opens your chat history across servers and a new private chat. Choose a server to narrow both history and meeting search
   - `/portal/meetings` opens My Meetings with All time results and a Load more control
   - `/portal/meetings/:serverId/:meetingId`

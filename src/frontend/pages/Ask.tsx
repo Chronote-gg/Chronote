@@ -65,6 +65,24 @@ function conversationReady(state: {
   return !state.conversationBusy && !state.conversationError;
 }
 
+function canSelectFromHistory(
+  history: ReturnType<typeof useAskHistory>,
+  state: ReturnType<typeof useAskConversationQueries>["listState"],
+  activeId: string | null,
+  draft: string,
+  pending: boolean,
+) {
+  if (
+    history.allHistory ||
+    state.listError ||
+    state.conversationError ||
+    pending
+  )
+    return false;
+  // A delayed history response must not redirect a draft into an older thread.
+  return Boolean(activeId || !draft.trim());
+}
+
 export default function Ask() {
   const { serverId = ALL_MEETINGS } = useParams({ strict: false });
   const location = useAskLocation(serverId);
@@ -147,6 +165,8 @@ function AskWorkspace({
   const activeId = isCreatingNew ? null : searchConversationId;
   const {
     referenceServerId,
+    retryHistory,
+    threadState,
     settingsQuery,
     agentEnabled,
     searchEnabled,
@@ -171,6 +191,7 @@ function AskWorkspace({
     replyServer: history.replyServer,
     serverId: selectedGuildId,
     conversationId: activeId,
+    setDraft,
     errorMessage,
     setErrorMessage,
   });
@@ -225,6 +246,7 @@ function AskWorkspace({
   useEffect(() => {
     const result = askMutation.recoveredResult;
     if (!result || !selectedGuildId) return;
+    setDraft((current) => (current === askMutation.question ? "" : current));
     trpcUtils.ask.listConversations.invalidate({ serverId: history.serverId });
     trpcUtils.ask.getConversation.setData(
       { serverId: selectedGuildId, conversationId: result.conversationId },
@@ -238,6 +260,8 @@ function AskWorkspace({
     setOptimisticMessages([]);
   }, [
     askMutation.recoveredResult,
+    askMutation.question,
+    setDraft,
     history.serverId,
     selectedGuildId,
     trpcUtils,
@@ -392,27 +416,28 @@ function AskWorkspace({
       activeConversation,
       activeId,
       activeMessages,
-      optimisticMessages: allowOptimistic
-        ? [
-            ...optimisticMessages.map((message) =>
-              message.role === "user" &&
-              askMutation.isPending &&
-              askMutation.question
-                ? { ...message, text: askMutation.question }
-                : message,
-            ),
-            ...(askMutation.text
-              ? [
-                  {
-                    id: "active-run",
-                    role: "chronote" as const,
-                    text: askMutation.text,
-                    createdAt: new Date().toISOString(),
-                  },
-                ]
-              : []),
-          ]
-        : [],
+      optimisticMessages:
+        allowOptimistic && !askMutation.recoveryError
+          ? [
+              ...optimisticMessages.map((message) =>
+                message.role === "user" &&
+                askMutation.isPending &&
+                askMutation.question
+                  ? { ...message, text: askMutation.question }
+                  : message,
+              ),
+              ...(pending && askMutation.text
+                ? [
+                    {
+                      id: "active-run",
+                      role: "chronote" as const,
+                      text: askMutation.text,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ]
+                : []),
+            ]
+          : [],
       isPending: pending && !askMutation.text,
     });
   }, [
@@ -422,6 +447,7 @@ function AskWorkspace({
     optimisticMessages,
     askMutation.isPending,
     askMutation.text,
+    askMutation.recoveryError,
     askMutation.question,
     allowOptimistic,
   ]);
@@ -465,8 +491,14 @@ function AskWorkspace({
   });
 
   const pickerProps = { ...picker, sources: guilds };
-  useAskPageEffects({
-    autoSelect: !allHistory,
+  const scroll = useAskPageEffects({
+    autoSelect: canSelectFromHistory(
+      history,
+      listState,
+      activeId,
+      draft,
+      askMutation.isPending,
+    ),
     focusReady: resolveAskFocusReady({
       ready: settingsQuery.isSuccess,
       listError,
@@ -596,8 +628,6 @@ function AskWorkspace({
     activeConversation,
     activeId,
     sharedMeta,
-    listBusy,
-    conversationBusy,
     conversationError,
     highlightedMessageId,
     chatViewportRef,
@@ -665,6 +695,7 @@ function AskWorkspace({
         sharedConversations={filteredShared}
         listBusy={listState.listBusy}
         listError={listState.listError}
+        onRetryList={retryHistory}
         activeId={activeId}
         onNewConversation={() => {
           setContextMeetings([]);
@@ -683,6 +714,8 @@ function AskWorkspace({
         conversationPaneProps={{
           ...actions.conversationPaneProps,
           ...askMutation.paneProps,
+          threadState,
+          scroll,
           referenceProps,
           modeNotice: (
             <AskModeNotice

@@ -80,7 +80,7 @@ const storeUserGuilds = (
   session.guildIdsFetchedAt = session.userGuildsFetchedAt;
 };
 
-const getUserGuildsWithCache = async (
+export const getUserGuildsWithCache = async (
   accessToken: string,
   options?: EnsureUserGuildOptions,
 ) => {

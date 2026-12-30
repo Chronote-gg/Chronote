@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 
-// Keep unsent text across the two Ask routes without storing it in URLs or browser storage.
+// Keep unsent text while browsing the portal without storing it in URLs or browser storage.
 const Draft = createContext<[string, Dispatch<SetStateAction<string>>] | null>(
   null,
 );

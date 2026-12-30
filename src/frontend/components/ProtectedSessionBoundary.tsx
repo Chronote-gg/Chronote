@@ -1,14 +1,7 @@
-import {
-  Button,
-  Center,
-  Group,
-  Loader,
-  Modal,
-  Stack,
-  Text,
-} from "@mantine/core";
+import { Button, Center, Group, Modal, Stack, Text } from "@mantine/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../contexts/AuthContext";
+import { PortalLoading } from "./PortalLoading";
 
 type Phase =
   "checking" | "redirecting" | "unavailable" | "required" | "blocked";
@@ -24,17 +17,9 @@ export function AuthRecoveryView({
   onSignIn,
   onStay,
 }: RecoveryViewProps) {
-  if (phase === "checking" || phase === "redirecting")
-    return (
-      <Stack align="center" gap="sm" role="status">
-        <Loader color="brand" />
-        <Text>
-          {phase === "checking"
-            ? "Checking your sign-in..."
-            : "Returning through Discord..."}
-        </Text>
-      </Stack>
-    );
+  if (phase === "checking") return <PortalLoading />;
+  if (phase === "redirecting")
+    return <PortalLoading label="Returning through Discord" />;
   if (phase === "blocked")
     return (
       <Stack gap="sm">
@@ -180,7 +165,13 @@ export function ProtectedSessionBoundary({
           {children}
         </div>
       ) : null}
-      {!ready && !showDialog ? <Center py="xl">{view}</Center> : null}
+      {!ready &&
+        !showDialog &&
+        (phase === "checking" || phase === "redirecting" ? (
+          view
+        ) : (
+          <Center py="xl">{view}</Center>
+        ))}
       <Modal
         opened={showDialog}
         onClose={() => setStaying(true)}

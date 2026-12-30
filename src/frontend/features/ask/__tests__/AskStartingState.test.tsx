@@ -36,7 +36,9 @@ describe("Ask starting state", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "4 accessible meetings in this view (2 with notes)",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Add to context" }));
+    const add = screen.getByRole("button", { name: "Add to context" });
+    expect(add).toHaveAccessibleDescription(/Team planning/);
+    fireEvent.click(screen.getByText(meeting.title));
     expect(props.onSelect).toHaveBeenCalledWith(meeting);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
@@ -59,15 +61,20 @@ describe("Ask starting state", () => {
       "Some accessible meetings may be missing",
     );
   });
+  test("shows a loading placeholder while looking up meetings", () => {
+    show({ loading: true });
+    expect(
+      screen.getByRole("status", { name: "Loading meetings" }),
+    ).toBeVisible();
+  });
   test.each([
-    [{ count: undefined, loading: true }, "Checking meeting history..."],
     [
       { count: undefined, failed: true },
       "Meeting history could not be loaded.",
     ],
     [{ count: 0, meetings: [] }, "No matching meetings are available to Ask."],
     [{ count: undefined }, "Meeting coverage is not yet confirmed."],
-  ])("keeps loading, failure, zero and unknown distinct", (overrides, text) => {
+  ])("keeps failure, zero and unknown distinct", (overrides, text) => {
     show(overrides);
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(screen.getByRole("status")).not.toHaveTextContent("undefined");

@@ -280,20 +280,16 @@ Corrections can also assign work to a member or a role. Asking for something lik
 
 ## Saved notes and Discord updates
 
-Saving an edit, importing notes, approving a correction, or renaming a published meeting saves the current meeting record first. Chronote then updates its recorded Discord posts automatically. Keep your saved notes open while the status refreshes:
+Chronote saves your changes first when you edit a title, change notes, import notes or approve a correction. If the meeting has a Discord post, you can check its status without leaving the notes.
 
-- **Saved. Updating Discord.** Your changes are saved and Discord delivery is pending.
-- **Saved. Discord is up to date.** Discord has acknowledged and verified the current update.
-- **Saved. Discord update needs attention.** Your changes remain saved, but delivery needs review.
-- **Saved. Publication is on hold.** Your changes remain saved behind an existing publication hold.
+- **Saved. Updating Discord.** Chronote is sending the update. You can leave the meeting or keep reading.
+- **Saved. Discord is up to date.** Chronote verified the update.
+- **Saved in Chronote only.** Discord updates are paused. For example, Chronote may be unable to verify the original post.
+- **Saved. Discord update needs attention.** Check the post and ask a server manager to confirm that Chronote can still update it. Chronote won’t recreate a missing post automatically.
 
-A personal meeting without a Discord destination shows **Saved.** It does not claim a Discord update.
+A personal meeting without a Discord destination shows **Saved.** Notion exports have their own status.
 
-Use the existing meeting editing permissions. A conflict means another edit won; refresh the meeting and review the current notes before saving again. An acknowledged correction does not need to be generated or approved again while Discord is pending.
-
-Chronote waits when Discord requests a delay and retries known failures within a bounded limit. An uncertain delivery or a missing recorded post needs review; Chronote does not automatically recreate missing posts. Ask a server manager to check destination access when needed. Editing a held meeting does not release its publication hold.
-
-The revision shown is the saved meeting revision. A last verified captured update can describe older work while newer changes are pending. Notion export and its controls have their own status.
+If another edit reached Chronote first, refresh and review the current notes before saving again. You only need to approve a correction once.
 
 ## Play a passage from the transcript
 
@@ -367,13 +363,17 @@ Deleting keeps a record that a meeting took place, with its time and length, so 
 
 On **Home** or in **Ask**, type a question to search **All meetings**. This includes personal recordings you can access and meetings from servers where you have permission to use Ask. These chats are private.
 
+On **Home**, the answer appears under your question. Ask a follow-up there or select **Open full conversation** (the arrow in a square) to continue in **Ask**. Your draft goes with you. **New chat** starts a separate conversation.
+
+Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line. If an answer is interrupted, review the question and send it again when you’re ready.
+
 **My chats** shows your conversations across servers, most recent first. On a phone, tap **Chats** to see the list. Search by server name, title or summary. Older chats you archived appear under **Archived**.
 
 Open a chat to continue with its original meeting access and sharing settings. For example, if the chat started in one server, follow-up questions search only that server. Choose **New chat** to ask across all meetings again.
 
 To narrow both the history and new questions, open **All meetings** and choose a server. Switching the filter keeps your draft and clears attached meetings. Choose a server to see chats others have shared there. In Discord, `/ask` stays in the current server.
 
-Choose **Add to context** beside a meeting to include it with your next question. Remove its chip above the input to leave it out. Choose **Add meeting context** to search titles, summaries and notes. Ask reads
+Select a recent meeting to include it with your next question. Remove its chip above the input to leave it out. Select **+ Meeting** in **Ask** to search titles, summaries and notes. Ask reads
 complete current notes and can investigate transcripts within selected meetings,
 subject to your current access and server transcript settings.
 

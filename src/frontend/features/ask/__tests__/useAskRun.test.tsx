@@ -88,7 +88,9 @@ test("streams answer text and stops the same run independently", async () => {
   const { result } = renderHook(() =>
     useAskRun({ userId: "user", serverId: "server", conversationId: null }),
   );
+  expect(result.current.canStop).toBe(false);
   const { pending } = await beginQuestion(result);
+  expect(result.current.canStop).toBe(true);
   act(() => receive({ ...snapshot, text: "An answer" }));
   expect(result.current.text).toBe("An answer");
   expect(result.current.isPending).toBe(true);
@@ -106,6 +108,7 @@ test("streams answer text and stops the same run independently", async () => {
   });
   expect(unsubscribe).toHaveBeenCalled();
   expect(result.current.isPending).toBe(false);
+  expect(result.current.canStop).toBe(false);
 });
 
 test("uncertain sends retain request and conversation identities on retry", async () => {
@@ -157,12 +160,13 @@ test("scope changes detach old results and clear answer text", async () => {
   expect(result.current.isPending).toBe(false);
 });
 
-test("reload resumes the saved identity without sending another question", async () => {
+const savedRunKey = "chronote-ask-run:user:server:conversation";
+async function reloadRun(saved: typeof snapshot) {
   sessionStorage.setItem(
-    "chronote-ask-run:user:server:conversation",
+    savedRunKey,
     JSON.stringify({ runId: "run", requestId: "request" }),
   );
-  read.mockResolvedValue(snapshot);
+  read.mockResolvedValueOnce(saved);
   const { result } = renderHook(() =>
     useAskRun({
       userId: "user",
@@ -173,6 +177,25 @@ test("reload resumes the saved identity without sending another question", async
   await act(async () => {
     await Promise.resolve();
   });
+  return result;
+}
+
+test("reload restores an interrupted question without subscribing or resending", async () => {
+  const result = await reloadRun({
+    ...snapshot,
+    question: "What changed?",
+    status: "interrupted",
+  });
+  expect(result.current.isPending).toBe(false);
+  expect(result.current.question).toBe("What changed?");
+  expect(result.current.recoveryError).toContain("Send again");
+  expect(sessionStorage.getItem(savedRunKey)).toBeNull();
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});
+
+test("reload resumes the saved identity without sending another question", async () => {
+  const result = await reloadRun(snapshot);
   expect(start).not.toHaveBeenCalled();
   expect(result.current.isPending).toBe(true);
   await act(async () => {
@@ -180,9 +203,7 @@ test("reload resumes the saved identity without sending another question", async
     await Promise.resolve();
   });
   expect(result.current.recoveredResult).toEqual(completed);
-  expect(
-    sessionStorage.getItem("chronote-ask-run:user:server:conversation"),
-  ).toBeNull();
+  expect(sessionStorage.getItem(savedRunKey)).toBeNull();
 });
 
 test("signout clears only the signed-in user's saved run identities", () => {

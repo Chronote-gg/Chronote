@@ -1,5 +1,4 @@
-import { Button, Group, Stack, Text } from "@mantine/core";
-import { IconArrowUp } from "@tabler/icons-react";
+import { Stack, Text } from "@mantine/core";
 import { QuestionComposer } from "./QuestionComposer";
 import type { useAskReferences } from "./useAskReferences";
 import type { RefObject, ReactNode } from "react";
@@ -12,7 +11,6 @@ type AskComposerProps = {
   historyDescription?: string;
   contextAction?: ReactNode;
   onStop?: () => void;
-  activity?: string;
   listMode: ListMode;
   isArchived: boolean;
   askAccessAllowed: boolean;
@@ -29,10 +27,9 @@ export function AskComposer({
   referenceProps,
   contextChips,
   checkingContext,
-  historyDescription = "Searches accessible meeting history.",
+  historyDescription,
   contextAction,
   onStop,
-  activity,
   listMode,
   isArchived,
   askAccessAllowed,
@@ -45,13 +42,14 @@ export function AskComposer({
   inputRef,
 }: AskComposerProps) {
   const disabled =
-    !selectedGuildId ||
-    !askAccessAllowed ||
-    listMode !== "mine" ||
-    isArchived ||
-    askPending;
+    !selectedGuildId || !askAccessAllowed || listMode !== "mine" || isArchived;
   return (
-    <Stack gap="sm">
+    <Stack gap={6}>
+      {historyDescription && (
+        <Text size="xs" c="dimmed" truncate title={historyDescription}>
+          {historyDescription}
+        </Text>
+      )}
       {checkingContext ? (
         <Text size="xs" role="status">
           Checking meeting access...
@@ -70,55 +68,21 @@ export function AskComposer({
               ? "Archived chats are read only."
               : "Ask about a meeting, #channel or @person…"
         }
-        value={draft}
+        value={askPending ? "" : draft}
+        pending={askPending}
+        onStop={onStop}
+        contextAction={contextAction}
         onChange={onDraftChange}
         disabled={disabled}
         inputRef={inputRef}
         onSend={onAsk}
         sendDisabled={checkingContext}
       />
-      {activity ? (
-        <Text size="xs" role="status">
-          {activity}
-        </Text>
-      ) : null}
       {errorMessage ? (
-        <Text size="xs" c="red">
+        <Text size="sm" c="red" role="alert">
           {errorMessage}
         </Text>
       ) : null}
-      <Group justify="space-between" align="center" wrap="wrap">
-        <Text
-          size="xs"
-          c="dimmed"
-          lineClamp={2}
-          title={historyDescription}
-          style={{ flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere" }}
-        >
-          {historyDescription}
-          <Text span inherit visibleFrom="sm">
-            {" "}
-            Press Ctrl+Enter to send.
-          </Text>
-        </Text>
-        {contextAction}
-        {askPending && onStop ? (
-          <Button variant="default" onClick={onStop} data-testid="ask-stop">
-            Stop
-          </Button>
-        ) : (
-          <Button
-            variant="filled"
-            leftSection={<IconArrowUp size={16} />}
-            onClick={onAsk}
-            disabled={!draft.trim() || disabled || checkingContext}
-            loading={askPending}
-            data-testid="ask-send"
-          >
-            Ask
-          </Button>
-        )}
-      </Group>
     </Stack>
   );
 }

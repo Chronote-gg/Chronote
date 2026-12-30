@@ -118,6 +118,9 @@ test("returning users can change the date window, read notes and reach the compl
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   await page.goto("/");
   const dashboard = page.getByTestId("portal-home");
   await expect(dashboard).toBeVisible();
@@ -130,6 +133,9 @@ test("returning users can change the date window, read notes and reach the compl
   ).toBeVisible();
   await dashboard.getByRole("link", { name: "30 days" }).click();
   await expect(recent).toBeVisible();
+  const question = dashboard.getByTestId("ask-input");
+  const draft = "Which decision was postponed?";
+  await question.fill(draft);
   await recent.click();
   await expect(page.getByTestId("unified-meetings-page")).toBeVisible();
   await expect(page.getByRole("dialog").first()).toBeVisible();
@@ -142,6 +148,7 @@ test("returning users can change the date window, read notes and reach the compl
   await expect(page).toHaveURL(/range=all/);
   await page.getByTestId("nav-home").click();
   await expect(dashboard).toBeVisible();
+  await expect(question).toHaveValue(draft);
   expect(errors).toEqual([]);
 });
 

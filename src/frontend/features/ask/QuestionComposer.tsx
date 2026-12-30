@@ -139,7 +139,8 @@ export type QuestionProps = {
   loadingReferences?: boolean;
   requestReferences?: () => void;
   referenceError?: boolean;
-  mode?: "thread" | "home";
+  mode?: "thread" | "home" | "reply";
+  contextAction?: ReactNode;
   sendDisabled?: boolean;
   placeholder?: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -170,7 +171,7 @@ export function QuestionComposer(props: QuestionProps) {
     initialPicker,
   });
   const { active } = picker;
-  const thread = props.mode === "thread";
+  const thread = props.mode === "thread" || props.mode === "reply";
   const request = props.requestReferences;
   useEffect(() => {
     if (active) request?.();
@@ -229,7 +230,7 @@ export function QuestionComposer(props: QuestionProps) {
             event.key === "Enter" &&
             !event.shiftKey &&
             !event.repeat &&
-            (!thread || event.ctrlKey || event.metaKey)
+            !event.nativeEvent.isComposing
           ) {
             event.preventDefault();
             send();
@@ -244,18 +245,9 @@ export function QuestionComposer(props: QuestionProps) {
       />
     </div>
   );
-  if (thread)
-    return (
-      <div
-        data-brand="chronote"
-        className={classes.surface + " " + classes.thread + " ph-no-capture"}
-      >
-        {editor}
-      </div>
-    );
   return (
     <div
-      className={classes.surface + " ph-no-capture"}
+      className={`${classes.surface} ${thread ? classes.thread : ""} ph-no-capture`}
       data-question-surface=""
     >
       <form
@@ -269,6 +261,7 @@ export function QuestionComposer(props: QuestionProps) {
         <div className={classes.top}>
           {props.scope}
           <div className={classes.tools}>
+            {props.contextAction}
             {(["#", "@"] as const).map((kind) => (
               <Button
                 key={kind}
@@ -305,7 +298,10 @@ export function QuestionComposer(props: QuestionProps) {
             size="icon"
             className={classes.send}
             aria-label="Ask Chronote"
-            disabled={disabled || pending || !value.trim()}
+            title="Send (Enter)"
+            disabled={
+              disabled || pending || props.sendDisabled || !value.trim()
+            }
             data-testid="ask-send"
             onMouseDown={(e) => e.preventDefault()}
           >

@@ -1,4 +1,7 @@
 import { expect, test } from "./fixtures";
+import { unifiedDetail } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
+import { mockUnifiedMeetings } from "./unifiedMeetingsMocks";
+import { visualContext } from "./visualUtils";
 import { mockGuilds } from "./mockData";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 
@@ -168,7 +171,7 @@ for (const visual of ["0", "1"]) {
     await libraryPage.waitForLoaded();
     await libraryPage.openFirstMeeting();
     await expect(page.getByTestId("meeting-update-delivery")).toContainText(
-      "Saved. Publication is on hold",
+      "Saved in Chronote only.",
     );
     await expect
       .poll(() => page.locator("html").getAttribute("data-visual-mode"))
@@ -239,16 +242,79 @@ for (const visual of ["0", "1"]) {
     expect(attendeesBox!.y).toBeGreaterThanOrEqual(
       summaryBox!.y + summaryBox!.height,
     );
-    await expect(attendees).toBeInViewport();
-    expect(attendeesBox!.y + attendeesBox!.height).toBeLessThanOrEqual(720);
+    await expect(panel).toBeInViewport({ ratio: 0.99 });
     await page.screenshot({
       path: testInfo.outputPath(`bounded-summary-visual-${visual}.png`),
       clip: {
         x: summaryBox!.x,
         y: summaryBox!.y,
         width: summaryBox!.width,
-        height: attendeesBox!.y + attendeesBox!.height - summaryBox!.y,
+        height: summaryBox!.height,
       },
     });
+    await attendees.scrollIntoViewIfNeeded();
+    await expect(attendees).toBeInViewport({ ratio: 0.99 });
+    expect(await outer.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   });
 }
+
+test.describe(() => {
+  test.use(visualContext({ width: 1024, height: 760 }));
+  test("a short recap appears once without stretching the drawer panel", async ({
+    page,
+    libraryPage,
+  }) => {
+    const summarySentence = "The review is on Friday.";
+    await mockUnifiedMeetings(page);
+    await mockFirstMeetingRequests(page, {
+      "meetings.detail": (url) => ({
+        meeting: {
+          ...unifiedDetail(url).meeting,
+          summarySentence,
+          notes: summarySentence + " Bring the new build.",
+        },
+      }),
+    });
+    await page.goto("/portal/meetings");
+    await libraryPage.openFirstMeeting();
+    const panel = libraryPage.drawer().getByTestId("meeting-summary");
+    await expect(panel.getByText(summarySentence)).toHaveCount(1);
+    await expect(panel.getByText(/Bring the new build/)).toBeInViewport();
+    expect((await panel.boundingBox())!.height).toBeLessThan(160);
+  });
+
+  test("saved notes lead the drawer and fullscreen view with chapters collapsed @visual", async ({
+    page,
+    libraryPage,
+  }) => {
+    await mockUnifiedMeetings(page, { scenario: "chapters" });
+    await page.goto("/portal/meetings");
+    await libraryPage.openFirstMeeting();
+    const drawer = libraryPage.drawer();
+    const summary = drawer.getByTestId("meeting-summary");
+    const audio = drawer.getByTestId("meeting-audio");
+    const chapters = audio.locator("details");
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) await libraryPage.drawerFullscreenToggle().click();
+      await expect(
+        summary.getByRole("heading", { name: "Summary" }),
+      ).toBeInViewport();
+      await expect(summary.getByText(/Decision 1:/)).toBeInViewport();
+      await expect(chapters.locator("summary")).toHaveText(/Chapters/);
+      await expect(chapters).toHaveJSProperty("open", false);
+      expect((await summary.boundingBox())!.y).toBeLessThan(
+        (await audio.boundingBox())!.y,
+      );
+    }
+    const transcript = libraryPage.drawerTimelineViewport();
+    await expect(transcript).toBeVisible();
+    const left = (await summary.boundingBox())!;
+    const right = (await transcript.boundingBox())!;
+    expect(left.width).toBeGreaterThan(right.width);
+    expect(left.x + left.width).toBeLessThan(right.x);
+    if (process.env.PW_VISUAL === "true")
+      await expect(drawer).toHaveScreenshot("meeting-summary-fullscreen.png", {
+        animations: "disabled",
+      });
+  });
+});

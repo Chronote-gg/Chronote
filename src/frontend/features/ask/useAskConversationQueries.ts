@@ -23,10 +23,29 @@ type AskQueryOptions = {
   activeId: string | null;
 };
 
+type ReadState = {
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+  error: unknown;
+  refetch: () => Promise<unknown>;
+};
+
+function awaitingAccess(
+  settings: ReadState,
+  serverId: string | null,
+  missingGuild: boolean,
+) {
+  if (settings.error) return false;
+  return (
+    !settings.isFetchedAfterMount || (serverId !== ALL_MEETINGS && missingGuild)
+  );
+}
+
 export function useAskAccess({
   selectedGuildId,
   guilds,
 }: Pick<AskQueryOptions, "selectedGuildId" | "guilds">) {
+  const { loading } = useGuildContext();
   const selectedGuild = guilds.find((guild) => guild.id === selectedGuildId);
 
   const settingsQuery = trpc.ask.settings.useQuery(
@@ -43,24 +62,26 @@ export function useAskAccess({
       : (settingsQuery.data?.askSharingPolicy ?? "server");
   const sharingEnabled = askSharingPolicy !== "off";
   const publicSharingEnabled = askSharingPolicy === "public";
+  const accessLoading = awaitingAccess(
+    settingsQuery,
+    selectedGuildId,
+    loading && !selectedGuild,
+  );
   const askAccessAllowed =
-    !settingsQuery.error &&
+    !accessLoading &&
+    settingsQuery.isSuccess &&
     selectedGuild?.canBrowse !== false &&
     (selectedGuild?.canManage || askMembersEnabled);
 
   return {
     settingsQuery,
+    accessLoading,
     agentEnabled,
     searchEnabled,
     sharingEnabled,
     publicSharingEnabled,
     askAccessAllowed,
-    verifiedServerId:
-      settingsQuery.isSuccess &&
-      settingsQuery.isFetchedAfterMount &&
-      askAccessAllowed
-        ? selectedGuildId
-        : null,
+    verifiedServerId: askAccessAllowed ? selectedGuildId : null,
   };
 }
 
@@ -103,13 +124,28 @@ export function useAskHistory(serverId: string, chatScope: string) {
   };
 }
 
+function threadReadState(
+  access: ReturnType<typeof useAskAccess>,
+  thread: ReadState,
+) {
+  return {
+    loading:
+      access.accessLoading ||
+      (thread.isFetching && !thread.isFetchedAfterMount),
+    retryAccess: access.settingsQuery.error
+      ? () => void access.settingsQuery.refetch()
+      : undefined,
+    retryThread: () => void thread.refetch(),
+  };
+}
+
 export function useAskConversationQueries(options: AskQueryOptions) {
   const { selectedGuildId, activeId, listMode, history } = options;
   const { listQuery } = history;
   const access = useAskAccess(options);
   const serverId = selectedGuildId ?? "";
   const conversationId = activeId ?? "";
-  const canList = Boolean(selectedGuildId && access.askAccessAllowed);
+  const canList = Boolean(access.verifiedServerId);
   const canListShared =
     canList && access.sharingEnabled && listMode === "shared";
 
@@ -144,8 +180,14 @@ export function useAskConversationQueries(options: AskQueryOptions) {
     sharedConversationQuery,
   });
 
+  const { thread, list } =
+    listMode === "shared"
+      ? { thread: sharedConversationQuery, list: sharedListQuery }
+      : { thread: conversationQuery, list: listQuery };
   return {
     ...access,
+    retryHistory: () => void list.refetch(),
+    threadState: threadReadState(access, thread),
     referenceServerId: listMode === "mine" ? access.verifiedServerId : null,
     mineConversations,
     sharedConversations,

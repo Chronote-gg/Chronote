@@ -49,8 +49,6 @@ type AskActionsOptions = {
   activeConversation: AskConversation | null;
   activeId: string | null;
   sharedMeta: AskSharedConversation | null;
-  listBusy: boolean;
-  conversationBusy: boolean;
   conversationError: unknown;
   highlightedMessageId: string | null;
   chatViewportRef: RefObject<HTMLDivElement | null>;
@@ -134,8 +132,6 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
     activeConversation,
     activeId,
     sharedMeta,
-    listBusy,
-    conversationBusy,
     conversationError,
     highlightedMessageId,
     chatViewportRef,
@@ -246,6 +242,7 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
       setErrorMessage(
         err instanceof Error ? err.message : "Unable to reach Chronote.",
       );
+      setOptimisticMessages([]);
       setOptimisticConversation(null);
     }
   };
@@ -483,8 +480,6 @@ export const useAskActions = (options: AskActionsOptions): AskActionsResult => {
   };
 
   const conversationPaneProps: AskConversationPaneProps = {
-    listBusy,
-    conversationBusy,
     listMode,
     activeConversation,
     sharedMeta,

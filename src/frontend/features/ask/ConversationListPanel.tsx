@@ -14,6 +14,7 @@ import {
 import { useRef } from "react";
 import { IconPlus, IconSearch, IconUsers } from "@tabler/icons-react";
 import Surface from "../../components/Surface";
+import { PortalLoading } from "../../components/PortalLoading";
 import type {
   AskConversation,
   AskSharedConversation,
@@ -23,11 +24,11 @@ import {
   resolveListMode,
   type ListMode,
 } from "../../utils/askLinks";
-import { uiColors, uiSpacing } from "../../uiTokens";
+import { uiColors } from "../../uiTokens";
 import type { AskHistoryRow } from "./askPageState";
 import classes from "./ConversationListPanel.module.css";
 
-type ConversationListPanelProps = {
+export type ConversationListPanelProps = {
   drawer?: boolean;
   listMode: ListMode;
   onListModeChange: (mode: ListMode) => void;
@@ -38,6 +39,7 @@ type ConversationListPanelProps = {
   sharedConversations: AskSharedConversation[];
   listBusy: boolean;
   listError: unknown;
+  onRetryList?: () => void;
   activeId: string | null;
   activeServerId: string | null;
   onNewConversation: () => void;
@@ -91,24 +93,16 @@ function renderEmptyConversationList(
       </Text>
     );
   }
-  const emptyTone = listMode === "archived" ? "default" : "soft";
   return (
-    <Surface p="lg" tone={emptyTone} style={{ textAlign: "center" }}>
-      <Stack gap={4}>
-        <Text size="sm" c="dimmed">
-          {listMode === "shared"
-            ? "No shared conversations yet."
-            : listMode === "archived"
-              ? "No archived conversations yet."
-              : "Start by asking about a meeting."}
-        </Text>
-        {listMode === "shared" ? (
-          <Text size="xs" c="dimmed">
-            Sharing is {sharingEnabled ? "available" : "disabled"}.
-          </Text>
-        ) : null}
-      </Stack>
-    </Surface>
+    <Text size="sm" c="dimmed" ta="center" py="md" role="status">
+      {listMode === "shared"
+        ? sharingEnabled
+          ? "No shared conversations yet."
+          : "Sharing is disabled."
+        : listMode === "archived"
+          ? "No archived conversations yet."
+          : "No chats yet."}
+    </Text>
   );
 }
 
@@ -120,6 +114,7 @@ function renderConversationList({
   sharedConversations,
   listBusy,
   listError,
+  onRetryList,
   sharingEnabled,
   activeId,
   activeServerId,
@@ -127,11 +122,16 @@ function renderConversationList({
 }: ConversationListPanelProps) {
   if (listError) {
     return (
-      <Surface p="sm" tone="soft">
-        <Text size="sm" c="red">
-          Unable to load conversations.
+      <Stack gap={4} py="md" align="center" role="alert">
+        <Text size="sm" c="dimmed">
+          Couldn’t load chats.
         </Text>
-      </Surface>
+        {onRetryList && (
+          <Button size="compact-sm" variant="subtle" onClick={onRetryList}>
+            Retry history
+          </Button>
+        )}
+      </Stack>
     );
   }
   const listItems =
@@ -143,16 +143,9 @@ function renderConversationList({
 
   if (listBusy && listItems.length === 0) {
     return (
-      <Surface
-        p="lg"
-        tone="soft"
-        style={{ textAlign: "center" }}
-        data-testid="ask-list-loading"
-      >
-        <Text size="sm" c="dimmed">
-          Loading conversations...
-        </Text>
-      </Surface>
+      <div data-testid="ask-list-loading">
+        <PortalLoading region="meetings" label="Loading chats" />
+      </div>
     );
   }
   if (listItems.length === 0) {
@@ -182,14 +175,14 @@ function renderConversationList({
           span
           fw={600}
           size="sm"
-          lineClamp={2}
+          lineClamp={1}
           className={classes.title}
           title={conv.title}
         >
           {conv.title}
         </Text>
         {conv.summary && (
-          <Text span size="sm" c="dimmed" truncate className={classes.preview}>
+          <Text span size="xs" c="dimmed" truncate className={classes.preview}>
             {conv.summary}
           </Text>
         )}
@@ -228,7 +221,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
 
   return (
     <Surface
-      p="md"
+      p="xs"
       withBorder={!props.drawer}
       radius={props.drawer ? 0 : undefined}
       style={{
@@ -237,7 +230,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
         maxHeight: "100%",
       }}
     >
-      <Stack gap="md" style={{ height: "100%", maxHeight: "100%" }}>
+      <Stack gap="xs" style={{ height: "100%", maxHeight: "100%" }}>
         <Group align="center" gap="sm" wrap={props.drawer ? "nowrap" : "wrap"}>
           {props.drawer ? (
             <Drawer.Title fw={600} flex={1}>
@@ -245,11 +238,12 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
             </Drawer.Title>
           ) : (
             <Text fw={600} flex={1}>
-              Conversations
+              Chats
             </Text>
           )}
           <Button
-            size="xs"
+            variant="light"
+            size="compact-sm"
             leftSection={<IconPlus size={14} />}
             onClick={onNewConversation}
             disabled={!askAccessAllowed}
@@ -260,6 +254,8 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
           {props.drawer && <Drawer.CloseButton aria-label="Close chats" />}
         </Group>
         <SegmentedControl
+          size="xs"
+          className={classes.tabs}
           fullWidth
           value={listMode}
           onChange={(value) => onListModeChange(resolveListMode(value))}
@@ -271,6 +267,7 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
           ]}
         />
         <TextInput
+          size="sm"
           ref={searchRef}
           aria-label="Search chats"
           placeholder="Search chats"
@@ -292,16 +289,10 @@ export function ConversationListPanel(props: ConversationListPanelProps) {
         />
         <ScrollArea
           style={{ flex: 1, minHeight: 0 }}
-          offsetScrollbars
-          type="always"
+          type="hover"
           scrollbarSize={10}
           data-visual-scroll
           data-testid="ask-list"
-          styles={{
-            viewport: {
-              paddingRight: `var(--mantine-spacing-${uiSpacing.scrollAreaGutter})`,
-            },
-          }}
         >
           <Stack gap={4}>{renderConversationList(props)}</Stack>
         </ScrollArea>

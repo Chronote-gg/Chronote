@@ -1,10 +1,23 @@
-.row {
+button.row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-block: 9px;
-  border-top: 1px solid var(--mantine-color-default-border);
-  container-type: inline-size;
+  width: 100%;
+  padding: 8px 6px;
+  text-align: left;
+  border-top: 1px solid
+    var(--surface-border, var(--mantine-color-default-border));
+}
+.row:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--mantine-primary-color-light);
+}
+.row:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.row > svg {
+  color: var(--mantine-color-dimmed);
+  flex: none;
 }
 .info {
   min-width: 0;
@@ -24,20 +37,4 @@
 }
 .chip span:nth-child(2) {
   max-width: 40%;
-}
-.add {
-  flex: none;
-}
-.add svg + span {
-  margin-left: 5px;
-}
-@container (max-width: 320px) {
-  .row .add {
-    padding: 0;
-    width: 36px;
-    height: 36px;
-  }
-  .add svg + span {
-    display: none;
-  }
 }

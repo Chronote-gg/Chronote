@@ -13,7 +13,8 @@ import {
   IconArchiveOff,
   IconDots,
   IconDownload,
-  IconFilter,
+  IconMaximize,
+  IconMinimize,
   IconLink,
   IconTrash,
 } from "@tabler/icons-react";
@@ -66,7 +67,7 @@ export default function MeetingDetailHeader({
   onDelete,
   onToggleFullScreen,
 }: MeetingDetailHeaderProps) {
-  const actionPadding = mobile ? 8 : undefined;
+  const actionPadding = mobile ? 8 : 10;
   const archiveAction = meeting.archivedAt
     ? {
         Icon: IconArchiveOff,
@@ -75,13 +76,23 @@ export default function MeetingDetailHeader({
       }
     : { Icon: IconArchive, label: "Archive", testId: "meeting-archive" };
   return (
-    <Stack gap={4}>
-      <Group
-        justify="flex-end"
-        align="center"
-        wrap="wrap"
-        gap={mobile ? 4 : "md"}
-      >
+    <Stack gap={6}>
+      <Group gap={6}>
+        <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+          {meeting.dateLabel} · {meeting.durationLabel} · {meeting.channel}
+        </Text>
+        {meeting.archivedAt && (
+          <Text size="xs" c="dimmed">
+            Archived on {formatDateTimeLabel(meeting.archivedAt)}
+          </Text>
+        )}
+        {meeting.tags.map((tag) => (
+          <Badge key={tag} size="sm" variant="light" color="gray">
+            {tag}
+          </Badge>
+        ))}
+      </Group>
+      <Group justify="flex-start" align="center" wrap="wrap" gap={4}>
         {displayStatus === MEETING_STATUS.IN_PROGRESS &&
         canManageSelectedGuild ? (
           <Button
@@ -161,28 +172,21 @@ export default function MeetingDetailHeader({
         {!mobile ? (
           <Button
             variant={fullScreen ? "outline" : "light"}
-            leftSection={<IconFilter size={16} />}
+            ml="auto"
+            px={actionPadding}
+            leftSection={
+              fullScreen ? (
+                <IconMinimize size={16} />
+              ) : (
+                <IconMaximize size={16} />
+              )
+            }
             onClick={onToggleFullScreen}
             data-testid="meeting-fullscreen-toggle"
           >
             {fullScreen ? "Exit fullscreen" : "Open fullscreen"}
           </Button>
         ) : null}
-      </Group>
-      <Text size="sm" c="dimmed">
-        {meeting.dateLabel} | {meeting.durationLabel} | {meeting.channel}
-      </Text>
-      {meeting.archivedAt ? (
-        <Text size="xs" c="dimmed">
-          Archived on {formatDateTimeLabel(meeting.archivedAt)}
-        </Text>
-      ) : null}
-      <Group gap="xs" wrap="wrap">
-        {meeting.tags.map((tag) => (
-          <Badge key={tag} variant="light" color="gray">
-            {tag}
-          </Badge>
-        ))}
       </Group>
     </Stack>
   );

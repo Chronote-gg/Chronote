@@ -19,6 +19,11 @@ test("settings page shows overrides and updates tags (mock)", async ({
     mockSettings.overrideChannelName || undefined,
   );
 
+  const errors = (await page.consoleMessages())
+    .filter((message) => message.type() === "error")
+    .map((message) => message.text());
+  expect(errors).toEqual([]);
+
   const chatTtsEntry = page.getByTestId(
     "settings-config-entry-chatTts.enabled",
   );

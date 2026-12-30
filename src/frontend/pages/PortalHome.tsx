@@ -8,7 +8,9 @@ import {
 } from "@tabler/icons-react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { isPersonalMeeting } from "../../utils/meetingOwnership";
 import { MeetingSourceIcon } from "../components/MeetingSources";
+import { PortalLoading } from "../components/PortalLoading";
 import { useGuildContext } from "../contexts/GuildContext";
 import { useMeetingBrowseContext } from "../contexts/MeetingBrowseContext";
 import { PortalQuestion } from "../features/home/PortalQuestion";
@@ -69,7 +71,11 @@ function RecentMeeting({ meeting }: { meeting: MeetingListItem }) {
   } = meeting;
   if (!serverId) return null;
   const source = sources.find((g) => g.id === serverId);
-  const name = source?.name ?? meeting.serverName ?? "Personal";
+  const personal = isPersonalMeeting({ guildId: serverId });
+  const name =
+    source?.name ??
+    meeting.serverName ??
+    (personal ? "Personal" : meeting.channelLabel);
   return (
     <Link
       to="/portal/meetings"
@@ -79,8 +85,8 @@ function RecentMeeting({ meeting }: { meeting: MeetingListItem }) {
       })}
       className={styles.meeting}
     >
-      {source ? (
-        <MeetingSourceIcon source={source} />
+      {!personal ? (
+        <MeetingSourceIcon source={source ?? { id: serverId, name }} />
       ) : (
         <span className={styles.personal}>
           <IconHeadphones size={19} />
@@ -112,12 +118,7 @@ function RecentMeeting({ meeting }: { meeting: MeetingListItem }) {
 function Recents() {
   const { items, isLoading, error, refresh, hasMore, loadMore, isFetching } =
     useMeetingBrowseContext();
-  if (isLoading)
-    return (
-      <div role="status" className={styles.state}>
-        Loading meetings…
-      </div>
-    );
+  if (isLoading) return <PortalLoading region="meetings" />;
   if (error)
     return (
       <div role="alert" className={styles.state}>
@@ -156,8 +157,14 @@ function Recents() {
 }
 
 function QuestionSection() {
-  const { selectedGuildId, setSelectedGuildId, guilds, error, refresh } =
-    useGuildContext();
+  const {
+    selectedGuildId,
+    setSelectedGuildId,
+    guilds,
+    error,
+    refresh,
+    loading,
+  } = useGuildContext();
   const { items, isLoading } = useMeetingBrowseContext();
   const recent = items.find(
     (item) => item.serverId && !item.serverId.startsWith("personal:"),
@@ -183,6 +190,7 @@ function QuestionSection() {
           </Button>
         </div>
       ) : (
+        !loading &&
         !server && (
           <div className={styles.start}>
             <Link to="/portal/upload">

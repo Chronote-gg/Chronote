@@ -102,7 +102,8 @@ describe("SiteNavbar", () => {
       "https://docs.chronote.gg/integrations/remote-mcp",
     );
     expect(setup).toHaveAttribute("target", "_blank");
-    expect(setup).toHaveTextContent(
+    expect(setup).toHaveAttribute(
+      "title",
       "Use Chronote meeting notes in your AI assistant with MCP.",
     );
   });

@@ -4,13 +4,27 @@ import { MeetingUpdateDeliveryStatus } from "./MeetingUpdateDeliveryStatus";
 
 export function MeetingUpdateDeliveryRow({
   meeting,
-  resolveDelivery,
+  feedback,
 }: {
   meeting: MeetingDetails | null;
-  resolveDelivery: ReturnType<
-    typeof useMeetingUpdateFeedback
-  >["resolveDelivery"];
+  feedback: Pick<
+    ReturnType<typeof useMeetingUpdateFeedback>,
+    "resolveDelivery" | "acknowledgedDelivery"
+  >;
 }) {
-  const delivery = resolveDelivery(meeting?.updateDelivery);
-  return delivery ? <MeetingUpdateDeliveryStatus delivery={delivery} /> : null;
+  const delivery = feedback.resolveDelivery(meeting?.updateDelivery);
+  if (!delivery) return null;
+  if (delivery.status === "synced" || delivery.status === "unpublished") {
+    if (
+      feedback.acknowledgedDelivery?.desiredRevision !==
+      delivery.desiredRevision
+    )
+      return null;
+  }
+  if (
+    delivery.reason === "legacy_publication_unknown" &&
+    delivery.desiredRevision === 0
+  )
+    return null;
+  return <MeetingUpdateDeliveryStatus delivery={delivery} />;
 }

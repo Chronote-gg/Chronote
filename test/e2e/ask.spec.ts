@@ -110,8 +110,9 @@ test("all history keeps the list, search and origin when reopening a server chat
   await askPage.startNewChat();
   await expect(askPage.title()).toHaveText("New chat");
   await expect(page.getByTestId("ask-share")).toHaveCount(0);
-  await expect(page.getByTestId("ask-pane")).toContainText(
-    "Searches accessible meeting history.",
+  await expect(askPage.scope()).toHaveValue("all");
+  await expect(page.getByTestId("ask-pane")).not.toContainText(
+    "Searches " + server.name + " only.",
   );
   await expect(page).not.toHaveURL(/conversationServerId/);
 });

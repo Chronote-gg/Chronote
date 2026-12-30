@@ -358,7 +358,7 @@ test("recent history mode sends through the existing Ask route and never restore
   try {
     renderAsk();
     expect(screen.getByRole("note")).toHaveTextContent(
-      "Recent history mode: answers use up to 25 recent accessible meetings. Full history search is not enabled yet.",
+      "Answers use up to 25 recent meetings you can access.",
     );
     expect(
       screen.queryByRole("button", { name: "Add meeting context" }),

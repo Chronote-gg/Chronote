@@ -81,9 +81,7 @@ export const SelectedContext: Story = {
     });
     await userEvent.click(add[0]);
     await expect(
-      await canvas.findByText(
-        "Included with your next question as meeting context",
-      ),
+      await canvas.findByRole("group", { name: "Meeting context" }),
     ).toBeVisible();
     const input = canvas.getByTestId("ask-input");
     await expect(input).toHaveValue("");
@@ -121,7 +119,7 @@ export const RecentHistoryShort: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("note")).toHaveTextContent(
-      "Recent history mode: answers use up to 25 recent accessible meetings. Full history search is not enabled yet.",
+      "Answers use up to 25 recent meetings you can access.",
     );
     await expect(
       canvas.queryByRole("button", { name: "Add meeting context" }),
@@ -131,4 +129,28 @@ export const RecentHistoryShort: Story = {
 export const RecentHistoryMobile: Story = {
   args: { agentEnabled: false, searchEnabled: false },
   play: RecentHistoryShort.play,
+};
+
+export const QuickChat: Story = {
+  args: { home: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = await canvas.findByTestId("ask-input");
+    await userEvent.type(input, "Any updates?{Enter}");
+    const quick = await canvas.findByRole("log", { name: "Quick chat" });
+    await expect(
+      await within(quick).findByText("Preview answer"),
+    ).toBeVisible();
+    await userEvent.type(canvas.getByTestId("ask-input"), "What changed?");
+    await userEvent.click(
+      canvas.getByRole("link", { name: "Open full conversation" }),
+    );
+    await expect(await canvas.findByTestId("ask-messages")).toHaveTextContent(
+      "Preview answer",
+    );
+    await expect(canvas.getByTestId("ask-input")).toHaveValue("What changed?");
+    await expect(
+      await canvas.findByTestId("ask-conversation-item"),
+    ).toHaveTextContent("Preview question");
+  },
 };

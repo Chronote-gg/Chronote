@@ -6,12 +6,7 @@ import classes from "./PortalShell.module.css";
 import SiteFooter from "../components/SiteFooter";
 import SiteHeader from "../components/SiteHeader";
 import SiteNavbar from "../components/SiteNavbar";
-import {
-  pagePaddingX,
-  pagePaddingY,
-  pagePaddingYCompact,
-  shellHeights,
-} from "../uiTokens";
+import { pagePaddingYCompact } from "../uiTokens";
 
 import { usePortalShellStyles } from "./portalShellStyles";
 type PortalShellProps = {
@@ -85,13 +80,13 @@ export default function PortalShell({
       data-brand="chronote"
       className={classes.workspace}
       padding={0}
-      header={{ height: shellHeights.header }}
-      footer={flowFooter ? undefined : { height: shellHeights.footer }}
+      header={{ height: 60 }}
+      footer={flowFooter ? undefined : { height: 44 }}
       style={style}
       navbar={
         showNavbar
           ? {
-              width: "min(18.75rem, 40vw)",
+              width: "min(16rem, 36vw)",
               breakpoint: "sm",
               collapsed: { mobile: !navbarOpened },
             }
@@ -99,7 +94,7 @@ export default function PortalShell({
       }
       styles={styles}
     >
-      <AppShell.Header p="md">
+      <AppShell.Header px="sm" py={8}>
         <SiteHeader
           showNavbarToggle={showNavbar}
           navbarOpened={navbarOpened}
@@ -122,12 +117,8 @@ export default function PortalShell({
           size="xl"
           w={flowFooter ? "100%" : undefined}
           flex={flowFooter ? "1 0 auto" : undefined}
-          px={pagePaddingX}
-          pt={pagePaddingY}
-          pb={{
-            base: useInnerScroll ? pagePaddingYCompact.base : pagePaddingY.base,
-            md: useInnerScroll ? pagePaddingYCompact.md : pagePaddingY.md,
-          }}
+          px={{ base: "sm", md: "md" }}
+          py={pagePaddingYCompact}
           style={{
             display: useInnerScroll ? "flex" : "block",
             flexDirection: useInnerScroll ? "column" : undefined,

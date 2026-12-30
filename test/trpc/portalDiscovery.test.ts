@@ -1,0 +1,136 @@
+/** @jest-environment node */
+import { resetMockStore, getMockStore } from "../../src/repositories/mockStore";
+import { config } from "../../src/services/configService";
+import {
+  getGuildMemberCached,
+  listGuildChannelsCached,
+  listGuildRolesCached,
+  listUserGuildsCached,
+  listBotGuildsCached,
+} from "../../src/services/discordCacheService";
+import { DiscordApiError } from "../../src/services/discordService";
+import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+import {
+  portalCandidates,
+  createPortalDiscovery,
+} from "../../src/services/portalGuildDiscovery";
+import { currentMember } from "../../src/testSupport/meetingReader";
+import { buildCaller } from "../utils/trpcCaller";
+
+jest.mock("../../src/services/discordCacheService", () => ({
+  listBotGuildsCached: jest.fn(),
+  listUserGuildsCached: jest.fn(),
+  getGuildMemberCached: jest.fn(),
+  listGuildChannelsCached: jest.fn(),
+  listGuildRolesCached: jest.fn(),
+}));
+jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
+  readGuildPrincipal: jest.fn(),
+}));
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  config.mock.enabled = true;
+  resetMockStore();
+  const [first, second] = getMockStore().userGuilds;
+  jest.mocked(listUserGuildsCached).mockResolvedValue([first, second]);
+  jest
+    .mocked(listBotGuildsCached)
+    .mockResolvedValue([first, { id: "unrelated", name: "Another server" }]);
+  jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
+});
+
+const routes = {
+  navigation: () => buildCaller().servers.listEligible(),
+  meetings: () =>
+    buildCaller().meetings.myList({
+      mode: "accessible",
+      range: "all",
+      limit: 5,
+    }),
+  history: () => buildCaller().ask.listConversations({}),
+  questions: () => buildCaller().ask.startingContext({}),
+};
+
+it.each(Object.entries(routes))(
+  "%s checks fresh access only for shared Discord servers",
+  async (_, query) => {
+    await query();
+    const { user, userGuilds } = getMockStore();
+    expect(listUserGuildsCached).toHaveBeenCalledTimes(1);
+    expect(listBotGuildsCached).toHaveBeenCalledTimes(1);
+    expect(getGuildMemberCached).not.toHaveBeenCalled();
+    const lookups = jest
+      .mocked(readGuildPrincipal)
+      .mock.calls.map(([input]) => input);
+    expect(lookups).toContainEqual(
+      expect.objectContaining({ guildId: userGuilds[0].id, userId: user.id }),
+    );
+    expect(lookups).not.toContainEqual(
+      expect.objectContaining({ guildId: "unrelated" }),
+    );
+  },
+);
+
+it("never grants access based on a cached list or retries a failure by probing every server", async () => {
+  jest.mocked(readGuildPrincipal).mockResolvedValue(false);
+  await expect(routes.navigation()).resolves.toEqual({ guilds: [] });
+  jest
+    .mocked(listUserGuildsCached)
+    .mockRejectedValueOnce(new DiscordApiError(429, "limited"));
+  await expect(routes.history()).rejects.toMatchObject({
+    code: "TOO_MANY_REQUESTS",
+  });
+  jest.mocked(listBotGuildsCached).mockRejectedValueOnce(new Error("offline"));
+  await expect(routes.meetings()).rejects.toMatchObject({
+    code: "BAD_GATEWAY",
+  });
+  expect(getGuildMemberCached).not.toHaveBeenCalled();
+});
+
+it("leaves signed out and account settings requests free of server discovery", async () => {
+  await expect(
+    buildCaller(null).ask.listConversations({}),
+  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  await buildCaller().ask.settings({});
+  expect(listBotGuildsCached).not.toHaveBeenCalled();
+  expect(listUserGuildsCached).not.toHaveBeenCalled();
+});
+
+it("keeps parallel requests and their deferred lookups isolated, including for the same actor", async () => {
+  const requests = ["one", "two"].map((id) => {
+    const candidates = [{ id, name: id }];
+    const lookup = jest.fn(async () => candidates);
+    const run = createPortalDiscovery("actor", lookup);
+    return run(async () => {
+      await Promise.resolve();
+      expect(portalCandidates("someone-else")).toBeUndefined();
+      const calls = [
+        portalCandidates("actor"),
+        run(() => portalCandidates("actor")),
+      ];
+      expect(await Promise.all(calls)).toEqual([candidates, candidates]);
+      expect(lookup).toHaveBeenCalledTimes(1);
+    });
+  });
+  await Promise.all(requests);
+  expect(portalCandidates("actor")).toBeUndefined();
+});
+
+it("checks both servers when a manager switches channel lists in the same session", async () => {
+  const { userGuilds } = getMockStore();
+  jest
+    .mocked(readGuildPrincipal)
+    .mockResolvedValue(currentMember("guild_owner"));
+  jest.mocked(listBotGuildsCached).mockResolvedValue(userGuilds);
+  jest.mocked(listGuildChannelsCached).mockResolvedValue([]);
+  jest.mocked(listGuildRolesCached).mockResolvedValue([]);
+  jest.mocked(getGuildMemberCached).mockResolvedValue({ roles: [] });
+  const caller = buildCaller();
+  for (const guild of userGuilds.slice(0, 2)) {
+    await expect(
+      caller.servers.channels({ serverId: guild.id }),
+    ).resolves.toMatchObject({ voiceChannels: [], textChannels: [] });
+  }
+  expect(listGuildChannelsCached).toHaveBeenCalledTimes(2);
+});

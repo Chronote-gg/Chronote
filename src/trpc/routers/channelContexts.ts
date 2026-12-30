@@ -4,13 +4,13 @@ import {
   listChannelContexts,
   setChannelContext,
 } from "../../services/channelContextService";
-import { ensureBotPresence } from "./ensureBotPresence";
+import { requireBotInGuild } from "./ensureBotPresence";
 import { manageGuildProcedure, router } from "../trpc";
 
 const list = manageGuildProcedure
   .input(z.object({ serverId: z.string() }))
-  .query(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+  .query(async ({ input }) => {
+    await requireBotInGuild(input.serverId);
     const contexts = await listChannelContexts(input.serverId);
     return { contexts };
   });
@@ -29,7 +29,7 @@ const set = manageGuildProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+    await requireBotInGuild(input.serverId);
     const trimmedContext = input.context?.trim();
     await setChannelContext(input.serverId, input.channelId, ctx.user.id, {
       context: trimmedContext ? trimmedContext : null,
@@ -57,8 +57,8 @@ const set = manageGuildProcedure
 
 const clear = manageGuildProcedure
   .input(z.object({ serverId: z.string(), channelId: z.string() }))
-  .mutation(async ({ ctx, input }) => {
-    await ensureBotPresence(ctx, input.serverId);
+  .mutation(async ({ input }) => {
+    await requireBotInGuild(input.serverId);
     await clearChannelContextSettings(input.serverId, input.channelId);
     return { ok: true };
   });

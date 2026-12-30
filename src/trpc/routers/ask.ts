@@ -502,7 +502,10 @@ export const askRouter = router({
           if (access && !(await access.allowed()))
             throw new TRPCError({ code: "FORBIDDEN" });
           await resolveAskRouteAccess(ctx, input.serverId);
-          const snapshot = await getAskApplicationRun(address);
+          // The subscription is consumed after the procedure returns its iterator.
+          const snapshot = await ctx.withPortalDiscovery(() =>
+            getAskApplicationRun(address),
+          );
           if (access && !access.current())
             throw new TRPCError({ code: "FORBIDDEN" });
           const next = JSON.stringify(snapshot);

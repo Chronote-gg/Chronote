@@ -1,4 +1,7 @@
 .workspace {
+  --mantine-spacing-md: 0.8125rem;
+  --mantine-spacing-lg: 1rem;
+  --mantine-spacing-xl: 1.25rem;
   --mantine-font-family: var(--font-sans);
   --mantine-font-family-headings: var(--font-sans);
   --mantine-color-dimmed: #565972;
@@ -38,6 +41,7 @@
 }
 .workspace :global(.mantine-AppShell-navbar) :global(.mantine-NavLink-root) {
   padding-block: 5px;
+  padding-inline-end: 4px;
 }
 @media (min-width: 48em) and (max-height: 800px) {
   .workspace :global(.mantine-AppShell-navbar) :global(.mantine-NavLink-root) {

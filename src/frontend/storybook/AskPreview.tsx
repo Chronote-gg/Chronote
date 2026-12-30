@@ -11,6 +11,7 @@ import {
 import { ALL_MEETINGS, askMeetingKey } from "../../types/ask";
 import type { AskConversation } from "../../types/ask";
 import Ask from "../pages/Ask";
+import PortalHome from "../pages/PortalHome";
 import PortalLayout from "../layouts/PortalLayout";
 import { useGuildContext } from "../contexts/GuildContext";
 import { trpc } from "../services/trpc";
@@ -32,7 +33,13 @@ function previewChats(
   scenario: string,
   base: AskConversation,
   scope: (path: string) => string | undefined,
+  home: boolean,
 ) {
+  if (home)
+    return {
+      conversations: [{ ...base, serverId: ALL_MEETINGS }],
+      selected: base,
+    };
   if (scenario !== "history") return { conversations: [], selected: base };
   const server = {
     ...base,
@@ -56,12 +63,14 @@ function previewChats(
 }
 
 export function AskPreview({
+  home = false,
   allMeetings = false,
   scenario = "ready",
   submissionFails = false,
   agentEnabled = true,
   searchEnabled = true,
 }: {
+  home?: boolean;
   allMeetings?: boolean;
   scenario?: "ready" | "empty" | "loading" | "error" | "no-notes" | "history";
   submissionFails?: boolean;
@@ -74,6 +83,7 @@ export function AskPreview({
       links: [
         httpBatchLink({
           url: "/trpc",
+          maxItems: 1,
           fetch: async (url) => {
             const request = new URL(String(url), window.location.origin);
             const inputs: Record<string, { serverId?: string }> = JSON.parse(
@@ -115,6 +125,7 @@ export function AskPreview({
               scenario,
               conversation,
               scope,
+              home,
             );
             messages[0].text = selected.title;
             messages[1].text = selected.summary;
@@ -139,6 +150,11 @@ export function AskPreview({
                 askMembersEnabled: true,
                 askSharingPolicy:
                   scope("ask.settings") === ALL_MEETINGS ? "off" : "server",
+              },
+              "meetings.myList": {
+                meetings: [],
+                hasMore: false,
+                discoveryComplete: true,
               },
               "ask.references": { channels: [], people: [] },
               "ask.listConversations": { conversations },
@@ -243,6 +259,11 @@ export function AskPreview({
       path: "portal",
       component: PortalLayout,
     });
+    const dashboard = createRoute({
+      getParentRoute: () => portal,
+      path: "/",
+      component: PortalHome,
+    });
     const server = createRoute({
       getParentRoute: () => portal,
       path: "server/$serverId",
@@ -262,11 +283,15 @@ export function AskPreview({
     });
     return createRouter({
       routeTree: root.addChildren([
-        portal.addChildren([accountAsk, server.addChildren([ask])]),
+        portal.addChildren([dashboard, accountAsk, server.addChildren([ask])]),
       ]),
       history: createMemoryHistory({
         initialEntries: [
-          allMeetings ? "/portal/ask" : "/portal/server/example/ask",
+          home
+            ? "/portal"
+            : allMeetings
+              ? "/portal/ask"
+              : "/portal/server/example/ask",
         ],
       }),
     });

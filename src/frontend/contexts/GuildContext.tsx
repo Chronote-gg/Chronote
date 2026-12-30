@@ -211,7 +211,10 @@ export function GuildProvider({
         setSelectedGuildId(id);
         storeGuild(id);
       },
-      loading: navigationBlocked && actorMatches ? false : loading,
+      loading:
+        navigationBlocked && actorMatches && !protectedQueriesReady
+          ? false
+          : loading,
       error,
       refresh: async () => {
         await guildQuery.refetch();

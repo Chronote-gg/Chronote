@@ -1,6 +1,7 @@
-import { Divider, LoadingOverlay, Stack } from "@mantine/core";
+import { ActionIcon, Stack } from "@mantine/core";
+import { IconArrowDown } from "@tabler/icons-react";
 import type { RefObject, ReactNode } from "react";
-import Surface from "../../components/Surface";
+import type { useChatScroll } from "./useChatScroll";
 import type {
   AskConversation,
   AskConversationVisibility,
@@ -8,7 +9,7 @@ import type {
   AskSharedConversation,
 } from "../../../types/ask";
 import type { ListMode } from "../../utils/askLinks";
-import { uiOverlays } from "../../uiTokens";
+import type { useAskConversationQueries } from "./useAskConversationQueries";
 import { AskComposer, type AskComposerProps } from "./AskComposer";
 import { AskConversationHeader } from "./AskConversationHeader";
 import { AskConversationNotices } from "./AskConversationNotices";
@@ -16,6 +17,10 @@ import classes from "./AskConversationPane.module.css";
 import { AskMessageList } from "./AskMessageList";
 
 type AskConversationPaneProps = {
+  scopePicker?: ReactNode;
+  historyButton?: ReactNode;
+  scroll?: ReturnType<typeof useChatScroll>;
+  threadState?: ReturnType<typeof useAskConversationQueries>["threadState"];
   referenceProps?: AskComposerProps["referenceProps"];
   startingContent?: ReactNode;
   modeNotice?: ReactNode;
@@ -25,8 +30,6 @@ type AskConversationPaneProps = {
   contextAction?: ReactNode;
   onStop?: () => void;
   activity?: string;
-  listBusy: boolean;
-  conversationBusy: boolean;
   listMode: ListMode;
   activeConversation: AskConversation | null;
   sharedMeta: AskSharedConversation | null;
@@ -84,8 +87,10 @@ export function AskConversationPane({
   contextAction,
   onStop,
   activity,
-  listBusy,
-  conversationBusy,
+  scopePicker,
+  historyButton,
+  scroll,
+  threadState,
   listMode,
   activeConversation,
   sharedMeta,
@@ -133,26 +138,16 @@ export function AskConversationPane({
   onExport,
 }: AskConversationPaneProps) {
   return (
-    <Surface
-      p="md"
-      style={{
-        position: "relative",
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        flex: 1,
-        minHeight: 0,
-        maxHeight: "100%",
-      }}
+    <section
+      className={classes.pane}
+      aria-label="Conversation"
       data-testid="ask-pane"
     >
-      <LoadingOverlay
-        visible={listBusy || conversationBusy}
-        data-testid="ask-loading-pane"
-        overlayProps={uiOverlays.loading}
-        loaderProps={{ size: "md" }}
-      />
-      <Stack gap="md" className={classes.content}>
+      <header className={classes.bar}>
+        <div className={classes.tools}>
+          {historyButton}
+          {scopePicker}
+        </div>
         <AskConversationHeader
           listMode={listMode}
           activeConversation={activeConversation}
@@ -177,6 +172,8 @@ export function AskConversationPane({
           onArchiveOpen={onArchiveOpen}
           onExport={onExport}
         />
+      </header>
+      <Stack gap={8} className={classes.content}>
         <AskConversationNotices
           listMode={listMode}
           sharedMeta={sharedMeta}
@@ -189,47 +186,64 @@ export function AskConversationPane({
           onNewConversation={onNewConversation}
         />
         {modeNotice}
-        <Divider />
-        <AskMessageList
-          serverId={selectedGuildId}
-          emptyContent={startingContent}
-          askAccessAllowed={askAccessAllowed}
-          listMode={listMode}
-          sharingEnabled={sharingEnabled}
-          conversationError={conversationError}
-          displayMessages={displayMessages}
-          highlightedMessageId={highlightedMessageId}
-          onCopyLink={onCopyLink}
-          onCopyResponse={onCopyResponse}
-          showFeedback={showFeedback}
-          feedbackState={feedbackState}
-          feedbackPending={feedbackPending}
-          onFeedbackUp={onFeedbackUp}
-          onFeedbackDown={onFeedbackDown}
-          viewportRef={chatViewportRef}
-        />
-        <Divider />
-        <AskComposer
-          referenceProps={referenceProps}
-          contextChips={contextChips}
-          checkingContext={checkingContext}
-          historyDescription={historyDescription}
-          contextAction={contextAction}
-          onStop={onStop}
-          activity={activity}
-          listMode={listMode}
-          isArchived={isArchived}
-          askAccessAllowed={askAccessAllowed}
-          selectedGuildId={selectedGuildId}
-          draft={draft}
-          onDraftChange={onDraftChange}
-          onAsk={onAsk}
-          askPending={askPending}
-          errorMessage={errorMessage}
-          inputRef={inputRef}
-        />
+        <div className={classes.thread}>
+          <AskMessageList
+            threadState={threadState}
+            activity={activity}
+            serverId={selectedGuildId}
+            emptyContent={startingContent}
+            askAccessAllowed={askAccessAllowed}
+            listMode={listMode}
+            sharingEnabled={sharingEnabled}
+            conversationError={conversationError}
+            displayMessages={displayMessages}
+            highlightedMessageId={highlightedMessageId}
+            onCopyLink={onCopyLink}
+            onCopyResponse={onCopyResponse}
+            showFeedback={showFeedback}
+            feedbackState={feedbackState}
+            feedbackPending={feedbackPending}
+            onFeedbackUp={onFeedbackUp}
+            onFeedbackDown={onFeedbackDown}
+            viewportRef={chatViewportRef}
+          />
+          {scroll?.away && (
+            <ActionIcon
+              className={classes.jump}
+              radius="xl"
+              size="lg"
+              variant="default"
+              onClick={scroll.jump}
+              aria-label="Jump to latest message"
+            >
+              <IconArrowDown size={17} />
+            </ActionIcon>
+          )}
+        </div>
+        <div className={classes.composer}>
+          <AskComposer
+            referenceProps={referenceProps}
+            contextChips={contextChips}
+            checkingContext={checkingContext}
+            historyDescription={historyDescription}
+            contextAction={contextAction}
+            onStop={onStop}
+            listMode={listMode}
+            isArchived={isArchived}
+            askAccessAllowed={
+              askAccessAllowed && !conversationError && !threadState?.loading
+            }
+            selectedGuildId={selectedGuildId}
+            draft={draft}
+            onDraftChange={onDraftChange}
+            onAsk={onAsk}
+            askPending={askPending}
+            errorMessage={errorMessage}
+            inputRef={inputRef}
+          />
+        </div>
       </Stack>
-    </Surface>
+    </section>
   );
 }
 

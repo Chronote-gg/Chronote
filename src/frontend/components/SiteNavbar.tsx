@@ -244,7 +244,7 @@ export function SiteNavbarView({
         data-testid={`nav-${item.value}`}
         leftSection={
           <ThemeIcon
-            variant={isActive ? "light" : "transparent"}
+            variant="transparent"
             color={isActive ? "brand" : "gray"}
             size={28}
           >
@@ -295,9 +295,9 @@ export function SiteNavbarView({
                 target="_blank"
                 rel="noopener noreferrer"
                 label="Connect an AI assistant"
-                description="Use Chronote meeting notes in your AI assistant with MCP."
+                title="Use Chronote meeting notes in your AI assistant with MCP."
                 leftSection={
-                  <ThemeIcon variant="transparent" color="gray" size={34}>
+                  <ThemeIcon variant="transparent" color="gray" size={28}>
                     <IconPlug size={18} />
                   </ThemeIcon>
                 }
