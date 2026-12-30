@@ -107,9 +107,13 @@ function browseLoading(
 }
 
 type BrowsePage = inferRouterOutputs<AppRouter>["meetings"]["myList"];
+type VisiblePage = Pick<
+  BrowsePage,
+  "meetings" | "hasMore" | "discoveryComplete"
+>;
 
 function visibleMeetings(
-  pages: readonly BrowsePage[] = [],
+  pages: readonly VisiblePage[] = [],
   available?: ReadonlySet<string>,
   query = "",
 ) {
@@ -144,50 +148,25 @@ function visibleMeetings(
   };
 }
 
-// Cursors belong to one snapshot. A refresh can reuse the requested depth,
-// but must walk the new snapshot from its own first cursor.
-function usePreviewPosition(
-  firstCursor: string | undefined,
-  filterKey: string | undefined,
-) {
-  const [saved, setSaved] = useState<{
-    filterKey: string;
-    firstCursor: string;
-    cursor: string;
-    page: number;
-    requested: number;
-  }>();
-  const manual = saved?.filterKey === filterKey ? saved : undefined;
-  if (saved && !manual) setSaved(undefined);
-  const current = manual?.firstCursor === firstCursor ? manual : undefined;
-  const page = current?.page ?? 2;
-  const requested = manual?.requested ?? 2;
-  return {
-    cursor: current?.cursor ?? firstCursor,
-    restoring: page < requested,
-    advance: (cursor: string) => {
-      if (!firstCursor || !filterKey) return;
-      setSaved({
-        firstCursor,
-        filterKey,
-        cursor,
-        page: page + 1,
-        requested: Math.max(requested, page + 1),
-      });
-    },
-  };
-}
+const refreshMeetings = {
+  refetchInterval: 60_000,
+  refetchOnWindowFocus: "always",
+} as const;
 
-// Home can publish a newly authorized first page even if its refill fails.
-function usePreviewRefill(
+function usePreviewPage(
   input: ReturnType<typeof meetingBrowseQueryInput>,
   cursor: string | undefined,
+  mode: "refill" | "manual",
 ) {
   const page = trpc.meetings.myList.useQuery(
     cursor ? { ...input, cursor } : skipToken,
     {
       gcTime: 0,
-      staleTime: "static",
+      retry: false,
+      enabled: (query) => !!cursor && !query.state.error,
+      // A fresh first page replaces its refill cursor. The manually selected
+      // page has its own cursor and can recheck access directly in parallel.
+      ...(mode === "manual" ? refreshMeetings : { staleTime: "static" }),
       trpc: { abortOnUnmount: true },
     },
   );
@@ -204,6 +183,53 @@ function usePreviewRefill(
   };
 }
 
+// A manual cursor keeps its original date bounds. The head of the list can
+// move forward while it is open, including at midnight in the Today view.
+function currentPreviewPage(page?: BrowsePage, head?: BrowsePage) {
+  if (!page || !head || !("range" in head)) return page;
+  const cutoff = Date.parse(head.range.startDate);
+  const meetings = page.meetings.filter(
+    (row) => Date.parse(row.timestamp) >= cutoff,
+  );
+  return meetings.length === page.meetings.length
+    ? page
+    : {
+        ...page,
+        meetings,
+        hasMore: false,
+        discoveryComplete: true,
+        nextCursor: null,
+      };
+}
+
+function usePreviewPagination(
+  input: ReturnType<typeof meetingBrowseQueryInput>,
+  filterKey: string | undefined,
+  refill: ReturnType<typeof usePreviewPage>,
+  head?: BrowsePage,
+) {
+  const [saved, setSaved] = useState<{ filterKey: string; cursor: string }>();
+  const cursor = saved?.filterKey === filterKey ? saved?.cursor : undefined;
+  if (saved && !cursor) setSaved(undefined);
+  const page = usePreviewPage(input, cursor, "manual");
+  const current = cursor ? page : refill;
+  const manualPage = cursor ? currentPreviewPage(page.data, head) : undefined;
+  const next = (manualPage ?? refill.data)?.nextCursor;
+  return {
+    manualPage,
+    denied: current.denied,
+    isLoading: current.isLoading,
+    isFetching: refill.isFetching || current.isFetching,
+    error: refill.error ?? current.error,
+    restart: refill.restart || current.restart,
+    retry: refill.error ? refill.refetch : current.refetch,
+    advance: () => {
+      if (filterKey && next) setSaved({ filterKey, cursor: next });
+    },
+    reset: () => setSaved(undefined),
+  };
+}
+
 function useVisibleMeetings(
   input: ReturnType<typeof meetingBrowseQueryInput>,
   pages: readonly BrowsePage[],
@@ -216,24 +242,24 @@ function useVisibleMeetings(
     limit !== undefined && base.items.length < limit
       ? (pages[0]?.nextCursor ?? undefined)
       : undefined;
-  const position = usePreviewPosition(
-    cursor,
-    limit === undefined ? undefined : hashKey([input, search]),
-  );
-  const refill = usePreviewRefill(input, position.cursor);
-  const visible = refill.data
+  const refill = usePreviewPage(input, cursor, "refill");
+  const preview = refill.data
     ? visibleMeetings([...pages, refill.data], available, search)
     : base;
-  const next = refill.data?.nextCursor;
-  if (position.restoring && !visible.items.length && next)
-    position.advance(next);
-  return {
-    visible: refill.denied ? visibleMeetings() : visible,
+  const { manualPage, denied, ...controls } = usePreviewPagination(
+    input,
+    cursor && !refill.denied && !preview.items.length && preview.hasMore
+      ? hashKey([input, search])
+      : undefined,
     refill,
-    loadMorePreview: () => {
-      if (refill.error) void refill.refetch();
-      else if (next) position.advance(next);
-    },
+    pages[0],
+  );
+  const visible = manualPage
+    ? visibleMeetings([manualPage], available, search)
+    : preview;
+  return {
+    visible: denied ? visibleMeetings() : visible,
+    ...controls,
   };
 }
 
@@ -258,47 +284,47 @@ export function useMeetingBrowse(
     placeholderData: undefined,
     gcTime: 0,
     refetchOnMount: "always",
-    refetchInterval: 60_000,
+    ...refreshMeetings,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchOnWindowFocus: "always",
   });
   const showResults = canBrowse && query.isSuccess && query.isFetchedAfterMount;
   // Each filter input has its own query key. Never accumulate pages outside that key.
-  const { visible, refill, loadMorePreview } = useVisibleMeetings(
+  const preview = useVisibleMeetings(
     input,
     showResults ? query.data.pages : [],
     available,
     search.q,
     limit,
   );
-  const isFetching = query.isFetching || refill.isFetching;
+  const isFetching = query.isFetching || preview.isFetching;
+  const error = query.error ?? preview.error;
+  const refresh = () => {
+    if (!canBrowse) return Promise.resolve(undefined);
+    if (preview.error && !preview.restart) return preview.retry();
+    if (preview.restart) preview.reset();
+    if (
+      (search.range === "30" || search.range === "90") &&
+      rangeInput.endDate !== new Date(resolveNowMs()).toISOString()
+    ) {
+      setRefreshVersion((version) => version + 1);
+      return Promise.resolve(undefined);
+    }
+    return query.refetch();
+  };
   return {
     scope,
-    ...visible,
+    ...preview.visible,
     isLoading:
       browseLoading(protectedQueriesReady, rangeReady, query) ||
-      (refill.isLoading && visible.items.length === 0),
+      (preview.isLoading && preview.visible.items.length === 0),
     isFetching,
-    error: query.error ?? refill.error,
+    error,
+    refresh,
     loadMore: () => {
       if (!canBrowse || isFetching) return;
-      if (query.error || refill.restart) {
-        void query.refetch();
-        return;
-      }
-      if (limit !== undefined) loadMorePreview();
+      if (error) void refresh();
+      else if (limit !== undefined) preview.advance();
       else if (query.hasNextPage) void query.fetchNextPage();
-    },
-    refresh: () => {
-      if (!canBrowse) return Promise.resolve(undefined);
-      if (
-        (search.range === "30" || search.range === "90") &&
-        rangeInput.endDate !== new Date(resolveNowMs()).toISOString()
-      ) {
-        setRefreshVersion((version) => version + 1);
-        return Promise.resolve(undefined);
-      }
-      return query.refetch();
     },
   };
 }

@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { expect, test } from "./fixtures";
 import { mockAsk } from "./askPreview";
+import { mockMeetingOutcome } from "./recordingOutcomeFixtures";
 import { unifiedRows } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 
 const timing = z.looseObject({
@@ -29,6 +30,39 @@ function readTimings(payload: Buffer) {
     return parsed.success ? [parsed.data] : [];
   });
 }
+
+test("the drawer polls meeting detail and checks live status only on End meeting", async ({
+  page,
+  libraryPage,
+}) => {
+  let detailReads = 0;
+  let statusChecks = 0;
+  await page.clock.install();
+  await mockMeetingOutcome(page, {
+    procedures: ["meetings.detail"],
+    fields: { status: "in_progress", transcriptAccessEnabled: false },
+    onDetail: () => {
+      detailReads++;
+    },
+  });
+  await page.route("**/api/live/*/*/status", (route) => {
+    statusChecks++;
+    return route.fulfill({ json: { status: "in_progress" } });
+  });
+  await page.goto("/portal/meetings");
+  await libraryPage.openFirstMeeting();
+  const end = libraryPage.drawer().getByRole("button", { name: "End meeting" });
+  await expect(end).toBeVisible();
+  const initial = detailReads;
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => detailReads).toBeGreaterThan(initial);
+  expect(statusChecks).toBe(0);
+  await end.click();
+  await expect(
+    page.getByRole("dialog", { name: "End live meeting" }),
+  ).toBeVisible();
+  expect(statusChecks).toBe(1);
+});
 
 test("the browser emits private, separate request and first-list timings", async ({
   page,

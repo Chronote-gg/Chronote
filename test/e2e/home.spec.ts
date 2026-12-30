@@ -235,20 +235,30 @@ test("Home keeps a manually discovered meeting in reach after tab focus", async 
 }) => {
   const requests: string[] = [];
   let generation = 0;
+  let revision = 0;
+  const refill = Promise.withResolvers<void>();
   await mockFirstMeetingRequests(page, {
     "servers.listEligible": () => ({ guilds: unifiedGuilds }),
-    "meetings.myList": (url) => {
+    "meetings.myList": async (url) => {
       const { cursor } = unifiedInput(url, "meetings.myList");
       if (!cursor) generation++;
       requests.push(cursor ?? "first");
-      const found = cursor === `third-${generation}`;
-      const next = cursor ? "third" : "second";
+      if (cursor === "second-2") await refill.promise;
+      const found = cursor === "fourth-1" || cursor === "second-2";
+      const next = !cursor
+        ? "second"
+        : cursor.startsWith("second")
+          ? "third"
+          : "fourth";
       return {
         meetings: found
           ? [
               {
                 ...unifiedRows()[0],
-                meetingName: `Planning revision ${generation}`,
+                meetingName:
+                  cursor === "second-2"
+                    ? "New meeting"
+                    : `Planning revision ${++revision}`,
               },
             ]
           : [],
@@ -262,21 +272,29 @@ test("Home keeps a manually discovered meeting in reach after tab focus", async 
   const list = page.getByRole("region", { name: "Recent meetings" });
   const more = list.getByRole("button", { name: "Check more meetings" });
   await more.click();
+  await expect.poll(() => requests.at(-1)).toBe("third-1");
+  await more.click();
   await expect(list.getByText("Planning revision 1")).toBeVisible();
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event("visibilitychange")),
-  );
-  await expect(list.getByText("Planning revision 2")).toBeVisible();
+  try {
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect.poll(() => requests.includes("second-2")).toBe(true);
+    await expect(list.getByText("Planning revision 2")).toBeVisible();
+  } finally {
+    refill.resolve();
+  }
+  await expect(list.getByText("New meeting", { exact: true })).toBeVisible();
+  await expect(list.getByText("Planning revision 2")).toHaveCount(0);
   await expect(list.getByText("Planning revision 1")).toHaveCount(0);
   await expect(more).toHaveCount(0);
-  expect(requests).toEqual([
+  expect(requests.slice(0, 4)).toEqual([
     "first",
     "second-1",
     "third-1",
-    "first",
-    "second-2",
-    "third-2",
+    "fourth-1",
   ]);
+  expect(requests.slice(4).sort()).toEqual(["first", "fourth-1", "second-2"]);
 });
 
 test("Home keeps the refreshed first page after rate limiting and retries only the missing meetings", async ({

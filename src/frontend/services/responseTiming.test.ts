@@ -146,7 +146,8 @@ test("excludes subscriptions and results from a previous user", () => {
   expect(track).not.toHaveBeenCalled();
 });
 
-test("live controls preserve the response and propagate failures", async () => {
+test("live controls time every click and preserve responses and failures", async () => {
+  jest.mocked(Math.random).mockReturnValue(0.99);
   const result = { status: "ok" };
   const error = new Error("conflict");
   await expect(

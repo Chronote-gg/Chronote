@@ -414,26 +414,6 @@ test("a refresh with five visible meetings skips the previous refill", async () 
   client.clear();
 });
 
-test.each(["first", "second"])(
-  "an access denial on the %s page of a refresh clears the preview",
-  async (page) => {
-    const { client, result } = await homeWithTwoPages();
-    if (page === "second")
-      mockFetch.mockResolvedValueOnce({
-        ...partialPage,
-        nextCursor: "new-page",
-      });
-    mockFetch.mockRejectedValue({ data: { code: "FORBIDDEN" } });
-    await act(async () => {
-      await result.current.refresh();
-    });
-    await waitFor(() => expect(result.current.error).toBeTruthy());
-    expect(result.current.items).toEqual([]);
-    expect(result.current.rows).toEqual([]);
-    client.clear();
-  },
-);
-
 function emptyContinuation(nextCursor: string) {
   return {
     ...emptyBrowsePage(),
@@ -459,71 +439,173 @@ async function homeAfterManualPage() {
   return home;
 }
 
-test("Home lets the user check another page after two empty pages", async () => {
-  const { client, result } = await homeAfterManualPage();
+async function homeWithVisibleManualPage() {
+  const home = await homeAfterManualPage();
+  const { result } = home;
   mockFetch.mockResolvedValueOnce(earlierPage);
   act(() => result.current.loadMore());
   await waitFor(() => expect(result.current.items).toHaveLength(1));
   expect(mockFetch.mock.lastCall[0].cursor).toBe("fourth");
+  return home;
+}
 
-  mockFetch
-    .mockResolvedValueOnce(emptyContinuation("fresh-second"))
-    .mockResolvedValueOnce(emptyContinuation("fresh-third"))
-    .mockRejectedValueOnce({ data: { code: "TOO_MANY_REQUESTS" } });
-  await act(async () => {
-    await result.current.refresh();
+test("Home lets the user check another page after two empty pages", async () => {
+  const { client, result } = await homeWithVisibleManualPage();
+  const limited = { data: { code: "TOO_MANY_REQUESTS" } };
+  mockFetch.mockImplementation(async ({ cursor }) => {
+    if (cursor === "fourth") throw limited;
+    return emptyContinuation(cursor ? "fresh-third" : "fresh-second");
   });
-  await waitFor(() => expect(result.current.error).toBeTruthy());
+  act(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(result.current.error).toBe(limited));
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
   expect(result.current.items).toEqual([]);
 
-  mockFetch
-    .mockResolvedValueOnce(emptyContinuation("retry-second"))
-    .mockResolvedValueOnce(emptyContinuation("retry-third"))
-    .mockResolvedValueOnce({
-      ...emptyContinuation("retry-fourth"),
-      meetings: [{ ...meeting, serverId: "removed" }],
-    })
-    .mockResolvedValueOnce(earlierPage);
+  const attempts = mockFetch.mock.calls.length;
+  mockFetch.mockResolvedValueOnce(earlierPage);
   await act(async () => {
     await result.current.refresh();
   });
   await waitFor(() => expect(result.current.items).toHaveLength(1));
-  expect(mockFetch.mock.lastCall[0].cursor).toBe("retry-fourth");
+  expect(
+    mockFetch.mock.calls.slice(attempts).map(([input]) => input.cursor),
+  ).toEqual(["fourth"]);
   client.clear();
 });
 
-test("a Home poll restores the requested depth with fresh cursors, then waits for the next click", async () => {
+test("a Home poll checks the current manual page directly regardless of depth", async () => {
   jest.useFakeTimers();
   try {
-    const { client, result, unmount } = await homeAfterManualPage();
-    mockFetch
-      .mockResolvedValueOnce(emptyContinuation("new-second"))
-      .mockResolvedValueOnce(emptyContinuation("new-third"))
-      .mockResolvedValueOnce(emptyContinuation("new-fourth"))
-      .mockResolvedValueOnce(earlierPage);
+    let generation = 0;
+    mockFetch.mockImplementation(async ({ cursor }) => {
+      const [snapshot, page] = cursor
+        ? cursor.split("-").map(Number)
+        : [++generation, 1];
+      return emptyContinuation(`${snapshot}-${page + 1}`);
+    });
+    const { client, result, unmount } = renderHomeBrowse();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    for (let page = 3; page <= 12; page++) {
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.isFetching).toBe(false));
+      expect(mockFetch.mock.lastCall[0].cursor).toBe(`1-${page}`);
+    }
+    const attempts = mockFetch.mock.calls.length;
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(attempts + 3));
     await waitFor(() => expect(result.current.isFetching).toBe(false));
+    const refreshed = mockFetch.mock.calls
+      .slice(attempts)
+      .map(([input]) => input.cursor);
+    expect(refreshed.sort()).toEqual(["1-12", "2-2", undefined]);
     expect(result.current.items).toEqual([]);
+    mockFetch.mockResolvedValueOnce(earlierPage);
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.items).toHaveLength(1));
-    expect(mockFetch.mock.calls.map(([input]) => input.cursor)).toEqual([
-      undefined,
-      "second",
-      "third",
-      undefined,
-      "new-second",
-      "new-third",
-      "new-fourth",
-    ]);
+    expect(mockFetch.mock.lastCall[0].cursor).toBe("1-13");
     unmount();
     client.clear();
   } finally {
     jest.useRealTimers();
   }
 });
+
+test("a manual page respects the refreshed date cutoff even with an older cursor", async () => {
+  const { client, result } = await homeAfterManualPage();
+  const recent = {
+    ...meeting,
+    id: "recent",
+    timestamp: "2026-10-02T12:00:00Z",
+  };
+  mockFetch.mockResolvedValueOnce({
+    ...emptyContinuation("fifth"),
+    meetings: [recent, meeting],
+  });
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.items).toHaveLength(2));
+  mockFetch
+    .mockResolvedValueOnce({
+      ...emptyContinuation("new-second"),
+      range: {
+        startDate: "2026-10-02T00:00:00.000Z",
+        endDate: "2026-10-09T00:00:00.000Z",
+      },
+    })
+    .mockResolvedValueOnce(emptyContinuation("new-third"));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() =>
+    expect(result.current.items.map((item) => item.id)).toEqual(["recent"]),
+  );
+  expect(result.current.hasMore).toBe(false);
+  client.clear();
+});
+
+test.each([
+  {
+    name: "an access denial on the first page of a refresh clears the preview",
+    setup: homeWithTwoPages,
+    firstPage: null,
+  },
+  {
+    name: "an access denial on the second page of a refresh clears the preview",
+    setup: homeWithTwoPages,
+    firstPage: { ...partialPage, nextCursor: "new-page" },
+  },
+  {
+    name: "a denial on the new preview hides an otherwise visible manual page",
+    setup: homeWithVisibleManualPage,
+    firstPage: emptyContinuation("new-second"),
+  },
+])("$name", async ({ setup, firstPage }) => {
+  const { client, result } = await setup();
+  if (firstPage) mockFetch.mockResolvedValueOnce(firstPage);
+  const denied = { data: { code: "FORBIDDEN" } };
+  mockFetch.mockRejectedValue(denied);
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.error).toBe(denied));
+  expect(result.current.items).toEqual([]);
+  expect(result.current.rows).toEqual([]);
+  client.clear();
+});
+
+test.each(["BAD_REQUEST", "FORBIDDEN", "UNAUTHORIZED"])(
+  "Home can restart from a fresh preview after a rejected manual cursor (%s)",
+  async (code) => {
+    const { client, result } = await homeAfterManualPage();
+    mockFetch.mockRejectedValueOnce({ data: { code } });
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.items).toEqual([]);
+    mockFetch.mockImplementation(async ({ cursor }) =>
+      emptyContinuation(cursor ? "new-third" : "new-second"),
+    );
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(mockFetch.mock.lastCall[0].cursor).toBe("new-second"),
+    );
+    expect(
+      mockFetch.mock.calls.filter(([input]) => input.cursor === "fourth"),
+    ).toHaveLength(1);
+    mockFetch.mockResolvedValueOnce(earlierPage);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(mockFetch.mock.lastCall[0].cursor).toBeUndefined();
+    expect(result.current.error).toBeNull();
+    client.clear();
+  },
+);
 
 test("Home stops at newly visible results while restoring a manual page", async () => {
   const { client, result } = await homeAfterManualPage();

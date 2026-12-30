@@ -8,6 +8,8 @@ Start with user journeys, then look at client and server timings for the same op
 
 The client and server independently sample 25% of tRPC queries before the outcome is known, including polling and retries. Mutations, live controls, Discord handlers, browser metrics and user journeys keep full coverage where analytics is enabled. The report separates rows by `sample_rate`, which defaults to 1 when omitted. Counts and percentiles use the observed sample. Only `estimated_excess_seconds` scales by the inverse sample rate.
 
+The meeting drawer polls `meetings.detail` through tRPC every 30 seconds. Clicking **End meeting** checks `live.status` once. Confirming the action sends `live.end`.
+
 | Layer     | Measured interval                                                                                                                                                                                                                                                                                                               |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `browser` | Document time to first byte (TTFB), first contentful paint (FCP), largest contentful paint (LCP) and interaction to next paint (INP) from Web Vitals. The view is the entry route, including for interactions later in the same document.                                                                                       |
