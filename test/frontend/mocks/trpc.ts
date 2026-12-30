@@ -643,7 +643,7 @@ jest.mock("../../../src/frontend/services/trpc", () => ({
           isFetchedAfterMount: true,
         }),
       },
-      myList: { useInfiniteQuery: emptyMeetingBrowse },
+      myList: emptyMeetingBrowse,
       detail: { useQuery: () => meetingsDetailQuery },
       setArchived: { useMutation: () => meetingsArchiveMutation },
       delete: { useMutation: () => meetingsDeleteMutation },

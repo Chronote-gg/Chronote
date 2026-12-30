@@ -1,5 +1,6 @@
 import { resolveNowMs } from "../../utils/now";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { skipToken } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../trpc/router";
 import type { MeetingBrowseScope } from "../../../types/meetingBrowse";
@@ -143,29 +144,59 @@ function visibleMeetings(
   };
 }
 
-// A membership refresh can remove rows after the server filled Home's page.
-// Allow one continuation for that preview. The full library pages on demand.
-function needsPreviewRefill(
-  limit: number | undefined,
-  pageCount: number | undefined,
-  visible: number,
-  hasNextPage: boolean,
+// An infinite query refetches all its pages together. Home must be able to
+// publish a newly authorized first page even if its optional refill fails.
+function usePreviewRefill(
+  input: ReturnType<typeof meetingBrowseQueryInput>,
+  firstCursor: string | undefined,
 ) {
-  return (
-    limit !== undefined && pageCount === 1 && visible < limit && hasNextPage
+  // A new first page issues a new cursor. Only follow later pages when the
+  // user explicitly asks to check beyond an entirely filtered preview.
+  const [manual, setManual] = useState<{ start: string; cursor: string }>();
+  const cursor = manual?.start === firstCursor ? manual?.cursor : firstCursor;
+  const page = trpc.meetings.myList.useQuery(
+    cursor ? { ...input, cursor } : skipToken,
+    {
+      gcTime: 0,
+      staleTime: "static",
+      trpc: { abortOnUnmount: true },
+    },
   );
+  const code = page.error?.data?.code;
+  const denied = code === "UNAUTHORIZED" || code === "FORBIDDEN";
+  return {
+    data: page.isSuccess && page.isFetchedAfterMount ? page.data : undefined,
+    error: page.error,
+    isLoading: page.isLoading,
+    isFetching: page.isFetching,
+    denied,
+    restart: denied || code === "BAD_REQUEST",
+    loadMore: () => {
+      if (page.error) void page.refetch();
+      else if (firstCursor && page.data?.nextCursor)
+        setManual({ start: firstCursor, cursor: page.data.nextCursor });
+    },
+  };
 }
 
-// Only a failed continuation can leave an authorized first page intact.
-// A rejected cursor requires a fresh first page before we can continue.
-function previewRecovery(
+function useVisibleMeetings(
+  input: ReturnType<typeof meetingBrowseQueryInput>,
+  pages: readonly BrowsePage[],
+  available: ReadonlySet<string> | undefined,
+  search: string | undefined,
   limit: number | undefined,
-  nextPageFailed: boolean,
-  code?: string,
 ) {
-  if (limit === undefined || !nextPageFailed) return;
-  if (code === "UNAUTHORIZED" || code === "FORBIDDEN") return;
-  return code === "BAD_REQUEST" ? "refresh" : "retry";
+  const base = visibleMeetings(pages, available, search);
+  const cursor =
+    limit !== undefined && base.items.length < limit
+      ? (pages[0]?.nextCursor ?? undefined)
+      : undefined;
+  const refill = usePreviewRefill(input, cursor);
+  if (refill.denied) return { visible: visibleMeetings(), refill };
+  const visible = refill.data
+    ? visibleMeetings([...pages, refill.data], available, search)
+    : base;
+  return { visible, refill };
 }
 
 export function useMeetingBrowse(
@@ -183,55 +214,42 @@ export function useMeetingBrowse(
     () => meetingBrowseRangeInput(search),
     [search.range, search.startDate, search.endDate, refreshVersion],
   );
-  const query = trpc.meetings.myList.useInfiniteQuery(
-    meetingBrowseQueryInput(search, scope, rangeInput, limit),
-    {
-      enabled: canBrowse,
-      placeholderData: undefined,
-      gcTime: 0,
-      refetchOnMount: "always",
-      refetchInterval: 60_000,
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
-      refetchOnWindowFocus: "always",
-    },
-  );
-  const recovery = previewRecovery(
-    limit,
-    query.isFetchNextPageError,
-    query.error?.data?.code,
-  );
-  const showResults =
-    canBrowse &&
-    query.isFetchedAfterMount &&
-    (!query.error || recovery !== undefined);
+  const input = meetingBrowseQueryInput(search, scope, rangeInput, limit);
+  const query = trpc.meetings.myList.useInfiniteQuery(input, {
+    enabled: canBrowse,
+    placeholderData: undefined,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    refetchOnWindowFocus: "always",
+  });
+  const showResults = canBrowse && query.isSuccess && query.isFetchedAfterMount;
   // Each filter input has its own query key. Never accumulate pages outside that key.
-  const pages = showResults ? query.data?.pages : undefined;
-  const visible = visibleMeetings(pages, available, search.q);
-  const { fetchNextPage, isFetching, hasNextPage } = query;
-  const refill = needsPreviewRefill(
+  const { visible, refill } = useVisibleMeetings(
+    input,
+    showResults ? query.data.pages : [],
+    available,
+    search.q,
     limit,
-    pages?.length,
-    visible.items.length,
-    hasNextPage && !query.error,
   );
-  useEffect(() => {
-    if (refill && !isFetching) void fetchNextPage({ cancelRefetch: false });
-  }, [fetchNextPage, isFetching, refill]);
+  const isFetching = query.isFetching || refill.isFetching;
   return {
     scope,
     ...visible,
     isLoading:
       browseLoading(protectedQueriesReady, rangeReady, query) ||
-      (refill && visible.items.length === 0),
+      (refill.isLoading && visible.items.length === 0),
     isFetching,
-    error: query.error,
+    error: query.error ?? refill.error,
     loadMore: () => {
       if (!canBrowse || isFetching) return;
-      if (query.error && recovery !== "retry") {
+      if (query.error || refill.restart) {
         void query.refetch();
         return;
       }
-      if (hasNextPage) void fetchNextPage();
+      if (limit !== undefined) refill.loadMore();
+      else if (query.hasNextPage) void query.fetchNextPage();
     },
     refresh: () => {
       if (!canBrowse) return Promise.resolve(undefined);

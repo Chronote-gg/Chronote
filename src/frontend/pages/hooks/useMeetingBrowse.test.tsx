@@ -1,7 +1,9 @@
 import {
   QueryClient,
   QueryClientProvider,
+  skipToken,
   useInfiniteQuery,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -31,6 +33,15 @@ jest.mock("../../services/trpc", () => ({
     },
     meetings: {
       myList: {
+        useQuery: (
+          input: Record<string, unknown> | typeof skipToken,
+          options: object,
+        ) =>
+          useQuery({
+            queryKey: ["page", input],
+            queryFn: input === skipToken ? skipToken : () => mockFetch(input),
+            ...options,
+          }),
         useInfiniteQuery: (input: Record<string, unknown>, options: object) =>
           useInfiniteQuery({
             queryKey: [input],
@@ -335,6 +346,108 @@ const partialPage = {
   hasMore: true,
 };
 
+const earlierPage = {
+  ...emptyBrowsePage(),
+  meetings: [{ ...meeting, id: "earlier" }],
+};
+
+async function homeWithTwoPages() {
+  mockFetch
+    .mockResolvedValueOnce(partialPage)
+    .mockResolvedValueOnce(earlierPage);
+  const home = renderHomeBrowse();
+  await waitFor(() => expect(home.result.current.items).toHaveLength(2));
+  return home;
+}
+
+test("a failed refill on focus keeps only the newly authorized first page", async () => {
+  const { client, result } = await homeWithTwoPages();
+  const error = { data: { code: "TOO_MANY_REQUESTS" } };
+  mockFetch
+    .mockResolvedValueOnce({
+      ...partialPage,
+      meetings: [{ ...meeting, id: "fresh" }],
+      nextCursor: "fresh-cursor",
+    })
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce(earlierPage);
+  act(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(result.current.error).toBe(error));
+  const ids = () => result.current.items.map((item) => item.id);
+  expect(ids()).toEqual(["fresh"]);
+  expect(result.current.isLoading).toBe(false);
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(ids()).toEqual(["fresh", "earlier"]));
+  expect(result.current.error).toBeNull();
+  expect(mockFetch.mock.calls.map(([input]) => input.cursor)).toEqual([
+    undefined,
+    "more",
+    undefined,
+    "fresh-cursor",
+    "fresh-cursor",
+  ]);
+  client.clear();
+});
+
+test("a refresh with five visible meetings skips the previous refill", async () => {
+  const { client, result } = await homeWithTwoPages();
+  mockFetch.mockResolvedValue({
+    ...partialPage,
+    meetings: Array.from({ length: 5 }, (_, i) => ({
+      ...meeting,
+      id: String(i),
+    })),
+    nextCursor: "unused",
+  });
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.items).toHaveLength(5));
+  expect(mockFetch).toHaveBeenCalledTimes(3);
+  client.clear();
+});
+
+test.each(["first", "second"])(
+  "an access denial on the %s page of a refresh clears the preview",
+  async (page) => {
+    const { client, result } = await homeWithTwoPages();
+    if (page === "second")
+      mockFetch.mockResolvedValueOnce({
+        ...partialPage,
+        nextCursor: "new-page",
+      });
+    mockFetch.mockRejectedValue({ data: { code: "FORBIDDEN" } });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.items).toEqual([]);
+    expect(result.current.rows).toEqual([]);
+    client.clear();
+  },
+);
+
+test("Home lets the user check another page after two empty pages", async () => {
+  mockFetch
+    .mockResolvedValueOnce({ ...partialPage, meetings: [] })
+    .mockResolvedValueOnce({
+      ...partialPage,
+      meetings: [],
+      nextCursor: "manual",
+    })
+    .mockResolvedValueOnce(earlierPage);
+  const { client, result } = renderHomeBrowse();
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.hasMore).toBe(true);
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  expect(mockFetch.mock.lastCall[0].cursor).toBe("manual");
+  client.clear();
+});
+
 test.each([
   { code: "TOO_MANY_REQUESTS", visible: true, cursor: "more" },
   { code: "BAD_REQUEST", visible: true, cursor: undefined },
@@ -347,10 +460,7 @@ test.each([
     mockFetch
       .mockResolvedValueOnce(partialPage)
       .mockRejectedValueOnce(error)
-      .mockResolvedValue({
-        ...emptyBrowsePage(),
-        meetings: [{ ...meeting, id: "earlier" }],
-      });
+      .mockResolvedValue(earlierPage);
     const { client, result } = renderHomeBrowse();
     const ids = () => result.current.items.map((item) => item.id);
     await waitFor(() => expect(result.current.error).toBe(error));

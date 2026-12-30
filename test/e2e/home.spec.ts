@@ -230,10 +230,22 @@ test("Home refills rows hidden by membership and keeps the five-meeting limit", 
   expect(pages).toEqual(["first", "second"]);
 });
 
-test("Home keeps the first page after rate limiting and retries only the missing meetings", async ({
+test("Home keeps the refreshed first page after rate limiting and retries only the missing meetings", async ({
   page,
 }) => {
-  await mockUnifiedMeetings(page);
+  let refreshed = false;
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: unifiedGuilds }),
+    "meetings.myList": (url) => {
+      const data = unifiedBrowse(url);
+      if (!refreshed || !data.hasMore) return data;
+      return {
+        ...data,
+        meetings: [{ ...unifiedRows()[0], meetingName: "Updated planning" }],
+        nextCursor: "fresh-page",
+      };
+    },
+  });
   let limited = true;
   const requests: string[] = [];
   await page.route("**/trpc/meetings.myList*", (route) => {
@@ -242,7 +254,7 @@ test("Home keeps the first page after rate limiting and retries only the missing
       "meetings.myList",
     );
     requests.push(cursor ?? "first");
-    if (!cursor || !limited) return route.fallback();
+    if (cursor !== "fresh-page" || !limited) return route.fallback();
     return route.fulfill({
       status: 429,
       json: [
@@ -258,19 +270,25 @@ test("Home keeps the first page after rate limiting and retries only the missing
   });
   await page.goto("/portal");
   const list = page.getByRole("region", { name: "Recent meetings" });
+  await expect(list.getByText("Shared interview")).toBeVisible();
+  refreshed = true;
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
   const retry = list.getByRole("button", {
     name: "Retry loading more meetings",
   });
   await expect(retry).toBeEnabled({ timeout: 16000 });
-  await expect(list.getByText("Engineering planning")).toBeVisible();
+  await expect(list.getByText("Updated planning")).toBeVisible();
+  await expect(list.getByText("Engineering planning")).toHaveCount(0);
   await expect(list.getByText("Shared interview")).toHaveCount(0);
   const attempts = requests.length;
   limited = false;
   await retry.click();
   await expect(list.getByText("Shared interview")).toBeVisible();
-  await expect(list.getByText("Engineering planning")).toBeVisible();
+  await expect(list.getByText("Updated planning")).toBeVisible();
   await expect(retry).toHaveCount(0);
-  expect(requests.slice(attempts)).toEqual(["page-two"]);
+  expect(requests.slice(attempts)).toEqual(["fresh-page"]);
 });
 
 test("Ask starts across meetings even with a remembered server and keeps the draft when narrowed", async ({

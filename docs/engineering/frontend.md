@@ -10,7 +10,7 @@ The homepage shows recording limits without fetching prices. Both pricing links 
 
 After authentication, the account workspace can show Home and Ask while the server list loads. Home displays fresh, permission-checked meetings as soon as the list arrives. Once server discovery finishes, the portal also filters by current membership and invalidates the list on later membership changes. Server routes still wait for discovery. The session boundary keeps protected requests off until identity is confirmed.
 
-Portal Home requests five recent meetings. If fewer than five remain visible and the server returned a cursor, Home fetches one more page. It displays the first five visible rows. If the extra request fails, Home keeps the visible rows and offers a retry. An expired cursor restarts the list on retry. Access denials and failed first-page refreshes hide previous results.
+Portal Home requests five recent meetings. Each refresh checks the new first page before requesting more. If fewer than five remain visible and the server returned a cursor, Home fetches one extra page in a separate query keyed by that cursor. Home displays the first five visible rows. If the extra request fails, Home keeps only the newly authorized rows and offers a retry. An expired cursor restarts the list on retry. Access denials and failed first-page refreshes hide previous results.
 
 My Meetings requests 25 per page and loads more on demand. Both views use the same permission-filtered browse context, with the page size and date range in the query key. The full short description wraps beside the title on wide screens and below it on narrow screens.
 
