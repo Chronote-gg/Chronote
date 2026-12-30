@@ -289,6 +289,102 @@ describe("MeetingDetailDrawer summary copy", () => {
     ).not.toBeInTheDocument();
   });
 
+  function personalRecording(
+    id: string,
+    audioUrl: string,
+    audioAccessEnabled = true,
+  ) {
+    const source = {
+      id,
+      meetingId: `meeting-${id}`,
+      audioUrl,
+      audioAccessEnabled,
+    };
+    useMeetingDetailMock.mockReturnValue(
+      buildUseMeetingDetailResult({
+        detail: buildDetail({ ...source, ownershipScope: "personal" }),
+        meeting: buildMeeting({
+          ...source,
+          chapters: [{ title: "Agenda", seconds: 0 }],
+        }),
+      }),
+    );
+    return drawerForSelection(id, { selectedGuildId: "personal:u" });
+  }
+
+  it("keeps chapters open across signed URL refreshes until the meeting changes", () => {
+    const chapters = () => screen.getByText("Chapters (1)").closest("details");
+    const view = render(
+      personalRecording("m1", "/recording.wav?signature=first"),
+    );
+    fireEvent.click(screen.getByText("Chapters (1)"));
+    expect(chapters()).toHaveAttribute("open");
+
+    view.rerender(personalRecording("m1", "/recording.wav?signature=next"));
+    expect(chapters()).toHaveAttribute("open");
+    expect(screen.getByLabelText("Meeting recording")).toHaveAttribute(
+      "src",
+      "/recording.wav?signature=next",
+    );
+
+    view.rerender(personalRecording("m2", "/other.wav?signature=first"));
+    expect(chapters()).not.toHaveAttribute("open");
+  });
+
+  it.each([
+    ["ended", 0],
+    ["error", 45],
+  ] as const)(
+    "keeps a playing or paused recording on its current link until %s",
+    (event, expectedPosition) => {
+      const view = render(
+        personalRecording("m1", "/recording.wav?signature=first"),
+      );
+      const player =
+        screen.getByLabelText<HTMLAudioElement>("Meeting recording");
+      player.currentTime = 45;
+      fireEvent.play(player);
+      fireEvent.playing(player);
+      view.rerender(personalRecording("m1", "/recording.wav?signature=next"));
+      expect(player).toHaveAttribute("src", "/recording.wav?signature=first");
+      expect(
+        screen.getByLabelText("Pause chapter, Agenda"),
+      ).toBeInTheDocument();
+      fireEvent.pause(player);
+      view.rerender(personalRecording("m1", "/recording.wav?signature=latest"));
+      expect(player).toHaveAttribute("src", "/recording.wav?signature=first");
+      fireEvent[event](player);
+      expect(player).toHaveAttribute("src", "/recording.wav?signature=latest");
+      player.currentTime = 0;
+      fireEvent.loadedMetadata(player);
+      expect(player.currentTime).toBe(expectedPosition);
+    },
+  );
+
+  it("drops a selected recording when the file changes or access is lost", () => {
+    const view = render(
+      personalRecording("m1", "/recording.wav?signature=first"),
+    );
+    const player = () => screen.getByLabelText("Meeting recording");
+    fireEvent.seeking(player());
+    view.rerender(personalRecording("m1", "/recording.wav?signature=next"));
+    expect(player()).toHaveAttribute("src", "/recording.wav?signature=first");
+    view.rerender(personalRecording("m1", "/replacement.wav?signature=next"));
+    expect(player()).toHaveAttribute("src", "/replacement.wav?signature=next");
+    fireEvent.play(player());
+    view.rerender(
+      personalRecording("m1", "/replacement.wav?signature=next", false),
+    );
+    expect(
+      screen.queryByLabelText("Meeting recording"),
+    ).not.toBeInTheDocument();
+    view.rerender(personalRecording("m1", "/replacement.wav?signature=latest"));
+    expect(player()).toHaveAttribute(
+      "src",
+      "/replacement.wav?signature=latest",
+    );
+  });
+
   it("uses the same recording duration for audio and transcript chapters", () => {
     jest.mocked(window.matchMedia).mockImplementation(matchMedia);
     useMeetingDetailMock.mockReturnValue(

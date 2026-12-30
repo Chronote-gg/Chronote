@@ -12,6 +12,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 - Ask a question on **Home** and keep the conversation there. Choose **Open full conversation** to continue in **Ask** with your draft intact.
 - **Recent meetings** shows each short description in full, including on phones.
 - Saved meetings open with the summary first. Expand **Chapters** under **Audio** to find a specific part of the recording.
+- When you return to the tab, personal recordings keep your place and expanded chapters stay open.
 
 ### Finding a meeting and comparing plans (December 28)
 

@@ -12,26 +12,30 @@ import {
   resetDrawerFixtures,
 } from "./MeetingDetailDrawer.fixture";
 import { notifications } from "@mantine/notifications";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import type { MeetingUpdatePublicDelivery } from "../../../../services/meetingUpdateStatus";
 
-function mockSettledDelivery(
-  status: "synced" | "unpublished",
-  desiredRevision: number,
-) {
-  const updateDelivery = {
-    status,
-    reason: null,
-    pollable: false,
-    desiredRevision,
-    syncedRevision: status === "synced" ? desiredRevision : null,
-    lastSuccess: null,
-  } as const;
+function mockDelivery(updateDelivery: MeetingUpdatePublicDelivery) {
   useMeetingDetailMock.mockReturnValue(
     buildUseMeetingDetailResult({
       detail: buildDetail({ updateDelivery }),
       meeting: buildMeeting({ updateDelivery }),
     }),
   );
+}
+
+function mockSettledDelivery(
+  status: "synced" | "unpublished",
+  desiredRevision: number,
+) {
+  mockDelivery({
+    status,
+    reason: null,
+    pollable: false,
+    desiredRevision,
+    syncedRevision: status === "synced" ? desiredRevision : null,
+    lastSuccess: null,
+  });
 }
 
 describe("MeetingDetailDrawer delivery", () => {
@@ -52,18 +56,12 @@ describe("MeetingDetailDrawer delivery", () => {
       "Saved in Chronote only.",
     ],
   ] as const)("renders actual safe delivery state %s", (state, copy) => {
-    const updateDelivery = {
+    mockDelivery({
       ...state,
       desiredRevision: 3,
       syncedRevision: null,
       lastSuccess: { at: 1767225600, contentRevision: 2 },
-    };
-    useMeetingDetailMock.mockReturnValue(
-      buildUseMeetingDetailResult({
-        detail: buildDetail({ updateDelivery }),
-        meeting: buildMeeting({ updateDelivery }),
-      }),
-    );
+    });
     renderDrawer();
     expect(screen.getByText(copy)).toBeVisible();
     expect(screen.queryByText(/Revision 3/)).not.toBeInTheDocument();
@@ -83,32 +81,38 @@ describe("MeetingDetailDrawer delivery", () => {
     },
   );
 
-  it.each([0, 1])(
-    "only flags an unverified Discord post after an edit (%i)",
-    (desiredRevision) => {
-      const updateDelivery = {
+  it.each([
+    [
+      "legacy_publication_unknown",
+      "Chronote couldn’t verify the original Discord post.",
+    ],
+    [
+      "initial_publication_unsettled",
+      "Chronote couldn’t confirm the first Discord post.",
+    ],
+    ["repair_publication_unsettled", "Chronote is checking the Discord post."],
+    ["access_changed", "Meeting permissions changed."],
+  ] as const)("only shows the %s hold after an edit", (reason, explanation) => {
+    const withRevision = (desiredRevision: number) => {
+      mockDelivery({
         status: "held",
-        reason: "legacy_publication_unknown",
+        reason,
         pollable: false,
         desiredRevision,
         syncedRevision: null,
         lastSuccess: null,
-      } as const;
-      useMeetingDetailMock.mockReturnValue(
-        buildUseMeetingDetailResult({
-          detail: buildDetail({ updateDelivery }),
-          meeting: buildMeeting({ updateDelivery }),
-        }),
-      );
-      renderDrawer();
-      const notice = screen.queryByTestId("meeting-update-delivery");
-      if (desiredRevision === 0) expect(notice).toBeNull();
-      else
-        expect(notice).toHaveTextContent(
-          "Chronote couldn’t verify the original Discord post.",
-        );
-    },
-  );
+      });
+      return drawerForSelection("m1");
+    };
+    const view = render(withRevision(0));
+    expect(
+      screen.queryByTestId("meeting-update-delivery"),
+    ).not.toBeInTheDocument();
+    view.rerender(withRevision(1));
+    expect(screen.getByTestId("meeting-update-delivery")).toHaveTextContent(
+      explanation,
+    );
+  });
 
   it.each(["synced", "unpublished"] as const)(
     "keeps the %s confirmation when a newer revision overtakes a pending save",

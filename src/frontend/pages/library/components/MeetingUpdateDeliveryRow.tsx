@@ -16,12 +16,9 @@ export function MeetingUpdateDeliveryRow({
   if (!delivery) return null;
   if (
     !feedback.acknowledgedDelivery &&
-    (delivery.status === "synced" || delivery.status === "unpublished")
-  )
-    return null;
-  if (
-    delivery.reason === "legacy_publication_unknown" &&
-    delivery.desiredRevision === 0
+    (delivery.desiredRevision === 0 ||
+      delivery.status === "synced" ||
+      delivery.status === "unpublished")
   )
     return null;
   return <MeetingUpdateDeliveryStatus delivery={delivery} />;

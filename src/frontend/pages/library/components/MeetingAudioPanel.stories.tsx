@@ -55,6 +55,10 @@ export const ChaptersMobile: Story = {
       await waitFor(() =>
         expect(canvas.queryByText("Outside recording")).not.toBeInTheDocument(),
       );
+      const summary = canvas.getByText("Chapters (2)");
+      await expect(summary.closest("details")).not.toHaveAttribute("open");
+      await userEvent.click(summary);
+      await expect(chapter()).toBeVisible();
       await expect(chapter()).toHaveAccessibleDescription(
         "Seek to chapter in audio",
       );
