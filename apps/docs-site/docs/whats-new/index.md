@@ -10,6 +10,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 ### Quick chat and meeting summaries (December 29)
 
 - Ask a question on **Home** and keep the conversation there. Choose **Open full conversation** to continue in **Ask** with your draft intact.
+- **Recent meetings** shows each short description in full, including on phones.
 - Saved meetings open with the summary first. Expand **Chapters** under **Audio** to find a specific part of the recording.
 
 ### Finding a meeting and comparing plans (December 28)
@@ -171,7 +172,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 ### Teach Chronote in natural language
 
 - Members with **Manage Server** can describe names, acronyms, and specialized vocabulary in Server Settings instead of formatting each term first.
-- Chronote uses AI to propose exact spellings and concise descriptions, but each entry remains an editable draft until the member reviews the batch and approves it.
+- Chronote suggests spellings and definitions. You can edit each suggestion before approving the batch.
 - After applying a notes correction in the web portal, a member with **Manage Server** can optionally review proposals based on a short-lived excerpt limited to 2,000 characters of the notes diff and 2,000 characters from matching transcript segments. Applying the correction itself never teaches the dictionary.
 - PostHog usage analytics contain counts and categories, never the instruction, terms, notes, or transcript content. Separate engineering traces can include content as described in the updated [privacy policy](/legal/privacy).
 
@@ -213,7 +214,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 
 ### Remote MCP live controls
 
-- AI assistants can now start Chronote recordings from your current Discord voice channel through Remote MCP.
+- Agents connected through Remote MCP can now start a recording in your current Discord voice channel.
 - Remote MCP can stop active meetings, check live meeting status, and fetch available live transcript events using existing meeting/transcript scopes plus separate start/stop OAuth consent scopes.
 - Meeting control requests are queued so Chronote can route work to the bot runtime that owns the live recording.
 
@@ -236,7 +237,7 @@ Notable product changes for Chronote users. For the full changelog, see the [Git
 ### Notes correction flow
 
 - Suggest corrections to meeting notes directly from Discord or the web portal.
-- Corrections use the original transcript as ground truth, so the AI cannot add content that was not discussed.
+- Chronote checks suggested corrections against the original transcript.
 - Versioned notes track every edit with author attribution.
 
 ### Text-to-speech

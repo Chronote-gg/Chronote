@@ -679,7 +679,7 @@ export const CONFIG_REGISTRY: ConfigEntry[] = [
     key: "visionCaptions.enabled",
     label: "Vision captions",
     description:
-      "Generate AI captions and OCR-lite text for images shared during a meeting, and inject them into notes.",
+      "Include captions and visible text from images shared in meeting chat when writing notes.",
     category: "Notes",
     group: "Advanced",
     valueType: "boolean",

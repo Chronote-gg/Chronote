@@ -89,10 +89,6 @@ export function parseMeetingSummaryResponse(
   }
 }
 
-/**
- * Generates AI-based summaries for a meeting from notes and context.
- * Returns an empty object when the model response is missing or invalid.
- */
 function guidedDemoSummaryMessages(context: string | undefined) {
   return context === GUIDED_DEMO_CONTEXT
     ? [

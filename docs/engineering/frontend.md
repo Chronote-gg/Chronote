@@ -10,7 +10,7 @@ The homepage shows recording limits without fetching prices. Both pricing links 
 
 After authentication, the account workspace can show Home and Ask while the server list loads. Separate requests let Ask settings, history and recent meetings finish independently. Server routes still wait for server discovery. The session boundary keeps protected requests off until identity is confirmed.
 
-Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
+Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. The full short description wraps beside the title on wide screens and below it on narrow screens. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
 
 Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The in-memory draft belongs to the signed-in actor. A lost connection can resume a saved answer. A confirmed interruption requires the user to resend.
 

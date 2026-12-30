@@ -193,7 +193,7 @@ function formatPreviousMeeting(
 }
 
 /**
- * Format context data for inclusion in AI prompts
+ * Format context data for inclusion in model prompts
  * @param context The context data to format
  * @param promptType The type of prompt being generated
  * @returns Formatted context string for the prompt

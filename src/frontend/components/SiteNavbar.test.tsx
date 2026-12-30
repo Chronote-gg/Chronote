@@ -95,7 +95,7 @@ describe("SiteNavbar", () => {
     renderNavbar();
 
     const setup = screen.getByRole("link", {
-      name: /Connect an AI assistant/,
+      name: /Connect an agent/,
     });
     expect(setup).toHaveAttribute(
       "href",
@@ -104,7 +104,7 @@ describe("SiteNavbar", () => {
     expect(setup).toHaveAttribute("target", "_blank");
     expect(setup).toHaveAttribute(
       "title",
-      "Use Chronote meeting notes in your AI assistant with MCP.",
+      "Use MCP to search your Chronote notes from another app.",
     );
   });
 
@@ -117,7 +117,7 @@ describe("SiteNavbar", () => {
     renderNavbar();
 
     expect(
-      screen.queryByRole("link", { name: /Connect an AI assistant/ }),
+      screen.queryByRole("link", { name: /Connect an agent/ }),
     ).not.toBeInTheDocument();
   });
 

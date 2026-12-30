@@ -94,7 +94,7 @@ describe("MeetingSummaryPanel processing notices", () => {
     ).toBeEnabled();
     expect(
       screen.getByRole("menuitem", {
-        name: "Suggest correction (AI)",
+        name: "Suggest correction",
         hidden: true,
       }),
     ).toBeDisabled();

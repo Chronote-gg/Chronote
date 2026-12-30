@@ -276,7 +276,7 @@ export function MeetingSummaryPanel({
                 onClick={onSuggestCorrection}
                 disabled={disabled.correction}
               >
-                Suggest correction (AI)
+                Suggest correction
               </Menu.Item>
             </Menu.Dropdown>
           </Menu>

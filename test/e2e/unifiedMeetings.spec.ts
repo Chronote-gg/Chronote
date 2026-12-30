@@ -17,7 +17,7 @@ for (const width of [390, 1280]) {
     if (width === 390) {
       await page.getByRole("button", { name: "Open navigation" }).click();
     }
-    const setup = page.getByRole("link", { name: /Connect an AI assistant/ });
+    const setup = page.getByRole("link", { name: /Connect an agent/ });
     const [popup] = await Promise.all([
       page.waitForEvent("popup"),
       width === 390 ? setup.click() : setup.press("Enter"),

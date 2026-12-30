@@ -101,7 +101,7 @@ function RecentMeeting({ meeting }: { meeting: MeetingListItem }) {
           )}
         </span>
       </span>
-      <span className={styles.summary}>
+      <span className={summarySentence ? styles.summary : styles.tags}>
         {summarySentence || meeting.tags.join(" · ")}
       </span>
       <span className={styles.when}>

@@ -4,10 +4,40 @@ import {
   unifiedBrowse,
   unifiedDetail,
   unifiedGuilds,
+  unifiedRows,
   unifiedUser,
   type UnifiedScenario,
 } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
 export { unifiedGuilds, unifiedUser };
+
+export async function mockRecentMeetings(page: Page) {
+  const [planning, workshop, interview] = unifiedRows();
+  const meetings = [
+    {
+      ...planning,
+      meetingName: "Release planning",
+      summarySentence:
+        "The team moved the release to Friday so the mobile fixes can ship with it. The support team will test the new build on Thursday and publish the setup guide that afternoon.",
+    },
+    {
+      ...interview,
+      meetingName: "Interview follow-up",
+      summarySentence: "The next interview is on Tuesday.",
+    },
+    { ...workshop, summarySentence: "", tags: ["Events", "Workshop"] },
+  ];
+  await mockFirstMeetingRequests(page, {
+    "auth.me": () => unifiedUser,
+    "servers.listEligible": () => ({ guilds: unifiedGuilds }),
+    "meetings.myList": () => ({
+      meetings,
+      hasMore: false,
+      discoveryComplete: true,
+    }),
+  });
+  return meetings[0].summarySentence;
+}
+
 export const unconfiguredNotion = {
   "notion.automationStatus": () => ({ configured: false }),
   "notion.status": () => ({ configured: false, connected: false }),

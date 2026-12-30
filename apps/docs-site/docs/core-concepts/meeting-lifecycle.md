@@ -27,7 +27,7 @@ An unavailable or inaccessible configured destination blocks the start without f
 While a recorded meeting is active, Chronote captures three streams of data:
 
 - **Voice audio** from each participant as individual audio snippets. Audio is processed through a noise gate that filters silence and very quiet segments.
-- **Chat messages** from the text channel, including any images shared (which are later captioned by AI).
+- **Chat messages** from the text channel, including shared images. Chronote generates captions when enabled.
 - **Attendance** tracking who joins and leaves the voice channel.
 
 During capture, the meeting embed stays pinned with buttons for **End Meeting**, **Edit Tags**, and a link to the **Live Transcript** on the web portal (if configured).
@@ -84,7 +84,7 @@ After publishing, authorized users can refine the notes:
 3. Chronote generates a minimal correction using the transcript as ground truth and shows a line diff.
 4. An authorized user (meeting creator, or anyone with Manage Channels for auto-recorded meetings) reviews and clicks **Accept & update** or **Reject**.
 
-Accepted corrections update the notes in place, increment the version number, and record the edit in the suggestion history. Each correction builds on the previous version, so the AI has full context of past edits.
+Accepted corrections update the notes in place, increment the version number, and record the edit in the suggestion history. Each new suggestion starts from the latest version of the notes.
 
 ## Auto-record cancellation
 
@@ -110,7 +110,7 @@ Several factors influence the quality of transcription and notes:
 
 | Factor           | How to configure                | Effect                                                 |
 | ---------------- | ------------------------------- | ------------------------------------------------------ |
-| Server context   | `/context set-server`           | Helps the AI understand your team, project, and domain |
+| Server context   | `/context set-server`           | Describes your team, project, and terminology          |
 | Channel context  | `/context set-channel`          | Adds channel-specific context (e.g., "design reviews") |
 | Meeting context  | `/startmeeting context:` option | Describes this specific meeting's topic                |
 | Dictionary terms | `/dictionary add`               | Corrects spelling of names, acronyms, jargon           |

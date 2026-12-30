@@ -517,7 +517,7 @@ export function resetDrawerFixtures(writeTextMock: ReturnType<typeof jest.fn>) {
 }
 const applyCorrection = async () => {
   fireEvent.click(screen.getByLabelText("Notes actions"));
-  fireEvent.click(await screen.findByText("Suggest correction (AI)"));
+  fireEvent.click(await screen.findByText("Suggest correction"));
   fireEvent.change(await screen.findByLabelText("Suggestion"), {
     target: {
       value: "It wrote John Smith, but his name is Jon Smythe.",

@@ -120,7 +120,7 @@
 }
 .title strong,
 .meta,
-.summary,
+.tags,
 .managementName {
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -131,7 +131,11 @@
   font-weight: 565;
   letter-spacing: -0.023em;
 }
+.summary {
+  overflow-wrap: anywhere;
+}
 .summary,
+.tags,
 .when,
 .meta,
 .arrow {
@@ -198,10 +202,14 @@
 @container (max-width:740px) {
   .meeting {
     grid-template-columns: 32px minmax(0, 1fr) auto 16px;
-    gap: 12px;
+    gap: 4px 12px;
     padding-inline: 3px;
   }
   .summary {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  .tags {
     display: none;
   }
   .heading {
@@ -232,7 +240,7 @@
   .meeting {
     grid-template-columns: 32px minmax(0, 1fr) auto;
     min-height: 68px;
-    gap: 10px;
+    column-gap: 10px;
   }
   .title strong {
     font-size: 15px;

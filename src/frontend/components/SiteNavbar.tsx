@@ -294,8 +294,8 @@ export function SiteNavbarView({
                 href={MCP_SETUP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                label="Connect an AI assistant"
-                title="Use Chronote meeting notes in your AI assistant with MCP."
+                label="Connect an agent"
+                title="Use MCP to search your Chronote notes from another app."
                 leftSection={
                   <ThemeIcon variant="transparent" color="gray" size={28}>
                     <IconPlug size={18} />

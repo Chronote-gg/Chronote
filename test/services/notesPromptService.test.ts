@@ -252,7 +252,7 @@ describe("notesPromptService", () => {
 
     const call = getLangfuseChatPrompt.mock.calls[0][0];
     expect(call.variables.chatContextBlock).toContain(
-      "Shared images (AI captions, OCR-lite)",
+      "Shared images (generated captions, OCR-lite)",
     );
     expect(call.variables.chatContextBlock).toContain("diagram.png");
     expect(call.variables.chatContextBlock).toContain("architecture");
@@ -269,7 +269,7 @@ describe("notesPromptService", () => {
 
     const call = getLangfuseChatPrompt.mock.calls[0][0];
     expect(call.variables.chatContextBlock).not.toContain(
-      "Shared images (AI captions, OCR-lite)",
+      "Shared images (generated captions, OCR-lite)",
     );
     expect(call.variables.chatContextBlock).not.toContain(
       "A sketch of the architecture.",

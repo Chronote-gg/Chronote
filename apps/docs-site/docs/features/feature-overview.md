@@ -127,7 +127,7 @@ Manages context that is injected into transcription and notes prompts. Requires 
 | `clear-channel` | `channel`                  | Remove context for a channel             |
 | `list`          | (none)                     | List all context settings                |
 
-Context helps the AI understand your domain. For example, setting server context to "Backend engineering team at Acme Corp working on the Rocket API" tells the model what kind of conversations to expect.
+Use server context to describe your team and its work. For example, "We maintain the Rocket API for the backend engineering team."
 
 Context stacks: server context applies to all meetings, channel context applies to meetings in that channel, and meeting context (from `/startmeeting`) applies to that specific meeting.
 
