@@ -206,6 +206,44 @@ test("reload resumes the saved identity without sending another question", async
   expect(sessionStorage.getItem(savedRunKey)).toBeNull();
 });
 
+test("a resumed follow-up that fails while streaming keeps its thread until the scope changes", async () => {
+  sessionStorage.setItem(
+    "chronote-ask-run:user:server:new",
+    snapshot.conversationId,
+  );
+  sessionStorage.setItem(
+    savedRunKey,
+    JSON.stringify({ runId: "run", requestId: "request", followUp: true }),
+  );
+  read.mockResolvedValueOnce(snapshot);
+  const { result, rerender } = renderScopedRun();
+  await act(async () => {
+    await Promise.resolve();
+    receive({ ...snapshot, status: "failed" });
+  });
+  expect(result.current.recoveryError).toContain("Try again");
+  expect(result.current.recoveredConversationId).toBe("conversation");
+  expect(sessionStorage.getItem(savedRunKey)).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  start.mockResolvedValueOnce({ ...snapshot, status: "completed" });
+  const input = { serverId: "server", question: snapshot.question };
+  await act(async () => {
+    await result.current.mutateAsync(input);
+  });
+  const retry = start.mock.calls[0][0];
+  expect(retry.conversationId).toBe(snapshot.conversationId);
+  expect(retry.requestId).not.toBe(snapshot.requestId);
+  rerender({ scope: "another" });
+  expect(result.current.recoveredConversationId).toBeNull();
+  start.mockResolvedValueOnce({ ...snapshot, status: "completed" });
+  await act(async () => {
+    await result.current.mutateAsync({ ...input, serverId: "another" });
+  });
+  expect(start.mock.calls[1][0].conversationId).not.toBe(
+    snapshot.conversationId,
+  );
+});
+
 test("signout clears only the signed-in user's saved run identities", () => {
   const { rerender } = renderHook<
     ReturnType<typeof useAskRun>,
@@ -251,7 +289,7 @@ test("a lost start response followed by reload recovers its original run without
       `chronote-ask-run:user:server:${sent.conversationId}`,
     ) ?? "{}",
   );
-  expect(saved).toEqual({ requestId: sent.requestId });
+  expect(saved).toEqual({ requestId: sent.requestId, followUp: false });
   first.unmount();
   readByRequest.mockResolvedValue(snapshot);
   const restored = renderHook(() =>

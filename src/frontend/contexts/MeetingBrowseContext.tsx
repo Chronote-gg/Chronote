@@ -40,7 +40,8 @@ export function MeetingBrowseProvider({
   const browse = useMeetingBrowse(
     search,
     enabled && membershipReady,
-    new Set(guilds.map((g) => g.id)),
+    // The fresh list has already passed server-side access checks.
+    loading ? undefined : new Set(guilds.map((g) => g.id)),
   );
   useEffect(() => {
     if (membershipReady) return;
@@ -56,7 +57,7 @@ export function MeetingBrowseProvider({
     <MeetingBrowseContext.Provider
       value={{
         ...browse,
-        isLoading: loading || !membershipReady || browse.isLoading,
+        isLoading: !membershipReady || browse.isLoading,
         sources: guilds,
       }}
     >

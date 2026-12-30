@@ -11,10 +11,20 @@ function gate() {
   return { ready, release };
 }
 
-test("Home waits for sign-in, then accepts a draft while Discord servers are still loading", async ({
+test("Home waits for sign-in, then shows authorized meetings and accepts a draft while servers load", async ({
   page,
 }) => {
-  await mockAsk(page);
+  const fixture = await mockAsk(page);
+  const recent = {
+    ...unifiedRows()[0],
+    serverId: "example",
+    meetingName: "Review agenda",
+  };
+  fixture.setData("meetings.myList", {
+    meetings: [recent],
+    hasMore: false,
+    discoveryComplete: true,
+  });
   const session = gate();
   const servers = gate();
   const reads: string[] = [];
@@ -42,9 +52,8 @@ test("Home waits for sign-in, then accepts a draft while Discord servers are sti
     const question = page.getByTestId("ask-input");
     await expect(question).toBeEditable();
     await question.fill("Keep this draft.");
-    await expect(
-      page.getByRole("status", { name: "Loading meetings" }),
-    ).toBeVisible();
+    const row = page.getByRole("link", { name: /Review agenda/ });
+    await expect(row).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Server settings", exact: true }),
     ).toHaveCount(0);
@@ -56,7 +65,10 @@ test("Home waits for sign-in, then accepts a draft while Discord servers are sti
       ]),
     );
     servers.release();
-    await expect(page.getByText("No meetings in this period.")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Server settings", exact: true }).first(),
+    ).toBeVisible();
+    await expect(row).toBeVisible();
     await expect(question).toHaveValue("Keep this draft.");
     expect(reads.filter((path) => path === "meetings.myList")).toHaveLength(1);
   } finally {
@@ -65,32 +77,30 @@ test("Home waits for sign-in, then accepts a draft while Discord servers are sti
   }
 });
 
-async function failOneRead(page: Page, path: string) {
-  await page.route(
-    "**/trpc/" + path + "**",
-    (route) =>
-      route.fulfill({
-        status: 502,
-        json: [
-          {
-            error: {
-              message: "Temporarily unavailable",
-              code: -32603,
-              data: { code: "BAD_GATEWAY", httpStatus: 502 },
-            },
-          },
-        ],
-      }),
-    { times: 1 },
-  );
-}
+test("a rejected Discord grant on send offers sign-in without discarding the question", async ({
+  page,
+}) => {
+  const fixture = await mockAsk(page);
+  fixture.failOnce("ask.startRun", 401);
+  await page.goto("/portal");
+  const input = page.getByTestId("ask-input");
+  await input.fill("Which day did we choose?");
+  await input.press("Enter");
+  const prompt = page.getByRole("dialog", { name: "Sign-in paused" });
+  await expect(
+    prompt.getByRole("button", { name: "Continue to sign in" }),
+  ).toBeVisible();
+  await prompt.getByRole("button", { name: "Stay here" }).click();
+  await expect(input).toHaveValue("Which day did we choose?");
+  await expect(page).toHaveURL(/\/portal\/?$/);
+});
 
 test("a failed settings lookup is not a denial, and history can retry separately", async ({
   page,
 }) => {
-  await mockAsk(page, false, true);
-  await failOneRead(page, "ask.settings");
-  await failOneRead(page, "ask.listConversations");
+  const fixture = await mockAsk(page, false, true);
+  fixture.failOnce("ask.settings");
+  fixture.failOnce("ask.listConversations");
   await page.goto("/portal/ask?list=mine&conversationId=preview-chat");
   const pane = page.getByTestId("ask-pane");
   const question = page.getByTestId("ask-input");
@@ -175,6 +185,21 @@ test("a server that disables Ask for members still blocks sends", async ({
   await expect(page.getByTestId("ask-send")).toBeDisabled();
 });
 
+async function restoreHomeRun(page: Page, followUp?: boolean) {
+  await page.addInitScript((followUp) => {
+    const prefix = "chronote-ask-run:ask-preview-user:all:";
+    sessionStorage.setItem(prefix + "new", "preview-chat");
+    sessionStorage.setItem(
+      prefix + "preview-chat",
+      JSON.stringify({
+        requestId: "preview-request",
+        runId: "preview-run",
+        followUp,
+      }),
+    );
+  }, followUp);
+}
+
 test("after an interrupted answer, Home restores the question and waits for an explicit retry", async ({
   page,
 }) => {
@@ -184,18 +209,11 @@ test("after an interrupted answer, Home restores the question and waits for an e
     if (request.url().includes("ask.startRun"))
       sent.push(request.postData() ?? "");
   });
-  await page.addInitScript(() => {
-    const prefix = "chronote-ask-run:ask-preview-user:all:";
-    sessionStorage.setItem(prefix + "new", "preview-chat");
-    sessionStorage.setItem(
-      prefix + "preview-chat",
-      JSON.stringify({ requestId: "old-request", runId: "old-run" }),
-    );
-  });
+  await restoreHomeRun(page);
   fixture.setData("ask.getRun", {
     conversationId: "preview-chat",
-    runId: "old-run",
-    requestId: "old-request",
+    runId: "preview-run",
+    requestId: "preview-request",
     status: "interrupted",
     question: "How many times did we meet?",
     text: "Partial draft",
@@ -214,10 +232,102 @@ test("after an interrupted answer, Home restores the question and waits for an e
     "Preview answer",
   );
   expect(sent).toHaveLength(1);
-  expect(sent[0]).not.toContain("old-request");
+  expect(sent[0]).toContain('"conversationId":"preview-chat"');
+  expect(sent[0]).not.toContain("preview-request");
   await page.getByRole("button", { name: "New chat" }).click();
   await expect(page.getByTestId("quick-messages")).toHaveCount(0);
   await expect(page.getByTestId("ask-input")).toHaveValue("");
+  await page.getByTestId("ask-input").fill("A separate question");
+  await page.getByTestId("ask-send").click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).not.toContain("preview-chat");
+});
+
+test("a restored answer cannot overwrite a newer history read after a retry", async ({
+  page,
+}) => {
+  const fixture = await mockAsk(page);
+  await restoreHomeRun(page, true);
+  fixture.setData("ask.getRun", fixture.completedRun);
+  await page.goto("/portal");
+  const messages = page.getByTestId("quick-messages");
+  const input = page.getByTestId("ask-input");
+  await expect(messages).toContainText("Preview answer");
+  await expect(input).toBeEditable();
+  fixture.failOnce("ask.getConversation");
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
+  const retry = messages.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  fixture.setData("ask.getConversation", {
+    conversation: { id: "preview-chat", archivedAt: "2026-11-18" },
+    messages: [],
+  });
+  await retry.click();
+  await expect(input).toHaveAttribute(
+    "placeholder",
+    "Archived chats are read only.",
+  );
+  await expect(input).toBeDisabled();
+  await expect(messages).not.toContainText("Preview answer");
+});
+
+test("reloading during a follow-up keeps earlier messages and retries in the same chat", async ({
+  page,
+}) => {
+  const fixture = await mockAsk(page);
+  await page.goto("/portal");
+  const input = page.getByTestId("ask-input");
+  const messages = page.getByTestId("quick-messages");
+  await input.fill("Preview question");
+  await input.press("Enter");
+  await expect(messages).toContainText("Preview answer");
+
+  const question = "Who owns that?";
+  const pending = gate();
+  const start = () => page.waitForRequest("**/trpc/ask.startRun**");
+  await page.route(
+    "**/trpc/ask.startRun**",
+    async (route) => {
+      await pending.ready;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  const sending = start();
+  await input.fill(question);
+  await input.press("Enter");
+  const { requestId, conversationId } = (await sending).postDataJSON()[0];
+  expect(conversationId).toBe("preview-chat");
+  fixture.setData("ask.getRunByRequest", {
+    conversationId,
+    requestId,
+    question,
+    runId: "follow-up",
+    status: "stopped",
+    text: "",
+  });
+  try {
+    await page.reload();
+  } finally {
+    pending.release();
+  }
+  await expect(page.getByText("Answer stopped.")).toBeVisible();
+  await expect(input).toHaveValue(question);
+  await expect(messages).toContainText("Preview answer");
+  const retry = start();
+  await page.getByTestId("ask-send").click();
+  const retried = (await retry).postDataJSON()[0];
+  expect(retried).toMatchObject({
+    serverId: "all",
+    conversationId,
+    question,
+    requestId: expect.any(String),
+  });
+  expect(retried.requestId).not.toBe(requestId);
+  await expect(page.getByText("Answer stopped.")).toHaveCount(0);
+  await expect(input).toHaveValue("");
 });
 
 async function sendFromHome(

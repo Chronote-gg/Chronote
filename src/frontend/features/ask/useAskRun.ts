@@ -28,6 +28,7 @@ type Scope = {
   conversationId: string | null;
 };
 type Address = { serverId: string; conversationId: string; runId: string };
+type RestoredChat = { conversationId: string; followUp: boolean };
 const storagePrefix = "chronote-ask-run:";
 
 export function useAskRun(scope: Scope) {
@@ -46,6 +47,7 @@ export function useAskRun(scope: Scope) {
     null,
   );
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [restoredChat, setRestoredChat] = useState<RestoredChat | null>(null);
   const generation = useRef(0);
   const identity = useRef<{
     conversationId: string;
@@ -57,15 +59,18 @@ export function useAskRun(scope: Scope) {
   const userPrefix = `${storagePrefix}${scope.userId ?? ""}:`;
   const serverPrefix = `${userPrefix}${scope.serverId ?? ""}:`;
   const newPointer = `${serverPrefix}new`;
-  const save = (snapshot: {
-    conversationId: string;
-    requestId: string;
-    runId?: string;
-  }) => {
+  const save = (
+    snapshot: { conversationId: string; requestId: string; runId?: string },
+    followUp: boolean,
+  ) => {
     if (!scope.userId) return;
     sessionStorage.setItem(
       `${serverPrefix}${snapshot.conversationId}`,
-      JSON.stringify({ runId: snapshot.runId, requestId: snapshot.requestId }),
+      JSON.stringify({
+        runId: snapshot.runId,
+        requestId: snapshot.requestId,
+        followUp,
+      }),
     );
     if (!scope.conversationId)
       sessionStorage.setItem(newPointer, snapshot.conversationId);
@@ -160,10 +165,7 @@ export function useAskRun(scope: Scope) {
       receive(accepted);
     });
   };
-  useEffect(() => {
-    generation.current += 1;
-    setDisplayScope(scopeKey);
-    const currentGeneration = generation.current;
+  const clearRun = () => {
     identity.current = null;
     setActive(null);
     setPending(false);
@@ -172,6 +174,13 @@ export function useAskRun(scope: Scope) {
     setActivity(undefined);
     setRecoveredResult(null);
     setRecoveryError(null);
+    setRestoredChat(null);
+  };
+  useEffect(() => {
+    generation.current += 1;
+    setDisplayScope(scopeKey);
+    const currentGeneration = generation.current;
+    clearRun();
     if (previousUser.current && previousUser.current !== scope.userId) {
       const prefix = `${storagePrefix}${previousUser.current}:`;
       for (const key of Object.keys(sessionStorage))
@@ -193,9 +202,11 @@ export function useAskRun(scope: Scope) {
             .object({
               runId: z.string().min(1).max(128).optional(),
               requestId: z.string().min(1).max(128),
+              followUp: z.boolean().default(false),
             })
             .parse(JSON.parse(saved));
           identity.current = { conversationId, requestId: parsed.requestId };
+          setRestoredChat({ conversationId, followUp: parsed.followUp });
           const snapshot = parsed.runId
             ? await utils.client.ask.getRun.query({
                 serverId: scope.serverId ?? "",
@@ -214,7 +225,7 @@ export function useAskRun(scope: Scope) {
             );
             return;
           }
-          save(snapshot);
+          save(snapshot, parsed.followUp);
           const result = await follow(snapshot, currentGeneration);
           if (generation.current === currentGeneration)
             setRecoveredResult(result);
@@ -247,10 +258,14 @@ export function useAskRun(scope: Scope) {
     const sendGeneration = generation.current;
     if (!identity.current)
       identity.current = {
-        conversationId: input.conversationId ?? crypto.randomUUID(),
+        conversationId:
+          input.conversationId ??
+          restoredChat?.conversationId ??
+          crypto.randomUUID(),
         requestId: crypto.randomUUID(),
       };
     const sendIdentity = identity.current;
+    const followUp = Boolean(input.conversationId || restoredChat?.followUp);
     setPending(true);
     setText("");
     setRecoveredResult(null);
@@ -258,7 +273,7 @@ export function useAskRun(scope: Scope) {
     setActivity("Starting");
     setRecoveryError(null);
     try {
-      save(sendIdentity);
+      save(sendIdentity, followUp);
       const accepted = await utils.client.ask.startRun.mutate({
         ...input,
         conversationId: sendIdentity.conversationId,
@@ -267,7 +282,7 @@ export function useAskRun(scope: Scope) {
       });
       if (sendGeneration !== generation.current)
         throw new DOMException("Scope changed", "AbortError");
-      save(accepted);
+      save(accepted, followUp);
       return await follow(accepted, sendGeneration);
     } finally {
       if (sendGeneration === generation.current) {
@@ -285,14 +300,7 @@ export function useAskRun(scope: Scope) {
     generation.current += 1;
     cancel.current?.();
     sessionStorage.removeItem(newPointer);
-    identity.current = null;
-    setActive(null);
-    setPending(false);
-    setText("");
-    setQuestion("");
-    setActivity(undefined);
-    setRecoveredResult(null);
-    setRecoveryError(null);
+    clearRun();
   };
   const currentScope = displayScope === scopeKey;
   return {
@@ -304,6 +312,11 @@ export function useAskRun(scope: Scope) {
     activity: currentScope ? activity : undefined,
     canStop: currentScope && Boolean(active),
     stop,
+    // A first question has an ID for retries but no saved history until it succeeds.
+    recoveredConversationId:
+      currentScope && restoredChat?.followUp
+        ? restoredChat.conversationId
+        : null,
     recoveredResult: currentScope ? recoveredResult : null,
     recoveryError: currentScope ? recoveryError : null,
   };

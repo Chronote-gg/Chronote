@@ -354,9 +354,10 @@ test("Escape dismisses mobile navigation after a blank click leaves focus on the
 
   await toggle.click();
   await page.getByRole("button", { name: "Open account menu" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
+  const menu = page.getByRole("menu");
+  await expect(menu.and(page.locator(":focus-within"))).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(menu).toBeHidden();
   await expect(nav).not.toHaveAttribute("inert");
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();

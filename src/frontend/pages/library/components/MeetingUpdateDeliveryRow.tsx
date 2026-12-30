@@ -14,13 +14,11 @@ export function MeetingUpdateDeliveryRow({
 }) {
   const delivery = feedback.resolveDelivery(meeting?.updateDelivery);
   if (!delivery) return null;
-  if (delivery.status === "synced" || delivery.status === "unpublished") {
-    if (
-      feedback.acknowledgedDelivery?.desiredRevision !==
-      delivery.desiredRevision
-    )
-      return null;
-  }
+  if (
+    !feedback.acknowledgedDelivery &&
+    (delivery.status === "synced" || delivery.status === "unpublished")
+  )
+    return null;
   if (
     delivery.reason === "legacy_publication_unknown" &&
     delivery.desiredRevision === 0

@@ -4,6 +4,7 @@ import { isDiscordApiError } from "../services/discordService";
 import { getUserGuildsWithCache } from "../services/guildAccessService";
 import { createPortalDiscovery } from "../services/portalGuildDiscovery";
 import type { AuthedProfile, TrpcContext } from "./context";
+import { PERMISSION_REASONS } from "./permissions";
 import { authedProcedure } from "./trpc";
 
 function failDiscovery(source: "user" | "bot", error: unknown): never {
@@ -12,6 +13,7 @@ function failDiscovery(source: "user" | "bot", error: unknown): never {
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "Sign in again to load your Discord servers.",
+      cause: { reason: PERMISSION_REASONS.discordGrantRequired },
     });
   }
   throw new TRPCError({
@@ -21,8 +23,8 @@ function failDiscovery(source: "user" | "bot", error: unknown): never {
 }
 
 export async function getPortalCandidates(
-  user: AuthedProfile,
-  session: TrpcContext["req"]["session"],
+  user: Pick<AuthedProfile, "id" | "accessToken">,
+  session?: TrpcContext["req"]["session"],
 ) {
   const [guilds, botGuilds] = await Promise.all([
     getUserGuildsWithCache(user.accessToken ?? "", {
@@ -38,12 +40,10 @@ export async function getPortalCandidates(
 }
 
 export const portalDiscoveryProcedure = authedProcedure.use(({ ctx, next }) => {
-  const {
-    user,
-    req: { session },
-  } = ctx;
-  const withPortalDiscovery = createPortalDiscovery(user.id, () =>
-    getPortalCandidates(user, session),
+  // Deferred tools can outlive the HTTP response. Keep the session out of their scope.
+  const { id, accessToken } = ctx.user;
+  const withPortalDiscovery = createPortalDiscovery(id, () =>
+    getPortalCandidates({ id, accessToken }),
   );
   return withPortalDiscovery(() => next({ ctx: { withPortalDiscovery } }));
 });

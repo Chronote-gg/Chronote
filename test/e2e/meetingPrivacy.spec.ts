@@ -8,7 +8,8 @@ import {
   unifiedDetail,
   unifiedGuilds,
 } from "../../src/frontend/storybook/unifiedMeetingsFixtures";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { mockFirstMeetingRequests } from "./firstMeetingMocks";
 import { unifiedUser, unconfiguredNotion } from "./unifiedMeetingsMocks";
 
@@ -283,6 +284,10 @@ async function mockEditor(page: Page) {
         ownershipScope: "guild",
         canManageMeetingAccess: true,
       },
+    }),
+    "meetingShares.getShareState": () => ({
+      meetingSharingPolicy: "server",
+      state: { visibility: "private" },
     }),
     "serverAccess.roles": () => [...roles, extraRole],
     "meetingAccess.state": () => ({

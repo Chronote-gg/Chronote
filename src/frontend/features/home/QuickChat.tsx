@@ -70,8 +70,9 @@ function useQuickChatPanel(active: boolean) {
   return panel;
 }
 
-function useQuickConversation(serverId: string) {
-  const [id, setId] = useState<string | null>(null);
+function useQuickConversation(serverId: string, recoveredId: string | null) {
+  const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const id = acceptedId ?? recoveredId;
   const utils = trpc.useUtils();
   const query = trpc.ask.getConversation.useQuery(
     { serverId, conversationId: id ?? "" },
@@ -83,11 +84,18 @@ function useQuickConversation(serverId: string) {
         { serverId, conversationId: result.conversationId },
         buildConversationMessagesUpdate(result.conversation, result.messages),
       );
-      setId(result.conversationId);
+      setAcceptedId(result.conversationId);
     },
     [serverId, utils],
   );
-  return { id, accept, clear: () => setId(null), query };
+  return {
+    id,
+    accept,
+    clear: () => setAcceptedId(null),
+    query,
+    // Merge the recovered reply after the first history read, only once.
+    canRestore: !acceptedId && !query.isLoading && !query.error,
+  };
 }
 
 function QuickTranscript({
@@ -178,13 +186,13 @@ export function QuickChat({
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
-  const { id, accept, clear, query } = useQuickConversation(serverId);
   const {
     mutateAsync,
     isPending,
     paneProps,
     question,
     text,
+    recoveredConversationId,
     recoveredResult,
     reset,
   } = useAskRequest({
@@ -196,6 +204,10 @@ export function QuickChat({
     setErrorMessage: setError,
     setDraft,
   });
+  const { id, accept, clear, query, canRestore } = useQuickConversation(
+    serverId,
+    recoveredConversationId,
+  );
   const referenceProps = useAskReferences(serverId);
   const active = Boolean(id || isPending);
   const panel = useQuickChatPanel(active);
@@ -207,10 +219,10 @@ export function QuickChat({
     };
   }, []);
   useEffect(() => {
-    if (!recoveredResult) return;
+    if (!recoveredResult || !canRestore) return;
     accept(recoveredResult);
     setDraft((current) => (current === question ? "" : current));
-  }, [recoveredResult, accept, question, setDraft]);
+  }, [recoveredResult, canRestore, accept, question, setDraft]);
   const archived = Boolean(query.data?.conversation.archivedAt);
 
   async function submit(value: string) {
@@ -290,6 +302,7 @@ export function QuickChat({
         {...referenceProps}
         pending={isPending}
         onStop={paneProps.onStop}
+        sendDisabled={query.isLoading}
         disabled={Boolean(query.error) || archived}
         placeholder={
           archived

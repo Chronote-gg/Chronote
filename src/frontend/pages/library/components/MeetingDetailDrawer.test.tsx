@@ -7,6 +7,7 @@ import {
   buildDetail,
   buildUseMeetingDetailResult,
   renderDrawer,
+  drawerForSelection,
   mockShareStateQuery,
   mockSetPersonalShareGrants,
   mockApplyNotesCorrection,
@@ -22,23 +23,6 @@ import {
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import MeetingDetailDrawer from "./MeetingDetailDrawer";
-
-function drawerForSelection(selectedMeetingId: string | null) {
-  return (
-    <MantineProvider>
-      <MeetingDetailDrawer
-        opened={selectedMeetingId !== null}
-        selectedMeetingId={selectedMeetingId}
-        selectedGuildId="g1"
-        canManageSelectedGuild
-        channelNameMap={new Map([["c1", "general"]])}
-        invalidateMeetingLists={jest.fn(async () => {})}
-        onClose={jest.fn()}
-      />
-    </MantineProvider>
-  );
-}
 
 describe("MeetingDetailDrawer summary copy", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);

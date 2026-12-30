@@ -33,7 +33,7 @@ flowchart LR
 
 Account conversations use the reserved scope `all` inside each user's existing conversation partition. They cannot be shared. Their evidence identifies both the source and the meeting. Delivery and later reads recheck all evidence, including uncited meetings. Existing server chats and links keep their original scope and storage keys.
 
-Portal discovery intersects the signed-in user's Discord servers with the bot's servers before checking current membership and policy. The candidate list belongs to one authenticated request and its asynchronous work. It grants no access and never enters the persisted conversation.
+Portal discovery intersects the signed-in user's Discord servers with the bot's servers before checking current membership and policy. Account-wide Ask checks that list before starting a background run so a rejected Discord grant can trigger sign-in in the browser. Tools share the lookup without retaining or updating the HTTP session. The candidate list grants no access and never enters the persisted conversation.
 
 Concurrent callers share one lookup. A failed lookup returns an error without scanning the bot's other servers. A later tool in the same run can try again. Only a 401 or 403 from the user's server lookup triggers sign-in recovery. Bot failures and rate limits leave the session intact.
 

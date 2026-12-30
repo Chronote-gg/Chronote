@@ -283,7 +283,7 @@ Corrections can also assign work to a member or a role. Asking for something lik
 Chronote saves your changes first when you edit a title, change notes, import notes or approve a correction. If the meeting has a Discord post, you can check its status without leaving the notes.
 
 - **Saved. Updating Discord.** Chronote is sending the update. You can leave the meeting or keep reading.
-- **Saved. Discord is up to date.** Chronote verified the update.
+- **Saved. Discord is up to date.** The Discord post matches the latest saved version, including any edits made while the update was in progress.
 - **Saved in Chronote only.** Discord updates are paused. For example, Chronote may be unable to verify the original post.
 - **Saved. Discord update needs attention.** Check the post and ask a server manager to confirm that Chronote can still update it. Chronote won’t recreate a missing post automatically.
 
@@ -365,7 +365,9 @@ On **Home** or in **Ask**, type a question to search **All meetings**. This incl
 
 On **Home**, the answer appears under your question. Ask a follow-up there or select **Open full conversation** (the arrow in a square) to continue in **Ask**. Your draft goes with you. **New chat** starts a separate conversation.
 
-Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line. If an answer is interrupted, review the question and send it again when you’re ready.
+Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line.
+
+If you reload **Home** during a follow-up, Chronote checks for the answer. If it was interrupted, review the question and send it again to continue in the same chat.
 
 **My chats** shows your conversations across servers, most recent first. On a phone, tap **Chats** to see the list. Search by server name, title or summary. Older chats you archived appear under **Archived**.
 

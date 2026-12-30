@@ -9,6 +9,7 @@ import {
   listBotGuildsCached,
 } from "../../src/services/discordCacheService";
 import { DiscordApiError } from "../../src/services/discordService";
+import { startAskApplicationRun } from "../../src/services/askApplicationService";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
 import { listMcpServersForUser } from "../../src/services/mcpMeetingServers";
 import {
@@ -28,6 +29,9 @@ jest.mock("../../src/services/discordCacheService", () => ({
 jest.mock("../../src/services/guildHistoryAuthorityService", () => ({
   readGuildPrincipal: jest.fn(),
 }));
+jest.mock("../../src/services/askApplicationService", () => ({
+  startAskApplicationRun: jest.fn(),
+}));
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -41,6 +45,11 @@ beforeEach(() => {
   jest.mocked(readGuildPrincipal).mockResolvedValue(currentMember());
 });
 
+const question = {
+  conversationId: "chat",
+  requestId: "request",
+  question: "Which day did we choose?",
+};
 const routes = {
   navigation: () => buildCaller().servers.listEligible(),
   meetings: () =>
@@ -98,6 +107,11 @@ it.each([401, 403])(
     for (const query of Object.values(routes)) {
       await expect(query()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     }
+    await expect(buildCaller().ask.startRun(question)).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+      cause: { reason: "DISCORD_GRANT_REQUIRED" },
+    });
+    expect(startAskApplicationRun).not.toHaveBeenCalled();
     expect(readGuildPrincipal).not.toHaveBeenCalled();
   },
 );
@@ -138,6 +152,38 @@ it("lets a later Ask tool retry a failed lookup while sharing concurrent calls a
     expect(load).toHaveBeenCalledTimes(2);
   });
   expect(getGuildMemberCached).not.toHaveBeenCalled();
+});
+
+it("checks account discovery before launch and shares it with deferred tools without writing the request session", async () => {
+  const session = {};
+  const caller = buildCaller(undefined, session);
+  const afterResponse = Promise.withResolvers<void>();
+  let tool: ReturnType<typeof listMcpServersForUser> | undefined;
+  jest.mocked(startAskApplicationRun).mockImplementationOnce(async (input) => {
+    tool = afterResponse.promise.then(() =>
+      listMcpServersForUser(input.userId),
+    );
+    return {
+      ...question,
+      runId: "run",
+      status: "queued",
+      text: "",
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+    };
+  });
+  await caller.ask.startRun(question);
+  const lookupsBeforeResponse =
+    jest.mocked(listUserGuildsCached).mock.calls.length;
+  afterResponse.resolve();
+  await expect(tool).resolves.toEqual([
+    expect.objectContaining({ id: getMockStore().userGuilds[0].id }),
+  ]);
+  expect(session).toEqual({});
+  expect(lookupsBeforeResponse).toBe(1);
+  expect(listUserGuildsCached).toHaveBeenCalledTimes(1);
+  expect(listBotGuildsCached).toHaveBeenCalledTimes(1);
+  expect(readGuildPrincipal).toHaveBeenCalled();
 });
 
 it("leaves signed out and account settings requests free of server discovery", async () => {

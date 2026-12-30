@@ -1,5 +1,20 @@
 import { expect, type Page } from "@playwright/test";
 
+function errorResponse(status: 401 | 502) {
+  const unauthorized = status === 401;
+  return {
+    error: {
+      message: unauthorized ? "Sign in again" : "Temporarily unavailable",
+      code: unauthorized ? -32001 : -32603,
+      data: {
+        code: unauthorized ? "UNAUTHORIZED" : "BAD_GATEWAY",
+        httpStatus: status,
+        reason: unauthorized ? "DISCORD_GRANT_REQUIRED" : null,
+      },
+    },
+  };
+}
+
 export async function mockAsk(
   page: Page,
   submissionFails = false,
@@ -121,6 +136,23 @@ export async function mockAsk(
     },
     "ask.getConversation": { conversation, messages },
   };
+  const failures = new Map<string, 401 | 502>();
+  function response(path: string) {
+    const status = failures.get(path);
+    if (status) {
+      failures.delete(path);
+      return errorResponse(status);
+    }
+    if (submissionFails && path === "ask.startRun")
+      return {
+        error: {
+          message: "Preview: question could not be sent",
+          code: -32603,
+          data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 },
+        },
+      };
+    return { result: { data: data[path] ?? null } };
+  }
   await page.route("**/trpc/**", async (route) => {
     const paths = decodeURIComponent(
       new URL(route.request().url()).pathname.split("/trpc/")[1],
@@ -133,20 +165,15 @@ export async function mockAsk(
         contextMeetingIds: ["planning"],
       });
     await route.fulfill({
-      json: paths.map((path) =>
-        submissionFails && path === "ask.startRun"
-          ? {
-              error: {
-                message: "Preview: question could not be sent",
-                code: -32603,
-                data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 },
-              },
-            }
-          : { result: { data: data[path] ?? null } },
-      ),
+      status: paths.length === 1 ? failures.get(paths[0]) : undefined,
+      json: paths.map(response),
     });
   });
   return {
+    completedRun: data["ask.startRun"],
+    failOnce(path: string, status: 401 | 502 = 502) {
+      failures.set(path, status);
+    },
     setData(path: string, value: unknown) {
       data[path] = value;
     },

@@ -4,6 +4,7 @@ import {
   buildDetail,
   buildUseMeetingDetailResult,
   renderDrawer,
+  drawerForSelection,
   mockUpdateNotes,
   mockImportNotes,
   mockRename,
@@ -12,6 +13,27 @@ import {
 } from "./MeetingDetailDrawer.fixture";
 import { notifications } from "@mantine/notifications";
 import { screen, fireEvent, waitFor } from "@testing-library/react";
+
+function mockSettledDelivery(
+  status: "synced" | "unpublished",
+  desiredRevision: number,
+) {
+  const updateDelivery = {
+    status,
+    reason: null,
+    pollable: false,
+    desiredRevision,
+    syncedRevision: status === "synced" ? desiredRevision : null,
+    lastSuccess: null,
+  } as const;
+  useMeetingDetailMock.mockReturnValue(
+    buildUseMeetingDetailResult({
+      detail: buildDetail({ updateDelivery }),
+      meeting: buildMeeting({ updateDelivery }),
+    }),
+  );
+}
+
 describe("MeetingDetailDrawer delivery", () => {
   const writeTextMock = jest.fn().mockResolvedValue(undefined);
   beforeEach(() => resetDrawerFixtures(writeTextMock));
@@ -53,20 +75,7 @@ describe("MeetingDetailDrawer delivery", () => {
   it.each(["synced", "unpublished"] as const)(
     "omits stale %s confirmations when reopening a meeting",
     (status) => {
-      const updateDelivery = {
-        status,
-        reason: null,
-        pollable: false,
-        desiredRevision: 3,
-        syncedRevision: status === "synced" ? 3 : null,
-        lastSuccess: null,
-      } as const;
-      useMeetingDetailMock.mockReturnValue(
-        buildUseMeetingDetailResult({
-          detail: buildDetail({ updateDelivery }),
-          meeting: buildMeeting({ updateDelivery }),
-        }),
-      );
+      mockSettledDelivery(status, 3);
       renderDrawer();
       expect(
         screen.queryByTestId("meeting-update-delivery"),
@@ -98,6 +107,20 @@ describe("MeetingDetailDrawer delivery", () => {
         expect(notice).toHaveTextContent(
           "Chronote couldn’t verify the original Discord post.",
         );
+    },
+  );
+
+  it.each(["synced", "unpublished"] as const)(
+    "keeps the %s confirmation when a newer revision overtakes a pending save",
+    async (status) => {
+      const view = renderDrawer();
+      await applyCorrection();
+      expect(await screen.findByText("Saved. Updating Discord.")).toBeVisible();
+      mockSettledDelivery(status, 4);
+      view.rerender(drawerForSelection("m1"));
+      expect(screen.getByTestId("meeting-update-delivery").textContent).toBe(
+        status === "synced" ? "Saved. Discord is up to date." : "Saved.",
+      );
     },
   );
 

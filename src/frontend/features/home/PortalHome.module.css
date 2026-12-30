@@ -46,7 +46,7 @@
   gap: 24px;
   margin-bottom: 10px;
 }
-.heading h1 {
+.home .heading h1 {
   font-size: clamp(24px, 3.3cqi, 30px);
   line-height: 1.22;
   letter-spacing: -0.045em;
@@ -295,7 +295,7 @@
   .serverLinks a svg {
     display: none;
   }
-  .heading h1 {
+  .home .heading h1 {
     font-size: 21px;
   }
   .title strong {

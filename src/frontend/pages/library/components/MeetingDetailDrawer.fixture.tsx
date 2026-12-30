@@ -433,23 +433,32 @@ const buildUseMeetingDetailResult = (params?: {
     "Timeline data will appear after the meeting finishes processing.",
 });
 
-const renderDrawer = (overrides?: {
+type DrawerOptions = {
   canManageSelectedGuild?: boolean;
   selectedGuildId?: string;
-}) =>
-  render(
+};
+
+export function drawerForSelection(
+  selectedMeetingId: string | null,
+  overrides?: DrawerOptions,
+) {
+  return (
     <MantineProvider>
       <MeetingDetailDrawer
-        opened
-        selectedMeetingId="m1"
+        opened={selectedMeetingId !== null}
+        selectedMeetingId={selectedMeetingId}
         selectedGuildId={overrides?.selectedGuildId ?? "g1"}
         canManageSelectedGuild={overrides?.canManageSelectedGuild ?? true}
         channelNameMap={new Map([["c1", "general"]])}
         invalidateMeetingLists={mockInvalidateMeetingLists}
         onClose={jest.fn()}
       />
-    </MantineProvider>,
+    </MantineProvider>
   );
+}
+
+const renderDrawer = (overrides?: DrawerOptions) =>
+  render(drawerForSelection("m1", overrides));
 
 export function resetDrawerFixtures(writeTextMock: ReturnType<typeof jest.fn>) {
   useMeetingDetailMock.mockReturnValue(buildUseMeetingDetailResult());
