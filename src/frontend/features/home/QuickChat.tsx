@@ -1,17 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { IconArrowDown, IconExternalLink, IconPlus } from "@tabler/icons-react";
-import {
-  type Dispatch,
-  type SetStateAction,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AskMessage } from "../../../types/ask";
+import { PortalLoading } from "../../components/PortalLoading";
 import { useAuthNavigationBlocker } from "../../hooks/useAuthNavigationBlocker";
 import { trpc } from "../../services/trpc";
 import { askLocation } from "../../utils/askLinks";
+import { useHomeChat } from "../ask/AskDraft";
 import { AskMessageBubble } from "../ask/AskMessageBubble";
 import { useAskLinks } from "../ask/AskMessageList";
 import { AskScopePicker } from "../ask/AskScopePicker";
@@ -70,31 +65,51 @@ function useQuickChatPanel(active: boolean) {
   return panel;
 }
 
-function useQuickConversation(serverId: string, recoveredId: string | null) {
-  const [acceptedId, setAcceptedId] = useState<string | null>(null);
-  const id = acceptedId ?? recoveredId;
+function useQuickConversation(recoveredId: string | null) {
+  const { scope: serverId, conversationId, setConversationId } = useHomeChat();
+  const [accepted, setAccepted] = useState(false);
+  const id = conversationId ?? recoveredId;
+  useEffect(() => {
+    if (recoveredId && !conversationId) setConversationId(recoveredId);
+  }, [conversationId, recoveredId, setConversationId]);
   const utils = trpc.useUtils();
   const query = trpc.ask.getConversation.useQuery(
     { serverId, conversationId: id ?? "" },
-    { ...refreshAccess, enabled: Boolean(id), refetchOnMount: false },
+    { ...refreshAccess, enabled: Boolean(id) },
   );
+  // An ID survives access checks. Only a fresh read or a reply received here can show its messages.
+  const loading = Boolean(
+    id && !accepted && !query.isFetchedAfterMount && !query.error,
+  );
+  const data = loading || query.error ? undefined : query.data;
+  const archived = Boolean(data?.conversation.archivedAt);
   const accept = useCallback(
     (result: Reply) => {
       utils.ask.getConversation.setData(
         { serverId, conversationId: result.conversationId },
         buildConversationMessagesUpdate(result.conversation, result.messages),
       );
-      setAcceptedId(result.conversationId);
+      setAccepted(true);
+      setConversationId(result.conversationId);
     },
-    [serverId, utils],
+    [serverId, setConversationId, utils],
   );
   return {
     id,
+    archived,
     accept,
-    clear: () => setAcceptedId(null),
-    query,
+    clear: () => {
+      setAccepted(false);
+      setConversationId(null);
+    },
+    query: {
+      data,
+      error: query.error,
+      refetch: query.refetch,
+      isLoading: loading,
+    },
     // Merge the recovered reply after the first history read, only once.
-    canRestore: !acceptedId && !query.isLoading && !query.error,
+    canRestore: !accepted && !loading && !query.error && !archived,
   };
 }
 
@@ -115,7 +130,7 @@ function QuickTranscript({
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const linkHandler = useAskLinks(serverId);
-  const messages = query.error ? [] : (query.data?.messages ?? []);
+  const messages = query.data?.messages ?? [];
   const displayMessages = isPending
     ? [...messages, ...pendingMessages(question, text, activity)]
     : messages;
@@ -137,7 +152,9 @@ function QuickTranscript({
         aria-busy={isPending}
         tabIndex={0}
       >
-        {query.error ? (
+        {query.isLoading ? (
+          <PortalLoading region="conversation" />
+        ) : query.error ? (
           <div role="alert">
             Couldn’t load this chat.{" "}
             <button onClick={() => void query.refetch()}>Try again</button>
@@ -168,21 +185,12 @@ function QuickTranscript({
   );
 }
 
-type Props = {
-  serverId: string;
-  setScope: (scope: string) => void;
-  agentEnabled: boolean;
-  draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
-};
-
-export function QuickChat({
-  serverId,
-  setScope,
-  agentEnabled,
-  draft,
-  setDraft,
-}: Props) {
+export function QuickChat({ agentEnabled }: { agentEnabled: boolean }) {
+  const {
+    scope: serverId,
+    setScope,
+    draft: [draft, setDraft],
+  } = useHomeChat();
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
@@ -198,16 +206,14 @@ export function QuickChat({
   } = useAskRequest({
     agentEnabled,
     serverId,
-    // Home resumes its latest unfinished send, including a follow-up.
+    surface: "home",
     conversationId: null,
     errorMessage: error,
     setErrorMessage: setError,
     setDraft,
   });
-  const { id, accept, clear, query, canRestore } = useQuickConversation(
-    serverId,
-    recoveredConversationId,
-  );
+  const { id, accept, clear, query, canRestore, archived } =
+    useQuickConversation(recoveredConversationId);
   const referenceProps = useAskReferences(serverId);
   const active = Boolean(id || isPending);
   const panel = useQuickChatPanel(active);
@@ -223,7 +229,7 @@ export function QuickChat({
     accept(recoveredResult);
     setDraft((current) => (current === question ? "" : current));
   }, [recoveredResult, canRestore, accept, question, setDraft]);
-  const archived = Boolean(query.data?.conversation.archivedAt);
+  const conversation = query.data?.conversation;
 
   async function submit(value: string) {
     setError(null);
@@ -271,10 +277,10 @@ export function QuickChat({
             >
               <IconPlus size={18} />
             </button>
-            {id && !isPending && (
+            {conversation && !isPending && (
               <Link
                 {...askLocation(serverId)}
-                search={{ list: "mine", conversationId: id }}
+                search={{ list: "mine", conversationId: conversation.id }}
                 aria-label="Open full conversation"
                 title="Open full conversation"
               >

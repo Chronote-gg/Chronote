@@ -280,6 +280,8 @@ Corrections can also assign work to a member or a role. Asking for something lik
 
 ## Saved notes and Discord updates
 
+If the original Discord post is missing or Chronote can’t confirm it was posted, the meeting shows a notice. Check the channel before posting a second copy.
+
 Chronote saves your changes first when you edit a title, change notes, import notes or approve a correction. If the meeting has a Discord post, you can check its status without leaving the notes.
 
 - **Saved. Updating Discord.** Chronote is sending the update. You can leave the meeting or keep reading.
@@ -363,9 +365,11 @@ Deleting keeps a record that a meeting took place, with its time and length, so 
 
 On **Home** or in **Ask**, type a question to search **All meetings**. This includes personal recordings you can access and meetings from servers where you have permission to use Ask. These chats are private.
 
-On **Home**, the answer appears under your question. Ask a follow-up there or select **Open full conversation** (the arrow in a square) to continue in **Ask**. Your draft goes with you. **New chat** starts a separate conversation.
+On **Home**, the answer appears under your question. Ask a follow-up there or select **Open full conversation** (the arrow in a square) to continue in **Ask** with your draft. Starting a **New chat** on Home keeps any draft you were writing in a different Ask conversation.
 
 Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line.
+
+If **Home** can’t check your access to Ask, select **Try again**. Once access is confirmed, the same chat reopens with your draft.
 
 If you reload **Home** during a follow-up, Chronote checks for the answer. If it was interrupted, review the question and send it again to continue in the same chat.
 

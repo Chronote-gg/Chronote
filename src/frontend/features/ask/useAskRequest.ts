@@ -21,6 +21,7 @@ function describeHistory(agentEnabled: boolean, server?: string) {
 
 export function useAskRequest({
   agentEnabled,
+  surface,
   replyServer,
   serverId,
   conversationId,
@@ -29,6 +30,7 @@ export function useAskRequest({
   setDraft,
 }: {
   agentEnabled: boolean;
+  surface?: "home" | "ask";
   replyServer?: string;
   serverId: string | null;
   conversationId: string | null;
@@ -39,6 +41,7 @@ export function useAskRequest({
   const { user } = useAuth();
   const runMutation = useAskRun({
     userId: user?.id ?? null,
+    surface,
     serverId: agentEnabled ? serverId : null,
     conversationId: agentEnabled ? conversationId : null,
   });

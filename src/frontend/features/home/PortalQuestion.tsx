@@ -3,10 +3,10 @@ import { AskScopePicker } from "../ask/AskScopePicker";
 import { askLocation } from "../../utils/askLinks";
 import { Link } from "@tanstack/react-router";
 import { IconHistory, IconSettings, IconCreditCard } from "@tabler/icons-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useGuildContext, type Guild } from "../../contexts/GuildContext";
 import { useAuthNavigationBlocker } from "../../hooks/useAuthNavigationBlocker";
-import { useAskDraft } from "../ask/AskDraft";
+import { useHomeChat } from "../ask/AskDraft";
 import { PortalLoading } from "../../components/PortalLoading";
 import { QuickChat } from "./QuickChat";
 import { useAskAccess } from "../ask/useAskConversationQueries";
@@ -73,8 +73,11 @@ function ServerAccess({
 
 export function PortalQuestion({ server }: { server?: Guild }) {
   const { guilds } = useGuildContext();
-  const [scope, setScope] = useState<string>(ALL_MEETINGS);
-  const [draft, setDraft] = useAskDraft();
+  const {
+    scope,
+    setScope,
+    draft: [draft],
+  } = useHomeChat();
   useAuthNavigationBlocker(Boolean(draft.trim()));
   const selected = guilds.find((guild) => guild.id === scope);
   const { settingsQuery, accessLoading, verifiedServerId, agentEnabled } =
@@ -103,14 +106,7 @@ export function PortalQuestion({ server }: { server?: Guild }) {
           <AskScopePicker value={scope} onChange={setScope} />
         </div>
       ) : canAsk ? (
-        <QuickChat
-          key={scope}
-          serverId={scope}
-          setScope={setScope}
-          draft={draft}
-          setDraft={setDraft}
-          agentEnabled={agentEnabled}
-        />
+        <QuickChat key={scope} agentEnabled={agentEnabled} />
       ) : (
         <ServerAccess serverId={scope} setScope={setScope}>
           {unavailable()}

@@ -26,6 +26,7 @@ type Scope = {
   userId: string | null;
   serverId: string | null;
   conversationId: string | null;
+  surface?: "home" | "ask";
 };
 type Address = { serverId: string; conversationId: string; runId: string };
 type RestoredChat = { conversationId: string; followUp: boolean };
@@ -37,6 +38,7 @@ export function useAskRun(scope: Scope) {
     scope.userId,
     scope.serverId,
     scope.conversationId,
+    scope.surface,
   ]);
   const [displayScope, setDisplayScope] = useState(scopeKey);
   const [isPending, setPending] = useState(false);
@@ -58,7 +60,8 @@ export function useAskRun(scope: Scope) {
   const previousUser = useRef(scope.userId);
   const userPrefix = `${storagePrefix}${scope.userId ?? ""}:`;
   const serverPrefix = `${userPrefix}${scope.serverId ?? ""}:`;
-  const newPointer = `${serverPrefix}new`;
+  // Each composer resumes its own unfinished question. A known thread still uses its ID.
+  const newPointer = serverPrefix + (scope.surface === "home" ? "home" : "new");
   const save = (
     snapshot: { conversationId: string; requestId: string; runId?: string },
     followUp: boolean,
@@ -252,7 +255,7 @@ export function useAskRun(scope: Scope) {
       generation.current += 1;
       cancel.current?.();
     };
-  }, [scope.userId, scope.serverId, scope.conversationId]);
+  }, [scope.userId, scope.serverId, scope.conversationId, scope.surface]);
 
   const mutateAsync = async (input: Send): Promise<CompletedAsk> => {
     const sendGeneration = generation.current;

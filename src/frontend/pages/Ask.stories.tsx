@@ -152,17 +152,33 @@ export const HomeCheckingAccess: Story = {
   },
 };
 
+async function draftFollowUp(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const input = await canvas.findByTestId("ask-input");
+  await userEvent.type(input, "Any updates?{Enter}");
+  const quick = await canvas.findByRole("log", { name: "Quick chat" });
+  await expect(await within(quick).findByText("Preview answer")).toBeVisible();
+  await userEvent.type(canvas.getByTestId("ask-input"), "What changed?");
+  return canvas;
+}
+
+export const HomeAccessRetry: Story = {
+  args: { home: true, scenario: "error" },
+  play: async ({ canvasElement }) => {
+    const canvas = await draftFollowUp(canvasElement);
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    const retry = await canvas.findByRole("button", { name: "Try again" });
+    await expect(canvas.queryByRole("log")).toBeNull();
+    await userEvent.click(retry);
+    await expect(await canvas.findByText("Preview answer")).toBeVisible();
+    await expect(canvas.getByTestId("ask-input")).toHaveValue("What changed?");
+  },
+};
+
 export const QuickChat: Story = {
   args: { home: true },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const input = await canvas.findByTestId("ask-input");
-    await userEvent.type(input, "Any updates?{Enter}");
-    const quick = await canvas.findByRole("log", { name: "Quick chat" });
-    await expect(
-      await within(quick).findByText("Preview answer"),
-    ).toBeVisible();
-    await userEvent.type(canvas.getByTestId("ask-input"), "What changed?");
+    const canvas = await draftFollowUp(canvasElement);
     await userEvent.click(
       canvas.getByRole("link", { name: "Open full conversation" }),
     );

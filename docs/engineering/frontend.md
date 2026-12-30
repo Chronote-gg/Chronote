@@ -12,7 +12,9 @@ After authentication, the account workspace can show Home and Ask while the serv
 
 Portal Home reads recent meetings from the same permission-filtered browse context as My Meetings. Its date window applies only to that list. The full short description wraps beside the title on wide screens and below it on narrow screens. Home and `/portal/ask` start in All meetings regardless of the remembered management server. The Ask selector opens a fresh chat at `/portal/server/:serverId/ask` or returns to the account view. Unsent text stays in memory for that user. Attached meetings stay in their original scope.
 
-Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The in-memory draft belongs to the signed-in actor. On reload, Home restores history for follow-ups. An unconfirmed send keeps its request ID. After a confirmed interruption, the user can resend in the same conversation with a fresh request ID.
+Quick chat uses the same request identity, saved thread and permission checks as Ask. Opening the full conversation passes only its scope and ID through the router. The signed-in workspace keeps separate drafts for Home and Ask. They share a draft only when the scope and conversation ID match. Home retains its selection across access failures and reloads history before enabling a reply. Changing scope or starting a new chat clears the selection.
+
+Home and Ask track unfinished sends separately in session storage. On reload, Home restores history for follow-ups. An unconfirmed send keeps its request ID. After a confirmed interruption, the user can resend in the same conversation with a fresh request ID.
 
 The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.
 

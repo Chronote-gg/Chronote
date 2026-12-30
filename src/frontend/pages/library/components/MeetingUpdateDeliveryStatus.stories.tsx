@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { expect, within } from "storybook/test";
 import { MeetingUpdateDeliveryStatus } from "./MeetingUpdateDeliveryStatus";
 
 type Props = ComponentProps<typeof MeetingUpdateDeliveryStatus>;
@@ -43,6 +44,24 @@ export const Attention = {
       pollable: false,
     },
   } satisfies Props,
+};
+export const MissingOriginalPost = {
+  args: {
+    delivery: {
+      status: "blocked",
+      reason: "missing_target",
+      pollable: false,
+      desiredRevision: 0,
+      syncedRevision: null,
+      lastSuccess: null,
+    },
+  } satisfies Props,
+  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const notice = within(canvasElement).getByRole("status");
+    await expect(notice).toHaveTextContent(
+      /^The original Discord post is missing\.$/,
+    );
+  },
 };
 export const Held = {
   args: {

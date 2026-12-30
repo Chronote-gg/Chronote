@@ -80,7 +80,12 @@ export function AskPreview({
 }) {
   const [queryClient] = useState(createPreviewQueryClient);
   const refreshingServers = useRef(false);
+  const failNextCheck = useRef(false);
   async function previewAccess(paths: string[], settingsScope?: string) {
+    if (settingsScope && failNextCheck.current) {
+      failNextCheck.current = false;
+      throw new Error("Preview: access check unavailable");
+    }
     if (home && scenario === "loading" && settingsScope === "example") {
       // Resolve the selected server's settings while discovery is still pending.
       refreshingServers.current = true;
@@ -112,6 +117,8 @@ export function AskPreview({
             const scope = (path: string) =>
               inputs[paths.indexOf(path)]?.serverId;
             await previewAccess(paths, scope("ask.settings"));
+            if (home && scenario === "error" && paths.includes("ask.startRun"))
+              failNextCheck.current = true;
             if (submissionFails && paths.includes("ask.startRun"))
               throw new Error("Preview: question could not be sent");
             const conversation: AskConversation = {

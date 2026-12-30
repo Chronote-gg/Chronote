@@ -12,14 +12,18 @@ import {
   resetDrawerFixtures,
 } from "./MeetingDetailDrawer.fixture";
 import { notifications } from "@mantine/notifications";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
 import type { MeetingUpdatePublicDelivery } from "../../../../services/meetingUpdateStatus";
+import type { MeetingStatus } from "../../../../types/meetingLifecycle";
 
-function mockDelivery(updateDelivery: MeetingUpdatePublicDelivery) {
+function mockDelivery(
+  updateDelivery: MeetingUpdatePublicDelivery,
+  status: MeetingStatus = "complete",
+) {
   useMeetingDetailMock.mockReturnValue(
     buildUseMeetingDetailResult({
-      detail: buildDetail({ updateDelivery }),
-      meeting: buildMeeting({ updateDelivery }),
+      detail: buildDetail({ updateDelivery, status }),
+      meeting: buildMeeting({ updateDelivery, status }),
     }),
   );
 }
@@ -82,35 +86,83 @@ describe("MeetingDetailDrawer delivery", () => {
   );
 
   it.each([
+    ["blocked", "missing_target", "The original Discord post is missing."],
     [
-      "legacy_publication_unknown",
-      "Chronote couldn’t verify the original Discord post.",
+      "uncertain",
+      "provider_outcome_unknown",
+      "Check the Discord post before sending another update.",
     ],
     [
+      "held",
       "initial_publication_unsettled",
       "Chronote couldn’t confirm the first Discord post.",
     ],
-    ["repair_publication_unsettled", "Chronote is checking the Discord post."],
-    ["access_changed", "Meeting permissions changed."],
-  ] as const)("only shows the %s hold after an edit", (reason, explanation) => {
-    const withRevision = (desiredRevision: number) => {
+    [
+      "held",
+      "repair_publication_unsettled",
+      "Chronote is checking the Discord post.",
+    ],
+    [
+      "held",
+      "access_changed",
+      "Meeting access settings prevent Discord updates.",
+    ],
+  ] as const)(
+    "explains a %s initial post (%s) without claiming an edit",
+    (status, reason, explanation) => {
       mockDelivery({
-        status: "held",
+        status,
         reason,
         pollable: false,
-        desiredRevision,
+        desiredRevision: 0,
         syncedRevision: null,
         lastSuccess: null,
       });
-      return drawerForSelection("m1");
-    };
-    const view = render(withRevision(0));
+      renderDrawer();
+      expect(screen.getByTestId("meeting-update-delivery").textContent).toBe(
+        explanation,
+      );
+    },
+  );
+
+  it.each(["starting", "in_progress", "processing"] as const)(
+    "does not flag normal %s work as an unconfirmed post",
+    (status) => {
+      mockDelivery(
+        {
+          status: "held",
+          reason: "initial_publication_unsettled",
+          pollable: false,
+          desiredRevision: 0,
+          syncedRevision: null,
+          lastSuccess: null,
+        },
+        status,
+      );
+      renderDrawer();
+      expect(
+        screen.queryByTestId("meeting-update-delivery"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not treat missing historical delivery records as failed posts", () => {
+    const delivery = {
+      status: "held",
+      reason: "legacy_publication_unknown",
+      pollable: false,
+      syncedRevision: null,
+      lastSuccess: null,
+    } as const;
+    mockDelivery({ ...delivery, desiredRevision: 0 });
+    const view = renderDrawer();
     expect(
       screen.queryByTestId("meeting-update-delivery"),
     ).not.toBeInTheDocument();
-    view.rerender(withRevision(1));
+    mockDelivery({ ...delivery, desiredRevision: 1 });
+    view.rerender(drawerForSelection("m1"));
     expect(screen.getByTestId("meeting-update-delivery")).toHaveTextContent(
-      explanation,
+      "Chronote couldn’t verify the original Discord post.",
     );
   });
 

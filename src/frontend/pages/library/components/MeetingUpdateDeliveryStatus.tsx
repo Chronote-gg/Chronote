@@ -5,7 +5,7 @@ import type {
 } from "../../../../services/meetingUpdateStatus";
 
 const explanations: Record<MeetingUpdatePublicReason, string> = {
-  access_changed: "Meeting permissions changed.",
+  access_changed: "Meeting access settings prevent Discord updates.",
   explicit_hold: "Discord updates are paused.",
   inaccessible_destination:
     "Check that Chronote can still post in the Discord channel.",
@@ -46,6 +46,7 @@ export function MeetingUpdateDeliveryStatus({
 }: {
   delivery: MeetingUpdatePublicDelivery;
 }) {
+  const explanation = delivery.reason && explanations[delivery.reason];
   return (
     <Text
       role="status"
@@ -58,8 +59,14 @@ export function MeetingUpdateDeliveryStatus({
           : "dimmed"
       }
     >
-      <span>{meetingUpdateSaveCopy(delivery)}</span>
-      {delivery.reason && <> {explanations[delivery.reason]}</>}
+      {delivery.desiredRevision === 0 && explanation ? (
+        explanation
+      ) : (
+        <>
+          <span>{meetingUpdateSaveCopy(delivery)}</span>
+          {explanation && <> {explanation}</>}
+        </>
+      )}
     </Text>
   );
 }

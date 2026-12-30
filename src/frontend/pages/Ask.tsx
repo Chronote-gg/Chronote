@@ -118,7 +118,7 @@ function AskWorkspace({
   const [debouncedMeetingQuery] = useDebouncedValue(meetingQuery, 300);
   const [meetingCursor, setMeetingCursor] = useState<string | undefined>();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [draft, setDraft] = useAskDraft();
+  const [draft, setDraft] = useAskDraft(selectedGuildId, searchConversationId);
   const [contextMeetings, setContextMeetings] = useState<AskContextMeeting[]>(
     [],
   );
