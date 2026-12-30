@@ -286,7 +286,11 @@ export function QuestionComposer(props: QuestionProps) {
             size="icon"
             className={classes.send}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={onStop}
+            onClick={(event) => {
+              // Stop can turn this button back into Submit during the same click.
+              event.preventDefault();
+              onStop();
+            }}
             aria-label="Stop"
             data-testid="ask-stop"
           >

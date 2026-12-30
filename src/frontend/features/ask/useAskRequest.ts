@@ -39,12 +39,16 @@ export function useAskRequest({
   setDraft: Dispatch<SetStateAction<string>>;
 }) {
   const { user } = useAuth();
-  const runMutation = useAskRun({
-    userId: user?.id ?? null,
-    surface,
-    serverId: agentEnabled ? serverId : null,
-    conversationId: agentEnabled ? conversationId : null,
-  });
+  const runMutation = useAskRun(
+    {
+      userId: user?.id ?? null,
+      surface,
+      serverId: agentEnabled ? serverId : null,
+      conversationId: agentEnabled ? conversationId : null,
+    },
+    () =>
+      setErrorMessage("Couldn’t confirm the stop. Check your chat history."),
+  );
   const legacyAskMutation = trpc.ask.ask.useMutation();
   const askMutation = agentEnabled
     ? runMutation

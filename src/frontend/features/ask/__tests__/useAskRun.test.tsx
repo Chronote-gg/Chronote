@@ -59,20 +59,20 @@ beforeEach(() => {
   stop.mockResolvedValue(snapshot);
 });
 
-function renderScopedRun(scope = "server") {
+function renderScopedRun(scope = "server", onStopUnconfirmed?: () => void) {
   return renderHook(
     ({ scope }) =>
-      useAskRun({ userId: "user", serverId: scope, conversationId: null }),
+      useAskRun(
+        { userId: "user", serverId: scope, conversationId: null },
+        onStopUnconfirmed,
+      ),
     { initialProps: { scope } },
   );
 }
 
-async function beginQuestion(
-  result: {
-    current: ReturnType<typeof useAskRun>;
-  },
-  serverId = "server",
-) {
+type Run = { current: ReturnType<typeof useAskRun> };
+
+async function beginQuestion(result: Run, serverId = "server") {
   let pending: Promise<unknown> = Promise.resolve();
   await act(async () => {
     pending = result.current.mutateAsync({
@@ -82,6 +82,26 @@ async function beginQuestion(
     await Promise.resolve();
   });
   return { pending };
+}
+
+async function beginDelayedQuestion(onStopUnconfirmed?: () => void) {
+  const first = Promise.withResolvers<typeof snapshot>();
+  start.mockReturnValueOnce(first.promise);
+  const { result, rerender } = renderScopedRun("server", onStopUnconfirmed);
+  const { pending } = await beginQuestion(result);
+  return { first, result, rerender, pending, sent: start.mock.calls[0][0] };
+}
+
+async function stopDuringStart(result: Run, pending: Promise<unknown>) {
+  expect(result.current.canStop).toBe(true);
+  const stopped = expect(pending).rejects.toThrow("Answer stopped.");
+  await act(async () => {
+    await result.current.stop();
+    await stopped;
+  });
+  expect(result.current.isPending).toBe(false);
+  expect(result.current.canStop).toBe(false);
+  expect(stop).not.toHaveBeenCalled();
 }
 
 test("streams answer text and stops the same run independently", async () => {
@@ -109,6 +129,109 @@ test("streams answer text and stops the same run independently", async () => {
   expect(unsubscribe).toHaveBeenCalled();
   expect(result.current.isPending).toBe(false);
   expect(result.current.canStop).toBe(false);
+});
+
+test("stopping during start frees the composer and stops only the late run", async () => {
+  const { first, result, pending, sent } = await beginDelayedQuestion();
+  const saved = `chronote-ask-run:user:server:${sent.conversationId}`;
+  expect(sessionStorage.getItem(saved)).toContain(sent.requestId);
+  await stopDuringStart(result, pending);
+  expect(sessionStorage.getItem(saved)).toBeNull();
+  expect(sessionStorage.getItem("chronote-ask-run:user:server:new")).toBeNull();
+
+  const next = await beginQuestion(result);
+  expect(start.mock.calls[1][0].requestId).not.toBe(sent.requestId);
+  act(() => receive({ ...snapshot, text: "New answer" }));
+  await act(async () => {
+    first.resolve({ ...snapshot, ...sent, runId: "late", status: "queued" });
+  });
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledWith({
+    serverId: "server",
+    conversationId: sent.conversationId,
+    runId: "late",
+  });
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(result.current.text).toBe("New answer");
+  expect(result.current.isPending).toBe(true);
+  expect(sessionStorage.getItem(saved)).toBeNull();
+  await act(async () => {
+    receive({ ...snapshot, status: "completed" });
+    await next.pending;
+  });
+});
+
+test("a lost start response after Stop checks the original request without resending", async () => {
+  const { first, result, pending, sent } = await beginDelayedQuestion();
+  const { conversationId, requestId, serverId } = sent;
+  await stopDuringStart(result, pending);
+  readByRequest.mockResolvedValueOnce({
+    ...snapshot,
+    conversationId,
+    requestId,
+  });
+  await act(async () => first.reject(new Error("Lost response")));
+  expect(readByRequest).toHaveBeenCalledWith({
+    serverId,
+    conversationId,
+    requestId,
+  });
+  expect(stop).toHaveBeenCalledWith({
+    serverId,
+    conversationId,
+    runId: snapshot.runId,
+  });
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test("stopping a question that already finished does not reopen it", async () => {
+  const { first, result, pending } = await beginDelayedQuestion();
+  await stopDuringStart(result, pending);
+  await act(async () => first.resolve({ ...snapshot, status: "completed" }));
+  expect(stop).not.toHaveBeenCalled();
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(result.current.recoveredResult).toBeNull();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test.each([false, true])(
+  "an unconfirmed stop warns only for the current question (resent: %s)",
+  async (resend) => {
+    stop.mockRejectedValueOnce(new Error("Connection lost"));
+    const unconfirmed = jest.fn();
+    const { first, result, pending } = await beginDelayedQuestion(unconfirmed);
+    await stopDuringStart(result, pending);
+    if (resend) {
+      start.mockResolvedValueOnce({ ...snapshot, status: "completed" });
+      const next = await beginQuestion(result);
+      await next.pending;
+    }
+    await act(async () => first.resolve(snapshot));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(unconfirmed).toHaveBeenCalledTimes(resend ? 0 : 1);
+  },
+);
+
+test("switching scopes during start leaves the original question available for recovery", async () => {
+  const { first, result, rerender, pending, sent } =
+    await beginDelayedQuestion();
+  const { conversationId, requestId } = sent;
+  rerender({ scope: "other" });
+  await act(async () => {
+    first.resolve({ ...snapshot, conversationId, requestId });
+    await expect(pending).rejects.toHaveProperty("name", "AbortError");
+  });
+  expect(sessionStorage.getItem("chronote-ask-run:user:server:new")).toBe(
+    conversationId,
+  );
+  expect(
+    sessionStorage.getItem(`chronote-ask-run:user:server:${conversationId}`),
+  ).toContain(requestId);
+  expect(result.current.canStop).toBe(false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(subscribe).not.toHaveBeenCalled();
 });
 
 test("uncertain sends retain request and conversation identities on retry", async () => {

@@ -16,6 +16,8 @@ Quick chat uses the same request identity, saved thread and permission checks as
 
 Home and Ask track unfinished sends separately in session storage. On reload, Home restores history for follow-ups. An unconfirmed send keeps its request ID. After a confirmed interruption, the user can resend in the same conversation with a fresh request ID.
 
+Stopping a question during startup clears its recovery entry immediately. If the server accepts it later, the client uses the response only to stop that run. Navigating away leaves the request available for recovery.
+
 The path selects the history filter. On `/portal/ask`, My chats and Archived include the caller's readable account and server chats. A selected server chat carries `conversationServerId` alongside `conversationId` so replies, references, citations and mutations use its original scope. New chat clears the selection. The server route always uses its path parameter and supports the Shared tab.
 
 Ask loads channel and person suggestions on demand from `ask.references`. A label adds text to a question and grants no access. The [portal Ask scope decision](../adr-20261228-portal-ask-scope.md) covers server policy, personal recordings and source checks.

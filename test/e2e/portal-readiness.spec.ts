@@ -77,6 +77,69 @@ test("Home waits for sign-in, then shows authorized meetings and accepts a draft
   }
 });
 
+for (const [view, path, control] of [
+  ["Home", "/portal", "Stop"],
+  ["Ask", "/portal/ask", "Escape"],
+  ["Home", "/portal", "Escape"],
+  ["Ask", "/portal/ask", "Stop"],
+]) {
+  test(`${view} cancels with ${control} before the server accepts a question`, async ({
+    page,
+  }) => {
+    await mockAsk(page);
+    const response = gate();
+    const stops: unknown[] = [];
+    let sends = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("ask.startRun")) sends++;
+      if (request.url().includes("ask.stopRun"))
+        stops.push(request.postDataJSON()[0]);
+    });
+    await page.route("**/trpc/ask.startRun**", async (route) => {
+      const { conversationId, requestId, question } = route
+        .request()
+        .postDataJSON()[0];
+      const data = {
+        conversationId,
+        requestId,
+        question,
+        runId: "delayed-run",
+        status: "queued",
+        text: "",
+      };
+      await response.ready;
+      await route.fulfill({ json: [{ result: { data } }] });
+    });
+    await page.goto(path);
+    const input = page.getByTestId("ask-input");
+    const question = "When is the next review?";
+    await input.fill(question);
+    const sending = page.waitForRequest("**/trpc/ask.startRun**");
+    await input.press("Enter");
+    const { conversationId } = (await sending).postDataJSON()[0];
+    try {
+      const stop = page.getByTestId("ask-stop");
+      await expect(stop).toBeEnabled();
+      if (control === "Stop") await stop.click();
+      else await page.keyboard.press("Escape");
+      await expect(input).toBeEditable();
+      await expect(input).toHaveValue(question);
+      await expect(page.getByTestId("ask-send")).toBeEnabled();
+      await expect(page.getByText("Answer stopped.")).toBeVisible();
+      await input.fill("Revised question");
+      expect(stops).toEqual([]);
+    } finally {
+      response.release();
+    }
+    await expect
+      .poll(() => stops)
+      .toEqual([{ serverId: "all", conversationId, runId: "delayed-run" }]);
+    expect(sends).toBe(1);
+    await expect(input).toHaveValue("Revised question");
+    await expect(page.getByTestId("ask-stop")).toHaveCount(0);
+  });
+}
+
 test("a rejected Discord grant on send offers sign-in without discarding the question", async ({
   page,
 }) => {

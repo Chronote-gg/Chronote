@@ -369,6 +369,8 @@ On **Home**, the answer appears under your question. Ask a follow-up there or se
 
 Type `#` to pick a channel or `@` to pick a person. Use the arrow keys and Enter to choose a suggestion. Press Enter to send or Shift+Enter for a new line.
 
+Select **Stop** or press Escape in the question box to stop an answer, even while it’s starting. Your question stays in the box so you can edit and resend it.
+
 If **Home** can’t check your access to Ask, select **Try again**. Once access is confirmed, the same chat reopens with your draft.
 
 If you reload **Home** during a follow-up, Chronote checks for the answer. If it was interrupted, review the question and send it again to continue in the same chat.
