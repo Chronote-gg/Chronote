@@ -230,6 +230,55 @@ test("Home refills rows hidden by membership and keeps the five-meeting limit", 
   expect(pages).toEqual(["first", "second"]);
 });
 
+test("Home keeps a manually discovered meeting in reach after tab focus", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  let generation = 0;
+  await mockFirstMeetingRequests(page, {
+    "servers.listEligible": () => ({ guilds: unifiedGuilds }),
+    "meetings.myList": (url) => {
+      const { cursor } = unifiedInput(url, "meetings.myList");
+      if (!cursor) generation++;
+      requests.push(cursor ?? "first");
+      const found = cursor === `third-${generation}`;
+      const next = cursor ? "third" : "second";
+      return {
+        meetings: found
+          ? [
+              {
+                ...unifiedRows()[0],
+                meetingName: `Planning revision ${generation}`,
+              },
+            ]
+          : [],
+        hasMore: !found,
+        nextCursor: found ? null : `${next}-${generation}`,
+        discoveryComplete: found,
+      };
+    },
+  });
+  await page.goto("/portal");
+  const list = page.getByRole("region", { name: "Recent meetings" });
+  const more = list.getByRole("button", { name: "Check more meetings" });
+  await more.click();
+  await expect(list.getByText("Planning revision 1")).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(list.getByText("Planning revision 2")).toBeVisible();
+  await expect(list.getByText("Planning revision 1")).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  expect(requests).toEqual([
+    "first",
+    "second-1",
+    "third-1",
+    "first",
+    "second-2",
+    "third-2",
+  ]);
+});
+
 test("Home keeps the refreshed first page after rate limiting and retries only the missing meetings", async ({
   page,
 }) => {

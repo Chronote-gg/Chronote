@@ -298,13 +298,18 @@ const meeting = {
 
 function renderHomeBrowse() {
   const { client, wrapper } = createBrowseHarness();
-  const search = meetingBrowseSearchSchema.parse({ range: "7" });
   const available = new Set(["guild"]);
-  const { result } = renderHook(
-    () => useMeetingBrowse(search, true, available, 5),
-    { wrapper },
+  const home = renderHook(
+    (range: string) =>
+      useMeetingBrowse(
+        meetingBrowseSearchSchema.parse({ range }),
+        true,
+        available,
+        5,
+      ),
+    { wrapper, initialProps: "7" },
   );
-  return { client, result };
+  return { client, ...home };
 }
 
 test.each([0, 4, 5])(
@@ -429,22 +434,123 @@ test.each(["first", "second"])(
   },
 );
 
-test("Home lets the user check another page after two empty pages", async () => {
+function emptyContinuation(nextCursor: string) {
+  return {
+    ...emptyBrowsePage(),
+    hasMore: true,
+    discoveryComplete: false,
+    nextCursor,
+  };
+}
+
+async function homeAfterManualPage() {
   mockFetch
-    .mockResolvedValueOnce({ ...partialPage, meetings: [] })
-    .mockResolvedValueOnce({
-      ...partialPage,
-      meetings: [],
-      nextCursor: "manual",
-    })
-    .mockResolvedValueOnce(earlierPage);
-  const { client, result } = renderHomeBrowse();
+    .mockResolvedValueOnce(emptyContinuation("second"))
+    .mockResolvedValueOnce(emptyContinuation("third"))
+    .mockResolvedValueOnce(emptyContinuation("fourth"));
+  const home = renderHomeBrowse();
+  const { result } = home;
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(result.current.hasMore).toBe(true);
   expect(mockFetch).toHaveBeenCalledTimes(2);
   act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.isFetching).toBe(false));
+  expect(mockFetch.mock.lastCall[0].cursor).toBe("third");
+  return home;
+}
+
+test("Home lets the user check another page after two empty pages", async () => {
+  const { client, result } = await homeAfterManualPage();
+  mockFetch.mockResolvedValueOnce(earlierPage);
+  act(() => result.current.loadMore());
   await waitFor(() => expect(result.current.items).toHaveLength(1));
-  expect(mockFetch.mock.lastCall[0].cursor).toBe("manual");
+  expect(mockFetch.mock.lastCall[0].cursor).toBe("fourth");
+
+  mockFetch
+    .mockResolvedValueOnce(emptyContinuation("fresh-second"))
+    .mockResolvedValueOnce(emptyContinuation("fresh-third"))
+    .mockRejectedValueOnce({ data: { code: "TOO_MANY_REQUESTS" } });
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  expect(result.current.items).toEqual([]);
+
+  mockFetch
+    .mockResolvedValueOnce(emptyContinuation("retry-second"))
+    .mockResolvedValueOnce(emptyContinuation("retry-third"))
+    .mockResolvedValueOnce({
+      ...emptyContinuation("retry-fourth"),
+      meetings: [{ ...meeting, serverId: "removed" }],
+    })
+    .mockResolvedValueOnce(earlierPage);
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  expect(mockFetch.mock.lastCall[0].cursor).toBe("retry-fourth");
+  client.clear();
+});
+
+test("a Home poll restores the requested depth with fresh cursors, then waits for the next click", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, result, unmount } = await homeAfterManualPage();
+    mockFetch
+      .mockResolvedValueOnce(emptyContinuation("new-second"))
+      .mockResolvedValueOnce(emptyContinuation("new-third"))
+      .mockResolvedValueOnce(emptyContinuation("new-fourth"))
+      .mockResolvedValueOnce(earlierPage);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(result.current.items).toEqual([]);
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    expect(mockFetch.mock.calls.map(([input]) => input.cursor)).toEqual([
+      undefined,
+      "second",
+      "third",
+      undefined,
+      "new-second",
+      "new-third",
+      "new-fourth",
+    ]);
+    unmount();
+    client.clear();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("Home stops at newly visible results while restoring a manual page", async () => {
+  const { client, result } = await homeAfterManualPage();
+  mockFetch
+    .mockResolvedValueOnce(emptyContinuation("new-second"))
+    .mockResolvedValueOnce({
+      ...earlierPage,
+      nextCursor: "unused",
+      hasMore: true,
+    });
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.items).toHaveLength(1));
+  expect(mockFetch).toHaveBeenCalledTimes(5);
+  client.clear();
+});
+
+test("changing the Home date range clears manual paging", async () => {
+  const { client, result, rerender } = await homeAfterManualPage();
+  mockFetch
+    .mockResolvedValueOnce(emptyContinuation("today-second"))
+    .mockResolvedValueOnce(emptyContinuation("today-third"));
+  rerender("today");
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(mockFetch.mock.lastCall[0].cursor).toBe("today-second");
+  expect(mockFetch).toHaveBeenCalledTimes(5);
   client.clear();
 });
 

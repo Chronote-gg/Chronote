@@ -1,6 +1,6 @@
 import { resolveNowMs } from "../../utils/now";
 import { useMemo, useState } from "react";
-import { skipToken } from "@tanstack/react-query";
+import { hashKey, skipToken } from "@tanstack/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../trpc/router";
 import type { MeetingBrowseScope } from "../../../types/meetingBrowse";
@@ -144,16 +144,45 @@ function visibleMeetings(
   };
 }
 
-// An infinite query refetches all its pages together. Home must be able to
-// publish a newly authorized first page even if its optional refill fails.
+// Cursors belong to one snapshot. A refresh can reuse the requested depth,
+// but must walk the new snapshot from its own first cursor.
+function usePreviewPosition(
+  firstCursor: string | undefined,
+  filterKey: string | undefined,
+) {
+  const [saved, setSaved] = useState<{
+    filterKey: string;
+    firstCursor: string;
+    cursor: string;
+    page: number;
+    requested: number;
+  }>();
+  const manual = saved?.filterKey === filterKey ? saved : undefined;
+  if (saved && !manual) setSaved(undefined);
+  const current = manual?.firstCursor === firstCursor ? manual : undefined;
+  const page = current?.page ?? 2;
+  const requested = manual?.requested ?? 2;
+  return {
+    cursor: current?.cursor ?? firstCursor,
+    restoring: page < requested,
+    advance: (cursor: string) => {
+      if (!firstCursor || !filterKey) return;
+      setSaved({
+        firstCursor,
+        filterKey,
+        cursor,
+        page: page + 1,
+        requested: Math.max(requested, page + 1),
+      });
+    },
+  };
+}
+
+// Home can publish a newly authorized first page even if its refill fails.
 function usePreviewRefill(
   input: ReturnType<typeof meetingBrowseQueryInput>,
-  firstCursor: string | undefined,
+  cursor: string | undefined,
 ) {
-  // A new first page issues a new cursor. Only follow later pages when the
-  // user explicitly asks to check beyond an entirely filtered preview.
-  const [manual, setManual] = useState<{ start: string; cursor: string }>();
-  const cursor = manual?.start === firstCursor ? manual?.cursor : firstCursor;
   const page = trpc.meetings.myList.useQuery(
     cursor ? { ...input, cursor } : skipToken,
     {
@@ -171,11 +200,7 @@ function usePreviewRefill(
     isFetching: page.isFetching,
     denied,
     restart: denied || code === "BAD_REQUEST",
-    loadMore: () => {
-      if (page.error) void page.refetch();
-      else if (firstCursor && page.data?.nextCursor)
-        setManual({ start: firstCursor, cursor: page.data.nextCursor });
-    },
+    refetch: page.refetch,
   };
 }
 
@@ -191,12 +216,25 @@ function useVisibleMeetings(
     limit !== undefined && base.items.length < limit
       ? (pages[0]?.nextCursor ?? undefined)
       : undefined;
-  const refill = usePreviewRefill(input, cursor);
-  if (refill.denied) return { visible: visibleMeetings(), refill };
+  const position = usePreviewPosition(
+    cursor,
+    limit === undefined ? undefined : hashKey([input, search]),
+  );
+  const refill = usePreviewRefill(input, position.cursor);
   const visible = refill.data
     ? visibleMeetings([...pages, refill.data], available, search)
     : base;
-  return { visible, refill };
+  const next = refill.data?.nextCursor;
+  if (position.restoring && !visible.items.length && next)
+    position.advance(next);
+  return {
+    visible: refill.denied ? visibleMeetings() : visible,
+    refill,
+    loadMorePreview: () => {
+      if (refill.error) void refill.refetch();
+      else if (next) position.advance(next);
+    },
+  };
 }
 
 export function useMeetingBrowse(
@@ -226,7 +264,7 @@ export function useMeetingBrowse(
   });
   const showResults = canBrowse && query.isSuccess && query.isFetchedAfterMount;
   // Each filter input has its own query key. Never accumulate pages outside that key.
-  const { visible, refill } = useVisibleMeetings(
+  const { visible, refill, loadMorePreview } = useVisibleMeetings(
     input,
     showResults ? query.data.pages : [],
     available,
@@ -248,7 +286,7 @@ export function useMeetingBrowse(
         void query.refetch();
         return;
       }
-      if (limit !== undefined) refill.loadMore();
+      if (limit !== undefined) loadMorePreview();
       else if (query.hasNextPage) void query.fetchNextPage();
     },
     refresh: () => {
