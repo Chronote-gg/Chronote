@@ -112,6 +112,34 @@ test("a failed settings lookup is not a denial, and history can retry separately
   await expect(page).toHaveURL(/conversationId=preview-chat/);
 });
 
+test("Home can switch back to all meetings while server access is pending", async ({
+  page,
+}) => {
+  await mockAsk(page);
+  const settings = gate();
+  await page.route("**/trpc/ask.settings**", async (route) => {
+    if (route.request().url().includes("example")) await settings.ready;
+    await route.fallback();
+  });
+  try {
+    await page.goto("/portal");
+    const picker = page.getByRole("combobox", { name: "Ask scope" });
+    const draft = page.getByTestId("ask-input");
+    await draft.fill("Keep this question.");
+    await picker.selectOption("example");
+    await expect(
+      page.getByRole("status", { name: "Loading Ask" }),
+    ).toBeVisible();
+    await expect(draft).toHaveCount(0);
+    await expect(picker).toHaveValue("example");
+    await picker.selectOption({ label: "All meetings" });
+    await expect(draft).toHaveValue("Keep this question.");
+    await expect(draft).toBeEditable();
+  } finally {
+    settings.release();
+  }
+});
+
 test("a new server chat stays empty when access and older conversations arrive", async ({
   page,
 }) => {

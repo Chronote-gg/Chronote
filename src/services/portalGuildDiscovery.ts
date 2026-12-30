@@ -15,7 +15,15 @@ export function createPortalDiscovery(
   load: () => Promise<DiscordGuild[]>,
 ) {
   let pending: Promise<DiscordGuild[]> | undefined;
-  const scope = { userId, candidates: () => (pending ??= load()) };
+  function candidates() {
+    pending ??= load().catch((error: unknown) => {
+      // A later tool in the same run can try again after a failed lookup.
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  }
+  const scope = { userId, candidates };
   return <T>(run: () => T) => discovery.run(scope, run);
 }
 

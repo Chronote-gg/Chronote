@@ -53,6 +53,24 @@
 .page .input {
   margin-top: 20px;
 }
+.composer .input::before,
+.composer .input::after {
+  content: "";
+  display: block;
+  background: currentColor;
+}
+.composer .input::before {
+  margin: 64px 18px 0;
+  width: min(58%, 280px);
+  height: 12px;
+  border-radius: 5px;
+}
+.composer .input::after {
+  margin: 26px 18px 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
 .conversation span {
   margin: 12px 0;
 }

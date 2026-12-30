@@ -114,6 +114,12 @@ Keep the saved files if you want to preserve the draft. You can start a separate
 2. **Missing text channel permissions.** The bot needs View Channel, Send Messages, Read Message History, and Embed Links in the text channel. If permissions were changed during the meeting, the bot may not be able to update the status message or post results.
 3. **Meeting was cancelled.** For auto-recorded meetings with too little content, the meeting is cancelled instead of generating notes. Look for an "Auto-Recording Cancelled" embed.
 
+## The web portal cannot load my servers
+
+If Chronote offers **Sign in again** or **Reconnect Discord**, use the Discord account that belongs to your server. If you see **Try again** or **Retry servers** instead, wait a moment and retry. You can stay signed in.
+
+If a server takes a while to load in **Ask** on Home, switch back to **All meetings** to keep writing your question.
+
 ## Web portal shows no meetings
 
 **Symptoms**: The portal loads but shows an empty meeting list.

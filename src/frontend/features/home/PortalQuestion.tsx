@@ -97,7 +97,10 @@ export function PortalQuestion({ server }: { server?: Guild }) {
   return (
     <section aria-label="Ask Chronote" className={styles.ask}>
       {!settingsQuery.isFetchedAfterMount && !settingsQuery.error ? (
-        <PortalLoading region="composer" />
+        <div className={styles.pendingComposer}>
+          <PortalLoading region="composer" />
+          <AskScopePicker value={scope} onChange={setScope} />
+        </div>
       ) : canAsk ? (
         <QuickChat
           key={scope}

@@ -6,27 +6,35 @@ import { createPortalDiscovery } from "../services/portalGuildDiscovery";
 import type { AuthedProfile, TrpcContext } from "./context";
 import { authedProcedure } from "./trpc";
 
+function failDiscovery(source: "user" | "bot", error: unknown): never {
+  const status = isDiscordApiError(error) ? error.status : undefined;
+  if (source === "user" && (status === 401 || status === 403)) {
+    throw new TRPCError({
+      code: "UNAUTHORIZED",
+      message: "Sign in again to load your Discord servers.",
+    });
+  }
+  throw new TRPCError({
+    code: status === 429 ? "TOO_MANY_REQUESTS" : "BAD_GATEWAY",
+    message: "Could not load Discord servers. Please retry.",
+  });
+}
+
 export async function getPortalCandidates(
   user: AuthedProfile,
   session: TrpcContext["req"]["session"],
 ) {
-  try {
-    const [guilds, botGuilds] = await Promise.all([
-      getUserGuildsWithCache(user.accessToken ?? "", {
-        userId: user.id,
-        session,
-      }),
-      listBotGuildsCached(),
-    ]);
-    const ids = new Set(botGuilds.map((guild) => guild.id));
-    return guilds.filter((guild) => ids.has(guild.id));
-  } catch (error) {
-    const limited = isDiscordApiError(error) && error.status === 429;
-    throw new TRPCError({
-      code: limited ? "TOO_MANY_REQUESTS" : "BAD_GATEWAY",
-      message: "Could not load Discord servers. Please retry.",
-    });
-  }
+  const [guilds, botGuilds] = await Promise.all([
+    getUserGuildsWithCache(user.accessToken ?? "", {
+      userId: user.id,
+      session,
+    }).catch((error: unknown) => failDiscovery("user", error)),
+    listBotGuildsCached().catch((error: unknown) =>
+      failDiscovery("bot", error),
+    ),
+  ]);
+  const ids = new Set(botGuilds.map((guild) => guild.id));
+  return guilds.filter((guild) => ids.has(guild.id));
 }
 
 export const portalDiscoveryProcedure = authedProcedure.use(({ ctx, next }) => {

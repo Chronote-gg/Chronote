@@ -176,6 +176,18 @@
 .start {
   margin-top: 20px;
 }
+.pendingComposer {
+  display: grid;
+}
+.pendingComposer > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.pendingComposer > label {
+  place-self: start;
+  margin: 15px 19px;
+  max-width: calc(100% - 38px);
+}
 .managementName {
   max-width: min(28%, 210px);
   font-weight: 550;

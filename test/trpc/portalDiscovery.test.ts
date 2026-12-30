@@ -10,6 +10,7 @@ import {
 } from "../../src/services/discordCacheService";
 import { DiscordApiError } from "../../src/services/discordService";
 import { readGuildPrincipal } from "../../src/services/guildHistoryAuthorityService";
+import { listMcpServersForUser } from "../../src/services/mcpMeetingServers";
 import {
   portalCandidates,
   createPortalDiscovery,
@@ -84,6 +85,57 @@ it("never grants access based on a cached list or retries a failure by probing e
   jest.mocked(listBotGuildsCached).mockRejectedValueOnce(new Error("offline"));
   await expect(routes.meetings()).rejects.toMatchObject({
     code: "BAD_GATEWAY",
+  });
+  expect(getGuildMemberCached).not.toHaveBeenCalled();
+});
+
+it.each([401, 403])(
+  "requests sign-in when Discord rejects the user's server lookup with %i",
+  async (status) => {
+    jest
+      .mocked(listUserGuildsCached)
+      .mockRejectedValue(new DiscordApiError(status, "user denied"));
+    for (const query of Object.values(routes)) {
+      await expect(query()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    }
+    expect(readGuildPrincipal).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [401, "BAD_GATEWAY"],
+  [403, "BAD_GATEWAY"],
+  [429, "TOO_MANY_REQUESTS"],
+  [503, "BAD_GATEWAY"],
+])(
+  "keeps bot lookup errors (%i) separate from sign-in",
+  async (status, code) => {
+    jest
+      .mocked(listBotGuildsCached)
+      .mockRejectedValueOnce(new DiscordApiError(status, "bot unavailable"));
+    await expect(routes.navigation()).rejects.toMatchObject({ code });
+  },
+);
+
+it("lets a later Ask tool retry a failed lookup while sharing concurrent calls and successes", async () => {
+  const { user, userGuilds } = getMockStore();
+  const guild = userGuilds[0];
+  const error = new DiscordApiError(429, "limited");
+  const load = jest.fn(async () => [guild]).mockRejectedValueOnce(error);
+  const run = createPortalDiscovery(user.id, load);
+  const list = () => listMcpServersForUser(user.id);
+  await run(async () => {
+    const failed = { status: "rejected", reason: error };
+    expect(await Promise.allSettled([list(), list()])).toEqual([
+      failed,
+      failed,
+    ]);
+    expect(load).toHaveBeenCalledTimes(1);
+    await expect(list()).resolves.toEqual([
+      expect.objectContaining({ id: guild.id }),
+    ]);
+    await expect(portalCandidates(user.id)).resolves.toEqual([guild]);
+    expect(load).toHaveBeenCalledTimes(2);
   });
   expect(getGuildMemberCached).not.toHaveBeenCalled();
 });
