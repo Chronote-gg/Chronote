@@ -136,7 +136,7 @@ async function writeVerifiedTrack(
   const bytes = await reader.readVerifiedObject(item.object, signal);
   if (!bytes) {
     // Later pieces keep their own positions, so this one is heard as silence.
-    console.warn("Saved audio left out of the recording", {
+    console.error("Saved audio left out of the recording", {
       key: item.object.key,
     });
     return;

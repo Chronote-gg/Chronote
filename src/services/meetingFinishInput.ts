@@ -853,7 +853,7 @@ async function readSavedRecording(
     guildId: history.guildId,
     meetingId: history.meetingId,
     audioCheck,
-    pieces: content.manifest.artifacts.length,
+    artifacts: content.manifest.artifacts.length,
     missing: content.missing.length,
     durationMs: Math.round(performance.now() - startedAt),
   });

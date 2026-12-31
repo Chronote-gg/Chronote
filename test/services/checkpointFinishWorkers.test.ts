@@ -65,7 +65,7 @@ test("a corrupt piece becomes silence and the rest of the recording is still pub
   const manifest = await f.reader.readMetadata(row.checkpoint!);
   const audioPieces = manifest.artifacts.filter((a) => a.kind === "audio");
   f.objects.set(audioPieces[1].object.key, Buffer.alloc(19200, 9));
-  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
   let track = Buffer.alloc(0);
   const render = jest
     .spyOn(mixer, "renderMixedPcmTracks")
@@ -84,7 +84,7 @@ test("a corrupt piece becomes silence and the rest of the recording is still pub
   expect(piece(2).equals(Buffer.alloc(19200, 3))).toBe(true);
   expect(row.recordingJob?.state).toBe("done");
   expect(row.audioS3Key).toMatch(/renders\/.+\.mp3$/);
-  expect(warn).toHaveBeenCalledWith("Saved audio left out of the recording", {
+  expect(logged).toHaveBeenCalledWith("Saved audio left out of the recording", {
     key: audioPieces[1].object.key,
   });
 });
