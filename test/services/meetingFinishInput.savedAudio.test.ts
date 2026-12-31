@@ -104,7 +104,7 @@ test.each([
     guildId: history.guildId,
     meetingId: history.meetingId,
     audioCheck,
-    pieces: 5,
+    artifacts: 5,
     missing: 0,
     durationMs: expect.any(Number),
   });
