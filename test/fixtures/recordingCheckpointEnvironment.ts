@@ -1,3 +1,4 @@
+import { inspectStored } from "./checkpointStore";
 import type { createRecordingCheckpointService } from "../../src/services/recordingCheckpointService";
 
 export function createCheckpointObjectStore(objects: Map<string, Buffer>) {
@@ -7,6 +8,7 @@ export function createCheckpointObjectStore(objects: Map<string, Buffer>) {
       return key;
     },
     read: async (key: string) => objects.get(key),
+    inspect: inspectStored(objects),
   };
 }
 

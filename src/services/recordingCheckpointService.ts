@@ -27,7 +27,11 @@ import {
   type RecordingCoverage,
   type RecordingManifest,
 } from "../types/recordingCheckpoint";
-import { fetchObjectBytesFromS3, uploadObjectToS3 } from "./storageService";
+import {
+  fetchObjectBytesFromS3,
+  getStoredObjectMetadata,
+  uploadObjectToS3,
+} from "./storageService";
 import { getRecordingArtifactFolder } from "./uploadService";
 import {
   artifactIdentity,
@@ -57,7 +61,14 @@ type Repository = MeetingHistoryTransitionRepository;
 type Objects = {
   upload: typeof uploadObjectToS3;
   read: typeof fetchObjectBytesFromS3;
+  inspect: typeof getStoredObjectMetadata;
 };
+/**
+ * How saved audio is checked. Every piece was read back and checksummed when it
+ * was saved under a write-once key, so "size" only confirms it is still there.
+ * Text is always checked by checksum.
+ */
+export type AudioCheck = "checksum" | "size";
 export type CheckpointFlushInput = {
   ownership?: CheckpointPublication["ownership"];
   capture: RecordingCaptureProvenance;
@@ -279,7 +290,11 @@ function checkpointPublicationState(
 export function createRecordingCheckpointService(
   dependencies: { repository: Repository; objects: Objects } = {
     repository: getMeetingHistoryTransitionRepository(),
-    objects: { upload: uploadObjectToS3, read: fetchObjectBytesFromS3 },
+    objects: {
+      upload: uploadObjectToS3,
+      read: fetchObjectBytesFromS3,
+      inspect: getStoredObjectMetadata,
+    },
   },
   producerSession = false,
 ) {
@@ -364,9 +379,19 @@ export function createRecordingCheckpointService(
     }
     return manifest;
   }
+  async function hasSavedSize(
+    reference: CheckpointObject,
+    signal?: AbortSignal,
+  ) {
+    signal?.throwIfAborted();
+    const stored = await objects.inspect(reference.key, signal);
+    signal?.throwIfAborted();
+    return stored?.contentLength === reference.byteLength;
+  }
   async function verifyArtifacts(
     artifacts: CheckpointArtifact[],
     signal?: AbortSignal,
+    audioCheck: AudioCheck = "checksum",
   ) {
     const verified: CheckpointArtifact[] = [];
     const missing: CheckpointArtifact[] = [];
@@ -382,7 +407,9 @@ export function createRecordingCheckpointService(
       // Keep only verification results, and settle every issued read before returning failure.
       const results = await Promise.allSettled(
         batch.map(async (item) =>
-          Boolean(await verifiedBytes(item.object, signal)),
+          item.kind === "audio" && audioCheck === "size"
+            ? hasSavedSize(item.object, signal)
+            : Boolean(await verifiedBytes(item.object, signal)),
         ),
       );
       for (const [index, result] of results.entries()) {
@@ -392,9 +419,17 @@ export function createRecordingCheckpointService(
     }
     return { verified, missing };
   }
-  async function read(checkpoint: RecordingCheckpoint, signal?: AbortSignal) {
+  async function read(
+    checkpoint: RecordingCheckpoint,
+    signal?: AbortSignal,
+    audioCheck?: AudioCheck,
+  ) {
     const manifest = await loadManifest(checkpoint, signal);
-    const result = await verifyArtifacts(manifest.artifacts, signal);
+    const result = await verifyArtifacts(
+      manifest.artifacts,
+      signal,
+      audioCheck,
+    );
     return {
       manifest,
       ...result,

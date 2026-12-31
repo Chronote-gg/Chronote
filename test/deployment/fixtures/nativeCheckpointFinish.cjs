@@ -26,6 +26,7 @@ const {
 const {
   uploadObjectToS3,
   fetchObjectBytesFromS3,
+  getStoredObjectMetadata,
 } = require("./dist/services/storageService");
 
 async function main() {
@@ -98,7 +99,11 @@ async function main() {
   );
   const checkpoint = createRecordingCheckpointService({
     repository,
-    objects: { upload: uploadObjectToS3, read: fetchObjectBytesFromS3 },
+    objects: {
+      upload: uploadObjectToS3,
+      read: fetchObjectBytesFromS3,
+      inspect: getStoredObjectMetadata,
+    },
   });
   const results = [];
   for (const succeeds of [true, false]) {

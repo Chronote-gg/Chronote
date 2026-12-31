@@ -11,6 +11,7 @@ import { mockMeetingTempDirectory } from "../fixtures/meetingTemp";
 import * as checkpoints from "../../src/services/recordingCheckpointService";
 import { checkpointRecordingContext } from "../../src/services/recordingContentService";
 import { inMemoryCheckpointStore } from "../fixtures/checkpointStore";
+import { createCheckpointObjectStore } from "../fixtures/recordingCheckpointEnvironment";
 import { ownership } from "../fixtures/recordingCheckpoint";
 import { history } from "../fixtures/meetingHistory";
 jest.mock("../../src/services/recordingContentService", () => ({
@@ -579,13 +580,7 @@ describe("actual capture preservation cutoff handoff", () => {
       const service = checkpoints
         .createRecordingCheckpointService({
           repository,
-          objects: {
-            upload: async (key, bytes) => {
-              objects.set(key, Buffer.from(bytes));
-              return key;
-            },
-            read: async (key) => objects.get(key),
-          },
+          objects: createCheckpointObjectStore(objects),
         })
         .createProducerSession();
       let attempts = 0;

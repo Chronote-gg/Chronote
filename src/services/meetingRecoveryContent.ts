@@ -33,7 +33,10 @@ import type {
   CheckpointArtifact,
   RecordingCheckpoint,
 } from "../types/recordingCheckpoint";
-import { createRecordingCheckpointService } from "./recordingCheckpointService";
+import type {
+  AudioCheck,
+  createRecordingCheckpointService,
+} from "./recordingCheckpointService";
 import { compileSavedChatPrompt } from "./savedRecordingPrompt";
 import { getTranscriptionTextQuality } from "../utils/transcriptionText";
 import { buildDictionaryPromptLines } from "../utils/dictionary";
@@ -82,6 +85,7 @@ export async function readRecoveryContent(
   history: MeetingHistory,
   reader: RecoveryReader,
   signal: AbortSignal,
+  audioCheck?: AudioCheck,
 ) {
   const pointer = history.checkpoint
     ? recordingCheckpointSchema.parse(history.checkpoint)
@@ -98,7 +102,7 @@ export async function readRecoveryContent(
     throw new InvalidRecoveryContent(
       "Committed manifest is missing or corrupt",
     );
-  const verified = await reader.read(pointer, signal);
+  const verified = await reader.read(pointer, signal, audioCheck);
   const contextRef = latest(verified.manifest.artifacts, "context");
   if (!contextRef)
     throw new InvalidRecoveryContent("Verified original context unavailable");

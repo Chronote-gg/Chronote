@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { inMemoryCheckpointStore } from "./checkpointStore";
+import { inMemoryCheckpointStore, inspectStored } from "./checkpointStore";
 import { createRecordingCheckpointService } from "../../src/services/recordingCheckpointService";
 import { history } from "./meetingHistory";
 import type { RecordingCaptureProvenance } from "../../src/types/recordingCheckpoint";
@@ -66,11 +66,21 @@ export function fixture() {
     },
   );
   const read = jest.fn(async (key: string) => objects.get(key));
+  const inspect = jest.fn(inspectStored(objects));
   const service = createRecordingCheckpointService({
     repository,
-    objects: { upload, read },
+    objects: { upload, read, inspect },
   });
-  return { service, repository, objects, upload, read, histories, leases };
+  return {
+    service,
+    repository,
+    objects,
+    upload,
+    read,
+    inspect,
+    histories,
+    leases,
+  };
 }
 export const input = {
   capture,

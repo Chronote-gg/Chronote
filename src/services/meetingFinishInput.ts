@@ -826,6 +826,40 @@ function prepareChapters(
   return history.transcriptS3Key ?? transcript.upload?.key;
 }
 
+/**
+ * Downloading every piece of a long recording holds up its notes, so the first
+ * attempt checks saved audio by size. Audio is still checksummed where it is
+ * used: the mix leaves out a corrupt piece, and transcription fails the
+ * attempt, so the retry checksums every piece and leaves that one out. Once
+ * the result is saved nothing waits for this check, so it is always a checksum.
+ */
+async function readSavedRecording(
+  history: MeetingHistory,
+  reader: RecoveryReader,
+  signal: AbortSignal,
+) {
+  const audioCheck =
+    history.finish?.attempts || history.finish?.phase === "deliver"
+      ? "checksum"
+      : "size";
+  const startedAt = performance.now();
+  const content = await readRecoveryContent(
+    history,
+    reader,
+    signal,
+    audioCheck,
+  );
+  console.info("Saved recording checked", {
+    guildId: history.guildId,
+    meetingId: history.meetingId,
+    audioCheck,
+    artifacts: content.manifest.artifacts.length,
+    missing: content.missing.length,
+    durationMs: Math.round(performance.now() - startedAt),
+  });
+  return content;
+}
+
 export async function loadRecoveryFinishInput(
   history: MeetingHistory,
   signal: AbortSignal,
@@ -840,7 +874,7 @@ export async function loadRecoveryFinishInput(
           signal,
         )
       : withoutSavedAudio(history, signal);
-  const content = await readRecoveryContent(history, reader, signal);
+  const content = await readSavedRecording(history, reader, signal);
   signal.throwIfAborted();
   const hasAudio = content.verified.some((item) => item.kind === "audio");
   if (!hasAudio && !history.transcriptS3Key)
