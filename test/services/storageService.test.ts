@@ -376,7 +376,11 @@ describe("storageService upload POST signing", () => {
     const expected = await service.readMetadata(checkpoint);
     const reader = createRecordingCheckpointService({
       repository,
-      objects: { read: fetchObjectBytesFromS3, upload: uploadObjectToS3 },
+      objects: {
+        read: fetchObjectBytesFromS3,
+        upload: uploadObjectToS3,
+        inspect: getStoredObjectMetadata,
+      },
     });
     useRemoteStorage();
     const changed = Buffer.from(plain);

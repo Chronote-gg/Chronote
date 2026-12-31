@@ -1,20 +1,22 @@
 /** @jest-environment node */
+import { promises as fs } from "node:fs";
 import * as repos from "../../src/repositories/meetingFinishRepository";
 import * as checkpoints from "../../src/services/recordingCheckpointService";
 import * as storage from "../../src/services/storageService";
 import * as finisher from "../../src/services/meetingFinish";
+import * as mixer from "../../src/services/mixedPcmService";
 import { audio, notes } from "../../src/apps/finishWorkers/main";
 import { makeRecordingJob } from "../../src/services/recordingJob";
 import { recoveryFixture, pcmArtifact } from "./meetingRecoveryFixtures";
 afterEach(() => jest.restoreAllMocks());
 const context = { getRemainingTimeInMillis: () => 60_000 };
-async function setup() {
+async function setup(pieces = 1) {
   const f = await recoveryFixture("", {
-    artifacts: [
-      pcmArtifact("user:123", 0, Buffer.alloc(19200, 1), [
-        { startOffsetMs: 40, durationMs: 100 },
+    artifacts: Array.from({ length: pieces }, (_, i) =>
+      pcmArtifact("user:123", i, Buffer.alloc(19200, i + 1), [
+        { startOffsetMs: 40 + i * 100, durationMs: 100 },
       ]),
-    ],
+    ),
   });
   const row = f.histories.get(f.claim.history.guildId)![0];
   row.lifecycleVersion = 2;
@@ -57,6 +59,34 @@ test("a stream notification renders verified PCM and publishes the recording onc
   expect(Buffer.byteLength(upload.mock.calls[0][1])).toBeGreaterThan(100);
   await audio(event, context);
   expect(upload).toHaveBeenCalledTimes(1);
+});
+test("a corrupt piece becomes silence and the rest of the recording is still published", async () => {
+  const { f, row, event } = await setup(3);
+  const manifest = await f.reader.readMetadata(row.checkpoint!);
+  const audioPieces = manifest.artifacts.filter((a) => a.kind === "audio");
+  f.objects.set(audioPieces[1].object.key, Buffer.alloc(19200, 9));
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  let track = Buffer.alloc(0);
+  const render = jest
+    .spyOn(mixer, "renderMixedPcmTracks")
+    .mockImplementation(async (tracks, output) => {
+      track = await fs.readFile(tracks[0].filePath);
+      await fs.writeFile(output, "mp3");
+      return output;
+    });
+  await audio(event, context);
+  expect(render).toHaveBeenCalledTimes(1);
+  // 40 ms of lead-in, then 100 ms (19200 bytes) for each piece.
+  const piece = (i: number) =>
+    track.subarray(7680 + i * 19200).subarray(0, 19200);
+  expect(piece(0).equals(Buffer.alloc(19200, 1))).toBe(true);
+  expect(piece(1).equals(Buffer.alloc(19200))).toBe(true);
+  expect(piece(2).equals(Buffer.alloc(19200, 3))).toBe(true);
+  expect(row.recordingJob?.state).toBe("done");
+  expect(row.audioS3Key).toMatch(/renders\/.+\.mp3$/);
+  expect(warn).toHaveBeenCalledWith("Saved audio left out of the recording", {
+    key: audioPieces[1].object.key,
+  });
 });
 test("a persistently corrupt input exhausts the recorded attempts without publishing audio", async () => {
   const { f, row, event } = await setup();

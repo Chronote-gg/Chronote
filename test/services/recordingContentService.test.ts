@@ -2,6 +2,7 @@
 import { config } from "../../src/services/configService";
 import { fixture } from "../helpers/recordingContentFixture";
 import { readTestTranscript } from "../fixtures/settledTranscriptCheckpoints";
+import { inspectStored } from "../fixtures/checkpointStore";
 import { loadCheckpointCapture } from "../fixtures/checkpointCaptureModules";
 
 import {
@@ -397,6 +398,7 @@ test("late usable transcript caller publishes after PCM completion without chang
         return key;
       },
       read: async (key) => objects.get(key),
+      inspect: inspectStored(objects),
     },
   }).createProducerSession();
   let audioCommits = 0;

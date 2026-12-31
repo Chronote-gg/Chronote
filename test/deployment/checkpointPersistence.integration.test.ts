@@ -18,6 +18,7 @@ import {
   type RecordingCheckpointMeeting,
   createRecordingCheckpointService,
 } from "../../src/services/recordingCheckpointService";
+import { inspectStored } from "../fixtures/checkpointStore";
 import { history } from "../fixtures/meetingHistory";
 
 const prefix = `checkpoint-test-${randomUUID()}-`;
@@ -49,6 +50,7 @@ const objectStore: Parameters<
     return key;
   },
   read: async (key) => objects.get(key),
+  inspect: inspectStored(objects),
 };
 const service = createRecordingCheckpointService({
   repository,

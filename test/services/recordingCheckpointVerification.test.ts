@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 jest.mock("dotenv", () => ({ config: () => ({ parsed: {} }) }));
+import { pcmArtifact } from "./meetingRecoveryFixtures";
 import {
   digest,
   segment,
@@ -78,4 +79,78 @@ test("parallel verification preserves order and rejects absent, wrong-size and s
   expect(verified.verified.map(({ sequence }) => sequence)).toEqual([
     0, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19,
   ]);
+});
+
+describe("checking saved audio by size", () => {
+  async function savedAudioCheckpoint() {
+    const f = fixture();
+    const context = Buffer.from("{}");
+    const saved = await f.service.flush({
+      ...input,
+      artifacts: [
+        {
+          ...segment,
+          kind: "context" as const,
+          sequence: 0,
+          bytes: context,
+          checksumSha256: digest(context),
+          contentType: "application/json",
+        },
+        ...[0, 1, 2, 3].map((sequence) =>
+          pcmArtifact("user:123", sequence, Buffer.alloc(1920, sequence + 1), [
+            { startOffsetMs: sequence * 10, durationMs: 10 },
+          ]),
+        ),
+      ],
+    });
+    if (saved.kind !== "committed") throw new Error("fixture commit failed");
+    const { manifest } = await f.service.read(saved.checkpoint);
+    f.read.mockClear();
+    return {
+      ...f,
+      checkpoint: saved.checkpoint,
+      context: manifest.artifacts.filter(({ kind }) => kind === "context"),
+      audio: manifest.artifacts.filter(({ kind }) => kind === "audio"),
+    };
+  }
+
+  test("downloads the manifest and context but no audio", async () => {
+    const f = await savedAudioCheckpoint();
+    const { verified, missing } = await f.service.read(
+      f.checkpoint,
+      undefined,
+      "size",
+    );
+    expect(verified).toHaveLength(5);
+    expect(missing).toEqual([]);
+    expect(f.read.mock.calls.map(([key]) => key)).toEqual([
+      f.checkpoint.manifest.key,
+      f.context[0].object.key,
+    ]);
+  });
+
+  test("reports absent and wrong-size audio, and any corrupt text, as missing", async () => {
+    const f = await savedAudioCheckpoint();
+    f.objects.delete(f.audio[1].object.key);
+    f.objects.set(f.audio[2].object.key, Buffer.alloc(1919, 3));
+    f.objects.set(f.context[0].object.key, Buffer.from("[]"));
+    const { missing } = await f.service.read(f.checkpoint, undefined, "size");
+    expect(missing).toEqual([f.context[0], f.audio[1], f.audio[2]]);
+  });
+
+  test("a storage failure is thrown, never read as missing audio", async () => {
+    const f = await savedAudioCheckpoint();
+    f.inspect.mockRejectedValueOnce(new Error("Synthetic storage failure"));
+    await expect(
+      f.service.read(f.checkpoint, undefined, "size"),
+    ).rejects.toThrow("Synthetic storage failure");
+  });
+
+  test("the default still downloads audio and finds same-size corruption", async () => {
+    const f = await savedAudioCheckpoint();
+    f.objects.set(f.audio[0].object.key, Buffer.alloc(1920, 9));
+    const { missing } = await f.service.read(f.checkpoint);
+    expect(missing).toEqual([f.audio[0]]);
+    expect(f.inspect).not.toHaveBeenCalled();
+  });
 });

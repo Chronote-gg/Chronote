@@ -74,8 +74,14 @@ import {
 } from "../../src/services/meetingFinishInput";
 import type { MeetingData } from "../../src/types/meeting-data";
 import type { MeetingHistory } from "../../src/types/db";
+import { inspectStored } from "../fixtures/checkpointStore";
 import { history } from "../fixtures/meetingHistory";
-import { pcmArtifact, recoveryFixture } from "./meetingRecoveryFixtures";
+import {
+  pieces,
+  recoveryFixture,
+  SAVED_TEXT,
+  savedMiddlePiece,
+} from "./meetingRecoveryFixtures";
 import {
   INTERRUPTED_CAPTURE_NOTICE,
   readRecoveryContent,
@@ -102,11 +108,7 @@ const cancelledPolicy: CompletionPolicy = {
   decision: "cancel",
 };
 
-// Each piece is longer than the live transcription minimum (0.3 s).
-const PIECE_MS = 400;
-const PIECE_BYTES = 192 * PIECE_MS;
 const LARGE_MANIFEST_PIECES = 240;
-const SAVED_TEXT = "We agreed to finish the release testing tomorrow.";
 
 const signal = () => new AbortController().signal;
 const created: FinishInput[] = [];
@@ -116,38 +118,6 @@ afterEach(async () => {
       await fs.rm(input.localDirectory, { recursive: true, force: true });
 });
 beforeEach(() => jest.clearAllMocks());
-
-function pieces(count: number, sourceId = "user:123") {
-  return Array.from({ length: count }, (_, sequence) =>
-    pcmArtifact(sourceId, sequence, Buffer.alloc(PIECE_BYTES, sequence + 1), [
-      { startOffsetMs: sequence * PIECE_MS, durationMs: PIECE_MS },
-    ]),
-  );
-}
-
-/** Saved entry for piece 1 of three; pieces 0 and 2 have no transcript yet. */
-function savedMiddlePiece(
-  text = SAVED_TEXT,
-  captureState?: RecordingCaptureState,
-) {
-  return recoveryFixture(text, {
-    captureState,
-    artifacts: pieces(3),
-    transcript: (saved) => {
-      saved.entries[0].correspondence = {
-        kind: "pcm",
-        spans: [
-          {
-            sourceId: "user:123",
-            sequence: 1,
-            startByte: 0,
-            endByte: PIECE_BYTES,
-          },
-        ],
-      };
-    },
-  });
-}
 
 async function track(input: Promise<FinishInput>) {
   const value = await input;
@@ -355,24 +325,28 @@ test("recovery loader reads a 240 piece manifest with bounded concurrency", asyn
   });
   let inFlight = 0;
   let observedMaximum = 0;
+  const request =
+    <T>(respond: (key: string) => T) =>
+    async (key: string) => {
+      inFlight += 1;
+      observedMaximum = Math.max(observedMaximum, inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight -= 1;
+      return respond(key);
+    };
   const reader = createRecordingCheckpointService({
     repository: f.repository,
     objects: {
       upload: f.upload,
-      read: async (key) => {
-        inFlight += 1;
-        observedMaximum = Math.max(observedMaximum, inFlight);
-        await new Promise((resolve) => setImmediate(resolve));
-        inFlight -= 1;
-        return f.objects.get(key);
-      },
+      read: request((key) => f.objects.get(key)),
+      inspect: request(inspectStored(f.objects)),
     },
   });
   const input = await track(
     loadRecoveryFinishInput(f.claim.history, signal(), reader),
   );
   expect(input.hasSavedAudio).toBe(true);
-  // The checkpoint service verifies pieces in batches; transcription and the
+  // The checkpoint service checks pieces in batches; transcription and the
   // mix read one piece at a time, so the batch size is the observed maximum.
   expect(observedMaximum).toBe(CHECKPOINT_VERIFICATION_CONCURRENCY);
 });

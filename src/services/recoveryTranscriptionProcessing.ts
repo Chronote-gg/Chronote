@@ -115,6 +115,7 @@ export async function writeVerifiedTracks(
   const lastEnd = new Map<string, number>();
   for (const item of content.verified.filter((row) => row.kind === "audio"))
     await writeVerifiedTrack(item, reader, directory, tracks, lastEnd, signal);
+  if (!tracks.size) throw new InvalidRecoveryContent("No usable saved audio");
   return [...tracks.values()];
 }
 async function writeVerifiedTrack(
@@ -133,8 +134,13 @@ async function writeVerifiedTrack(
   )
     throw new InvalidRecoveryContent("Finalized PCM layout unavailable");
   const bytes = await reader.readVerifiedObject(item.object, signal);
-  if (!bytes)
-    throw new InvalidRecoveryContent("Finalized PCM verification changed");
+  if (!bytes) {
+    // Later pieces keep their own positions, so this one is heard as silence.
+    console.warn("Saved audio left out of the recording", {
+      key: item.object.key,
+    });
+    return;
+  }
   const filePath = path.join(
     directory,
     `${createHash("sha256").update(item.sourceId).digest("hex")}.pcm`,

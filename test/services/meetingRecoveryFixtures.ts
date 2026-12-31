@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { inMemoryCheckpointStore } from "../fixtures/checkpointStore";
+import {
+  inMemoryCheckpointStore,
+  inspectStored,
+} from "../fixtures/checkpointStore";
 import { createRecordingCheckpointService } from "../../src/services/recordingCheckpointService";
 import { resolveMeetingRuntimeConfig } from "../../src/services/meetingConfigService";
 import {
@@ -110,9 +113,10 @@ export async function recoveryFixture(
     objects.set(key, Buffer.from(body));
     return key;
   });
+  const read = jest.fn(async (key: string) => objects.get(key));
   const reader = createRecordingCheckpointService({
     repository,
-    objects: { upload, read: async (key) => objects.get(key) },
+    objects: { upload, read, inspect: inspectStored(objects) },
   });
   const capture = {
     guildId: row.guildId,
@@ -280,6 +284,7 @@ export async function recoveryFixture(
     reader,
     objects,
     upload,
+    read,
     claim,
     payload,
     transcript,
@@ -288,4 +293,41 @@ export async function recoveryFixture(
     nowMs,
     histories,
   };
+}
+
+// Each piece is longer than the live transcription minimum (0.3 s).
+export const PIECE_MS = 400;
+export const PIECE_BYTES = 192 * PIECE_MS;
+export const SAVED_TEXT = "We agreed to finish the release testing tomorrow.";
+
+export function pieces(count: number, sourceId = "user:123") {
+  return Array.from({ length: count }, (_, sequence) =>
+    pcmArtifact(sourceId, sequence, Buffer.alloc(PIECE_BYTES, sequence + 1), [
+      { startOffsetMs: sequence * PIECE_MS, durationMs: PIECE_MS },
+    ]),
+  );
+}
+
+/** Saved entry for piece 1 of three; pieces 0 and 2 have no transcript yet. */
+export function savedMiddlePiece(
+  text = SAVED_TEXT,
+  captureState?: RecordingCaptureState,
+) {
+  return recoveryFixture(text, {
+    captureState,
+    artifacts: pieces(3),
+    transcript: (saved) => {
+      saved.entries[0].correspondence = {
+        kind: "pcm",
+        spans: [
+          {
+            sourceId: "user:123",
+            sequence: 1,
+            startByte: 0,
+            endByte: PIECE_BYTES,
+          },
+        ],
+      };
+    },
+  });
 }
